@@ -7,7 +7,7 @@ beside the bank's, day by day.  Everything else
 which are waiting, which an act explains, which the owner skipped, and what
 the last import recorded; it reads the agreement only to check that it names
 the scope's account and to build this.  That is the seam this module was cut
-on, out of :mod:`._reconcile` at its 1,000-line ceiling (plan#2365,
+on, out of :mod:`._reconcile` at its 1,000-line ceiling (task#2365,
 2026-10-30), before finding **BAL-651**'s fix adds the day the records run
 through to the hero.  The page carries the hero as
 :attr:`~._reconcile.ReconcilePage.hero`, which
@@ -32,8 +32,15 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
 
 @dataclass(frozen=True)
-class Hero:
+class Hero:  # pylint: disable=too-many-instance-attributes
     """The four figures that answer *am I done*.
+
+    Pylint: ``too-many-instance-attributes`` (8/7) -- the eight ARE one answer:
+    the day and its four money figures (bank, books, off by, and what waits to
+    post between them, ruling#5371), the inbox's count, and the two that say
+    whether the day is current.  :attr:`~._reconcile.ReconcilePage.is_done` reads
+    three of them together, and the money figures are all present or all absent
+    (below), so splitting them would part what that rule binds.
 
     Ruling: the number is the hero (the design language's first principle).
     Done is ``off_by`` at zero and ``to_explain`` at zero, and the page says
@@ -50,10 +57,19 @@ class Hero:
             ``None`` with *day*.
         books: What the app's records say it held that day, or ``None`` with
             *day*.
-        off_by: The books LESS the bank, or ``None`` with *day*.  **Signed in
-            that direction**, which is
+        off_by: The books LESS the bank, less what the books hold waiting to
+            post (:attr:`~app.services.bank_agreement.AgreementDay.off_by`,
+            ruling#5371), or ``None`` with *day*.  **Signed in that
+            direction**, which is
             :attr:`~app.services.bank_agreement.AgreementDay.gap`'s own
             convention: positive means the books stand higher.
+        waiting: What the books hold waiting to post by *day*'s end -- a
+            card's purchases the bank has not posted yet, which :attr:`books`
+            holds and :attr:`bank` cannot -- or ``None`` with *day*.  So
+            :attr:`books` less :attr:`bank` is :attr:`off_by` plus this, and the
+            page names it beside the off by rather than leaving the two figures
+            above it to be subtracted by eye.  ``0.00`` on every account but a
+            card.
         to_explain: How many lines the inbox holds.
         unpriced_after: How many drawn days after :attr:`day` the books state
             a balance for and the bank's own record cannot price -- a later
@@ -63,18 +79,18 @@ class Hero:
             :attr:`~._reconcile.ReconcilePage.is_done` refuses done over it
             and the page says *priced through <day>*.  Named by adversarial
             review 2026-08-29.  *The days after every statement were not
-            drawn until finding* **BAL-651** *was fixed (ruling plan#2346), so
+            drawn until finding* **BAL-651** *was fixed (ruling#2346), so
             statements stopping three weeks before the records read zero here
             and the page read Done.*
         records_through: The books' last record -- a settled row or a true-up
-            (ruling plan#2400), on or before NOW -- where it falls AFTER
+            (ruling#2400), on or before NOW -- where it falls AFTER
             :attr:`day`, else ``None``.  What the page names beside *priced
-            through <day>* (ruling plan#2346): the records a statement has
+            through <day>* (ruling#2346): the records a statement has
             yet to price run that far.  ``None`` with :attr:`day`, and where
             the records end on or before it, since then no record waits on a
             statement.
 
-    **The three money figures are all-or-nothing**, and that is the point of
+    **The money figures are all-or-nothing**, and that is the point of
     carrying the day beside them: a hero that printed two of three would be
     inviting a subtraction the app could not perform.
     """
@@ -83,6 +99,7 @@ class Hero:
     bank: "Decimal | None"
     books: "Decimal | None"
     off_by: "Decimal | None"
+    waiting: "Decimal | None"
     to_explain: int
     unpriced_after: int
     records_through: "date | None"
@@ -93,12 +110,12 @@ def hero(agreement: "BankAgreement | None", to_explain: int) -> Hero:
 
     Args:
         agreement: The account's :class:`~app.services.bank_agreement
-            .BankAgreement`, or ``None`` for an account holding no recorded
-            line.
+            .BankAgreement`, or ``None`` for an account no statement has been
+            imported for.
         to_explain: How many lines the inbox holds.
 
     Returns:
-        The :class:`Hero`.  Its three money figures are all present or all
+        The :class:`Hero`.  Its money figures are all present or all
         absent, because they are one comparison on one day: an account with no
         anchored import has a bank side nothing places, and printing two of
         three would invite a subtraction the app cannot perform.
@@ -106,7 +123,7 @@ def hero(agreement: "BankAgreement | None", to_explain: int) -> Hero:
     day = None if agreement is None else agreement.headline
     if day is None:
         return Hero(
-            day=None, bank=None, books=None, off_by=None,
+            day=None, bank=None, books=None, off_by=None, waiting=None,
             to_explain=to_explain, unpriced_after=0, records_through=None,
         )
     last_record_on = agreement.last_record_on
@@ -114,7 +131,8 @@ def hero(agreement: "BankAgreement | None", to_explain: int) -> Hero:
         day=day.day,
         bank=day.bank_balance,
         books=day.app_balance,
-        off_by=day.gap,
+        off_by=day.off_by,
+        waiting=day.waiting_through,
         to_explain=to_explain,
         # Each later day has a books balance (the hero's is on or after the
         # opening) and no bank one (the hero is the LATEST carrying both).

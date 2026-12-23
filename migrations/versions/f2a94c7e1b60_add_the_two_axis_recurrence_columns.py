@@ -141,7 +141,7 @@ That is false, and the code it names says so: ``calendar_for`` resolves the
 cadence through ``pay_schedule_service.resolve_cadence``, which INFERS it from
 the last period's stored length for exactly that legacy owner.  The app serves
 them correctly, so the migration would have aborted a deploy -- migrations run
-from the container entrypoint -- over a state that is not a defect, and told
+inside the deploy -- over a state that is not a defect, and told
 the operator to go hunting corruption that does not exist.  The backfill now
 derives the cadence the same way, so there is nothing left to refuse.
 

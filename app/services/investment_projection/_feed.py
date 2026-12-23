@@ -31,9 +31,7 @@ artifact of the deleted dictionaries; keeping it would have meant
 re-deriving the period from a date the caller had just peeled off it, and a
 fence around the dates that are not paydays.  That revises one clause of
 **R-SAL18**: an ORM ``budget.pay_periods`` row spells its key ``id`` and
-cannot reach the engine, so it no longer serves
-:func:`~app.services.investment_projection.build_contribution_timeline`;
-no production caller hands one (all six sites pass ``DerivedPeriod``\\ s).
+cannot reach the engine, so a feed is never asked for one.
 
 **Both presence facts are DERIVED from the resolvers**, one home each
 (``CLAUDE.md`` rule 14).  An account is payroll-linked exactly when an
@@ -121,10 +119,28 @@ class AccountPayrollFeed:
             whose funding job is unrecorded models NO money and the surface
             says so.  An ARCHIVED profile is unknown for this purpose too,
             and so is one that is not this owner's.
+        before_caps: ``period -> Decimal`` -- :attr:`employee` before any
+            deduction's own yearly cap, so the two part on exactly the
+            paychecks a cap cut (task#4916).  ``None`` when no
+            deduction here has such a cap, and the two are then one figure.
+        amount_set: ``period -> Decimal`` -- what the deductions are set to
+            come to per paycheck at that paycheck's pay, before every yearly
+            cap and spread over the paychecks a deduction skips.  It is what
+            the owner chose, where :attr:`employee` is what one paycheck
+            took.  ``None`` when it is :attr:`before_caps` on every paycheck.
+        yearly_cap: The most the deductions' own caps let payroll put in over
+            a calendar year, or ``None`` when one of them has no cap.  The
+            engine applied each before this fold saw the line, so it binds
+            nothing in the stored plan; a typed amount stands in for those
+            lines and is held to it (:meth:`~app.services.balance_at._levers
+            .LeversInForce.feed`).
     """
 
     employee: Callable[[DerivedPeriod], Decimal] | None
     gross: Callable[[DerivedPeriod], Decimal] | None
+    before_caps: Callable[[DerivedPeriod], Decimal] | None = None
+    amount_set: Callable[[DerivedPeriod], Decimal] | None = None
+    yearly_cap: Decimal | None = None
 
     @classmethod
     def absent(cls) -> "AccountPayrollFeed":
@@ -148,10 +164,9 @@ class AccountPayrollFeed:
         A PRESENCE fact, whatever the deduction pays: one pricing ``$0.00``
         on every payday still means the owner has wired it up, so
         ``/retirement``'s "nothing linked yet" prompt must not tell them to
-        create what exists, and :func:`build_contribution_timeline`'s
-        deduction path emits its zeros rather than nothing (ruling
-        **R-SAL17**).  It is the presence of the employee resolver, which the
-        loader builds exactly when such a deduction exists.
+        create what exists (ruling **R-SAL17**).  It is the presence of the
+        employee resolver, which the loader builds exactly when such a
+        deduction exists.
 
         Returns:
             ``True`` when a deduction funds this account.
@@ -187,13 +202,37 @@ class AccountPayrollFeed:
         """
         return ZERO if self.employee is None else self.employee(period)
 
+    def before_caps_at(self, period: DerivedPeriod) -> Decimal:
+        """Return *period*'s payroll amount before any deduction's own yearly cap.
+
+        Args:
+            period: The pay period whose paycheck to read.
+
+        Returns:
+            :meth:`employee_at` with what those caps kept off added back.
+        """
+        return (
+            self.employee_at(period) if self.before_caps is None
+            else self.before_caps(period)
+        )
+
+    def amount_set_at(self, period: DerivedPeriod) -> Decimal:
+        """Return what the deductions are set to put in per paycheck, at *period*'s pay.
+
+        Args:
+            period: The pay period whose pay to read it at.
+
+        Returns:
+            The figure before every yearly cap, unrounded; ``$0.00`` for an
+            account no deduction funds.
+        """
+        return (
+            self.before_caps_at(period) if self.amount_set is None
+            else self.amount_set(period)
+        )
+
     def gross_at(self, period: DerivedPeriod) -> Decimal | None:
         """Return the funding profile's gross for the paycheck on *period*.
-
-        Also the ``salary_basis`` resolver
-        :func:`~app.services.growth_engine.project_balance` takes: that hook
-        is ``period -> gross`` and so is this, so a caller passes the bound
-        method rather than wrapping it.
 
         Args:
             period: The pay period whose paycheck to read.

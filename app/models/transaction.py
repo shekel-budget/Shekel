@@ -249,18 +249,21 @@ class Transaction(
         db.Integer, db.ForeignKey("budget.accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    # THE ROW'S DEFINITION, and ``ON DELETE RESTRICT`` since plan step
-    # ``balance:X-bi-7d-2`` (ruling **R-BAL20**): every plan row names
-    # exactly one of its links, this one or ``credit_payback_for_id``
-    # (``ck_transactions_one_pricing_link`` reads ``= 1``; a third, the
-    # transfer a shadow named, went at plan step ``balance:X-bi-6-5``), so a
-    # key that nulled this one would manufacture the zero-link row the
-    # cutover deleted.  A definition with rows is not deletable under it --
-    # through the ORM the flush nulls the rows' links ahead of the parent
-    # delete and the CHECK refuses that statement; a raw ``DELETE`` meets
-    # this key -- so ``definition_delete`` removes the rows first.
-    # Named ``fk_transactions_template_id`` at the re-create (the key carried
-    # Postgres' default ``transactions_template_id_fkey`` until then).
+    # THE ROW'S DEFINITION, and NOT NULL since step#1034 (ruling **R-BAL20**,
+    # ruling#489: every plan item has exactly one definition).  From plan step
+    # ``balance:X-bi-7d-2`` every row named exactly one of two links, this one
+    # or a CC Payback's ``credit_payback_for_id``, under
+    # ``ck_transactions_one_pricing_link`` (``= 1``; a third, the transfer a
+    # shadow named, went at plan step ``balance:X-bi-6-5``).  The paybacks went
+    # at step#1034 (``3dc073ccf390``), so its migration ``b7bf7238c785`` made
+    # the rule this column's own NOT NULL and dropped the CHECK and the other
+    # link.  ``ON DELETE RESTRICT`` since X-bi-7d-2: a key that nulled the link
+    # would ask for a row the NOT NULL refuses.  A definition with rows is not
+    # deletable under it -- through the ORM the flush nulls the rows' links
+    # ahead of the parent delete and the NOT NULL refuses that statement; a raw
+    # ``DELETE`` meets this key -- so ``definition_delete`` removes the rows
+    # first.  Named ``fk_transactions_template_id`` at the re-create (the key
+    # carried Postgres' default ``transactions_template_id_fkey`` until then).
     template_id = db.Column(
         db.Integer,
         db.ForeignKey(
@@ -268,6 +271,7 @@ class Transaction(
             name="fk_transactions_template_id",
             ondelete="RESTRICT",
         ),
+        nullable=False,
     )
     pay_period_id = db.Column(
         db.Integer,
@@ -293,7 +297,7 @@ class Transaction(
     )
     # The row's OWN amount, and NULLABLE since plan step X-au-c1: a row whose
     # amount is DERIVED does not store one at all (ruling **R-FI**).  NULL here
-    # means "ask ``cash_ledger.resolve_transaction_amount``".  No production row
+    # means "ask the amount model" (``cash_ledger.amounts_by_key``).  No production row
     # was NULL at that step.  The cutovers emptied it: plan step X-au-g-2c-2
     # for every transfer shadow (migration ``c9a4e7b21d58``), whose rows plan
     # step ``balance:X-bi-6-4d-2`` later deleted; X-au-d for every paycheck its
@@ -367,45 +371,22 @@ class Transaction(
     # plan row now names a definition, and the definition states both
     # (:attr:`~app.models.transaction_template.TransactionTemplate.is_envelope`
     # and ``companion_visible``); :attr:`tracks_purchases` and
-    # :attr:`visible_to_companion` read them there.  A CC payback names no
-    # definition and answers ``False`` (ruling **R-BAL73**); a transfer shadow
-    # did too until plan step ``balance:X-bi-6-4d-2`` deleted the shadows
-    # (ruling **R-BAL166**).
+    # :attr:`visible_to_companion` read them there.
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
-    credit_payback_for_id = db.Column(
-        db.Integer,
-        # F-137 / C-42: explicit FK name follows the project's ``fk_*``
-        # convention documented in ``docs/coding-standards.md``.
-        # Earlier the self-referential FK carried the Alembic-default
-        # ``transactions_credit_payback_for_id_fkey`` name; this
-        # declaration keeps ``db.create_all()`` aligned with the
-        # post-C-42 migrated state.  ``ON DELETE RESTRICT`` since plan step
-        # ``balance:X-bi-7d-2``, for ``template_id``'s reason: under the
-        # ``= 1`` CHECK a nulled link is a zero-link row.  Deleting a Credit
-        # source without its payback is therefore REFUSED where ``SET NULL``
-        # left the payback a link-less orphan (finding **CC-352**; the card
-        # cutover, **R-CC17**, deletes every payback row).
-        db.ForeignKey(
-            "budget.transactions.id",
-            name="fk_transactions_credit_payback_for",
-            ondelete="RESTRICT",
-        ),
-    )
     notes = db.Column(db.Text)
-    # NULLABLE ONLY ON A ROW THAT NAMES NO DEFINITION.  A row that names a
-    # definition -- recurring or rule-less -- always carries this date:
-    # ``ck_transactions_template_row_needs_due_date`` in
-    # :mod:`app.models._transaction_table_args` says so (plan step
-    # **X-bv-2**), because amount rule 3 prices such a row from its
-    # definition's series as of THIS day and an undated one cannot be priced
-    # at all; a one-off's row is due on its paycheck's start unless the owner
-    # states a day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated
-    # every bare row so).  No other rule reads a transaction's own date: a
-    # credit payback is priced through its parent (as a transfer shadow was
-    # until plan step ``balance:X-bi-6-4d-2`` deleted the shadows), so on one
-    # the field is the owner's optional note of when the bill falls and NULL
-    # means they gave none.
-    due_date = db.Column(db.Date, nullable=True)
+    # EVERY ROW IS DATED, NOT NULL since step#1034.  A row of a definition
+    # always carried this date (plan step **X-bv-2**, rulings **R-BAL6** and
+    # **R-BAL17**, finding **BAL-463**), because amount rule 3 prices it from
+    # its definition's series as of THIS day, ruling **D5** forbids the pay
+    # period's bounds in its place, and an undated one cannot be priced at all.
+    # ``ck_transactions_template_row_needs_due_date`` held that while a row
+    # could name no definition; every row names one now (:attr:`template_id`),
+    # so migration ``b7bf7238c785`` made it this NOT NULL and dropped the CHECK.
+    # A one-off's row is due on its paycheck's start unless the owner states a
+    # day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated every bare
+    # row so), or on a card today once that paycheck has started
+    # (**ruling#2965**, ``one_off.due_date_for``).
+    due_date = db.Column(db.Date, nullable=False)
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
     # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling
@@ -424,15 +405,16 @@ class Transaction(
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
     # owner may move it; this column is the cadence, and only re-placing a
     # one-off's date rewrites it (``one_off.state_due_date``, and
-    # carry-forward's ``re_placed_ids`` pass, which states the same rule in
+    # carry-forward's ``re_placed`` pass, which states the same rule in
     # SQL).
     #
     # **NULL means the row answers no occurrence**, and that is a real state
     # rather than a gap -- so this is nullable where plan step R5's
     # specification said ``NOT NULL``.  One live writer creates a
     # template-linked row that answers no occurrence: ``carry_forward_service``
-    # rolls an unspent envelope forward as an ``is_override`` row.  The
-    # one-time branch of ``routes/transfers/_instances.py``, named here as a
+    # rolls an unspent envelope into a fresh ``is_override`` row where the
+    # next paycheck holds none to take it.  The one-time transfer's producer
+    # (``one_time_transfer.place_one_time_transfer``), named here as a
     # second, writes a TRANSFER and no row of this table, and that transfer
     # records its due date as the occurrence it answers (ruling **R-BAL94**,
     # :attr:`app.models.transfer.Transfer.occurs_on`); a one-off's row does
@@ -446,11 +428,33 @@ class Transaction(
     # **A NULL row answers no occurrence, so it claims its whole PAY
     # PERIOD instead** -- the pre-R17 rule, which is the only claim that
     # can be made about a row no cadence names.  It does NOT claim
-    # nothing: ``_recurrence_common.OccurrenceClaims`` carries the
+    # nothing: ``_occurrence_claims.OccurrenceClaims`` carries the
     # measurement, and letting such a row block nothing writes 52 rows /
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
+    # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
+    # counts a row from its date, so such a row is due the later of this day and the one
+    # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that
+    # date out again from here.  The recurrence engine writes it
+    # (``card_row_dates.RowDating``, which says which day it is).
+    #
+    # NULL where no card counts the row from a date its rule gives it: off a card, on an
+    # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
+    on_card_from = db.Column(db.Date, nullable=True)
+    # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
+    # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
+    # ``due_date`` later.  It says which paycheck funded the row when it was written, the
+    # one holding this day (``recurrence._row_day.date_row`` answers the occurrence inside
+    # its paycheck, or that paycheck's payday).  An edit overwrites the repeat that placed
+    # the row, so no later read of the repeat can answer that, and an edit must not delete
+    # a bill left over from an ended paycheck (**ruling#4960**): its pass asks this
+    # (``GenerationSchedule.is_left_over``).
+    #
+    # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
+    # NULL on a row no repeat wrote (a one-off, an envelope's rolled-on remainder), whose
+    # own ``due_date`` stands for it until a repeat's pass keeps the row and saves it here.
+    first_due_on = db.Column(db.Date, nullable=True)
     # settled_on, settled_day_basis_id and reconciled_by_id are provided by
     # SettleDatedMixin -- the three columns that ARE this row's ASSERTION, and
     # its ``settled_on`` validator refuses a ``datetime`` on every write path
@@ -491,6 +495,31 @@ class Transaction(
     # cannot express the rule.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
+    # WHERE THIS ROW'S UNSPENT BUDGET WENT (task#3985 under plan step
+    # ``balance:X-ax``, ruling#3973): the row a carry-forward rolled it
+    # into, set on the SOURCE.  The link is the carry's only stored fact.  The
+    # amount it carries is derived from this row each time it is read, so a
+    # purchase added, removed or re-costed here later moves the target's figure
+    # with nothing to keep in step (rule 14).  One column, so a source rolls into
+    # at most one row; a row may receive several.
+    #
+    # Nullable, and the NULL is a fact rather than a gap: nothing of this row's
+    # was carried.  It has the settle assertion's lifetime, since a carry is the
+    # settle's own act (``ck_transactions_carry_needs_settle_day``), and it ends
+    # with the row (``ck_transactions_carry_not_from_a_deleted_row``).  Its target
+    # is a row of the same owner, definition and scenario, by
+    # ``fk_transactions_rolled_into``, a composite key in
+    # :mod:`app.models._transaction_table_args`.
+    #
+    # **No single-column key beside it**, unlike ``account_id`` and
+    # ``pay_period_id``.  The composite always binds whenever the link is set:
+    # ``user_id``, ``template_id`` and ``scenario_id`` are NOT NULL, so ``MATCH
+    # SIMPLE`` never skips it (``ck_transactions_carry_names_a_definition``
+    # refused a link on a row with no ``template_id`` until step#1034 made the
+    # column NOT NULL).  So it alone proves the target exists, and a second key
+    # over the same column would be a second home for that fact.
+    rolled_into_id = db.Column(db.Integer)
+
     # Relationships
     # ``foreign_keys`` on both, because each parent is now reached by TWO
     # declared keys -- the single-column one and the composite that also holds
@@ -521,8 +550,37 @@ class Transaction(
     status = db.relationship("Status", lazy="joined")
     category = db.relationship("Category", lazy="joined")
     transaction_type = db.relationship("TransactionType", lazy="joined")
-    credit_payback_for = db.relationship(
-        "Transaction", remote_side="Transaction.id", foreign_keys=[credit_payback_for_id]
+    # The row this one's carry rolled into (:attr:`rolled_into_id`).  The join
+    # is the composite key's ``rolled_into_id = id`` element alone: ``user_id``,
+    # ``template_id`` and ``scenario_id`` are columns the row owns, so naming
+    # them as this relationship's foreign columns would have it write them on
+    # flush, and the key already refuses a disagreement.
+    # Being mapped is also what orders a flush that writes a new target and its
+    # source's link together: the target's INSERT goes first.
+    rolled_into = db.relationship(
+        "Transaction", remote_side="Transaction.id", foreign_keys=[rolled_into_id],
+        back_populates="carried_from",
+    )
+    # The rows whose carries rolled into THIS one: the reverse of
+    # :attr:`rolled_into`, and an input of this row's price like its
+    # definition and its price history (ruling#4052): the amount model
+    # adds each source's unspent budget to the row's own amount
+    # (``cash_ledger.amounts_by_key``), whose declared graph
+    # (``cash_ledger._input_graph``) loads it with the row's other pricing
+    # inputs.  Paired with :attr:`rolled_into`, so a link set in
+    # memory is on its target's collection at once, with no flush and no
+    # re-read.  No soft-deleted source is in it: the delete clears the link.
+    #
+    # ``passive_deletes="all"``: deleting a target through the ORM neither
+    # loads this collection nor nulls its sources' links, so a hard delete of a
+    # row a carry names reaches the database's RESTRICT
+    # (``fk_transactions_rolled_into``), behind the doors that release them
+    # first (``carry_link.release_carries_into``).  Without it the ORM would
+    # set each source's link to NULL and the carried money would vanish without
+    # a word, which is why this reverse side was left unmapped until the ruling.
+    carried_from = db.relationship(
+        "Transaction", foreign_keys=[rolled_into_id],
+        back_populates="rolled_into", passive_deletes="all",
     )
     # **A ROW'S DELETE NEVER TAKES ITS MOVEMENTS, at this layer or the
     # database's** (plan step ``credit_card:CC-5-4a-4``, rulings **R-CC54**
@@ -668,7 +726,7 @@ class Transaction(
 
         The one test (:func:`app.ref_cache.transaction_type_is_income`) asked
         of the row's own type, which :attr:`TransactionTemplate.is_income`
-        asks of a definition's (task plan#4154).
+        asks of a definition's (task#4154).
         """
         return ref_cache.transaction_type_is_income(self.transaction_type_id)
 
@@ -686,27 +744,23 @@ class Transaction(
         delegates to :attr:`TransactionTemplate.recurs` and is what every
         site that used to read ``template_id IS NULL`` as *one-off* reads
         instead -- soft-versus-hard delete, the due-date edit refusal,
-        carry-forward's rollover gate and override flip, the override-on-move
+        carry-forward's rollover gate, the override-on-move
         flip, the discardable count and the popover.  A row of a RULE-LESS
         definition (a one-off's, since the family's cutover at leaf 7d-2
         minted every bare row one; a cleared cadence's survivors) answers
         ``False`` here while its link is set, so those sites treat it as the
         one-off it is: it hard-deletes, takes a due date, moves whole and is
-        counted unrecoverable.  What the link alone still tells apart is a
-        CC payback, which reads ``credit_payback_for_id`` directly (a
-        transfer shadow, read off ``transfer_id``, was the other until plan
-        step ``balance:X-bi-6-4d-2`` deleted the shadows).
+        counted unrecoverable.
 
-        Reads the template relationship only when ``template_id`` is set, so a
-        link-less row costs no load; the rule rides on the template's own
-        joined load.  A :class:`DerivedFlag` for the reason its neighbours
-        are: the answer lives on the rule's table, and a query keyed on the
-        class-level name refuses to build rather than restating that rule in
-        SQL -- ``pay_period_gates.count_discardable_items`` loads and asks,
-        as **BAL-482**'s remedy did.
+        Every row names a definition (ruling **R-BAL20**): the CC payback, the
+        last row naming none, went at step#1034, so this has no arm for a row
+        without one.  The rule rides on the template's own joined load.  A
+        :class:`DerivedFlag` for the reason its neighbours are: the answer
+        lives on the rule's table, and a query keyed on the class-level name
+        refuses to build rather than restating that rule in SQL --
+        ``pay_period_gates.count_discardable_items`` loads and asks, as
+        **BAL-482**'s remedy did.
         """
-        if self.template_id is None:
-            return False
         return self.template.recurs
 
     @DerivedFlag
@@ -717,10 +771,8 @@ class Transaction(
         ``balance:X-bi-7b``, ruling **R-BAL20**): a definition with no
         recurrence rule PLACES its rows -- a grid one-off's one, a bank-born
         envelope's one per paycheck (**R-BAL24**) -- where a definition with
-        a rule GENERATES them, and a link-less row (a CC payback, the only
-        shape without a definition since plan step ``balance:X-bi-6-4d-2``
-        deleted the transfer shadows; the two were the only such shapes
-        from the family's cutover at leaf 7d-2) names no definition at all.  Five
+        a rule GENERATES them, so it is :attr:`recurs`' complement: every row
+        names a definition (:attr:`recurs` says why).  Five
         doors fork on exactly this: the popover
         edits such a row's name, category, flags and price on its
         DEFINITION (**R-BAL23**) and restates its price in place
@@ -731,11 +783,11 @@ class Transaction(
         Each spelled ``template_id is not None and not recurs`` for itself
         before this name existed; the popover template reads it too.
 
-        Reads :attr:`recurs`, so a link-less row costs no load and the rule
-        rides on the template's own joined load.  A :class:`DerivedFlag` for
-        the reason its neighbours are: the answer lives on the rule's table.
+        Reads :attr:`recurs`, so the rule rides on the template's own joined
+        load.  A :class:`DerivedFlag` for the reason its neighbours are: the
+        answer lives on the rule's table.
         """
-        return self.template_id is not None and not self.recurs
+        return not self.recurs
 
     @DerivedFlag
     def tracks_purchases(self):
@@ -745,15 +797,8 @@ class Transaction(
         row?" question across services, routes and templates (ruling
         **R-JQ**, plan step ``balance:X-bi-1``): it DERIVES and is never
         stored.  The answer is the DEFINITION's ``is_envelope`` -- the
-        definition owns the setting for every row it generates or places --
-        and a row that names no definition (a CC payback) answers ``False``
-        (ruling **R-BAL73**): since plan step ``balance:X-bi-6-4d-2``
-        deleted the transfer shadows it is the only link-less shape (the
-        two were, from plan step ``balance:X-bi-7d-2``), no cell of the
-        row's own exists to ask, and ``False`` is what every
-        such row's cell held before the cutover dropped it (0 of 385 on the
-        2026-09-18 production restore).  Reads the template relationship
-        only when ``template_id`` is set, so a link-less row costs no load.
+        definition owns the setting for every row it generates or places,
+        and every row names one (:attr:`recurs` says why).
 
         A :class:`DerivedFlag` rather than a hybrid, on purpose: no query
         keys on this predicate and none is planned -- the settle path that
@@ -761,8 +806,6 @@ class Transaction(
         not in a ``WHERE`` -- so a query written over the class-level name
         refuses to build.
         """
-        if self.template_id is None:
-            return False
         return self.template.is_envelope
 
     @DerivedFlag
@@ -772,11 +815,8 @@ class Transaction(
         **The ONE accessor** for the companion-visibility question, and
         :attr:`tracks_purchases`'s mirror in every respect since plan step
         ``balance:X-bi-1b`` (ruling **R-BAL19**): the answer is the
-        DEFINITION's ``companion_visible``, and a row that names no
-        definition (a CC payback, since plan step ``balance:X-bi-6-4d-2``
-        deleted the transfer shadows) answers ``False``
-        (ruling **R-BAL73**, for the reason its twin states).  Reads the
-        template relationship only when ``template_id`` is set.
+        DEFINITION's ``companion_visible``, and every row names one
+        (:attr:`recurs` says why).
 
         It is a SECURITY predicate -- ``auth_helpers.get_accessible_transaction``
         and ``companion_service`` both decide what a companion may see by it
@@ -784,8 +824,6 @@ class Transaction(
         and asks each one rather than restating this rule in ``WHERE``, which
         is why the class-level name refuses to key a query.
         """
-        if self.template_id is None:
-            return False
         return self.template.companion_visible
 
     @property
@@ -793,11 +831,10 @@ class Transaction(
         """Days remaining until the due date, or None.
 
         Returns a positive integer for future due dates and a negative
-        integer for overdue transactions.  Returns None when there is no
-        due date or the transaction is already settled (no action needed).
+        integer for overdue transactions.  Returns None when the transaction
+        is already settled (no action needed).  Every row carries a due date
+        (the column is NOT NULL: :attr:`due_date` says why).
         """
-        if self.due_date is None:
-            return None
         if self.status is not None and self.status.is_settled:
             return None
         return (self.due_date - date.today()).days
@@ -807,9 +844,9 @@ class Transaction(
         """Days between due date and payment, or None.
 
         Positive means paid early, negative means paid late, zero means
-        paid on the due date.  Returns None when either field is missing --
-        which for :attr:`settled_on` means the row is not settled, so its
-        timeliness is not yet a question.  The arithmetic is
+        paid on the due date.  Returns None while the row is not settled
+        (:attr:`settled_on` is ``None``), when its timeliness is not yet a
+        question.  The arithmetic is
         :func:`app.utils.dates.days_paid_before_due` since plan step
         ``balance:X-bi-6-1b``, where a transfer leg answers the same question
         off its covering movement's day.

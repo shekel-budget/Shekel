@@ -414,7 +414,7 @@ class TestEditCompanion:
     ):
         """Changing the password stamps trusts_ended_at.
 
-        The one act (ruling plan#3927) writes it, which ends every trust
+        The one act (ruling#3927) writes it, which ends every trust
         of hers; what it does to her sessions is graded in
         ``tests/test_adversarial/test_every_sign_out_everywhere.py``.
         """
@@ -520,8 +520,8 @@ class TestDeactivateCompanion:
         """Deactivating a companion leaves their TransactionEntries intact.
 
         This is the safety guarantee that justifies soft-delete over
-        hard-delete: credit card paybacks stay in sync because the
-        underlying entries persist.
+        hard-delete: every purchase the companion recorded still counts,
+        on checking or on a card, because the entries persist.
         """
         # Seed a definition, its engine-generated row and an entry by the
         # companion.

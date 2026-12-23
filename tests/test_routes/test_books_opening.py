@@ -22,7 +22,7 @@ page an archived account links to from nowhere, which is **N-453**'s question
 and ``balance:X-f4``'s to answer.
 
 **What is graded here and what is graded one layer down.**  The service suite
-(``tests/test_services/test_opening_restatement.py``) owns the money: the
+(``tests/test_services/test_opening_restatement/``) owns the money: the
 append, ruling **R-EQ**'s did-this-change decision, both day bounds, and the
 posted ledger following.  This file owns what a browser can reach -- that both
 entrances exist, that the form POSTS what the door reads, that an owner cannot
@@ -397,15 +397,15 @@ class TestTheDoor:
         this path silently would now break a prescribed procedure.
 
         **What it does NOT keep**, said because an earlier draft of this
-        docstring claimed it did: ``_non_loan_accounts_id_query`` in
-        ``account_posting_service/_sync.py`` is deliberately un-filtered on
-        ``is_active``, and this case does not grade that decision.  The door
-        calls ``sync_account_anchor_postings_all_scenarios(account.id)`` with an
-        explicit id, so it never reaches that enumerator; only the all-owners
-        sweep and the per-user resync do.
+        docstring claimed it did: the worked-out read walks every account the
+        owner holds, archived ones included (``ledger_lines.worked_out_lines``),
+        and this case does not grade that decision.  *Until task#3133
+        the decision was the stored ledger's enumerator,
+        ``account_posting_service``'s ``_non_loan_accounts_id_query``, which
+        the door never reached: it re-synced its one account by id.*
 
         No other case anywhere in ``tests/`` archives an account and restates
-        it: ``test_opening_restatement.py`` mentions neither ``is_active`` nor
+        it: ``test_opening_restatement/`` mentions neither ``is_active`` nor
         archiving in any of its 27 cases, and every route case in this file
         restates an ACTIVE account.  A door that rendered fine and then refused,
         or silently no-opped, on an archived one would pass all of them.
@@ -547,7 +547,7 @@ class TestWhatTheCardSAYS:
             ))
             db.session.flush()
             txn = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[1], Decimal("25.00"),
+                seed_user, seed_periods[1], Decimal("25.00"),
                 account=account, name="Bounding movement",
             )
             db.session.commit()
@@ -789,7 +789,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             # A settled movement well AFTER the matched line, so the movement
             # bound is the looser of the two and must not win.
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[1], Decimal("25.00"),
+                seed_user, seed_periods[1], Decimal("25.00"),
                 settled_on=early + timedelta(days=40),
                 name="later-than-the-matched-line", account=account,
             )
@@ -829,7 +829,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             account = seed_user["account"]
             first_assertion = cash_ledger.earliest_assertion_day(account.id)
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[1], Decimal("25.00"),
+                seed_user, seed_periods[1], Decimal("25.00"),
                 settled_on=first_assertion + timedelta(days=60),
                 name="later-than-the-assertion",
             )

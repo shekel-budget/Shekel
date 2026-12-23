@@ -22,6 +22,7 @@ from ._helpers import (
     _mark_credit,
     _save_an_actual,
 )
+from tests._cards import add_card
 
 
 #: The purchase door's refusal of a deleted row, naming it (ruling R-CC98),
@@ -79,15 +80,6 @@ def _status_name(row_id):
              "JOIN ref.statuses s ON s.id = t.status_id WHERE t.id = :i"),
         {"i": row_id},
     ).scalar_one()
-
-
-def _paybacks(row_id):
-    """Return the ids of the LIVE paybacks naming *row_id* as their source."""
-    return _db.session.execute(
-        text("SELECT id FROM budget.transactions "
-             "WHERE credit_payback_for_id = :i AND NOT is_deleted"),
-        {"i": row_id},
-    ).scalars().all()
 
 
 def _body(answer):
@@ -335,7 +327,7 @@ class TestMarkCreditAgainstDelete:
     def test_delete_first_mark_credit_is_not_found(
         self, app, db, seed_user, seed_periods,
     ):
-        """Delete lands first: Mark Credit waits, then answers "not found"; no payback is born."""
+        """Delete lands first: Mark Credit waits, then answers "not found"; nothing is written."""
         with app.app_context():
             row_id = _dinner(seed_user, seed_periods)
             one, two = signed_in_clients(app)
@@ -348,22 +340,25 @@ class TestMarkCreditAgainstDelete:
             assert credit.response.status_code == 404
             assert _state(row_id) == (True, 0)
             assert _status_name(row_id) == "Projected"
-            assert not _paybacks(row_id)
 
-    def test_mark_credit_first_the_delete_takes_the_payback_too(
+    def test_mark_credit_first_the_delete_takes_the_payment_too(
         self, app, db, seed_user, seed_periods,
     ):
-        """Mark Credit lands first: the delete waits, then deletes the Credit row and its payback.
+        """Mark Credit lands first: the delete waits, then deletes the row and its payment.
 
         The delete reads Dinner after Mark Credit committed, so it deletes the
-        Credit row and takes its $80.00 payback down with it, as a Delete of a
-        Credit row always does.  Until plan step ``balance:X-bn`` the delete
+        row and takes its $80.00 off the card with it.  Since
+        task#2929 the press puts the row on the card and writes no payback, so
+        the card the fixture adds is the press's precondition; until then the
+        delete took the Credit row's payback down, as a Delete of a Credit row
+        always does.  Until plan step ``balance:X-bn`` the delete
         had read the row before its row lock and answered the change with the
         route's 409, keeping the payback; whether a Delete pressed on a row
         another tab has since changed should be told so is plan step
         ``balance:X-da``'s question.
         """
         with app.app_context():
+            add_card(seed_user)
             row_id = _dinner(seed_user, seed_periods)
             one, two = signed_in_clients(app)
             credit, delete = race_two_requests(
@@ -374,7 +369,6 @@ class TestMarkCreditAgainstDelete:
             assert delete.waited
             assert delete.response.status_code == 200
             assert _state(row_id) == (True, 0)
-            assert not _paybacks(row_id)
 
 
 class TestActualCorrectionAgainstDelete:

@@ -126,7 +126,7 @@ def _corrections(account, scenario):
             correction.balance_before,
             correction.anchor.anchor_balance - correction.balance_before,
         )
-        for correction in assertion_corrections(walk)
+        for correction in assertion_corrections(walk, None)
     }
 
 
@@ -154,10 +154,12 @@ def _running_balance(account, scenario):
     an assertion resets the total, so what preceded it cannot survive -- and it
     is exactly why "the figures did not move" is NOT evidence that this step
     moved no money.  A control on the SEED has to read a date BEFORE the first
-    assertion, which is what ``test_cash_fold.py``'s
+    assertion, which is what
+    ``test_cash_fold/test_the_opening_equity_is_the_seed.py``'s
     :class:`TestTheOpeningEquityIsTheSeed` does.
 
-    :class:`TestTheStepsReconstructTheReplay` proves this equals the replay's
+    ``test_the_steps_and_shapes.py``'s :class:`TestTheStepsReconstructTheReplay`
+    proves this equals the replay's
     own terminal balance by reconstructing that balance INDEPENDENTLY from the
     last assertion FACT + the post-assertion ``source_facts``, so this helper
     is a convenience rather than the only statement of the total.
@@ -167,7 +169,7 @@ def _running_balance(account, scenario):
         (delta for _day, delta in dated_deltas(walk)),
         Decimal("0.00"),
     ) + sum(
-        (correction.delta for correction in assertion_corrections(walk)),
+        (correction.delta for correction in assertion_corrections(walk, None)),
         Decimal("0.00"),
     )
 

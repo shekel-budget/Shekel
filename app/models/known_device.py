@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Known Device Model (auth schema)
 
-One browser a user has finished a sign-in on (plan#2772, ruling plan#2994).
+One browser a user has finished a sign-in on (step#2772, ruling#2994).
 The row holds two separate standings, and neither ever signs anyone in:
 
 **Known**: the user finished a sign-in here within
@@ -12,16 +12,16 @@ account, at any door, and its own wrong passwords and codes count on
 "Slow Down Online Guessing Attacks with Device Cookies").  It still needs the
 password, and the code too on an account with two-factor.  Nothing a person
 presses ends this standing, so a thief with a live session cannot press a
-button and then lock the owner out (ruling plan#2997): it ends by age, or when
+button and then lock the owner out (ruling#2997): it ends by age, or when
 the browser guesses wrong too many times in a row, which deletes the row
-(ruling plan#2996).
+(ruling#2996).
 
 **Trusted**: the user typed a two-factor code here and asked to be trusted
-(plan#2173, ruling plan#2406).  What trust skips is the code, and only that.
+(step#2173, ruling#2406).  What trust skips is the code, and only that.
 A device is trusted while :attr:`KnownDevice.trusted_at` is less than
 :data:`~app.utils.sign_in_lifetimes.TRUST_LIFETIME` ago AND not before its user's
 ``trusts_ended_at``, so the one act that writes that column
-(``app.services.sign_in_service.sign_out_everywhere``, ruling plan#3927) ends
+(``app.services.sign_in_service.sign_out_everywhere``, ruling#3927) ends
 every trust with no write of its own, whichever door runs it: log out all
 other sessions, a password change, the owner's companion password reset or
 deactivation, a reset of two-factor (the emergency ``scripts/reset_mfa.py``
@@ -109,7 +109,7 @@ class KnownDevice(BrowserTokenMixin, db.Model):
         ``trusted_at + interval '30 days'``, the bound filtered on, and
         PostgreSQL adds an interval's days in the session's TimeZone: thirty
         calendar days in that zone, not 720 hours, so across a daylight-saving
-        change the database and this value parted by an hour (plan#2173's
+        change the database and this value parted by an hour (step#2173's
         review, measured under ``America/New_York``).  The bound now subtracts
         in Python, where a ``timedelta`` is exact.  It does not say whether
         the trust ended by its user's ``trusts_ended_at``: only the

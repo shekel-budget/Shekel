@@ -48,7 +48,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
     (``recurring_definition.resolved_definition``, the door generation reads
     since plan step R7d-c-2).  A route that grows the write back turns its
     case red.  The payoff computation itself is graded in
-    tests/test_services/test_loan_recurrence_sync.py.
+    tests/test_services/test_loan_recurrence_sync/test_the_payment_window.py.
     """
 
     def test_transfer_creation_writes_the_start_and_not_the_stop(
@@ -56,10 +56,11 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
     ):
         """Creating the recurring transfer bounds its START to the contract only.
 
-        The create-transfer POST writes the rule's first occurrence from the
-        loan's contract before generating any shadow (``bind_rule_to_loan``);
-        the closing bound is the door's derived payoff, years out for a
-        mortgage, and the column stays NULL.
+        The create-transfer POST authors the rule with its first occurrence
+        from the loan's contract (``loan_recurrence_sync.loan_cadence_start``;
+        ``bind_rule_to_loan`` until plan step R7d-g-3) before generating any
+        transfer; the closing bound is the door's derived payoff, years out
+        for a mortgage, and the column stays NULL.
         """
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
@@ -87,13 +88,17 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         """Settling a loan payment moves the payoff and writes nothing (settle path).
 
         The transfer settle chokepoint (``_loan_posting._sync_loan_postings_if_loan``)
-        used to re-sync ``end_date``; it reconciles the loan's ledger only now.
+        used to re-sync ``end_date``, then reconciled the loan's stored ledger
+        only, until task#3075 deleted it: a settle writes no loan state.
         """
         acct = _create_mortgage(seed_user, db.session)
         tpl, rule = _create_transfer_template(seed_user, db.session, acct)
         assert rule.end_date is None
 
-        # Settle a payment in a period that has begun, so the resolver replays it.
+        # Settle a payment, so the settle path runs.  The loan's walk counts a
+        # settled payment whatever its period (``loan_ledger.walk_loan_ledger``);
+        # the resolver's replay, which this once fed, went at plan step
+        # recurrence:R16-e.
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], acct,
             seed_periods[4], amount=Decimal("1580.17"),
@@ -296,7 +301,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Nothing about the rule is reached because the dashboard returns
         early when params are missing.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
@@ -345,7 +349,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Confirms the ownership check prevents cross-user mutation of a
         recurrence rule.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         other_loan = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
@@ -470,8 +473,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
-        escrow = context["schedule_row_escrow"]
-        assert len(escrow) == len(rows)
+        escrow = [row.escrow for row in rows]
 
         before = [
             e for row, e in zip(rows, escrow)
@@ -503,7 +505,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
-        escrow = context["schedule_row_escrow"]
+        escrow = [row.escrow for row in rows]
         total = context["schedule_totals"]["total_escrow"]
 
         assert total == sum(escrow, Decimal("0.00"))
@@ -540,7 +542,9 @@ class TestScheduleRowsResolveTheirOwnTerms:
         context, html = self._capture_schedule_context(
             app, auth_client, acct.id,
         )
-        assert set(context["schedule_row_escrow"]) == {Decimal("0.00")}
+        assert {
+            row.escrow for row in context["amortization_schedule"]
+        } == {Decimal("0.00")}
         assert context["show_escrow_column"] is False
         assert ">Escrow</th>" not in html
 
@@ -576,7 +580,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
-        escrow = context["schedule_row_escrow"]
+        escrow = [row.escrow for row in rows]
 
         # The premise: nothing is escrowed TODAY, so the old predicate is False.
         assert escrow_calculator.escrow_monthly_as_of(
@@ -706,11 +710,11 @@ class TestTheLoanPageNamesAPaymentByItsInstallment:
         assert [row.is_confirmed for row in rows[:2]] == [True, False]
         confirmed = rows[0]
         assert (
-            context["schedule_row_numbers"][0],
+            confirmed.month,
             confirmed.payment_date,
             confirmed.interest,
             confirmed.principal,
-            context["schedule_row_escrow"][0],
+            confirmed.escrow,
             context["schedule_row_totals"][0],
         ) == (
             1, date(2026, 2, 22), Decimal("1000.00"), Decimal("199.10"),

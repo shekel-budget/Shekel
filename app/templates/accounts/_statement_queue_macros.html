@@ -1,7 +1,7 @@
 {% from "_money_macros.html" import money %}
 
-{# The ONE sentence a line whose period already holds its money is owed,
-   wherever it is rendered.
+{# The ONE sentence a line the books may already hold is owed, wherever it is
+   rendered.
 
    Plan step bank_import:X-gf-3b, ruling bank_import:R-HC.  IT HELD A SECOND
    MACRO, `match_by_hand`, which linked every queue exception to the hand-build
@@ -12,10 +12,27 @@
    rather than a missing link.  It is PRUNED here rather than left for
    bank_import:X-gi-3, which is the obligation bank_import:X-gi-1 recorded
    against this step.  The FILE survives both: `_statement_reconcile_macros`
-   imports `books_already_hold` below. #}
+   and `_statement_reconcile_held` import `held_answer` below, which wraps
+   `held_alert`, which wraps `books_already_hold`. #}
 
 {% macro books_already_hold(held) %}
-{# WHAT THE BOOKS ALREADY HOLD as ARRIVING for one line's own pay period.
+{# WHAT THE BOOKS ALREADY HOLD for one line, whichever way its money moves
+   (AlreadyHeld, rulings 5150 and 5151).
+
+   THE VALUE SUPPLIES ITS OWN WORDS (`held.who_holds`, `held.which`,
+   `held.what_to_do`) AND THIS MACRO SUPPLIES THE NUMBERS AROUND THEM.  A macro
+   choosing the words with `{% if %}` would be the template restating a
+   partition the service already owns -- the shape CreatableLine.warning's
+   docstring refuses.
+
+   WHERE A ROW IS ON ANOTHER ACCOUNT THE LIST HERE IS EMPTY (`held.listed_rows`)
+   and `held.what_to_do` names the rows, account by account, each account's
+   followed by what to do about them (task#6030).  The refusals print the same
+   sentences, where no money macro reaches, so they carry their own figures.
+
+   A ROW THE APP HAS SUGGESTED FOR ANOTHER LINE SAYS WHICH LINE, because
+   matching it here ends that suggestion and the owner is the one who knows
+   which line it is.
 
    ONE SPELLING, for the reason `_filing` states in as many words about its
    own twin: the sentence the receipt reports and the sentence a screen prints
@@ -24,22 +41,59 @@
    and once in `_statement_reconcile_macros.html` -- and both said "N income
    row(s)" about a set that holds a stored REFUND, whose cash is positive
    (ruling bank_import:R-II).  The SERVICE-composed twin
-   (`ArrivalsAlreadyHeld.why_it_could_double_count`) had already been corrected
+   (now `AlreadyHeld.why_it_could_double_count`) had already been corrected
    at plan step bank_import:X-gj-2b and these two had not, which is exactly the
    drift one composer prevents.
-
-   IT IS A TEMPLATE MACRO AND NOT A SERVICE STRING, and that is the same
-   distinction the value's own docstring draws: this NAMES ROWS and states
-   figures, and money is formatted by the `money` macro rather than by a
-   service.
 
    ONE LINE in the source on purpose, the rule the receipt's own sentences
    follow: Jinja keeps the newlines and indentation it is given, so a sentence
    wrapped here is a sentence no test can assert as a sentence.
 
-   Server-derived and NAMED, so the owner can find the rows in the card's own
-   MATCH pane rather than being told to go looking (it said *on the workbench*
-   until plan step bank_import:X-gi-2 deleted that page).  It is not a suggestion that this line
-   IS them. #}
-This pay period already holds {{ held.rows | length }} row(s) totalling {{ money(held.total) }} your records say arrived and no bank line explains{% for row in held.rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% endfor %}. If this line is those, match it against them instead of recording it here.
+   Server-derived and NAMED, so the owner can find the rows rather than being
+   told to go looking: one on this account in the card's own MATCH pane, and one
+   on another account, which no pane here ever lists, on the grid (step#5197).
+   It is not a suggestion that this line IS them. #}
+{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.listed_rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. {{ held.what_to_do }}
+{%- endmacro %}
+
+{% macro held_alert(held) %}
+{# THE AMBER ALERT the ADD pane prints under its explanation, for either
+   direction: the one place the rows `books_already_hold` names are drawn as
+   money at risk.  One macro since plan step bank_import:X-f6b-2, when the
+   purchase branch gained the alert the income branch had (ruling R-BI19) --
+   two copies of the same six lines is how the two branches' sentences drifted
+   apart once already (this file's own header). #}
+<div class="alert rec-risk d-flex gap-2 align-items-start py-2 mb-2" role="alert">
+  <i class="bi bi-exclamation-triangle mt-1"></i>
+  <div class="small">{{ books_already_hold(held) }}</div>
+</div>
+{%- endmacro %}
+
+{% macro held_answer(line, words, held, separate_from, prefix="separate-") %}
+{# THE ROWS A LINE COULD ALREADY BE, AND THE ONE BOX THAT SAYS IT IS NONE OF
+   THEM (ruling#5151).
+
+   Every ADD pane draws it, and `accounts.statement_reconcile_held` draws it
+   again when another envelope is picked.  `separate_from` is the rows the owner
+   has already answered for: empty on a page they have not answered on.
+
+   THE TRANSFER PANE DRAWS IT TOO (ruling#5461, task#5274), under its own
+   `prefix`: one card renders both panes, and a browser submits every box in
+   the card, so the two answers are two names.  `words` opens the box's label,
+   the act's own (`AddTab.separate_words`, or "This is a separate transfer").
+
+   THE BOX CARRIES THE ROWS THEMSELVES, each as this page shows it, so ticking
+   it says something about these rows and nothing about one that arrives later.
+   Unticked, a browser sends nothing.  It comes back ticked only where every row
+   still listed is one the owner had answered for, unchanged (R-BI3). #}
+{{ held_alert(held) }}
+<div class="form-check mb-2">
+  <input class="form-check-input" type="checkbox" autocomplete="off"
+         id="{{ prefix }}{{ line.line_id }}" name="{{ prefix }}{{ line.line_id }}"
+         value="{{ held.rows | reviewed_rows_token }}"
+         {% if held.is_answered_by(separate_from) %}checked{% endif %}>
+  <label class="form-check-label small" for="{{ prefix }}{{ line.line_id }}">
+    {{ words }}, not any of those rows.
+  </label>
+</div>
 {%- endmacro %}

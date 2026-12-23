@@ -40,8 +40,8 @@ What is graded, and how each arm is kept honest:
 * **the hook's place in the request** is pinned: after CSRF and the rate
   limiter, before the session-activity stamp.
 * **a signed-in user without two-factor is held at its setup**, a companion
-  and an owner alike (ruling plan#3434, widened to every account by
-  plan#3452): the hold's own set is pinned and resolves, every served pair
+  and an owner alike (ruling#3434, widened to every account by
+  step#3452): the hold's own set is pinned and resolves, every served pair
   outside it and the front door sends each to setup by the hold's decision,
   and none inside them is decided by the hold.  Its behaviour on a page, an
   htmx request and a POST is ``tests/test_routes/test_two_factor_required.py``.
@@ -56,7 +56,6 @@ from flask import request
 from app import create_app
 from app.config import TestConfig
 from app.extensions import db as _db, login_manager
-from app.rate_limits import limiter
 from app import login_gate
 from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
@@ -88,7 +87,7 @@ _THE_FRONT_DOOR = frozenset({
 })
 
 #: What a signed-in user who owes two-factor reaches beside the front door
-#: (ruling plan#3434): setup, its confirmation and signing out.  A second
+#: (ruling#3434): setup, its confirmation and signing out.  A second
 #: spelling of ``TWO_FACTOR_SETUP_ENDPOINTS`` on purpose, as
 #: :data:`_THE_FRONT_DOOR` is of the public set.
 _THE_SETUP_DOOR = frozenset({
@@ -254,7 +253,7 @@ def spy_on_the_hold(monkeypatch):
 
 
 #: The roles the hold's sweeps sign in as: every account must have two-factor
-#: (plan#3452), so each sweep runs for a companion and for an owner.
+#: (step#3452), so each sweep runs for a companion and for an owner.
 _ROLES = ("companion", "owner")
 
 
@@ -562,7 +561,7 @@ class TestWhereTheGateSitsInTheRequest:
                 "_refresh_last_activity",
             ], names
         finally:
-            _disable_limiter(limiter, ordered_app)
+            _disable_limiter(ordered_app)
 
 
 class TestTheTwoFactorHold:

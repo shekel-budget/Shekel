@@ -7,7 +7,9 @@ in a new year -- a bracket ladder with a gap, a filing status left out, a rate
 written as a percent, a year with no source -- must stop the application at
 import rather than price a paycheck against it.  The figures themselves are
 graded against their published sources when a year is added, not restated
-here: a test pinning them would be a second copy of the law.
+here: a test pinning them would be a second copy of the law.  One is pinned:
+what North Carolina's employers withhold on, which the law derives from the
+return's figures and NC-30 prints (step#2682).
 
 **Every check the per-user tables' constraints make has a refusal here**, one
 per constraint, because the law's checks replaced them and must never be
@@ -28,6 +30,7 @@ from app.tax_law import (
     FederalCredits,
     FederalRules,
     FicaRules,
+    StateWithholding,
     StateYearLaw,
     TaxLaw,
     TaxYearLaw,
@@ -85,13 +88,35 @@ def _tiers():
     )
 
 
+def _withholding(**overrides):
+    """Return a made-up state's withholding figures, with *overrides* applied.
+
+    0.2% on the rate, and a joint filer withheld on $7,000.00 where
+    :func:`_state`'s return deducts $10,000.00.
+    """
+    fields = {
+        "rate_addition": Decimal("0.0020"),
+        "standard_deduction": {FilingStatusEnum.MARRIED_JOINTLY: Decimal("7000.00")},
+        "allowance": Decimal("1500.00"),
+        "no_certificate_status": FilingStatusEnum.HEAD_OF_HOUSEHOLD,
+    }
+    fields.update(overrides)
+    return StateWithholding(**fields)
+
+
 def _state(**overrides):
-    """Return a made-up flat-rate state year, with *overrides* applied."""
+    """Return a made-up flat-rate state year, with *overrides* applied.
+
+    One overridden to no income tax states no withholding figures unless the
+    override does (step#2682).
+    """
+    untaxed = overrides.get("tax_type") is TaxTypeEnum.NONE
     fields = {
         "tax_type": TaxTypeEnum.FLAT,
         "flat_rate": Decimal("0.0400"),
         "standard_deduction": {status: Decimal("10000.00") for status in FilingStatusEnum},
         "child_deduction_tiers": {status: _tiers() for status in FilingStatusEnum},
+        "withholding": None if untaxed else _withholding(),
     }
     fields.update(overrides)
     return StateYearLaw(**fields)
@@ -266,7 +291,7 @@ class TestARungChecksItself:
 
 
 class TestALaddersRatesClimb:
-    """FederalRules refuses a rung taxing at or below the rung beneath it (finding plan#3208).
+    """FederalRules refuses a rung taxing at or below the rung beneath it (finding#3208).
 
     Each rung's bounds still meet end to start, so every refusal here is the
     rate's: :func:`_federal`'s own climbing ladder loads (the controls above).
@@ -311,7 +336,7 @@ class TestALaddersRatesClimb:
 
 #: Which builder states each federal amount: a filing status's rules state the
 #: standard deduction, and the year's credits the three per-child figures
-#: (ruling plan#3340).
+#: (ruling#3340).
 _STATED_BY = {
     "standard_deduction": _federal,
     "child_credit_amount": _credits,
@@ -358,11 +383,11 @@ class TestFederalAmounts:
 
 
 class TestWithholdingFigures:
-    """A year states a withholding figure only where it differs (ruling plan#3213).
+    """A year states a withholding figure only where it differs (ruling#3213).
 
     The made-up return figures are a 15,000.00 standard deduction, a filing
     status's (:func:`_federal`), and a 2,000.00 child credit, the year's
-    (:func:`_credits`; ruling plan#3342).  Which rules withholding prices on
+    (:func:`_credits`; ruling#3342).  Which rules withholding prices on
     is the resolver's slice's
     (:attr:`app.services.tax_config_service.FederalTaxRules.withholding_rules`),
     graded in ``tests/test_services/test_tax_config_service.py``.
@@ -415,7 +440,7 @@ class TestWithholdingFigures:
 
 
 class TestTheRefundableCapIsPartOfTheCredit:
-    """FederalCredits refuses a refundable cap above the child credit (finding plan#3208).
+    """FederalCredits refuses a refundable cap above the child credit (finding#3208).
 
     :func:`_credits` states a 2,000.00 child credit and a 1,500.00 cap.
     """
@@ -598,6 +623,113 @@ class TestStateYearLaw:
             _state(child_deduction_tiers=tiers)
 
 
+class TestStateWithholding:
+    """A flat-rate state states what its employers withhold on (ruling#5239, step#2682).
+
+    The made-up state's return is 4.00% after $10,000.00 for every status
+    (:func:`_state`); withholding adds 0.20%, deducts $7,000.00 for a joint
+    filer, $1,500.00 an allowance, and treats an employee who gave no
+    certificate as a head of household (:func:`_withholding`).
+    """
+
+    def test_the_rate_is_the_returns_plus_the_addition(self):
+        """0.0400 + 0.0020 = 0.0420."""
+        assert _state().withholding_rate == Decimal("0.0420")
+
+    def test_a_deduction_is_the_stated_one_or_the_returns(self):
+        """Joint states its own $7,000.00; every other status is the return's $10,000.00."""
+        state = _state()
+        assert {
+            status: state.withholding_deduction(status) for status in FilingStatusEnum
+        } == {
+            FilingStatusEnum.SINGLE: Decimal("10000.00"),
+            FilingStatusEnum.MARRIED_JOINTLY: Decimal("7000.00"),
+            FilingStatusEnum.MARRIED_SEPARATELY: Decimal("10000.00"),
+            FilingStatusEnum.HEAD_OF_HOUSEHOLD: Decimal("10000.00"),
+        }
+
+    def test_a_state_with_no_income_tax_withholds_nothing(self):
+        """It states no figures: no rate, and the return's $0.00 deduction."""
+        state = _state(
+            tax_type=TaxTypeEnum.NONE,
+            flat_rate=None,
+            standard_deduction={status: Decimal("0.00") for status in FilingStatusEnum},
+            child_deduction_tiers={status: () for status in FilingStatusEnum},
+        )
+        assert state.withholding is None
+        assert state.withholding_rate is None
+        assert state.withholding_deduction(FilingStatusEnum.SINGLE) == Decimal("0.00")
+
+    def test_an_untaxed_state_stating_withholding_figures_is_refused(self):
+        """Nothing is withheld for it, so the figures would price nothing."""
+        with pytest.raises(
+            ValueError, match="a state with no income tax withholds nothing",
+        ):
+            _state(
+                tax_type=TaxTypeEnum.NONE,
+                flat_rate=None,
+                standard_deduction={status: Decimal("0.00") for status in FilingStatusEnum},
+                child_deduction_tiers={status: () for status in FilingStatusEnum},
+                withholding=_withholding(),
+            )
+
+    @pytest.mark.parametrize("withholding", [None, {"rate_addition": "0.0020"}])
+    def test_a_flat_state_without_the_figures_is_refused(self, withholding):
+        """Its paychecks would have nothing to price their state line on."""
+        with pytest.raises(
+            ValueError,
+            match="a flat-rate state states its withholding figures as a StateWithholding",
+        ):
+            _state(withholding=withholding)
+
+    def test_a_deduction_equal_to_the_returns_is_refused(self):
+        """A second spelling of the return's $10,000.00, which a later edit could part."""
+        with pytest.raises(
+            ValueError,
+            match=(
+                "single state withholding standard deduction 10000.00 is the "
+                "return's figure"
+            ),
+        ):
+            _state(withholding=_withholding(
+                standard_deduction={FilingStatusEnum.SINGLE: Decimal("10000.00")},
+            ))
+
+    def test_a_deduction_for_something_that_is_no_status_is_refused(self):
+        """A misspelled status would leave its filers silently on the return's figure."""
+        with pytest.raises(ValueError, match="is a filing status's, not 'married''s"):
+            _withholding(standard_deduction={"married": Decimal("7000.00")})
+
+    @pytest.mark.parametrize("overrides, said", [
+        ({"standard_deduction": {FilingStatusEnum.SINGLE: Decimal("-1.00")}},
+         "single state withholding standard deduction -1.00 must be at least zero"),
+        ({"allowance": Decimal("-1.00")},
+         "state withholding allowance -1.00 must be at least zero"),
+        ({"allowance": 1500.0}, "state withholding allowance must be a Decimal figure"),
+        ({"rate_addition": Decimal("-0.0010")}, "rate_addition -0.0010 is not a fraction"),
+        ({"rate_addition": Decimal("0.00105")}, "more than 4 decimal places"),
+        ({"no_certificate_status": "single"},
+         "with no certificate is a FilingStatusEnum, not 'single'"),
+    ])
+    def test_a_malformed_figure_is_refused(self, overrides, said):
+        """Each is a slip no other check would name."""
+        with pytest.raises(ValueError, match=said):
+            _withholding(**overrides)
+
+    def test_an_addition_taking_the_rate_past_one_is_refused(self):
+        """Each is a fraction by itself; 0.95 + 0.10 withholds at 105%."""
+        with pytest.raises(ValueError, match="state withholding rate 1.0500 is not a fraction"):
+            _state(
+                flat_rate=Decimal("0.9500"),
+                withholding=_withholding(rate_addition=Decimal("0.1000")),
+            )
+
+    def test_a_stated_deduction_cannot_be_replaced(self):
+        """Read-only once loaded, like every mapping in the law."""
+        with pytest.raises(TypeError):
+            _withholding().standard_deduction[FilingStatusEnum.SINGLE] = Decimal("0.00")
+
+
 class TestAYearIsCompleteOrDoesNotLoad:
     """A tax year covers every filing status, states its credits and FICA, cites a source, fits."""
 
@@ -609,7 +741,7 @@ class TestAYearIsCompleteOrDoesNotLoad:
             _year(federal=federal)
 
     def test_a_year_without_its_credits_is_refused(self):
-        """A year states its per-child credits once, for every filer (ruling plan#3340)."""
+        """A year states its per-child credits once, for every filer (ruling#3340)."""
         with pytest.raises(
             ValueError, match="2030 federal credits are FederalCredits, not None",
         ):
@@ -726,7 +858,7 @@ class TestTheSupportedStates:
     def test_late_states_are_refused_and_named_alphabetically(self):
         """Two states first listed in 2031 of a law opening in 2030: both named, in order.
 
-        In the one wording of a list of states, "AA and BB" (ruling plan#3202;
+        In the one wording of a list of states, "AA and BB" (ruling#3202;
         it read "AA, BB" until then).
         """
         with pytest.raises(
@@ -743,7 +875,7 @@ class TestTheSupportedStates:
 
 
 class TestAListOfStatesHasOneWording:
-    """``name_states`` words every list of states a sentence names (ruling plan#3202).
+    """``name_states`` words every list of states a sentence names (ruling#3202).
 
     The refusals and the tax-law banner both read it, so neither can word a
     list the other way.
@@ -815,3 +947,29 @@ class TestTheShippedLaw:
             for state in year.states.values():
                 assert set(state.standard_deduction) == set(FilingStatusEnum)
                 assert set(state.child_deduction_tiers) == set(FilingStatusEnum)
+
+    @pytest.mark.parametrize("tax_year, printed_rate", [
+        (2025, "0.0435"), (2026, "0.0409"), (2027, "0.0359"),
+    ])
+    def test_north_carolina_withholds_on_the_figures_nc30_prints(self, tax_year, printed_rate):
+        """Each year's NC-30, Annualized Method: lines 4, 5 and 8, and Section 13.
+
+        The module docstring's exception: the law DERIVES the withholding rate
+        and a status's withholding deduction from the return's, so the booklet's
+        printed figure grades a computation here rather than repeating a
+        transcription.  Line 4 prints $12,750.00 for a "Single Person, Married
+        Person, or Surviving Spouse" and $19,125.00 for a head of household.
+        """
+        [year] = [year for year in LAW.years if year.tax_year == tax_year]
+        state = year.states["NC"]
+        assert state.withholding_rate == Decimal(printed_rate)
+        assert {
+            status: state.withholding_deduction(status) for status in FilingStatusEnum
+        } == {
+            FilingStatusEnum.SINGLE: Decimal("12750.00"),
+            FilingStatusEnum.MARRIED_JOINTLY: Decimal("12750.00"),
+            FilingStatusEnum.MARRIED_SEPARATELY: Decimal("12750.00"),
+            FilingStatusEnum.HEAD_OF_HOUSEHOLD: Decimal("19125.00"),
+        }
+        assert state.withholding.allowance == Decimal("2500.00")
+        assert state.withholding.no_certificate_status is FilingStatusEnum.SINGLE

@@ -7,7 +7,7 @@ the conftest's directory as its base, and its name, scope and autouse.
 import os
 # ``datetime.time`` is aliased, NOT imported under its own name, so the bare
 # name ``time`` can only ever be the stdlib MODULE.  ``tests/conftest.py`` held
-# this import beside ``import time`` until plan#3565 split it, and its profile
+# this import beside ``import time`` until task#3565 split it, and its profile
 # harness (now ``tests/_fixture_profile.py``) calls ``time.perf_counter()``: an
 # unaliased ``from datetime import time`` shadowed it two lines after it was
 # imported, which is exactly what happened between 2026-07-26 (commit d3489728)
@@ -40,6 +40,7 @@ from tests._seeded_start_states import (
 )
 from tests._test_helpers import (
     bind_db_clock_rewriter,
+    step_down_through_the_old_credit_drop,
     step_down_through_the_transfer_column_drop,
 )
 from tests._worker_database import (
@@ -200,7 +201,7 @@ def setup_database(app):
     **Then it drops that start-up database**, with the engine released
     first, as the ``db`` fixture's teardown releases it.  It served no
     test, and a test's database lives exactly as long as the test
-    (ruling plan#3870): each test's ``db`` clones under this worker's
+    (ruling#3870): each test's ``db`` clones under this worker's
     name with no drop before it, so the first one must find the name
     free, and a world's build takes the name as its scratch the same
     way.  ``pytest_sessionfinish`` (``tests/conftest.py``) still drops
@@ -282,8 +283,8 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
     **So the dependency edge is the only thing pinning this order**, and
     renaming either fixture would otherwise silently re-sort them.  It is the
     one edge a builder needs: the two-factor key it also needs is in the
-    environment before the app is imported (``tests/conftest.py``, ruling
-    plan#3890), so no fixture order can miss it.  The edge is what makes the
+    environment before the app is imported (``tests/conftest.py``,
+    ruling#3890), so no fixture order can miss it.  The edge is what makes the
     ordering a stated requirement rather than an alphabetical accident, and
     ``_refuse_a_build_the_environment_is_not_ready_for`` is what says so out
     loud if the next builder needs a fixture nobody added here.
@@ -317,8 +318,8 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
     every test either way, so a test still cannot see another's writes.  Only
     the database it is cloned FROM differs.
 
-    **A test's database lives exactly as long as the test** (ruling
-    plan#3870).  The clone is made with no drop before it, onto the name the
+    **A test's database lives exactly as long as the test**
+    (ruling#3870).  The clone is made with no drop before it, onto the name the
     previous test's teardown (or ``setup_database``, for the first test)
     left free, and dropped in the ``finally`` that follows it, so nothing a
     test writes is there for the next one.  A drop that failed leaves the
@@ -351,7 +352,7 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
 
     Both the clone and the drop go over the worker's one admin
     connection, opened before any test (``tests/_worker_database.py``,
-    ruling plan#3900).  **The teardown runs under the test's own
+    ruling#3900).  **The teardown runs under the test's own
     environment**: pytest-flask's autouse fixtures take the shared
     ``monkeypatch`` before this one, so whatever a test set with it is
     undone only after this teardown, and a connection opened here
@@ -444,11 +445,23 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
 
 
 @pytest.fixture()
-def below_the_transfer_column_drop(db):
-    """The case's database, stepped down through revisions ``1712c506ee99`` and ``c956c1d83108``.
+def below_the_old_credit_drop(db):
+    """The case's database, stepped down below step#1034's column drop.
 
-    For a migration case of a revision below plan step ``balance:X-bi-6-5``'s
-    column drop, requested as ``pytest.mark.usefixtures``;
+    For a case of a revision below ``b7bf7238c785`` that plants or reads the
+    old Credit shape, requested as ``pytest.mark.usefixtures``;
+    :func:`tests._test_helpers.step_down_through_the_old_credit_drop` says what
+    it restores and why it does not come back up.
+    """
+    step_down_through_the_old_credit_drop(db.session)
+
+
+@pytest.fixture()
+def below_the_transfer_column_drop(db):
+    """The case's database, stepped down below plan step ``balance:X-bi-6-5``'s column drop.
+
+    For a migration case of a lower revision, requested as
+    ``pytest.mark.usefixtures``;
     :func:`tests._test_helpers.step_down_through_the_transfer_column_drop`
     says what it restores and why it does not come back up.
     """

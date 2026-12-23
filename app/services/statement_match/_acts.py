@@ -28,8 +28,32 @@ from app.models.statement_match import (
 )
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
 from app.services import transfer_legs
 
+#: How to load an act WHOLE -- its two relations and the row each of them
+#: names -- in one option list both readers of :func:`acts_of` share.
+#:
+#: **The subjects are loaded through the act rather than fetched back by id**
+#: (finding **bank_import:N-358**, plan step ``bank_import:X-gf-2``).  Two
+#: readers used to collect the ids off the members and creations and SELECT
+#: them by primary key alone; the scope travels in these joins instead
+#: (:class:`~app.models.statement_match.StatementMatchMember`), so a scoped act
+#: can only ever hand back its own account's lines and movements, and its own
+#: owner's created rows.
+#:
+#: **It is also what deleted the WARM.**  :func:`~._release.planned_removals`
+#: reached each
+#: created subject with ``db.session.get`` -- right for the door, which reads
+#: one act, and 478 queries for a reader folding 230 -- so the bulk paths
+#: warmed the identity map first and then had to HOLD the result, SQLAlchemy's
+#: identity map being weak.  A relationship loaded here is held by the act, so
+#: neither step is a discipline a future caller can forget.
+#:
+#: The chains are exactly what the two folds then read: an entry's parent (for
+#: its label, its balance contribution and ``entry_service``'s refusal) and a
+#: transaction's own purchases (for what a container still holds, and for the
+#: settled figure the amount model derives from them).
 _WHOLE_ACT = (
     selectinload(StatementMatch.members).selectinload(
         StatementMatchMember.line,
@@ -62,6 +86,19 @@ _WHOLE_ACT = (
         StatementMatchCreation.entry,
     ).joinedload(TransactionEntry.transaction).selectinload(
         Transaction.entries,
+    ),
+    # A transfer the act made (task#5267): the register keys it by its two
+    # legs (``_accepted_view._made_by``), which read its endpoints.  And each
+    # side's record with the act naming it (task#5270): the undo asks whether
+    # another act names the OTHER side (``_made_transfers._other_side_act``),
+    # so a fold over many acts walks loaded rows, not one query per transfer.
+    *(
+        selectinload(StatementMatch.creations).selectinload(
+            StatementMatchCreation.transfer,
+        ).selectinload(side).selectinload(
+            TransactionEntry.match_member,
+        ).selectinload(StatementMatchMember.match)
+        for side in (Transfer.expense_movements, Transfer.income_movements)
     ),
 )
 
@@ -122,7 +159,7 @@ def named_rows(
     a container, ruling **R-GG**); the ``covers_settlement`` mark is what
     tells the two entry members apart, read off the entry the loader joined
     (:data:`_WHOLE_ACT`), so a payment member is a row named and never a
-    purchase named.  The same rule :func:`~._candidates.matched_subjects`
+    purchase named.  The same rule :func:`~._claims.matched_subjects`
     applies in SQL to an owner's claims.  Public because
     :mod:`._accepted_view` asks the same question of the same act.
 
@@ -133,11 +170,13 @@ def named_rows(
     ``transfer_legs.movement_parent`` off the side links :data:`_WHOLE_ACT`
     loads.  An ``int`` and a pair cannot collide, so its two readers need no
     branch.  The undo (``_release.planned_removals``) probes the set with a
-    creation's row id, and no creation is a transfer's (a match never creates
-    one), so a leg never matches.  The register (``_accepted_view``) compares
-    the WHOLE set with the act's creations (``created_every_row``), and there
-    a leg is what makes the answer right: an act naming a transfer's payment
-    did not create everything it names.  **Until that step a transfer's
+    created row's id, which a leg's pair never equals.  The register
+    (``_accepted_view``) compares the WHOLE set with what the act created
+    (``AcceptedGroup.verb``), and there a leg is what makes the answer
+    right: an act naming a transfer's payment created everything it names
+    only where its record names that transfer, which the Transfer button's
+    act's does (task#5267), and an act matching a transfer the books already
+    held did not.  **Until that step a transfer's
     payment added its movement's ``transaction_id``** -- its shadow row's id,
     and from the step ``None``, which both readers happened to answer right
     with as a member of a set of row ids.  The register names and values a

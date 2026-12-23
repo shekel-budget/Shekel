@@ -153,14 +153,14 @@ def _resolve_lock(
     the deletion of any period.  The lock was protecting a bound that can no
     longer be lost, which makes it unreachable rather than relaxed.
 
-    **``LEDGER_POSTINGS``, the settings page's "Posted", left at plan task
-    plan#2777** (ruling **plan#2782**).  It refused a period whose stored
+    **``LEDGER_POSTINGS``, the settings page's "Posted", left at
+    task#2777** (**ruling#2782**).  It refused a period whose stored
     journal entries did not net to zero per ledger account, because the
     ``pay_period_id`` cascade takes them.  Worked out from the records a
     correction holds no paycheck of its own: it files by its day
     (:meth:`~app.services.pay_calendar.PayCalendar.filing_period`) on whichever
     paycheck stands, so the lock guarded only the stored copy, which the next
-    re-sync rebuilds.  Measured by the ruling on the 2026-11-03 production
+    re-sync rebuilt.  Measured by the ruling on the 2026-11-03 production
     dump: 16 of 67 paychecks held a correction, each locked first by Past or
     Settled, so it decided none.
 

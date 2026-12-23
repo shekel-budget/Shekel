@@ -61,7 +61,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("100.00"),
+            seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="late-posting debit",
         )
         first_at = _instant(2026, 2, 15, 9, 0, 0)
@@ -106,7 +106,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("100.00"),
+            seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="ticked on the 28th",
         )
         ticked = _assert_balance(
@@ -159,7 +159,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("100.00"),
+            seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="ticked on the second reading",
         )
         first_at = _instant(2026, 2, 15, 9, 0, 0)
@@ -243,7 +243,6 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             description="ticked on the second reading",
             purchased_on=date(2026, 2, 10),
             **settle_day_columns(date(2026, 2, 10)),
-            is_credit=False,
         )
         db.session.add(entry)
         db.session.flush()
@@ -353,11 +352,11 @@ class TestTheSourceOrderIsLoadBearing:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("50.00"),
+            seed_user, seed_periods[0], Decimal("50.00"),
             settled_on=date(2026, 2, 20), name="recorded first",
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("100.00"),
+            seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="recorded second",
         )
         asserted_at = _instant(2026, 2, 15, 9, 0, 0)
@@ -409,7 +408,7 @@ class TestTheSameDayTieBreakIsTheMovementId:
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         )
         settled_first = create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("40.00"),
+            seed_user, seed_periods[0], Decimal("40.00"),
             settled_on=date(2026, 2, 10), name="Water",
         )
         settle_cash_row(first_created, settled_on=date(2026, 2, 10))

@@ -408,8 +408,8 @@ class TestMiscSchemaBounds:
 
         The schema's percent @pre_load turns "-100" into the fraction
         "-1"; the exclusive lower bound (min_inclusive=False) rejects it
-        because -1 is the degenerate, non-invertible reverse-projection
-        rate (1 + rate == 0).
+        because -1 is the degenerate rate nothing can be discounted at
+        (1 + rate == 0).
         """
         schema = InvestmentParamsCreateSchema()
         with pytest.raises(ValidationError) as info:
@@ -888,10 +888,10 @@ class TestPaycheckLineCheck:
 
 
 class TestSalaryRaiseCheck:
-    """``salary.salary_raises.effective_date`` CHECKs (F-077; plan#3048).
+    """``salary.salary_raises.effective_date`` CHECKs (F-077; step#3048).
 
     The year window moved onto the start DATE when migration ``6740ce13e174``
-    replaced the year and month with it (ruling plan#3090), and the date
+    replaced the year and month with it (ruling#3090), and the date
     gained the one rule the pair could not state: a recurring raise never
     starts on February 29.
     """

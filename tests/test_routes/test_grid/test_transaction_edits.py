@@ -9,15 +9,16 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.ref import Status, TransactionType
-from app.enums import MovementFigureSourceEnum
+from app import ref_cache
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.services import status_seam
-from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from app.services.pay_calendar import calendar_for
 
 from tests._test_helpers import generate_row_of, make_expense_template, resolved_amount
 from app.services.row_valuation import settled_contribution, settled_figure
 
 from ._helpers import _generate_first_row, _TestTransactionCRUDMembers
+from tests._cards import add_card
 
 
 class TestTransactionCRUD(_TestTransactionCRUDMembers):
@@ -46,37 +47,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
             assert "This occurrence stays deleted" in html
             assert "This cannot be undone." not in html
-
-    def test_the_card_withholds_the_delete_from_a_CC_payback(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """A payback is half of a credit assertion, so it does not leave alone.
-
-        The card renders the SERVICE's sentence
-        (``transaction_service.deletion_refusal``) and the route re-asks the
-        same function, so what the screen withholds and what the door refuses
-        cannot drift.
-        """
-        with app.app_context():
-            txn = self._create_test_txn(seed_user, seed_periods_today)
-            auth_client.post(f"/transactions/{txn.id}/mark-credit")
-            payback = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id, is_deleted=False)
-                .one()
-            )
-
-            html = auth_client.get(
-                f"/transactions/{payback.id}/full-edit",
-            ).data.decode()
-            assert "Delete this row" not in html
-            assert "Undo CC" in html
-
-            refused = auth_client.delete(f"/transactions/{payback.id}")
-
-            assert refused.status_code == 400
-            assert refused.headers.get(DESIGNED_FRAGMENT_HEADER) == "1"
-            assert db.session.get(Transaction, payback.id) is not None
 
     def test_mark_done_without_a_correction_records_the_derived_figure(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -122,108 +92,27 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert txn.status.name == "Cancelled"
             assert settled_contribution(txn) == Decimal("0")
 
-    def test_mark_credit_creates_payback(self, app, auth_client, seed_user, seed_periods_today):
-        """POST /transactions/<id>/mark-credit creates payback in next period."""
+    def test_mark_credit_puts_the_row_on_the_card(self, app, auth_client, seed_user, seed_periods_today):
+        """POST /transactions/<id>/mark-credit puts the row on the card.
+
+        ruling#2887 / ruling#2888 (task#2929): the row settles
+        with its $123.45 moved on the card from its own day, and the card's
+        own payment pays it off.  This test graded the payback in the next
+        period until then.
+        """
         with app.app_context():
+            card = add_card(seed_user)
             txn = self._create_test_txn(seed_user, seed_periods_today)
 
             response = auth_client.post(f"/transactions/{txn.id}/mark-credit")
             assert response.status_code == 200
+            assert response.headers["HX-Trigger"] == "gridRefresh"
+            assert "123.45" in response.get_data(as_text=True)
 
             db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-
-            # A payback transaction should exist in the next period.
-            payback = db.session.query(Transaction).filter(
-                Transaction.name.like("%Payback%"),
-                Transaction.pay_period_id == seed_periods_today[1].id,
-            ).first()
-            assert payback is not None, "Payback transaction was not created"
-            assert payback.name == "CC Payback: Test Expense"
-            assert payback.estimated_amount == Decimal("123.45")
-            assert payback.status.name == "Projected"
-            assert payback.pay_period_id == seed_periods_today[1].id
-            assert payback.credit_payback_for_id == txn.id
-
-    def test_unmark_credit_reverts_and_deletes_payback(self, app, auth_client, seed_user, seed_periods_today):
-        """DELETE /transactions/<id>/unmark-credit reverts to projected and deletes payback."""
-        with app.app_context():
-            txn = self._create_test_txn(seed_user, seed_periods_today)
-
-            # First mark as credit.
-            auth_client.post(f"/transactions/{txn.id}/mark-credit")
-            db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-
-            # Now unmark.
-            response = auth_client.delete(f"/transactions/{txn.id}/unmark-credit")
-            assert response.status_code == 200
-
-            db.session.refresh(txn)
-            assert txn.status.name == "Projected"
-
-            # Payback should be deleted.
-            payback = db.session.query(Transaction).filter(
-                Transaction.name.like("%Payback%"),
-                Transaction.pay_period_id == seed_periods_today[1].id,
-            ).first()
-            assert payback is None
-
-    def test_hard_delete_credit_source_deletes_payback(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """DELETE on a one-off Credit source removes the live payback too.
-
-        Without the delete-side cleanup the ``SET NULL`` FK keeps the
-        payback alive with its link nulled, silently inflating the next
-        period's projected expenses with no offsetting credit row.
-        """
-        with app.app_context():
-            txn = self._create_test_txn(seed_user, seed_periods_today)
-            txn_id = txn.id
-            auth_client.post(f"/transactions/{txn_id}/mark-credit")
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn_id, is_deleted=False,
-            ).one()
-            payback_id = payback.id
-
-            response = auth_client.delete(f"/transactions/{txn_id}")
-            assert response.status_code == 200
-
-            # Source hard-deleted (a one-off does not recur) and the payback with it.
-            assert db.session.get(Transaction, txn_id) is None
-            assert db.session.get(Transaction, payback_id) is None
-
-    def test_soft_delete_credit_source_deletes_payback(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """DELETE on a template-linked Credit source removes the payback.
-
-        The source itself only soft-deletes (the recurrence engine needs
-        the row), but the payback is an ad-hoc projected expense that
-        must not survive its now-invisible source.
-        """
-        with app.app_context():
-            template = make_expense_template(
-                db.session, seed_user, amount="123.45", name="Template",
-                category_key="Groceries",
-            )
-            txn = generate_row_of(template, seed_periods_today[0])
-            db.session.commit()
-
-            auth_client.post(f"/transactions/{txn.id}/mark-credit")
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id, is_deleted=False,
-            ).one()
-            payback_id = payback.id
-
-            response = auth_client.delete(f"/transactions/{txn.id}")
-            assert response.status_code == 200
-
-            # Source soft-deleted, payback hard-deleted.
-            db.session.refresh(txn)
-            assert txn.is_deleted is True
-            assert db.session.get(Transaction, payback_id) is None
+            assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
+            movement = status_seam.covering_movement_of(txn)
+            assert (movement.account_id, movement.amount) == (card.id, Decimal("123.45"))
 
     def test_create_transaction_full_form(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions with all fields creates a complete transaction."""
@@ -480,7 +369,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         one-off is a rule-less definition's row since that step and its
         definition prices it AS OF its due date (amount rule 3), so the date
         may move but never be cleared (ruling R-BAL22; the storage-tier
-        sentence is ``ck_transactions_template_row_needs_due_date``).  The
+        sentence is the column's NOT NULL).  The
         route gate ``_reject_generated_due_date_edit`` answers the empty
         submit with the reason rather than the generic invalid-reference
         sentence, and the date stands.  The popover stops OFFERING the clear

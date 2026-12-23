@@ -129,7 +129,7 @@ class TestTheOneOrmWriter:
             account = seed_user["account"]
             opened_on = _books_open_on(account)
             row = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=opened_on + _ONE_DAY, name="dated-probe",
             )
             before = (row.settled_on, row.settled_day_basis_id)
@@ -150,7 +150,7 @@ class TestTheOneOrmWriter:
         with app.app_context():
             account = seed_user["account"]
             parent = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=_books_open_on(account) + _ONE_DAY, name="parent",
             )
             entry = TransactionEntry(
@@ -162,7 +162,6 @@ class TestTheOneOrmWriter:
                 amount=Decimal("10.00"),
                 description="probe",
                 purchased_on=_books_open_on(account) - _ONE_DAY,
-                is_credit=False,
             )
             with pytest.raises(ValidationError, match=r"books open on"):
                 record_settle_day(entry, _entered(_books_open_on(account)))
@@ -181,7 +180,7 @@ class TestTheOneOrmWriter:
         with app.app_context():
             account = seed_user["account"]
             row = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=_books_open_on(account) + _ONE_DAY, name="revert-probe",
             )
             record_settle_day(row, None)
@@ -252,7 +251,7 @@ class TestTheBulkWriterAsksForItself:
             account = seed_user["account"]
             opened_on = _books_open_on(account)
             parent = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("40.00"),
+                seed_user, seed_periods[0], Decimal("40.00"),
                 settled_on=opened_on + timedelta(days=5), name="envelope",
             )
             entry = TransactionEntry(
@@ -264,7 +263,6 @@ class TestTheBulkWriterAsksForItself:
                 amount=Decimal("10.00"),
                 description="ticked purchase",
                 purchased_on=opened_on - _ONE_DAY,
-                is_credit=False,
             )
             db.session.add(entry)
             db.session.flush()

@@ -11,16 +11,18 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.account import Account
-from app.models.category import Category
 from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext
-from app.services import carry_forward_service, credit_workflow, pay_period_write
+from app.services import (
+    carry_forward_service,
+    pay_period_write,
+    transaction_service,
+)
 from app.exceptions import NotFoundError, ValidationError
 from tests._test_helpers import (
     cover_bare_settled_row,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
@@ -30,65 +32,14 @@ from tests._test_helpers import (
 
 
 class TestCreditWorkflow:
-    """Tests for the credit card status + auto-payback mechanism."""
+    """Tests for the Credit press's refusals.
 
-    def _create_expense(
-        self, seed_user, seed_periods, amount="100.00", *, is_envelope=False,
-    ):
-        """Helper: create a projected expense in the first period.
-
-        ``is_envelope`` lands on the one-off's DEFINITION, which is the only
-        place the flag lives (plan step ``balance:X-bi-7d-2``).
-        """
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test Expense",
-            amount=Decimal(amount),
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Groceries"].id,
-            is_envelope=is_envelope,
-        )
-        db.session.flush()
-        return txn
-
-    def test_mark_as_credit_creates_payback(self, app, db, seed_user, seed_periods):
-        """Marking an expense as credit creates a payback in the next period."""
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # Original is now 'credit' status.
-            assert txn.status.name == "Credit"
-
-            # Payback exists in the next period.
-            assert payback.pay_period_id == seed_periods[1].id
-            assert payback.estimated_amount == Decimal("100.00")
-            assert payback.name == "CC Payback: Test Expense"
-            assert payback.credit_payback_for_id == txn.id
-
-    def test_unmark_credit_deletes_payback(self, app, db, seed_user, seed_periods):
-        """Reverting credit status deletes the auto-generated payback."""
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-            payback_id = payback.id
-
-            credit_workflow.unmark_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # Original reverted to projected.
-            assert txn.status.name == "Projected"
-
-            # Payback is deleted.
-            assert db.session.get(Transaction, payback_id) is None
+    The old Undo CC's tests (``credit_workflow.unmark_credit``: the payback it
+    deleted, a soft-deleted payback it kept, its owner and missing-row
+    refusals) went with it at step#1034, which left no row in Credit
+    (ruling#5552).  Undo CC's refusal of a row not on a card is graded in
+    ``tests/test_services/test_undo_cc_takes_the_row_off_the_card.py``.
+    """
 
     def test_cannot_credit_income(self, app, db, seed_user, seed_periods):
         """Marking income as credit raises ValidationError."""
@@ -108,7 +59,7 @@ class TestCreditWorkflow:
             db.session.flush()
 
             with pytest.raises(ValidationError):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+                transaction_service.mark_as_credit(txn)
 
     # ``test_payback_uses_actual_amount_when_set`` lived here until plan step
     # X-au-c3.  It put ``actual_amount = 75.00`` on a PROJECTED ``$100.00``
@@ -119,258 +70,13 @@ class TestCreditWorkflow:
     # a settle and this row's money has not moved.
     # ``mark_as_credit`` refuses any status but Projected, so the column arm it
     # graded was unreachable the moment that CHECK landed and was deleted with
-    # it; the payback is the row's RESOLVED amount, which
-    # ``test_mark_as_credit_creates_payback`` above grades.
-
-    def test_auto_creates_cc_category_if_missing(
-        self, app, db, seed_user, seed_periods
-    ):
-        """mark_as_credit auto-creates the CC Payback category if missing."""
-        with app.app_context():
-            # Delete the pre-seeded CC Payback category by ID (re-fetch to
-            # avoid cross-session issues).
-            cc_cat = db.session.get(
-                Category, seed_user["categories"]["Payback"].id
-            )
-            db.session.delete(cc_cat)
-            db.session.flush()
-
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # A new category should have been created.
-            new_cat = (
-                db.session.query(Category)
-                .filter_by(
-                    user_id=seed_user["user"].id,
-                    group_name="Credit Card",
-                    item_name="Payback",
-                )
-                .one()
-            )
-            # .one() above already raises if not found; accessing .id validates non-None
-            assert payback.category_id == new_cat.id
-
-    def test_no_next_period_raises_validation_error(
-        self, app, db, seed_user, seed_periods
-    ):
-        """mark_as_credit raises ValidationError when no next period exists."""
-        with app.app_context():
-            # Create expense in the last period (no period follows it).
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-            txn = one_off_row_of(
-                seed_periods[-1],
-                name="Last Period Expense",
-                amount=Decimal("50.00"),
-                user_id=seed_periods[-1].user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type.id,
-                category_id=seed_user["categories"]["Groceries"].id,
-            )
-            db.session.flush()
-
-            with pytest.raises(ValidationError):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-
-    def test_mark_as_credit_wrong_user_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Defense-in-depth: mark_as_credit with wrong user_id raises NotFoundError."""
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            db.session.flush()
-
-            with pytest.raises(NotFoundError):
-                credit_workflow.mark_as_credit(txn.id, user_id=999999)
-
-            # Transaction status must be unchanged -- no partial modification.
-            db.session.refresh(txn)
-            assert txn.status.name == "Projected"
-
-    def test_unmark_credit_wrong_user_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Defense-in-depth: unmark_credit with wrong user_id raises NotFoundError."""
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-            payback_id = payback.id
-
-            with pytest.raises(NotFoundError):
-                credit_workflow.unmark_credit(txn.id, user_id=999999)
-
-            # Transaction status must be unchanged -- still 'credit'.
-            db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-
-            # Payback transaction must still exist.
-            assert db.session.get(Transaction, payback_id) is not None
-
-    def test_mark_as_credit_nonexistent_txn_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
-        """mark_as_credit on a nonexistent transaction raises NotFoundError."""
-        with app.app_context():
-            with pytest.raises(NotFoundError):
-                credit_workflow.mark_as_credit(999999, seed_user["user"].id)
-
-    def test_unmark_credit_nonexistent_txn_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
-        """unmark_credit on a nonexistent transaction raises NotFoundError."""
-        with app.app_context():
-            with pytest.raises(NotFoundError):
-                credit_workflow.unmark_credit(999999, seed_user["user"].id)
-
-    def test_delete_payback_on_source_delete_removes_live_payback(
-        self, app, db, seed_user, seed_periods
-    ):
-        """The helper hard-deletes the live payback of a Credit source.
-
-        The deletion-side invariant: when the source goes, its live
-        payback must go in the same transaction -- otherwise the
-        payback survives via the SET NULL FK and inflates the next
-        period with no offsetting credit row.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-            payback_id = payback.id
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            assert db.session.get(Transaction, payback_id) is None
-
-    def test_delete_payback_on_source_delete_noop_without_payback(
-        self, app, db, seed_user, seed_periods
-    ):
-        """No live payback -> the helper is a silent no-op.
-
-        This is the hot path for every ordinary delete; it must not
-        raise or delete anything.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            before = db.session.query(Transaction).count()
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            assert db.session.query(Transaction).count() == before
-
-    def test_delete_payback_on_source_delete_preserves_soft_deleted(
-        self, app, db, seed_user, seed_periods
-    ):
-        """A soft-deleted prior payback stays for the audit trail.
-
-        Mirrors the ``get_active_payback`` contract pinned for
-        ``unmark_credit`` (#58): only the LIVE payback dies with the
-        source; a previously soft-deleted payback row is untouched.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-            payback_id = payback.id
-
-            payback.is_deleted = True
-            db.session.flush()
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            survived = db.session.get(Transaction, payback_id)
-            assert survived is not None
-            assert survived.is_deleted is True
-
-    def test_delete_payback_on_source_delete_clears_entry_links(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Entry-level credit source: payback deleted, entry links severed.
-
-        An entry-tracking source's own status is NOT Credit, so a
-        status-based guard would miss it -- the helper keys on
-        ``get_active_payback`` instead.  An entry a direct call leaves in
-        place must not point at the vanished payback: the delete verb
-        takes every entry off first (plan step ``credit_card:CC-5-4a-4``,
-        ruling R-CC75), and for this direct call the link's ``ON DELETE
-        SET NULL`` severs it.
-        """
-        with app.app_context():
-            from app.models.transaction_entry import TransactionEntry
-            from app.services import entry_credit_workflow
-
-            txn = self._create_expense(seed_user, seed_periods, is_envelope=True)
-            assert txn.tracks_purchases is True
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("40.00"),
-                description="Card purchase",
-                is_credit=True,
-            )
-            db.session.add(entry)
-            db.session.flush()
-
-            payback = entry_credit_workflow.sync_entry_payback(
-                txn.id, seed_user["user"].id,
-            )
-            db.session.flush()
-            payback_id = payback.id
-            assert entry.credit_payback_id == payback_id
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            # Payback gone; the source stays Projected throughout.
-            assert db.session.get(Transaction, payback_id) is None
-            assert txn.status.name == "Projected"
-
-            # The entry survives with its payback link severed.
-            db.session.refresh(entry)
-            assert entry.credit_payback_id is None
-
-    def test_delete_payback_on_source_delete_takes_chain_down(
-        self, app, db, seed_user, seed_periods
-    ):
-        """A payback that was itself marked Credit dies with its own payback.
-
-        A payback is an ordinary projected expense, so it can be
-        marked Credit and grow a payback of its own.  Deleting the
-        chain's root must take the whole live chain down -- a
-        surviving grandchild payback would be the same orphan one
-        level deeper.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, user_id)
-            db.session.flush()
-            grandchild = credit_workflow.mark_as_credit(payback.id, user_id)
-            db.session.flush()
-            payback_id, grandchild_id = payback.id, grandchild.id
-
-            credit_workflow.delete_payback_on_source_delete(txn, user_id)
-            db.session.flush()
-
-            assert db.session.get(Transaction, payback_id) is None
-            assert db.session.get(Transaction, grandchild_id) is None
-
+    # it.  Since task#2929 the press writes no payback at all: it
+    # puts the row on the card, graded in
+    # ``tests/test_services/test_credit_puts_the_row_on_the_card.py``, with the
+    # payback's tests (its figure, its next paycheck, its idempotency, the
+    # press's own ownership refusals, now the door's) gone with it.  Its
+    # category's (``test_auto_creates_cc_category_if_missing``) went at
+    # step#1034 with ``get_or_create_cc_category``, the last door to make one.
 
 class TestCarryForward:
     """Tests for the carry-forward-unpaid service."""
@@ -705,7 +411,6 @@ class TestCarryForward:
             from app.models.user import User, UserSettings
             from app.models.scenario import Scenario
             from app.services.auth_service import hash_password
-            from app.services import pay_period_service
 
             # Create a second user with their own pay period.
             user2 = User(
@@ -764,8 +469,8 @@ class TestCarryForward:
 class TestNegativePaths:
     """Negative-path and edge-case tests for credit workflow and carry forward.
 
-    Covers: unmark on projected transactions, double-mark idempotency,
-    carry-forward source==target, and marking done transactions as credit.
+    Covers: carry-forward source==target, and marking done and cancelled
+    transactions as credit.
     """
 
     def _create_expense(self, seed_user, seed_periods, amount="100.00",
@@ -787,144 +492,6 @@ class TestNegativePaths:
         txn.status_id = status.id
         db.session.flush()
         return txn
-
-    def test_unmark_credit_on_projected_transaction(self, app, db, seed_user, seed_periods):
-        """unmark_credit on a non-Credit row raises ValidationError.
-
-        After the C-21 follow-up the helper guards against being
-        called on a transaction that is not currently in Credit
-        status -- the previous implementation silently rewrote the
-        status to Projected on any caller-supplied row, which
-        would (for a Paid row, for example) drop a settled
-        transaction back to Projected and erase its place in the
-        audit trail.
-
-        The original intent of this test ("A user double-clicking
-        'unmark credit' or calling the endpoint on the wrong
-        transaction must not corrupt data") is now satisfied by a
-        loud rejection rather than a silent no-op: the row stays
-        unchanged AND the caller learns the request was rejected.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            original_status_id = txn.status_id
-
-            with pytest.raises(ValidationError) as excinfo:
-                credit_workflow.unmark_credit(txn.id, seed_user["user"].id)
-            msg = str(excinfo.value)
-            assert "Projected" in msg
-            assert "Only Credit" in msg
-
-            # Row unchanged -- the bespoke guard fires before any write.
-            db.session.refresh(txn)
-            assert txn.status.name == "Projected"
-            assert txn.status_id == original_status_id
-
-            # No payback transaction exists or was created.
-            payback_count = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id)
-                .count()
-            )
-            assert payback_count == 0
-
-    def test_double_mark_as_credit_returns_existing_payback(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Double-marking a transaction as credit returns the existing payback idempotently.
-
-        The function checks if the transaction's status is already 'credit'
-        and, if so, returns the existing payback rather than creating a duplicate.
-        This is critical: a duplicate payback would mean the user sees double
-        the debt repayment on their grid.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-
-            # First mark: creates the payback.
-            first_payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-            first_payback_id = first_payback.id
-
-            # Second mark: should return the existing payback, not create a new one.
-            second_payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # Same payback returned.
-            assert second_payback.id == first_payback_id
-
-            # Only one payback exists for this transaction.
-            payback_count = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id)
-                .count()
-            )
-            assert payback_count == 1
-
-    def test_mark_as_credit_idempotency_ignores_soft_deleted_payback(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A soft-deleted payback is not returned by the idempotency gate (#58).
-
-        ``uq_transactions_credit_payback_unique`` is partial on
-        ``is_deleted = FALSE``, so a soft-deleted payback may legally
-        coexist with a fresh one.  The idempotency lookup in
-        ``mark_as_credit`` must therefore exclude soft-deleted rows: a
-        source still in Credit whose only payback has been soft-deleted
-        has no live payback, so re-marking must NOT return the dead row.
-        With the ``is_deleted`` filter the lookup returns ``None`` and
-        the already-not-Projected guard rejects the re-mark loudly
-        instead of resurrecting an invisible payback.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # Soft-delete the only payback while the source stays Credit --
-            # the latent state the partial unique index anticipates.
-            payback.is_deleted = True
-            db.session.flush()
-
-            # Without the filter this returned the soft-deleted payback as
-            # idempotent "success"; with it, the source is Credit with no
-            # live payback, so the "only projected" guard fires.
-            with pytest.raises(ValidationError, match="Cannot mark a 'Credit'"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-
-    def test_unmark_credit_ignores_soft_deleted_payback(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """unmark_credit does not hard-delete a soft-deleted payback (#58).
-
-        The payback lookup in ``unmark_credit`` must exclude soft-deleted
-        rows to match the partial unique index.  When a source is Credit
-        but its only payback has already been soft-deleted, unmark must
-        revert the source to Projected and leave the soft-deleted payback
-        untouched (preserved for the audit trail) rather than
-        hard-deleting it as if it were the live payback.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-            payback_id = payback.id
-
-            payback.is_deleted = True
-            db.session.flush()
-
-            credit_workflow.unmark_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # Source reverted to Projected.
-            assert txn.status.name == "Projected"
-
-            # The soft-deleted payback is preserved (NOT hard-deleted):
-            # with the filter the lookup returns None so nothing is
-            # deleted; without it the dead row would be hard-deleted.
-            survived = db.session.get(Transaction, payback_id)
-            assert survived is not None
-            assert survived.is_deleted is True
 
     def test_carry_forward_same_period_behavior(self, app, db, seed_user, seed_periods):
         """carry_forward with source == target returns 0 without modifying transactions.
@@ -980,7 +547,8 @@ class TestNegativePaths:
 
         Only projected transactions can be marked as credit. A done
         transaction (already paid) must not be retroactively put on credit,
-        which would create a phantom payback for money already spent.
+        which would move money already spent onto the card (a phantom payback
+        until task#2929): refused, the row holds no movement.
         """
         with app.app_context():
             txn = self._create_expense(
@@ -988,19 +556,16 @@ class TestNegativePaths:
             )
 
             with pytest.raises(ValidationError, match="Only projected transactions"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+                transaction_service.mark_as_credit(txn)
 
             # Status unchanged -- still 'done'.
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
 
-            # No payback was created.
-            payback_count = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id)
-                .count()
-            )
-            assert payback_count == 0
+            # No movement was written.
+            assert db.session.query(TransactionEntry).filter_by(
+                transaction_id=txn.id,
+            ).count() == 0
 
     def test_mark_credit_on_cancelled_transaction(self, app, db, seed_user, seed_periods):
         """Marking a 'cancelled' transaction as credit raises ValidationError.
@@ -1014,7 +579,7 @@ class TestNegativePaths:
             )
 
             with pytest.raises(ValidationError, match="Only projected transactions"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+                transaction_service.mark_as_credit(txn)
 
             # Status unchanged -- still 'cancelled'.
             db.session.refresh(txn)
@@ -1022,7 +587,7 @@ class TestNegativePaths:
 
     # ``test_mark_credit_rejects_shadow_transaction`` stood here until plan
     # step balance:X-bi-6-4d-2 (ruling **R-BAL300**, developer 2026-10-15:
-    # "Delete all 27").  It handed ``mark_as_credit`` a transfer's expense
+    # "Delete all 27").  It handed the old ``mark_as_credit`` a transfer's expense
     # SHADOW row and asserted the service's own refusal (M-03, the
     # ``transfer_id`` guard in ``credit_workflow``).  No shadow can exist now:
     # no transaction has a transfer column since plan step X-bi-6-5, and

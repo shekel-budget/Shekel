@@ -8,7 +8,7 @@ that module past ``max-module-lines``.  The cut is by tier and it is the seam
 the sibling's docstring already draws: *ownership is DECLARED and the
 refinement is READ, and the split between the two is the design*.  Nothing here
 resolves a figure, reads a price series or touches a live producer; it answers
-which of the four rules owns a row's amount and nothing else.
+which of the five rules owns a row's amount and nothing else.
 
 **The alternative was shaving prose, and this project has already ruled against
 it**: *"three lines of headroom is not a design, and the structural answer is a
@@ -16,16 +16,31 @@ package with one private leaf per verb"* (``transaction_service`` package
 docstring), restated by :mod:`._amount_basis` when the same ceiling forced the
 same choice at plan step X-au-j.
 
-**TWO ROW TABLES, two classifiers, and neither takes all four rules.**
+**TWO ROW TABLES, two classifiers, and neither takes all five rules.**
 :func:`amount_rule` classifies a ``budget.transactions`` row and can answer
 rules 1, 2 and 3; :func:`transfer_amount_rule` classifies a
-``budget.transfers`` row and can answer rules 1, 3 and 4.  Rule 2 needs a
-salary profile, which names a TRANSACTION template, and rule 4 belongs to the
-TRANSFER classifier since ruling **R-BAL10** (it was a shadow rule until plan
-step X-au-f-2).  A fifth rule, *= my parent*, priced a transfer's two shadow
-rows from their transfer; plan step ``balance:X-bi-6-4d-2`` deleted the
-shadows (ruling **R-BAL166**), and plan step ``balance:X-bi-6-5`` deleted the
-rule with the ``parent_transfer`` relation that declared it.
+``budget.transfers`` row and can answer rules 1, 3, 4 and the card's.  Rule 2
+needs a salary profile, which names a TRANSACTION template, and rule 4 belongs
+to the TRANSFER classifier since ruling **R-BAL10** (it was a shadow rule until
+plan step X-au-f-2), as the card's rule has since it arrived (plan step
+``credit_card:CC-6``).  An earlier fifth rule, *= my parent*, priced a
+transfer's two shadow rows from their transfer; plan step
+``balance:X-bi-6-4d-2`` deleted the shadows (ruling **R-BAL166**), and plan
+step ``balance:X-bi-6-5`` deleted the rule with the ``parent_transfer``
+relation that declared it.
+
+**And ONE reading of a transfer DEFINITION** (ruling#4548):
+:func:`transfer_definition_rule` says which of the card's rule, rule 4 or
+rule 3 prices a definition's rows, and every reader that prices a transfer
+definition asks it.  The transfer classifier asks it of a row's template, the
+estimate's pricer (:func:`._definition_cash.definition_cash_by_row`) of an
+occurrence no row answers yet, and the Recurring and savings pages' pricer
+(``obligations_aggregator.todays_price``) of the definition on the read
+pass's day.  Until that ruling each of the three decided it its own way, and
+plan step ``credit_card:CC-6`` taught the card's rule to two of them.  The
+estimate's was the one left, so it sent a card's payment past the last saved
+paycheck to rule 3, which refused it as a derived amount without naming the
+card.
 
 Nothing here imports from :mod:`._amount_source`, so the split introduces no
 cycle: this module is strictly below it.  Boundary discipline (``CLAUDE.md``
@@ -37,17 +52,17 @@ from enum import Enum
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
-from app.services import template_amount_service
+from app.services import amount_ownership, template_amount_service
 
 
 class AmountRule(Enum):
-    """Which of ruling R-FI's four sources a row's amount comes from.
+    """Which of ruling R-FI's sources a row's amount comes from.
 
     The dispatch key.  An explicit enum rather than a pair of link tests, because
     the rules are not a partition over the links -- see :mod:`._amount_source`'s
-    docstring for the two subset relations (rules 2 and 4 are each a subset of
-    rule 3) that make the refinement order load-bearing; they stayed there when
-    this module was split from it.
+    docstring for the subset relations (rules 2 and 4 and the card's are each a
+    subset of rule 3) that make the refinement order load-bearing; they stayed
+    there when this module was split from it.
 
     **It is NOT what the ``amount_source_id`` column stores, and a first draft of
     this docstring said it was.**  That column names the RELATION that prices a
@@ -75,14 +90,17 @@ class AmountRule(Enum):
     SALARY = "salary"
     TEMPLATE = "template"
     LOAN_PAYMENT = "loan_payment"
-
+    CARD_PAYMENT = "card_payment"
 
 
 def amount_rule(txn) -> AmountRule:
-    """Return which of R-FI's four rules owns *txn*'s amount.
+    """Return which of R-FI's rules owns *txn*'s amount.
 
     **One question to the COLUMN, then one to the DEFINITION.**  A row that
-    carries no ``amount_source_id`` owns its figure and is priced by rule 1; a
+    carries no ``amount_source_id`` owns its figure and is priced by rule 1
+    (:func:`app.services.amount_ownership.owns_its_amount`, the NULL test the
+    ownership CHECK is written over, which the amount model's price-input
+    check asks too: ``_input_graph._names_its_pricing_relation``); a
     row that carries one names the RELATION that prices it, and the refinement
     inside a definition -- SALARY or TEMPLATE -- is read live off the
     definition itself.  The refinement order is the rule: SALARY is tested
@@ -133,7 +151,7 @@ def amount_rule(txn) -> AmountRule:
             ADDED without a rule beside it fails loudly instead of falling
             through to whichever branch happened to be last.
     """
-    if txn.amount_source_id is None:
+    if amount_ownership.owns_its_amount(txn):
         return AmountRule.OWN
     return _RELATION_RULES[_declared_relation(txn.amount_source_id)](txn)
 
@@ -201,12 +219,12 @@ def is_paycheck_definition(template) -> bool:
     """Return whether *template* is a paycheck definition, priced by rule 2.
 
     The template half of :func:`_rule_within_definition`, and the ONE
-    reading of the salary refinement (plan step ``pay_calendar:C9``, task
-    plan#3940), the twin of :func:`is_loan_payment_definition`: the row
+    reading of the salary refinement (plan step ``pay_calendar:C9``,
+    task#3940), the twin of :func:`is_loan_payment_definition`: the row
     classifier asks it of its template, and the balance seam's estimate asks
     it of a definition whose row does not exist yet
-    (:func:`._definition_cash.transaction_definition_cash`), so the two
-    decide rule 2 the same way by construction.
+    (:func:`._definition_cash.transaction_definition_cash_by_row`), so the
+    two decide rule 2 the same way by construction.
 
     Args:
         template: A transaction template, or ``None`` for a row whose
@@ -224,41 +242,101 @@ def is_paycheck_definition(template) -> bool:
 
 
 def _rule_within_transfer_definition(xfer) -> AmountRule:
-    """Refine a TRANSFER's TEMPLATE relation into rule 4 or rule 3.
+    """Refine a TRANSFER's TEMPLATE relation into the card's rule, rule 4 or rule 3.
 
-    The transfer twin of :func:`_rule_within_definition`, and the same shape:
-    a definition prices its rows either through a live producer that answers
-    for it -- a salary profile there, a LOAN here -- or through its own
-    effective-dated series, and which of the two is a fact about the DEFINITION
-    read at this moment.  Ruling **R-FK** is why it stays a live read:
-    ``routes/loan/payment_transfer.track_payment`` flips a payment into
-    derive mode in one click, so a stored rule would name a producer that no
-    longer answers.
-
-    **Rule 4 is reached from HERE and no longer from a shadow** (ruling
-    **R-BAL10**, plan step X-au-f-2).  Both of its modes are transfer-level
-    answers: derive mode is the contract's cash on the installment's own due
-    date, manual mode the definition's dated series price, and BOTH carry the
-    standing ``extra_principal`` because it is part of the cash that leaves the
-    bank.  A payment in EITHER mode takes rule 4 -- the mode picks the arm, not
-    the rule -- which is why the test is :func:`_is_loan_payment` (a settings
-    row exists) rather than ``derive_from_loan``.
+    The transfer twin of :func:`_rule_within_definition`: a row declaring its
+    definition is priced by whichever rule prices that definition's rows, so
+    it asks the one reading of the definition (:func:`transfer_definition_rule`,
+    ruling#4548) of its own template.  A typed-over row never arrives
+    here, because it declares no relation at all.
 
     Args:
         xfer: A :class:`~app.models.transfer.Transfer` declaring
             :attr:`~app.enums.AmountSourceEnum.TEMPLATE`.
 
     Returns:
-        :attr:`AmountRule.LOAN_PAYMENT` or :attr:`AmountRule.TEMPLATE`.
+        :attr:`AmountRule.CARD_PAYMENT`, :attr:`AmountRule.LOAN_PAYMENT` or
+        :attr:`AmountRule.TEMPLATE`.
     """
-    return (
-        AmountRule.LOAN_PAYMENT if _is_loan_payment(xfer)
-        else AmountRule.TEMPLATE
-    )
+    return transfer_definition_rule(xfer.template)
+
+
+def transfer_definition_rule(template) -> AmountRule:
+    """Return which of the card's rule, rule 4 or rule 3 prices *template*'s rows.
+
+    **The ONE reading** (ruling#4548), and the one place the two
+    settings-row tests are composed: the transfer classifier asks it of a
+    row's template (:func:`_rule_within_transfer_definition`), the estimate's
+    pricer of an occurrence no row answers yet
+    (:func:`._definition_cash.definition_cash_by_row`), and the Recurring and
+    savings pages' pricer of the definition on the read pass's day
+    (``obligations_aggregator.todays_price``), so a definition's rows, its
+    estimate and its figure on those pages cannot be priced by two rules.
+    Each pricer dispatches on the answer through a table keyed by the rule,
+    and the suite grades each table against the rules this answers
+    (``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``),
+    so a fourth kind arrives at all three or fails there.
+
+    A fact about the DEFINITION, read at this moment.  Ruling **R-FK** is why
+    it stays a live read: ``routes/loan/payment_transfer.track_payment``
+    flips a payment into derive mode in one click, so a stored rule would
+    name a producer that no longer answers.
+
+    * **The card's rule** (plan step ``credit_card:CC-6``): a definition
+      carrying card-payment settings has its rows worked out inside the
+      card's balance (:func:`is_card_payment_definition`).
+    * **Rule 4** (ruling **R-BAL10**, plan step X-au-f-2): a definition
+      carrying loan-payment settings.  Both of its modes are transfer-level
+      answers: derive mode is the contract's cash on the installment's own
+      due date, manual mode the definition's dated series price, and BOTH
+      carry the standing ``extra_principal`` because it is part of the cash
+      that leaves the bank.  A payment in EITHER mode takes rule 4 -- the
+      mode picks the arm, not the rule -- which is why the test is
+      :func:`is_loan_payment_definition` (a settings row exists) rather than
+      ``derive_from_loan``.
+    * **Rule 3** otherwise: the definition's own effective-dated series.  A
+      transfer into a card with no settings row is one of these, a fixed
+      payment or an extra one (ruling#2666).
+
+    Each settings test is asked before rule 3 because each names a subset of
+    the definitions rule 3 would otherwise take.  The card's is asked first,
+    as the row classifier asked it before this reading was lifted out of it.
+    No door writes both settings rows on one definition: the loan's doors
+    write a loan payment's onto a transfer into the loan
+    (``routes/loan/payment_transfer``), the card's write a card payment's
+    onto a transfer into a revolving card (``card_payoff``), and
+    ``ck_account_types_revolving_is_plain`` keeps those two kinds apart.
+    **The database does not refuse the pair**: its triggers hold a card
+    payment's settings to a transfer into a card
+    (:mod:`app.card_payment_infrastructure`), but nothing holds a loan
+    payment's to a transfer into a loan, so a loan payment's settings row
+    committed on a card's definition stands (plan step ``credit_card:CC-6``'s
+    review did it; finding#4587, owned by step#2311, which
+    keys the settings row to its loan), and such a definition prices by
+    the card's rule, asked first.
+
+    **Kind-agnostic, for the reason both predicates give**: a transaction
+    template carries neither settings row and reads rule 3, which is what
+    ``todays_price`` asks for a definition no paycheck prices.  ``None``,
+    the template of a transfer whose definition was deleted in this session,
+    reads rule 3 too, and rule 3 refuses it one tier down.
+
+    Args:
+        template: A transfer template, a transaction template, or ``None``.
+
+    Returns:
+        :attr:`AmountRule.CARD_PAYMENT`, :attr:`AmountRule.LOAN_PAYMENT` or
+        :attr:`AmountRule.TEMPLATE`.
+    """
+    if is_card_payment_definition(template):
+        return AmountRule.CARD_PAYMENT
+    if is_loan_payment_definition(template):
+        return AmountRule.LOAN_PAYMENT
+    return AmountRule.TEMPLATE
 
 
 def transfer_amount_rule(xfer) -> AmountRule:
-    """Return which of R-FI's four rules owns *xfer*'s amount.
+    """Return which of R-FI's rules owns *xfer*'s amount.
 
     The TRANSFER twin of :func:`amount_rule`, and it asks the two questions in
     the same order for the same reasons: the ``amount_source_id`` COLUMN says
@@ -266,12 +344,13 @@ def transfer_amount_rule(xfer) -> AmountRule:
     the refinement WITHIN a declared relation is read live off the definition
     (:func:`_rule_within_transfer_definition`).
 
-    **Three of the four rules can apply here and one cannot.**  A transfer
-    takes rule 1 (its own figure), rule 3 (its definition's dated series) or
+    **Four of the five rules can apply here and one cannot.**  A transfer
+    takes rule 1 (its own figure), rule 3 (its definition's dated series),
     rule 4 (a loan payment's cash, since plan step X-au-f-2 -- ruling
-    **R-BAL10**).  It cannot take rule 2, which prices a paycheck and needs a
-    salary profile naming a TRANSACTION template.  The other table's
-    classifier is the mirror image: everything but rule 4.
+    **R-BAL10**) or the card's (a card's worked-out payment, since plan step
+    ``credit_card:CC-6``).  It cannot take rule 2, which prices a paycheck and
+    needs a salary profile naming a TRANSACTION template.  The other table's
+    classifier takes neither rule 4 nor the card's.
 
     Args:
         xfer: The :class:`~app.models.transfer.Transfer` to classify.  Its
@@ -285,55 +364,27 @@ def transfer_amount_rule(xfer) -> AmountRule:
         KeyError: When the row names a relation this dispatch has no rule for,
             exactly as :func:`amount_rule` does and for the same reason.
     """
-    if xfer.amount_source_id is None:
+    if amount_ownership.owns_its_amount(xfer):
         return AmountRule.OWN
     return _TRANSFER_RELATION_RULES[
         _declared_relation(xfer.amount_source_id)
     ](xfer)
 
 
-def _is_loan_payment(xfer) -> bool:
-    """Return whether *xfer* is a loan payment rather than a generic transfer.
-
-    The fact :mod:`._loan_pricing` keys its whole live-derive machinery on: a
-    :class:`~app.models.loan_payment_settings.LoanPaymentSettings` row hanging
-    off the transfer's template (decision B).  A transfer with no template, or a
-    template with no settings row, is an ordinary transfer -- an investment
-    contribution, a savings sweep -- and rule 3 prices it from its series.
-
-    Read live off the relationship rather than remembered, so a template
-    switched between modes changes rule at that moment.
-
-    **Its caller is :func:`_rule_within_transfer_definition` since plan step
-    X-au-f-2, and it was ``_rule_within_parent_transfer`` before that.**  The
-    question is unchanged -- is this transfer a loan payment? -- and what moved
-    is which table's row is being classified when it is asked: the parent's,
-    rather than a shadow's, per ruling **R-BAL10**.  It is therefore handed a
-    transfer directly now instead of ``txn.transfer``, and the ``None`` arm
-    that stood for *the shadow's parent is gone* is kept for the arm beneath
-    it: a transfer with no TEMPLATE is not a loan payment either.
-
-    Args:
-        xfer: The :class:`~app.models.transfer.Transfer` being classified.
-
-    Returns:
-        ``True`` when a loan payment's settings drive this transfer's cash.
-    """
-    if xfer is None:
-        return False
-    return is_loan_payment_definition(xfer.template)
-
-
 def is_loan_payment_definition(template) -> bool:
     """Return whether *template* is a loan-payment definition.
 
-    The template half of :func:`_is_loan_payment`, and the ONE reading of the
-    settings-row test (plan step **R16-b-2**, ruling **R-R67**): a
+    The ONE reading of the settings-row test (plan step **R16-b-2**, ruling
+    **R-R67**): a
     :class:`~app.models.loan_payment_settings.LoanPaymentSettings` row hangs
-    off the definition.  The row classifier asks it of its template, and the
-    balance seam's estimate asks it of a definition whose row does not exist
-    yet (:func:`._amount_source.definition_cash`), so the two decide rule 4
-    the same way by construction.
+    off the definition (decision B), the fact :mod:`._loan_pricing` keys its
+    live-derive machinery on.  Read live off the relationship rather than
+    remembered, so a template switched between modes changes rule at that
+    moment.  Which rule prices a definition composes it with the card's test
+    in one place (:func:`transfer_definition_rule`, ruling#4548), which
+    the row classifier, the estimate and the Recurring page all ask, so they
+    decide rule 4 the same way by construction.  A reader asking only whether
+    a definition is a loan payment, not what prices it, asks this directly.
 
     ``getattr`` on the relationship rather than attribute access, for the
     reason :func:`app.services.recurring_transfer_query.destination_account`
@@ -353,6 +404,34 @@ def is_loan_payment_definition(template) -> bool:
     return getattr(template, "settings", None) is not None
 
 
+def is_card_payment_definition(template) -> bool:
+    """Return whether *template* is a card's worked-out payment.
+
+    The ONE reading of the settings-row test for the card's rule (plan step
+    ``credit_card:CC-6``), :func:`is_loan_payment_definition`'s twin and for its
+    reason.  Which rule prices a definition composes the two in one place
+    (:func:`transfer_definition_rule`, ruling#4548), so every pricer
+    decides the card's rule the same way by construction; a reader asking only
+    whether a definition is a card's payment, not what prices it, asks this
+    directly.  A transfer into a card with
+    no settings row is an ordinary transfer, a fixed payment or an extra one
+    (ruling#2666), which rule 3 prices.
+
+    ``getattr`` for the reason its twin gives: a kind-agnostic reader may hold a
+    transaction template, which carries no such row.
+
+    Args:
+        template: A transfer template, a transaction template, or ``None``
+            for a transfer with none.
+
+    Returns:
+        ``True`` when the card works out the definition's rows.
+    """
+    if template is None:
+        return False
+    return getattr(template, "card_payment_settings", None) is not None
+
+
 # WHICH RULE a declared relation refines into, keyed by the relation itself.  The
 # same shape as ``_RULE_ANSWERS`` above and for the same reason: a member added
 # to :class:`~app.enums.AmountSourceEnum` -- ``credit_card:CC4c``'s finance
@@ -367,8 +446,9 @@ _RELATION_RULES = {
 
 # WHICH RULE a declared relation refines into for a TRANSFER.  It holds the one
 # member the transaction table holds, refined the transfer's way: a transfer's
-# definition is a loan payment or prices from its series, where a
-# transaction's is a paycheck or prices from its series.  It held one member
+# definition is a card's worked-out payment, a loan payment or prices from its
+# series (:func:`transfer_definition_rule`), where a transaction's is a
+# paycheck or prices from its series.  It held one member
 # where the transaction table held two until plan step ``balance:X-bi-6-5``
 # deleted ``PARENT_TRANSFER``, which no transfer could declare, and the
 # refusal that named it.  A member added to

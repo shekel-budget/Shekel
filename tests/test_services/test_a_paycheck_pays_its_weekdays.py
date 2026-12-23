@@ -1,25 +1,25 @@
-"""A paycheck pays its pay period's weekdays, each at the pay in force that day (task plan#3100).
+"""A paycheck pays its pay period's weekdays, each at the pay in force that day (task#3100).
 
 :meth:`~app.services.payroll_basis.PayrollBasis.base_pay_on` under the rulings
-plan#3048 owns, each pinned on a worked example, every figure made up
+step#3048 owns, each pinned on a worked example, every figure made up
 (R-BAL132):
 
-* **plan#3089** -- a paycheck pays its pay period's weekdays (Monday to
+* **ruling#3089** -- a paycheck pays its pay period's weekdays (Monday to
   Friday, a holiday included), each at the pay in force that day; each pay's
   share of the weekdays rounds to the cent as a stub line does;
-* **plan#3090** -- a raise starts on its own date, so the weekday it starts on
+* **ruling#3090** -- a raise starts on its own date, so the weekday it starts on
   moves the money;
-* **plan#3091** -- recorded pay holds only the raises dated by the first day
+* **ruling#3091** -- recorded pay holds only the raises dated by the first day
   its paycheck pays for, and its banner compares pay with pay;
-* **plan#3092** -- a raise's banner shows on the first paycheck it reaches,
-  the one whose pay period holds its day, and nowhere else (task plan#3101);
-* **plan#3096** -- the job's pay periods end a fixed number of days before
+* **ruling#3092** -- a raise's banner shows on the first paycheck it reaches,
+  the one whose pay period holds its day, and nowhere else (task#3101);
+* **ruling#3096** -- the job's pay periods end a fixed number of days before
   payday, here six;
 * and the task's own two rules: a change of rhythm takes effect from the first
   day its first paycheck pays for, and every yearly figure reads the pay RATE,
   the pay in force on the last day a paycheck pays for.
 
-Task plan#3128 adds a straddle on the two rhythms that had none (twice a
+task#3128 adds a straddle on the two rhythms that had none (twice a
 month and monthly), a raise on New Year's Day inside a December-January pay
 period, and the retirement dashboard's final paycheck, which reads the rate on
 a December 1.
@@ -42,11 +42,11 @@ from app.services import paycheck_calculator, retirement_dashboard_service
 from app.services.pay_calendar import PayCadence, PayCalendar, days_paid_for
 from app.services.pay_list_service import pay_rows
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
 from app.services.payroll_basis import PayrollBasis, RhythmChangeWithoutPay
 from app.services.salary_raises import RaiseTerms
 from app.utils.business_days import SATURDAY
 from tests._tax_configs import own_year_rules
+from tests.test_services.test_paycheck_calculator._helpers import wages_before
 
 _NONE = BusinessDayShiftEnum.NONE
 
@@ -64,12 +64,17 @@ class _Entry:
 
 @dataclass
 class _Profile:
-    """The profile attributes the walk reads: its pay list, its lines and its pay periods."""
+    """The profile attributes the walk reads: its pay list, its lines and its pay periods.
+
+    And its pay stubs, none here: the year's payroll-tax count picks the stub
+    that priced each earlier payday (plan step step#2637).
+    """
 
     pay_entries: list
     lines: list = field(default_factory=list)
     raises: list = field(default_factory=list)
     period_end_days_before_payday: int = 6
+    pay_stubs: list = field(default_factory=list)
 
 
 def _era(day, cadence_days):
@@ -172,7 +177,7 @@ _WEDNESDAY_RAISE = (_percent(date(2027, 3, 3), "0.05"),)
 
 
 class TestAStraddle:
-    """A paycheck whose pay period a raise starts inside (plan#3089, plan#3090)."""
+    """A paycheck whose pay period a raise starts inside (ruling#3089, ruling#3090)."""
 
     def test_each_weekday_is_paid_at_its_pay(self):
         """$2,000.00, 5% from Wednesday 03-03: 03-11 pays $2,030.00.
@@ -240,7 +245,7 @@ class TestAStraddle:
 
 
 class TestRecordedPayOpensOnItsPaychecksFirstDay:
-    """An entry is the pay in force from the first day its paycheck pays for (plan#3091)."""
+    """An entry is the pay in force from the first day its paycheck pays for (ruling#3091)."""
 
     def test_an_entry_from_the_last_paycheck_before_a_raise_keeps_the_raise(self):
         """$2,050.00 from 02-25, which opens 02-06: the 03-03 raise still reaches 03-11 and on.
@@ -297,7 +302,7 @@ class TestRecordedPayOpensOnItsPaychecksFirstDay:
 
 
 class TestWhichRaisesStartInsideAPaycheck:
-    """``raises_inside``: the raises pay recorded from a payday would still take (plan#3959).
+    """``raises_inside``: the raises pay recorded from a payday would still take (ruling#3959).
 
     Those landing after the first day the paycheck pays for and on or before
     its last priced weekday, read from that first day, so the Pay Stub page
@@ -394,7 +399,7 @@ def _badges(basis, *paydays):
 class TestARaiseBadgesTheFirstPaycheckItReaches:
     """A raise's banner shows on the paycheck whose pay period holds its day, and nowhere else.
 
-    Ruling plan#3092, task plan#3101.  Until then a raise badged every
+    ruling#3092, task#3101.  Until then a raise badged every
     paycheck DATED in its month, a recurring one every year: the 03-03 raise
     badged 03-11 and 03-25 alike, and a raise from 03-29 badged those two and
     not 04-08, the only one of the three it reaches.
@@ -540,9 +545,9 @@ def _friday_paydays():
 class TestARaiseOnAWeekendBadgesThePaycheckThatPaysIt:
     """A raise landing on a pay period's weekend badges the paycheck that first PAYS a day of it.
 
-    Task plan#3122 (ruling plan#3092, "where the pay first changes").  Until
+    task#3122 (ruling#3092, "where the pay first changes").  Until
     then the banner named any raise landing inside the pay period, while the
-    base pays only its weekdays (ruling plan#3089).
+    base pays only its weekdays (ruling#3089).
     """
 
     def test_one_on_a_periods_last_saturday_badges_the_next_paycheck(self):
@@ -550,7 +555,7 @@ class TestARaiseOnAWeekendBadgesThePaycheckThatPaysIt:
 
         07-07 pays the weekdays 06-19..06-30 wholly at 2,000.00, though its
         rate, the pay in force on 07-01, is 2,000.00 x 1.03 = 2,060.00; 07-21
-        pays 07-03..07-14 at 2,060.00.  Before task plan#3122, 07-07 was
+        pays 07-03..07-14 at 2,060.00.  Before task#3122, 07-07 was
         badged and 07-21 was not.
         """
         basis = _basis(
@@ -648,7 +653,7 @@ class TestAPeriodHoldingNoWeekday:
     def test_the_weekend_paycheck_paying_a_raise_is_the_one_badged(self):
         """The same daily rhythm: Saturday 03-06 pays the raise first, so it alone is badged.
 
-        Task plan#3122.  Sunday 03-07 and Monday 03-08 pay the raise too, but
+        task#3122.  Sunday 03-07 and Monday 03-08 pay the raise too, but
         a paycheck before them already did; a rule reading weekdays alone
         would badge Monday instead.
         """
@@ -722,7 +727,7 @@ def _weekdays_paid(calendar, payday):
 
 
 class TestEveryRhythmPricesItsStraddle:
-    """A raise inside a pay period is priced weekday by weekday at any rhythm (plan#3089).
+    """A raise inside a pay period is priced weekday by weekday at any rhythm (ruling#3089).
 
     Every 14 days is :class:`TestAStraddle`'s and every 7 days
     :class:`TestARhythmSeam`'s.  A one-day rhythm pays one day a paycheck, so
@@ -820,7 +825,7 @@ class TestARaiseOnNewYearsDay:
         paycheck's wages are its base.
         """
         basis = _basis(_biweekly(), [(_OPENS, "2060.00")], _NEW_YEARS_RAISE)
-        assert [_get_cumulative_wages(basis, payday) for payday in (
+        assert [wages_before(basis, payday) for payday in (
             date(2027, 12, 30), date(2028, 1, 13), date(2028, 1, 27), date(2028, 2, 10),
         )] == [Decimal("51500.00"), Decimal("0"), Decimal("2090.90"), Decimal("4212.70")]
 
@@ -830,7 +835,7 @@ class TestTheRetirementGapReadsTheRate:
 
     :func:`~app.services.retirement_dashboard_service.compute_gap_net_biweekly`
     reads :meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on` the
-    retirement year's December 1 (task plan#3100) and scales it by the current
+    retirement year's December 1 (task#3100) and scales it by the current
     paycheck's take-home rate.  Reading ``base_pay_on`` on that day instead
     passed every retirement case, since none put a raise near a December 1;
     this one does.

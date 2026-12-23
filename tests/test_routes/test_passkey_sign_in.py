@@ -1,4 +1,4 @@
-"""Signing in with a passkey, through the sign-in page (plan#2538, task plan#3483).
+"""Signing in with a passkey, through the sign-in page (step#2538, task#3483).
 
 Every case drives the page as a browser does: it reads the passkey form off
 ``/login``, asks the options at the URL the form names, has the software
@@ -11,11 +11,11 @@ Graded here:
 
 * the page offers the passkey: the form, its options' URL, and the email
   box's ``username webauthn`` autofill;
-* a passkey signs in on its own (ruling plan#3465), a code or no code, through
+* a passkey signs in on its own (ruling#3465), a code or no code, through
   the one completion: the browser becomes known and is never trusted, and a
   companion lands on her page;
 * the strangers' lock is not asked and a refused passkey counts nowhere
-  (ruling plan#3469);
+  (ruling#3469);
 * every refusal says one plain sentence that names nothing about the account;
 * the owner's lock is taken after the passkey names its account and before
   the passkey is read (the reads before it are ``app.db_transaction``'s list);
@@ -68,7 +68,7 @@ _TRY_AGAIN = "That passkey could not be checked. Please try again."
 _TOO_LONG = "That took too long. Please try again."
 
 #: ``/login``'s limit per address, 5 per 15 minutes, which the passkey sign-in
-#: shares by ruling plan#3469: spelled here as the oracle.
+#: shares by ruling#3469: spelled here as the oracle.
 _LIMIT = 5
 
 
@@ -199,7 +199,7 @@ class TestASignIn:
         assert ("passkey_sign_in", passkey_id) in events
 
     def test_an_account_with_a_code_is_asked_no_code(self, client, owner):
-        """A passkey is the second factor: the sign-in skips the code form (ruling plan#3465).
+        """A passkey is the second factor: the sign-in skips the code form (ruling#3465).
 
         The seed owner has a code, as every account past setup does.
         """
@@ -255,7 +255,7 @@ class TestASignIn:
 
 
 class TestTheStrangersLock:
-    """Ruling plan#3469: a passkey gets past the lock, and a refused one counts nowhere."""
+    """ruling#3469: a passkey gets past the lock, and a refused one counts nowhere."""
 
     def test_an_account_the_lock_holds_signs_in_by_passkey(self, client, owner):
         """Locked against passwords, the account still signs in; its record is left as it was."""
@@ -540,7 +540,7 @@ class TestTheFormToken:
 
 
 class TestTheLimit:
-    """The sign-in is limited per internet address as ``/login`` is (ruling plan#3469)."""
+    """The sign-in is limited per internet address as ``/login`` is (ruling#3469)."""
 
     @pytest.fixture(name="rate_app")
     def _rate_app(self, app, monkeypatch):

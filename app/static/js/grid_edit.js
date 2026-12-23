@@ -598,9 +598,9 @@ document.addEventListener('keydown', function(e) {
     // .txn-open carries role="button" + tabindex="0", and without this
     // handler the role is a lie for keyboard users.  Space is NOT
     // bound here: per the keyboard model (rebuild decision 3) Space
-    // always means "mark paid" (app.js grid navigation).  The
-    // defaultPrevented guard skips this when app.js's cell cursor has
-    // already opened the same cell, so the card is not opened twice.
+    // always means "mark paid" (grid_keyboard.js).  The defaultPrevented
+    // guard skips this when that file's cell cursor has already opened the
+    // same cell, so the card is not opened twice.
     if (e.key === 'Enter' && !e.defaultPrevented
         && e.target.matches && e.target.matches('.txn-open[data-cell]')) {
         e.preventDefault();

@@ -364,6 +364,43 @@ class TestArchivingFreezesWhatItWasPricing:
             assert salary_profile_service.archive_profile(profile) == 0
             assert owned.estimated_amount == Decimal("1234.56")
 
+    @pytest.mark.usefixtures("db")
+    def test_a_refused_row_among_priced_ones_is_left_declared_alone(
+        self, app, seed_user, seed_periods,
+    ):
+        """The refused row stays declared; the rows either side of it freeze.
+
+        The archive prices a scenario's rows as one set (ruling#4557),
+        so a refusal is its row's answer alone, never its neighbours'.  The
+        middle row is an EXPENSE on the paycheck's definition: the salary
+        rule claims it and a profile states only a net pay, so nothing
+        answers for it -- a refusal on real data, beside two rows the
+        profile prices.
+        """
+        with app.app_context():
+            profile, template = _salary_profile(seed_user)
+            first, refused, last = [
+                _declared_row(template, period)
+                for period in seed_periods[:3]
+            ]
+            refused.transaction_type_id = ref_cache.txn_type_id(
+                TxnTypeEnum.EXPENSE,
+            )
+            db.session.commit()
+            basis = derived_amount_basis(
+                seed_user["user"].id, seed_user["scenario"].id,
+            )
+            before = amounts_by_key([first, last], basis)
+            assert all(figure > _VESTIGIAL for figure in before.values())
+
+            assert salary_profile_service.archive_profile(profile) == 2
+
+            for row in (first, last):
+                assert row.amount_source_id is None
+                assert row.estimated_amount == before[row.id]
+            assert refused.amount_source_id is not None
+            assert refused.estimated_amount is None
+
 
 class TestTheFreezeResolvesOneBasisPerScenario:
     """The paycheck engine runs ONCE per archive, not once per row.
@@ -574,7 +611,7 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
                 todays_period,
             ).earnings.net_pay
             assert paycheck > last_saved, "the raise must reach today's paycheck"
-            shown = todays_price(template, before).amount
+            shown = todays_price([template], before)[template].amount
             assert shown == paycheck
 
             assert _archive(auth_client, profile).status_code == 200
@@ -586,6 +623,6 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
                 (today, paycheck),
             )
             assert todays_price(
-                template, BalanceContext.build(user_id, as_of=today),
-            ).amount == shown, "the archive moved the Recurring page's figure"
+                [template], BalanceContext.build(user_id, as_of=today),
+            )[template].amount == shown, "the archive moved the Recurring page's figure"
 

@@ -15,13 +15,11 @@ from tests._ledger_reads import ledger_net
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_later_period,
     a_scope,
     a_submission,
     a_transaction,
     an_import,
 )
-from tests._test_helpers import payback_row_of
 
 
 def _submit(
@@ -98,8 +96,8 @@ def _uncategorized_net(seed_user, ledger_class):
 
     **The proof is over the LEDGER and not over the row**, because the row
     carrying no category is only half the claim: what makes ruling **R-FN**'s
-    mechanism real is that ``posting_service`` routes such a row's counter leg
-    to the fallback account.  Measured 2026-08-23 on a production clone, no
+    mechanism real is that the worked-out ledger books such a row's counter
+    line on the fallback account.  Measured 2026-08-23 on a production clone, no
     fallback account existed and no transaction carried a NULL category, so
     this door is the first writer of both and nothing else in the app would
     notice if the routing were wrong.
@@ -213,44 +211,11 @@ def _a_transfer(seed_user, *, amount="100.00"):
     )
     db.session.flush()
     transfer = create_transfer(
-        seed_user, db.session, seed_user["account"], destination,
+        seed_user, seed_user["account"], destination,
         seed_user["bootstrap_period"], amount=Decimal(amount),
     )
     db.session.flush()
     return transfer
-
-
-def _a_cc_payback(seed_user, *, amount="180.00"):
-    """Return the Projected CC payback the app mints for one card purchase.
-
-    **The one row shape whose figure is not its own to state and which the
-    matcher still OFFERS** (ruling **R-BAL81**): an envelope holding
-    purchases -- the other member of that census -- is worth ``0`` to the
-    offer and is never a candidate, so a case grading
-    ``_reject_uncorrectable_row``'s "no figure of its own" clause on a group
-    stages a payback.  Through the app's own producer
-    (:func:`tests._test_helpers.payback_row_of`, ruling **R-BAL59**): a card
-    purchase of *amount* under an envelope of its own, and
-    ``sync_entry_payback`` minting the payback in the paycheck after it --
-    a hand-built payback with no card spend behind it is the row that
-    producer DELETES.
-
-    Args:
-        seed_user: The seeded user bundle.
-        amount: The card purchase's figure, as a string; the payback repays
-            exactly it.
-
-    Returns:
-        The minted :class:`~app.models.transaction.Transaction`.
-    """
-    envelope = a_transaction(
-        seed_user, name="Card Spend", amount="300.00", is_envelope=True,
-    )
-    a_later_period(seed_user)
-    return payback_row_of(
-        db.session, seed_user, envelope, Decimal(amount),
-        seed_user["bootstrap_period"].start_date,
-    )
 
 
 def _payroll(seed_user, bank="2573.43"):

@@ -1,4 +1,4 @@
-"""A paycheck's banner as a value: each change's words and direction (task plan#3168).
+"""A paycheck's banner as a value: each change's words and direction (task#3168).
 
 :mod:`app.services.pay_banner` states every change a banner names, its
 direction (``is_cut``) and its words (``label``), from its own figures.  These
@@ -6,7 +6,7 @@ cases carry the claims ``clean_raise_label``'s tests made of the display
 string before this task (title-cased type, trimmed percentage, money to the
 cent, comma-joined), now made of the value itself, and add the one the string
 could not hold: a change's direction is a fact of its figures, not of its
-first characters (finding plan#1585).  Every figure is made up.
+first characters (finding#1585).  Every figure is made up.
 """
 
 from datetime import date

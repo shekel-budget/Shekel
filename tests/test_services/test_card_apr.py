@@ -3,8 +3,9 @@
 :mod:`app.services.card_apr` (plan step **credit_card:CC-3**, developer
 ruling **R-CC27**).  What is pinned:
 
-* ``apr_in_effect`` is the greatest effective date at or before the day, in
-  any input order, and ``None`` before the first row (no flat-backwards);
+* ``apr_in_effect`` is the row with the greatest effective date at or before
+  the day, in any input order, and ``None`` before the first row (no
+  flat-backwards);
 * the loader maps ONLY this account's rows, newest first, with their ids;
 * ``set_apr`` creates the row for a date and REWRITES the same date in place
   (same id, ``created_at``, ``monthly_pi`` and ``notes`` untouched), and is
@@ -51,7 +52,7 @@ def _apr(effective_date, apr, row_id=0):
 
 
 class TestAprInEffect:
-    """The greatest effective date at or before the day; None before the first."""
+    """The row with the greatest effective date at or before the day; None before the first."""
 
     #: Deliberately NOT in date order: the resolver must sort for itself.
     SERIES = [_apr(JUN_1, "0.2999"), _apr(JAN_1, "0.1999"), _apr(MAR_1, "0.2499")]
@@ -66,19 +67,19 @@ class TestAprInEffect:
 
     def test_on_the_first_rows_date_it_applies(self):
         """Jan 1 itself takes the Jan 1 rate (effective from, inclusive)."""
-        assert apr_in_effect(self.SERIES, JAN_1) == Decimal("0.1999")
+        assert apr_in_effect(self.SERIES, JAN_1) == _apr(JAN_1, "0.1999")
 
     def test_between_two_rows_the_earlier_applies(self):
         """Feb 15 sits between Jan 1 and Mar 1: the Jan 1 rate."""
-        assert apr_in_effect(self.SERIES, date(2026, 2, 15)) == Decimal("0.1999")
+        assert apr_in_effect(self.SERIES, date(2026, 2, 15)) == _apr(JAN_1, "0.1999")
 
     def test_on_a_later_rows_date_it_takes_over(self):
         """Mar 1 takes the Mar 1 rate on its own day."""
-        assert apr_in_effect(self.SERIES, MAR_1) == Decimal("0.2499")
+        assert apr_in_effect(self.SERIES, MAR_1) == _apr(MAR_1, "0.2499")
 
     def test_after_the_last_row_the_last_applies(self):
         """Dec 31, 2030 is long after Jun 1: the Jun 1 rate holds forward."""
-        assert apr_in_effect(self.SERIES, date(2030, 12, 31)) == Decimal("0.2999")
+        assert apr_in_effect(self.SERIES, date(2030, 12, 31)) == _apr(JUN_1, "0.2999")
 
 
 class TestTheLoader:
@@ -305,7 +306,6 @@ class TestACardBornACardIsInNoLoanAccountSet:
         ))
         db.session.commit()
 
-        assert card.id not in loan_loaders.load_all_loan_account_ids()
         assert card.id not in loan_loaders.load_loan_account_ids_for_user(
             seed_user["user"].id,
         )

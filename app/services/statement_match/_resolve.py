@@ -8,13 +8,15 @@ finding **N-336** asks for took the file past its line cap.  Nothing moved
 across it: :func:`resolve_rows` called nothing in the write half and the write
 half calls nothing here, so the split is the call graph's own shape.
 
-**SEVEN refusals live here and they share one subject**: whether what a body
-sent is what this pass could have offered.  Three are about the LINES -- a
-line this account does not hold, one another match has claimed, and one the
-owner has already SKIPPED (plan step ``bank_import:X-gj-4a``) -- and four
-about the ROWS: a row this pass could not offer or can no longer price, one
-subject named twice, a row that has MOVED since the screen described it, and
-an ATTRIBUTION naming a row the submission does not carry (plan step
+**NINE refusals live here and they share one subject**: whether what a body
+sent is what this pass could have offered.  Five are about the LINES -- a
+line this account does not hold, one another match has claimed, one the
+owner has already SKIPPED (plan step ``bank_import:X-gj-4a``), one line named
+twice, and a line whose DAY the bank has restated since the screen showed it
+(plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**) -- and
+four about the ROWS: a row this pass could not offer or can no longer price,
+one subject named twice, a row that has MOVED since the screen described it,
+and an ATTRIBUTION naming a row the submission does not carry (plan step
 ``bank_import:X-gj-3a``).
 The refusals in :mod:`._accept` are about the submission's SHAPE instead -- an
 empty side -- and about what the act's own writes did to a member's price, and
@@ -28,11 +30,13 @@ this module refuses it as a row this pass could not offer or can no longer
 price.)*
 
 *(This module's count is stated because this arc has shipped a taxonomy that
-did not add up before; if an eighth refusal is added here, this sentence is
+did not add up before; if a tenth refusal is added here, this sentence is
 what has to change with it.  It read SIX until plan step
-``bank_import:X-gj-4a`` added the skip, which is the count moving with the
-predicate rather than a reader being left to re-count.  No count is claimed
-for the other module, which owns its own.)*
+``bank_import:X-gj-4a`` added the skip and SEVEN until ``X-f6b-2`` added the
+line side's twins of the row side's duplicate and moved-since-review
+refusals, which is the count moving with the predicate rather than a reader
+being left to re-count.  No count is claimed for the other module, which
+owns its own.)*
 
 **The security property is the SCOPE** and it did not change: an id is looked
 up in the pass's own offer set (:class:`~._scope.ReviewScope`), never queried
@@ -63,10 +67,10 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 
-from ._candidates import MatchedSubjects, unmatched_rows
+from ._claims import MatchedSubjects, unmatched_rows
 from ._subjects import CandidateRow, RowKind
 from ._scope import ReviewScope
-from ._submission import MatchSubmission, ReviewedRow
+from ._submission import MatchSubmission, ReviewedLine, ReviewedRow
 from ._undisposed import skipped_among
 from ._valuation import repriced
 
@@ -74,27 +78,44 @@ from ._valuation import repriced
 def locked_for_write(query):
     """Return *query* reading its bank lines under the lock a WRITER holds.
 
+    **What it keeps apart is two writers that do not both hold the owner's
+    write lock, and the app has no such pair** (**finding#1513**).  A
+    signed-in command takes its owner's write lock before it reads any of the
+    owner's data (:mod:`app.db_transaction`, plan step ``balance:X-bn``), an
+    account has one owner, and every writer of a bank line or of an answer to
+    one is such a command: an import and its delete, the Reconcile page's
+    Apply, a match's release, a skip's undo, the account's own delete, and
+    every door that takes a movement off the books or onto another account,
+    which withdraws a match left naming no app row
+    (:mod:`app.services.match_withdrawal`, whose docstring names them).  No
+    script writes one (censused 2026-12-19).  So two tabs, or a press and a
+    re-import, queue on THAT lock and never meet at a line; this one would
+    order only a writer that ran without it.  *Until ``balance:X-bn`` this
+    lock stood alone, and each race named below was reachable from two
+    tabs.*
+
     **``FOR NO KEY UPDATE``, and the mode is stated here ONCE** (ruling
     **bank_import:R-BI5**, plan step ``bank_import:X-gi-5``).  Both halves of
     ruling **R-HP**'s *exactly one verb* are app-tier reads across two tables
     -- :func:`load_lines` asks whether a SKIP answers the line, and
     :func:`~._skipping.skip_line` asks whether a MATCH does -- and write
     transactions run at ``READ COMMITTED`` (:mod:`app.db_transaction`), so
-    two tabs otherwise interleave into a line carrying BOTH answers with
-    nothing raising.  No key can catch it, because the pair spans two tables.
-    What both writers share is the bank line row itself, which both of their
-    foreign keys reference, so each locks it BEFORE reading the other table
-    and the two serialise on the one row they have in common.
+    two writers that nothing serialises interleave into a line carrying BOTH
+    answers with nothing raising.  No key can catch it, because the pair
+    spans two tables.  What both writers share is the bank line row itself,
+    which both of their foreign keys reference, so each locks it BEFORE
+    reading the other table and the two serialise on the one row they have
+    in common.
 
     **Why this mode and not its neighbours.**  Not ``FOR KEY SHARE``: that is
     what an ordinary foreign-key insert already takes implicitly, and two of
     those are compatible with each other, so it would serialise nothing.  Not
     ``FOR UPDATE``: it also blocks the ``FOR KEY SHARE`` a foreign-key check
     takes, so it would hold up an unrelated writer referencing the same line
-    for no benefit, and it is the strength
-    :mod:`app.services.credit_workflow` argues would deadlock against exactly
-    those checks.  ``FOR NO KEY UPDATE`` conflicts with itself, which is the
-    whole of what the exclusivity needs.  Named by adversarial security
+    for no benefit, and it is the strength ``credit_workflow`` argued would
+    deadlock against exactly those checks (until step#1034 deleted it).
+    ``FOR NO KEY UPDATE`` conflicts with itself, which is the whole of what the
+    exclusivity needs.  Named by adversarial security
     review 2026-09-02.
 
     **The flag is ``key_share=True``, and stating it is the point of this
@@ -110,8 +131,8 @@ def locked_for_write(query):
     :func:`~._skipping._line_on` all take the lock through here, and nothing
     in this package spells ``with_for_update`` on a bank line itself.
 
-    **It REFRESHES the instance it hands back, and that is the other half of
-    what the lock is for** (finding **BI-493**, plan step ``bank_import:X-gv``).
+    **It REFRESHES the instance it hands back, so a door decides on the row
+    the lock holds** (finding **BI-493**, plan step ``bank_import:X-gv``).
     A press carrying creations runs :func:`~._reads.review_set` before
     :func:`~._batch.apply_reviewed`, in the one ``READ COMMITTED``
     transaction the request is, and that derivation reads every undisposed
@@ -119,8 +140,10 @@ def locked_for_write(query):
     door then runs fetches the row the lock holds -- and without
     ``populate_existing()`` the ORM handed back the instance it already held,
     unrefreshed, because it populates only the attributes an existing
-    instance has NOT loaded.  The one concurrent writer of a recorded line
-    is a re-import, which since plan step ``bank_import:X-f6b-1b`` writes
+    instance has NOT loaded.  The one other writer of a recorded line is a
+    re-import, which waits for the press to commit under the owner's write
+    lock, so nothing moves between the two reads today.  Since plan step
+    ``bank_import:X-f6b-1b`` it writes
     ONE thing: a new SIGHTING row carrying what the later export stated --
     the merchant its word names and its transaction day among them (ruling
     **R-BI16**; through X-f6b-1 the merchant KEY was also filled on the line
@@ -195,7 +218,8 @@ def _lines_on(account_id: int, line_ids: "frozenset[int]"):
     only ``FOR KEY SHARE`` on its line, and that lock conflicts with nothing
     a pass takes (``FOR NO KEY UPDATE``) -- so the cycle with a re-import is
     structurally gone, not ordered around.  The reason ``id`` STAYS: two
-    passes over overlapping sets still need one order, ``id`` rests on
+    passes the owner's write lock did not queue (:func:`locked_for_write`:
+    the app has none) would need one order, ``id`` rests on
     nothing that can move (a day order held only while no writer ever
     changed ``posted_on``), and a writer that UPDATEs lines again would
     compose with it.  Nothing reads the returned list's order: every
@@ -248,6 +272,12 @@ def lock_lines(account_id: int, line_ids: "frozenset[int]") -> None:
     LATE line then skipping an EARLY one, press B the reverse, each paused
     after its first lock -- A died ``DeadlockDetected`` and B landed both.
 
+    **Two presses cannot reach that cycle since plan step ``balance:X-bn``,
+    with this read or without it**: one account is one owner's, and the
+    second press waits on the owner's write lock before it reads a line
+    (:func:`locked_for_write`).  What follows is what this read does for two
+    passes that lock did not queue.
+
     **This reads every line the batch names ONCE, in :func:`_lines_on`'s
     order, before any arm runs.**  A row lock is held by the TRANSACTION --
     outside every item's savepoint, so a refused item's rollback releases
@@ -277,11 +307,11 @@ def lock_lines(account_id: int, line_ids: "frozenset[int]") -> None:
     two presses of one owner sharing NO line, or a press against a
     concurrent settle, could cross on those (finding **N-193**'s class).
     Since that step the advisory lock is held from before the pass's first
-    row lock (below), so those two serialise on it instead.  An import
-    DELETE cascades through these rows in the referential trigger's own
-    scan order, which no ``ORDER BY`` of ours composes with.  This read
-    closes the cycle on the BANK LINES, which is the one this door created
-    by locking per item.
+    row lock (below), so those two serialise on it instead.  So does an
+    import DELETE, which cascades through these rows in the referential
+    trigger's own scan order, one no ``ORDER BY`` of ours composes with.
+    This read orders the BANK LINES alone, which is the cycle this door
+    created by locking per item.
 
     **It takes the lock under the account FILTER**, so ids the pass has no
     business with lock nothing, and it returns nothing: what a door needs to
@@ -352,8 +382,8 @@ def load_lines(
     the lines a standing *never a purchase* answer barred rather than recorded
     skips, so such a line rendered on Explained and nowhere else.  It is true
     now, and it is MEASURED rather than asserted --
-    ``test_reconcile.TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY`` builds
-    the match through the real door at a moment when no skip exists, then
+    ``test_reconcile.test_the_cards_and_skips.TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY``
+    builds the match through the real door at a moment when no skip exists, then
     inserts the SKIP row at the ORM tier -- so only the second answer is
     planted, which is the half this refusal owns.  *An earlier draft said
     "past both doors"; only one is bypassed, and the resulting STATE is the
@@ -426,8 +456,9 @@ def load_lines(
     # BELOW.**  Which lock, and why it has to precede that test, is
     # :func:`locked_for_write`'s docstring: this door asks whether a skip
     # answers the line and :func:`~._skipping.skip_line` asks whether a match
-    # does, and the row lock is what keeps two tabs from interleaving into a
-    # line carrying both answers.
+    # does.  Two tabs cannot interleave between those reads because each holds
+    # the owner's write lock; the row lock says the same of a writer holding
+    # none, and the app has none.
     #
     # **The ORDER is :func:`_lines_on`'s, shared with the read the PASS takes
     # before its arms.**  Until plan step ``bank_import:X-gi-5`` the order
@@ -455,6 +486,110 @@ def load_lines(
             "meant to explain it.  Nothing was changed."
         )
     return lines
+
+
+def resolve_lines(
+    submission: MatchSubmission, account_id: int, matched: MatchedSubjects,
+    *, for_write: bool,
+) -> "list[BankStatementLine]":
+    """Return a MATCH's submitted lines, refusing any the owner did not review.
+
+    Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**, finding
+    **N-338**: :func:`resolve_rows`' twin for the line side of a match, and
+    the ONE reader of :attr:`~._submission.MatchSubmission.lines` that
+    reconciles each against the row the door will write from.  The two doors
+    that record ONE line (:mod:`._create`, :mod:`._income`) call
+    :func:`load_lines` directly and hold the page's day to the bank's in the
+    one refusal they share (:meth:`~._adding.AddPass.reject_unreviewed`),
+    which asks what else the owner was shown.
+
+    **Refused BEFORE the lines are read**: a body naming one line twice.
+    :attr:`~._submission.MatchSubmission.line_ids` collapses the pair, so
+    :func:`load_lines` would read one row and the reconciliation below would
+    look its reviewed day up in a mapping that kept whichever entry the set
+    iterated last -- letting the SENDER choose which day the guard checks,
+    which is :func:`resolve_rows`' duplicate-subject refusal one side over.
+
+    **Reconciled AFTER the locked read**, so the day compared is the day the
+    door writes: :func:`load_lines` refreshes each line under its lock, and
+    :meth:`~._submission.ReviewedLine.disagrees_with` reads the day off that
+    row through :func:`~._offers.day_made`, the same spelling
+    :meth:`~._offers.MatchDays.of` folds.  A preview
+    (``for_write=False``) runs the same refusal without the lock, so the pane
+    says what the press would.
+
+    Args:
+        submission: What the owner accepted.
+        account_id: The account the match is for.
+        matched: What this account's matches have already claimed, as of
+            this act.
+        for_write: :func:`load_lines`' own flag, passed through.
+
+    Returns:
+        The lines, as :func:`load_lines` returns them.
+
+    Raises:
+        ValidationError: On any of :func:`load_lines`' three refusals, on a
+            line named twice, or on a line whose day the bank has restated
+            since the screen showed it.
+    """
+    reviewed = submission.reviewed_lines
+    if len(reviewed) != len(submission.lines):
+        raise ValidationError(
+            "This match names the same bank line more than once.  Reload the "
+            "page and try again; nothing was changed."
+        )
+    lines = load_lines(
+        account_id, submission.line_ids, matched, for_write=for_write,
+    )
+    _reject_day_restated(lines, reviewed)
+    return lines
+
+
+def _reject_day_restated(
+    lines: "list[BankStatementLine]",
+    reviewed: "dict[int, ReviewedLine]",
+) -> None:
+    """Refuse a match whose line's day is no longer what the screen showed.
+
+    :func:`_reject_moved_since_review`'s twin (ruling **R-BI14**).  The day
+    the bank says a line was MADE is what a match writes onto a matched
+    purchase's ``purchased_on`` (:func:`~._offers.corrected_purchase_day`),
+    and a re-import's sighting can move it between render and Apply:
+    reproduced before the ruling as a screen promising `2026-06-10` and the
+    door writing `2026-06-08`.  No re-import of SECU's CSV is known to do it
+    today; :mod:`._submission` says why, and what the check is kept for.
+
+    **It fails CLOSED, in either direction**, for the reason the row side
+    does: a bank restating a day is evidence the owner has not reviewed,
+    whether the purchase would move to it or not.  The options the ruling
+    rejected are named on :class:`~._submission.ReviewedLine`.
+
+    **What this closes is the render-to-press window, and the owner's write
+    lock closes the rest.**  A press and a re-import each take that lock
+    before reading a line (:func:`locked_for_write`), so no sighting lands
+    between this read and the act's commit.  The row lock alone would not
+    stop one: an FK insert takes ``KEY SHARE``, which ``FOR NO KEY UPDATE``
+    admits.  Either way what is written is what was reviewed, because the
+    reviewed day is the one the door read.
+
+    Args:
+        lines: The submitted lines as they stand now, under the door's lock.
+        reviewed: What the screen showed for each, by line id
+            (:attr:`~._submission.MatchSubmission.reviewed_lines`).
+
+    Raises:
+        ValidationError: Naming the line and both days, on the first
+            disagreement -- ONE sentence, for **R-FZ(a)**'s reason.
+    """
+    for line in lines:
+        moved = reviewed[line.id].disagrees_with(line)
+        if moved is not None:
+            raise ValidationError(
+                f"This match was reviewed against a different day -- {moved}."
+                "  Nothing was changed.  Reload the page to review it against "
+                "what the bank states now."
+            )
 
 
 def resolve_rows(
@@ -490,13 +625,14 @@ def resolve_rows(
     measured FALSE on 2026-08-19.**  The claim was that only a parent/child
     pairing can move a figure another item names, and that the accept door's
     guard against an envelope named beside its own purchase refuses it.  But
-    settling a matched purchase runs ``entry_service.update_entry``, which
-    re-derives the envelope's CC Payback through ``sync_entry_payback`` and
-    WRITES its ``estimated_amount`` -- and that payback is a candidate on the
-    same account, a SIBLING of the purchase rather than its parent, invisible
-    to that guard.  Measured: a `$60.00` payback dropping to `$50.00`
-    mid-pass, with the second match accepted against the stale `$60.00` and
-    the ledger booking `$50.00` for a `-$60.00` bank line.  Re-pricing is
+    settling a matched purchase ran ``entry_service.update_entry``, which
+    re-derived the envelope's CC Payback through ``sync_entry_payback`` (until
+    step#1034 deleted it) and WROTE its ``estimated_amount`` -- and that
+    payback was a candidate on the same account, a SIBLING of the purchase
+    rather than its parent, invisible to that guard.  Measured: a `$60.00`
+    payback dropping to `$50.00` mid-pass, with the second match accepted
+    against the stale `$60.00` and the ledger booking `$50.00` for a
+    `-$60.00` bank line.  Re-pricing is
     total where an enumeration of sibling writers is one writer from being
     wrong again.  *(The guard is deleted since plan step
     ``credit_card:CC-5-4a-5``, leaf 5c-2c-1 -- finding **CC-386**, ruling

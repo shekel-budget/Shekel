@@ -375,8 +375,8 @@ def verify_password(plain_password, password_hash):
 # Timing-equalization dummy hash (deep-hunt #27).  A stranger's try at an
 # email no account has is checked against this hash
 # (:func:`check_strangers_password`), so it costs the same bcrypt work as a
-# try at a real account, whose own hash is checked, locked or not (ruling
-# plan#3110).  Without it the no-account try would return before any bcrypt
+# try at a real account, whose own hash is checked, locked or not
+# (ruling#3110).  Without it the no-account try would return before any bcrypt
 # work while a real account's pays a full ``bcrypt.checkpw``, letting an
 # attacker tell by timing ``/login``, despite the constant response message,
 # that an address is registered.  Generated once at import with the same
@@ -399,8 +399,8 @@ class PasswordProof(NamedTuple):
     """A stranger's right password at ``/login``, judged and committed, not yet confirmed.
 
     What :func:`check_strangers_password` hands the sign-in for the owner's
-    lock and for :func:`confirm_strangers_password` under it (ruling
-    plan#3110).  Read before the check's commit expired the account's row, so
+    lock and for :func:`confirm_strangers_password` under it
+    (ruling#3110).  Read before the check's commit expired the account's row, so
     taking the lock reads nothing first.
 
     Attributes:
@@ -433,9 +433,9 @@ def find_sign_in_user(email):
     (:func:`app.db_transaction.bind_sign_in_owner`): a browser known to the
     account takes it before its check (:func:`authenticate_known_browser`),
     and a stranger only after its check has committed, on the way to signing
-    in (:func:`check_strangers_password`, ruling plan#3110).  At ``/login``
+    in (:func:`check_strangers_password`, ruling#3110).  At ``/login``
     only the question of which users the browser is known to comes before it,
-    and that one takes no email (ruling plan#3130).  This layer takes no lock
+    and that one takes no email (ruling#3130).  This layer takes no lock
     itself (the lock's home is :mod:`app.db_transaction`).
 
     Args:
@@ -453,9 +453,9 @@ def read_the_lock(
 ) -> guess_record_service.LockReading:
     """Read the lock this attempt on *user* meets, and what a finished attempt may clear.
 
-    The lock is the one on the record of the account's email (ruling
-    plan#3110, :func:`~app.services.guess_record_service.read`), and it
-    refuses only strangers (plan#2772): a known browser, *device*, passes it,
+    The lock is the one on the record of the account's email
+    (ruling#3110, :func:`~app.services.guess_record_service.read`), and it
+    refuses only strangers (step#2772): a known browser, *device*, passes it,
     so no one who knows the email can keep the owner out of a browser they
     have signed in on.  A known browser's own wrong guesses count on its
     record instead (:func:`record_failed_attempt`), so its reading is
@@ -500,7 +500,7 @@ def record_failed_attempt(user: User, *, device: KnownDevice | None) -> None:
     caller holds the owner's lock (ruling **R-CC121**), so a known browser's
     two guesses cannot count once; a stranger's are serialised by the
     record's own row lock.  Whose count it is turns on the browser
-    (plan#2772), at one threshold (``LOCKOUT_THRESHOLD``, default 10):
+    (step#2772), at one threshold (``LOCKOUT_THRESHOLD``, default 10):
 
     * A stranger's guess counts on the record of the account's email
       (:func:`_judge_strangers_try`).  A guess the lock refuses is not
@@ -509,8 +509,8 @@ def record_failed_attempt(user: User, *, device: KnownDevice | None) -> None:
       opened since.
     * A known browser's guess counts on its own record, *device*, and never on
       the account.  At the threshold the record is deleted, so the browser is
-      a stranger again and the user's other browsers are untouched (ruling
-      plan#2996), and the structured ``known_device_deleted`` event is
+      a stranger again and the user's other browsers are untouched
+      (ruling#2996), and the structured ``known_device_deleted`` event is
       emitted.
 
     Commits, even short of the threshold, so the count survives the caller's
@@ -535,8 +535,8 @@ def _judge_strangers_try(
     """Judge one stranger's try at *email* on its record; return what was decided.
 
     The ONE home of a stranger's count and trip, whichever door the try came
-    to (:func:`~app.services.guess_record_service.judge_try`, ruling
-    plan#3110): a wrong try counts, and at the threshold the lock opens for
+    to (:func:`~app.services.guess_record_service.judge_try`,
+    ruling#3110): a wrong try counts, and at the threshold the lock opens for
     ``LOCKOUT_DURATION_MINUTES`` and the count is zeroed, so a second lock
     takes another threshold-many failures rather than one more.  A lock that
     opens at an account's email emits the structured ``account_locked``
@@ -587,13 +587,13 @@ def clear_failed_attempts(checked: guess_record_service.Held | None) -> None:
     """Clear the account's count and any lock, once a stranger's checks have all passed.
 
     Called at a stranger's finished sign-in and finished re-confirm, and
-    nowhere else (ruling plan#3007).  A correct password alone does not clear
+    nowhere else (ruling#3007).  A correct password alone does not clear
     it: someone holding the password but not the second factor could otherwise
     re-enter it between wrong codes, and the lock would never fire.
 
     Never at a known browser's: the account's count and lock are the
     strangers', and clearing them there would refill a stranger's guesses
-    (plan#2772).  A known browser's own count clears where its record is
+    (step#2772).  A known browser's own count clears where its record is
     renewed with a new token, at a finished sign-in
     (:func:`~app.services.known_device_service.record_sign_in`) or re-confirm
     (:func:`~app.services.known_device_service.record_re_confirm`).  So this
@@ -603,7 +603,7 @@ def clear_failed_attempts(checked: guess_record_service.Held | None) -> None:
     The clear deletes the record of the account's email only while it still
     holds what the checks saw, *checked*
     (:func:`~app.services.guess_record_service.clear`): a stranger's wrong
-    guess takes no owner lock (ruling plan#3110), so one judged after these
+    guess takes no owner lock (ruling#3110), so one judged after these
     checks and before this clear stands, and so does the run before it.
     Commits only when it deleted, which a guess counted since the checks, or
     another finished sign-in's clear, prevents.  A stranger's ``/login``
@@ -632,7 +632,7 @@ def check_signed_in_password(
 
     The one password check of ``/reauth`` and ``/change-password``, with
     sign-in's one rule for whose attempt it is
-    (plan#2772, ruling plan#3034): a known browser, *device*, passes the
+    (step#2772, ruling#3034): a known browser, *device*, passes the
     account's lock and counts a wrong password on its own record, and a
     stranger meets the lock and counts on the account.  The lock is checked
     first, so bcrypt never runs on a locked attempt.  Unlike ``/login`` the
@@ -640,8 +640,8 @@ def check_signed_in_password(
     here holds a live session on this account, so the lock's existence tells
     them nothing a stranger could use, and neither does how fast it is said.
     ``/login`` hides the lock, so there a stranger's every try runs the same
-    steps, locked or not (:func:`check_strangers_password`, ruling
-    plan#3110).
+    steps, locked or not (:func:`check_strangers_password`,
+    ruling#3110).
 
     Args:
         user: The signed-in account.  Its row was reloaded under the owner's
@@ -657,7 +657,7 @@ def check_signed_in_password(
         (:func:`read_the_lock`), which a finished re-confirm clears if it
         still holds it (:func:`clear_failed_attempts`); ``None`` for a known
         browser, or when the account's email had no record.  The other two
-        doors clear nothing (ruling plan#3007).
+        doors clear nothing (ruling#3007).
 
     Raises:
         AuthError: With :data:`LOCKED_OUT_MESSAGE` while the lock refuses
@@ -679,7 +679,7 @@ def check_strangers_password(
     """Check a stranger's password at ``/login``, judge the try, and commit.
 
     Every stranger's try runs the same steps, whatever the email and the
-    answer (ruling plan#3110): one password check, against the account's hash
+    answer (ruling#3110): one password check, against the account's hash
     or, where no account has *email*, the dummy one; the guess record's one
     statement, which judges the lock and counts the guess
     (:func:`_judge_strangers_try`); and a commit.  So a wrong password at a
@@ -702,7 +702,7 @@ def check_strangers_password(
     :func:`confirm_strangers_password`.  The count is NOT cleared here: for
     an account with a second factor this is only the first check, and the
     count clears when every check has passed (:func:`clear_failed_attempts`,
-    ruling plan#3007).
+    ruling#3007).
 
     Every refusal says :data:`INVALID_SIGN_IN_MESSAGE`, so a stranger
     probing whether an email is real or locked learns nothing from the
@@ -749,7 +749,7 @@ def check_strangers_password(
 def confirm_strangers_password(user: User, proof: PasswordProof) -> User:
     """Confirm, under the owner's lock, that a stranger's right password still signs in.
 
-    The second half of a stranger's sign-in (ruling plan#3110).  The caller
+    The second half of a stranger's sign-in (ruling#3110).  The caller
     took the lock of ``proof.owner_id`` after :func:`check_strangers_password`
     committed, and that commit expired *user*'s row, so each column read here
     is read afresh: under the lock, for every account but a companion with no
@@ -789,7 +789,7 @@ def authenticate_known_browser(
     the browser's own count cannot interleave with another of its guesses.
     A known browser passes the lock strangers' guesses open on the account,
     and a wrong password counts on its own record, never on the account
-    (plan#2772, :func:`record_failed_attempt`).  The count is NOT cleared
+    (step#2772, :func:`record_failed_attempt`).  The count is NOT cleared
     here, for the reason :func:`check_strangers_password` gives.
 
     Args:

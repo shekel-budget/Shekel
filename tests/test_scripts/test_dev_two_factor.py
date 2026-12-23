@@ -1,7 +1,7 @@
 """Tests for ``tools/dev_two_factor.py``: the dev copy's two-factor key, written and typed.
 
 The writer makes a dev key the two-factor of one account on a dev copy of
-production, so the dev-app tools sign in through ``/mfa/verify`` (plan#3452).
+production, so the dev-app tools sign in through ``/mfa/verify`` (step#3452).
 What is graded here: it refuses any database off this host's loopback before
 the app is even built, so production's two-factor is never touched; it
 replaces every piece of the copy's two-factor material, production's secret
@@ -10,7 +10,7 @@ real password and code forms; and the dev-app tools' one sign-in
 (:func:`tools.dev_two_factor.sign_in_with_dev_key`) answers whether it got in,
 and why not, at each page a sign-in can stop on.
 
-The seed owner is made with two-factor (plan#3600), so a production copy's
+The seed owner is made with two-factor (task#3600), so a production copy's
 row is the owner's own row made to hold production's material
 (:func:`_copy_of_productions_two_factor`), and an account with no two-factor
 row is the seed companion, whom her owner has just made.
@@ -117,7 +117,7 @@ class TestRefuseUnlessLoopback:
 
     @pytest.mark.parametrize("uri, host", [
         # Production's own address for its database, on its docker network
-        # (/opt/docker/shekel/docker-compose.yml).
+        # (/etc/shekel/docker-compose.yml).
         ("postgresql://shekel_user:pw@db:5432/shekel", "db"),
         ("postgresql://shekel_user:pw@172.18.0.2:5432/shekel", "172.18.0.2"),
         ("postgresql://shekel_user:pw@shekel-prod-db:5432/shekel", "shekel-prod-db"),
@@ -136,7 +136,7 @@ class TestRefuseUnlessLoopback:
         The class patched is ``app.config.DevConfig`` as it is when the test
         runs, the one ``main`` imports when it runs.  A test that reloads
         ``app.config`` makes a new ``DevConfig``, so one bound when this file
-        was imported is not always the one ``main`` reads (plan#3766).
+        was imported is not always the one ``main`` reads (task#3766).
         """
         monkeypatch.setenv(dev_two_factor.SECRET_VARIABLE, _DEV_KEY)
         monkeypatch.setattr(
@@ -200,7 +200,8 @@ class TestDevSecret:
 class TestWriteDevKey:
     """The dev key becomes the account's two-factor, replacing a copy's."""
 
-    def test_productions_two_factor_on_a_copy_is_replaced_whole(self, app, seed_user):
+    @pytest.mark.usefixtures("app")
+    def test_productions_two_factor_on_a_copy_is_replaced_whole(self, seed_user):
         """Production's secret, backup codes, replay step and pending setup all go.
 
         Afterwards the row is on, its secret decrypts to the dev key, and
@@ -222,7 +223,8 @@ class TestWriteDevKey:
         assert row.pending_secret_expires_at is None
         assert row.confirmed_at >= before
 
-    def test_an_account_without_two_factor_gets_it(self, app, seed_companion):
+    @pytest.mark.usefixtures("app")
+    def test_an_account_without_two_factor_gets_it(self, seed_companion):
         """An account with no two-factor row gets one, on, under the dev key.
 
         The seed companion: her owner has just made her, and she has none.
@@ -236,7 +238,8 @@ class TestWriteDevKey:
         assert row.is_enabled is True
         assert mfa_service.decrypt_secret(row.totp_secret_encrypted) == _DEV_KEY
 
-    def test_an_unknown_email_writes_nothing(self, app, seed_user):
+    @pytest.mark.usefixtures("app")
+    def test_an_unknown_email_writes_nothing(self, seed_user):
         """An email no account has is refused by name, and no row is written or changed.
 
         The owner's own two-factor keeps its secret, and the table holds the
@@ -253,7 +256,8 @@ class TestWriteDevKey:
         assert two_factor_secret_of(user_id) == secret_before
         assert db.session.query(MfaConfig).count() == rows_before
 
-    def test_the_dev_keys_code_signs_the_copied_account_in(self, app, client, seed_user):
+    @pytest.mark.usefixtures("app")
+    def test_the_dev_keys_code_signs_the_copied_account_in(self, client, seed_user):
         """After the write, the password then a dev-key code reach the account's pages.
 
         Through the real forms: the password sends the browser to the code

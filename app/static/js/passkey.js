@@ -1,9 +1,9 @@
 /**
  * Shekel Budget App -- Signing In, Re-confirming and Adding With a Passkey
  *
- * A passkey signs in on its own (plan#2538), and re-confirms a signed-in
+ * A passkey signs in on its own (step#2538), and re-confirms a signed-in
  * account before a sensitive change (/reauth, beside the password and code,
- * ruling plan#3541).  For either, this module asks the server for the
+ * ruling#3541).  For either, this module asks the server for the
  * ceremony's options, has the device sign them when the person unlocks it
  * with Face ID, a fingerprint or its passcode, and posts the device's answer
  * in the page's passkey form, which the server checks and answers with a
@@ -45,8 +45,8 @@
  *
  * The re-confirm page never fetches on a timer: it is signed in, so each
  * request it sent would be the session's activity, and a page left open and
- * unattended would never reach the twelve-hour idle sign-out (ruling
- * plan#3474).  It fetches when the page opens, on return to a page that was
+ * unattended would never reach the twelve-hour idle sign-out
+ * (ruling#3474).  It fetches when the page opens, on return to a page that was
  * hidden once the options in hand have lapsed (or none are held), and at a
  * tap that finds them lapsed, which says so and fetches, so the next tap has
  * them.  An options request the server
@@ -56,7 +56,7 @@
  * Adding a passkey (the Security page's "Add a Passkey", behind the
  * re-confirm) asks the device twice, each at a tap of its own: to make the
  * passkey, and then to sign in with it, and only a passkey that so signs is
- * kept (ruling plan#3525).  Its form, data-passkey-add, is never submitted by
+ * kept (ruling#3525).  Its form, data-passkey-add, is never submitted by
  * the browser: the add's options are fetched when the page opens, the new
  * passkey and its name are posted to data-registration-url, whose answer is
  * the sign-in's options, and the sign-in is posted to the form's action,

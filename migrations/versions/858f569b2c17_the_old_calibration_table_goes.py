@@ -3,13 +3,13 @@
 Revision ID: 858f569b2c17
 Revises: 69634349bdce
 Create Date: 2026-11-02
-Review: developer, 2026-10-05 (ruling R-SAL124, plan#676: "Yes, delete it":
+Review: developer, 2026-10-05 (ruling R-SAL124, ruling#676: "Yes, delete it":
 "The table and its old entries are deleted, but only once every calibration
 date the app still has a record of has its pay stub entered.  Undoing the step
 brings the table back empty; the pre-release backup keeps the old entries."
 Destructive: the table, its rows and its audit trigger are dropped)
 
-Plan step **salary:S11-d**, card plan#1155 (rulings **R-SAL42** fork 9,
+Plan step **salary:S11-d**, card step#1155 (rulings **R-SAL42** fork 9,
 **R-SAL124**, **R-SAL127**).  A calibration was one pay stub's five figures --
 Gross Pay and the four taxes -- with four EFFECTIVE RATES derived from them,
 which priced every paycheck the profile had, past and future.  Since plan step

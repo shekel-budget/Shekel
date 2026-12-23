@@ -87,7 +87,8 @@ The public surface, and what each piece is for:
   ``bank_import:X-gj-2b-2``).
 * :class:`CreationBars` -- which of an account's merchants may NOT become
   purchases at all, and why (ruling **R-GJ**, plan step ``bank_import:X-ga``).
-  Two bars: the owner answered *never a purchase*, or a SOURCE files the
+  Three bars: the owner answered *never a purchase*, a card's own statement
+  calls the line a payment to that card, or a SOURCE files the
   merchant as a payment to a credit card and they have not answered for it at
   all.  A barred line is not offered a create control and is refused at the
   door; it is listed as a :class:`BarredLine` beside the hand-build form, where
@@ -157,13 +158,21 @@ The public surface, and what each piece is for:
   Undo button, from the door's own derivation, so the control names the money
   it is about to destroy.
 * The value types :class:`MatchProposal`, :class:`MatchSubmission`,
-  :class:`ReviewedRow`, :class:`ReviewedDifference`, :class:`CandidateRow`,
+  :class:`ReviewedRow`, :class:`ReviewedLine`, :class:`ReviewedDifference`,
+  :class:`CandidateRow`,
   :class:`BankLine`,
   :class:`RowKind`,
   :class:`AcceptedMatch`, :class:`AcceptedGroup`, :class:`AcceptedRow`,
   :class:`ReviewedBatch`, :class:`BatchOutcome`, :class:`ReviewSet`, and
   ruling **bank_import:R-GW**'s :class:`IncomeCreation`, :class:`RecordedIncome` and
-  :class:`RecordableInflow`.
+  :class:`RecordableInflow`, and step#5047's :class:`TransferCreation`,
+  :class:`LoanMonthAnswer` and :class:`MadeTransfer`, with
+  :func:`loan_month_question`'s :class:`LoanMonthQuestion`, which month a
+  payment into a loan pays, and :func:`transfer_question`'s
+  :class:`TransferQuestion`, what the Transfer pane asks once an account is
+  picked, beside :class:`TransferEnds`, the accounts it may name (task#5274),
+  and :func:`transfer_waits`, why a line has no Transfer pane, which the
+  route drawing the question asks first (task#5698).
 
 **Three rules this package is built on, each of them the developer's ruling of
 2026-08-17 rather than an implementation choice:**
@@ -188,6 +197,7 @@ owner has not accepted, and :mod:`._propose` cannot write at all.
 """
 
 from ._accept import AcceptedMatch, accept_match
+from ._adding import AddPass
 from ._bars import (
     BarredLine,
     CreationBar,
@@ -195,34 +205,42 @@ from ._bars import (
     MerchantAnswers,
 )
 from ._release import (
-    PlannedRemoval,
-    PlannedRemovals,
-    ReleasedMatch,
     release_match,
     removals_by_match,
 )
-from ._batch import Consent, ReviewedBatch, apply_reviewed
-from ._container import MintedEnvelopes
-from ._candidates import (
-    candidates_for,
-    matched_subjects,
+from ._removals import (
+    PlannedRemoval,
+    PlannedRemovals,
+    ReleasedMatch,
 )
+from ._batch import Consent, ReviewedBatch, apply_reviewed
+from ._came_back import FormEcho, refused_adds, refused_transfers
+from ._container import MintedEnvelopes
+from ._candidates import candidates_for
+from ._claims import matched_subjects
 from ._create import create_purchase_from_line
 from ._creations import (
     NEW_ENVELOPE,
     RECORD_AS_INCOME,
     CreatedPurchase,
     IncomeCreation,
+    LoanMonthAnswer,
     NewEnvelope,
     PlaceIn,
     PurchaseCreation,
     PurchaseDestination,
+    MadeTransfer,
     RecordedIncome,
+    TransferCreation,
     parse_place_token,
     place_token,
 )
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
+from ._loan_month import LoanMonthQuestion, loan_month_question
+from ._card_offers import transfer_waits
+from ._transfer import TransferQuestion, make_transfer_from_line, transfer_question
+from ._transfer_ends import TransferEnds
 from ._leftovers import CreatableLine, RecordableInflow
 from ._offers import (
     BankLine,
@@ -242,8 +260,12 @@ from ._subjects import CandidateRow, Candidates, RowKind
 from ._submission import (
     MatchSubmission,
     ReviewedDifference,
+    ReviewedLine,
     ReviewedRow,
     as_reviewed,
+    as_reviewed_line,
+    row_tokens,
+    rows_token,
 )
 from ._near import NEAR_MISS_BOUND
 from ._pairing import DAY_WINDOW
@@ -328,6 +350,7 @@ __all__ = [
     "AcceptedGroup",
     "AcceptedRegister",
     "AcceptedMatch",
+    "AddPass",
     "AcceptedRow",
     "BankLine",
     "BatchOutcome",
@@ -371,6 +394,12 @@ __all__ = [
     "ProposedMatches",
     "PurchaseCreation",
     "RecordedIncome",
+    "MadeTransfer",
+    "LoanMonthAnswer",
+    "LoanMonthQuestion",
+    "TransferCreation",
+    "TransferEnds",
+    "TransferQuestion",
     "PurchaseDestination",
     "ReleasedMatch",
     "BooksBound",
@@ -379,6 +408,7 @@ __all__ = [
     "ReviewSet",
     "ReviewedBatch",
     "ReviewedDifference",
+    "ReviewedLine",
     "ReviewedRow",
     "SkippedLine",
     "DirectoryAsk",
@@ -405,13 +435,21 @@ __all__ = [
     "account_merchants",
     "accepted_register",
     "apply_reviewed",
+    "FormEcho",
+    "refused_adds",
+    "refused_transfers",
     "as_reviewed",
+    "as_reviewed_line",
     "awaiting_review_count",
     "candidates_for",
     "corrected_purchase_day",
     "rules_worth_offering",
     "create_purchase_from_line",
     "record_income_from_line",
+    "make_transfer_from_line",
+    "transfer_question",
+    "transfer_waits",
+    "loan_month_question",
     "current_destinations",
     "destinations_for",
     "parse_place_token",
@@ -432,6 +470,8 @@ __all__ = [
     "SkipRequest",
     "skip_line",
     "unskip_line",
+    "row_tokens",
+    "rows_token",
     "rule_filed_acts",
     "rule_creating",
     "rule_naming",

@@ -34,8 +34,18 @@ def check_data_consistency(session):
         Invariant 1) was removed at plan step ``balance:X-bi-6-4d-2``,
         which deleted the twin rows it counted and made the database
         refuse a new one (rulings **R-BAL166**, **R-BAL258**): a transfer
-        has no twins to count.  The remaining IDs keep their historical
-        numbers so past run logs stay comparable.
+        has no twins to count.  DC-10 ("an un-dated movement holding a live
+        journal leg") was removed at task#3077 with the deploy's
+        ledger hooks (step#2914 stops every write of the stored
+        ledger): the ledger every screen reads is worked out from the
+        movements, where an un-dated movement books nothing
+        (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so the
+        state it graded is no money any reader can see.  DC-04 ("credit
+        payback chains longer than 1 level") was removed at step#1034's
+        task#5586: the cutover's migration deleted every CC Payback row and
+        no door writes one (ruling#5552), so there is no chain to measure.
+        The remaining IDs keep their historical numbers so past run logs
+        stay comparable.
     """
     results = []
 
@@ -64,20 +74,6 @@ def check_data_consistency(session):
         LEFT JOIN budget.loan_params lp ON lp.account_id = a.id
         WHERE (at.name = 'HYSA' AND hp.id IS NULL)
            OR (at.has_amortization = TRUE AND lp.id IS NULL)
-        """,
-    )))
-
-    # DC-04: Self-referential credit payback cycles (warning).
-    # A chain longer than 1: A.credit_payback_for_id -> B.credit_payback_for_id -> C.
-    results.append(run_check(session, CheckSpec(
-        "DC-04", "consistency", "warning",
-        "Credit payback chains longer than 1 level",
-        """
-        SELECT t1.id AS txn_id, t1.credit_payback_for_id AS pays_back,
-               t2.credit_payback_for_id AS chain_pays_back
-        FROM budget.transactions t1
-        JOIN budget.transactions t2 ON t1.credit_payback_for_id = t2.id
-        WHERE t2.credit_payback_for_id IS NOT NULL
         """,
     )))
 
@@ -206,52 +202,6 @@ def check_data_consistency(session):
         JOIN budget.accounts a ON pd.target_account_id = a.id
         WHERE pd.target_account_id IS NOT NULL
           AND sp.user_id != a.user_id
-        """,
-    )))
-
-    # DC-10: An UN-DATED movement holding a live journal leg (critical).
-    #
-    # ``ledger_lines.purchase_posts`` is the write side's one statement
-    # of "this movement is in the ledger": a contributing parent, a debit, a
-    # RECORDED posting day, and for a transfer leg its record.  So a movement
-    # with no ``settled_on`` owes the ledger nothing, and a non-zero net of
-    # postings linked to it is money booked for a day nobody has stated.
-    # Reachable since plan step ``balance:X-bi-3e-2``, when a revert began
-    # KEEPING the status seam's covering movement un-dated (ruling **R-BAL61**):
-    # the seam releases the day and the DOOR's family reconcile reverses the legs
-    # (``transaction_service.apply_requested_status`` ->
-    # ``posting_service.sync_transaction_postings``), so a caller that
-    # reached the bare seam and never reconciled would leave exactly this
-    # state -- and this arm grades it without depending on that door.  Over
-    # EVERY un-dated entry, not the seam's alone: a purchase whose day was
-    # cleared through ``entry_service.update_entry`` reconciles through the
-    # same family walk (``_doors._resync_after_entry_change`` ->
-    # ``sync_transaction_postings``) and owes the same zero.  Net per ledger
-    # account: a reversed leg appears with its reversal and nets to zero, so
-    # a fully-reversed movement does not report.  A finding names the
-    # movement's PARENT, which is a row (``transaction_id``) or, since plan
-    # step ``balance:X-bi-6-4d-2``, a transfer whose side the movement is filed
-    # under (``transfer_id``, ruling **R-BAL88**) -- one of the two, never
-    # both (``ck_transaction_entries_one_parent``); a transfer side's record
-    # had named its shadow row until then, which the operator could not act on.
-    results.append(run_check(session, CheckSpec(
-        "DC-10", "consistency", "critical",
-        "Un-dated movements (no settled_on) holding a live journal leg",
-        """
-        SELECT e.id AS entry_id, e.transaction_id,
-               COALESCE(e.expense_transfer_id, e.income_transfer_id)
-                 AS transfer_id,
-               e.covers_settlement,
-               p.ledger_account_id, SUM(p.amount) AS net
-        FROM budget.transaction_entries e
-        JOIN budget.journal_entries je ON je.transaction_entry_id = e.id
-        JOIN budget.account_postings p ON p.journal_entry_id = je.id
-        WHERE e.settled_on IS NULL
-        GROUP BY e.id, e.transaction_id, e.expense_transfer_id,
-                 e.income_transfer_id, e.covers_settlement,
-                 p.ledger_account_id
-        HAVING SUM(p.amount) <> 0
-        ORDER BY e.id, p.ledger_account_id
         """,
     )))
 

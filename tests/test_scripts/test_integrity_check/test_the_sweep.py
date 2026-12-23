@@ -101,11 +101,11 @@ class TestRunAllChecks:
             f"{[(r.check_id, r.description, r.detail_count) for r in critical_failures]}"
         )
         # Total check count should cover all 4 categories:
-        # 12 FK + 5 OR + 3 BA + 9 DC = 29 checks (DC-01 removed
-        # 2026-06-11 -- estimated-only settles are a legal state; DC-10
-        # added at plan step balance:X-bi-3e-2, where a revert began
-        # keeping the covering movement un-dated and its ledger legs became
-        # the door's to reverse).
+        # 15 FK + 5 OR + 3 BA + 9 DC = 32 checks (DC-01 removed
+        # 2026-06-11 -- estimated-only settles are a legal state; DC-10,
+        # added at plan step balance:X-bi-3e-2 when a revert began keeping
+        # the covering movement un-dated and its ledger legs became the
+        # door's to reverse, removed at task#3077).
         # It was 30 from plan step X-f1c3c, where FK-03 and BA-02 both
         # queried ``accounts.current_anchor_*`` and went with the columns;
         # BA-06 was added 2026-08-11 beside the deletion of pay_calendar
@@ -123,5 +123,8 @@ class TestRunAllChecks:
         # posting writer stopped raising), and to 34 at balance:X-bi-6-4c-4
         # (FK-14..16, FK-05..07's transfer twins, ruling R-BAL160).  It fell
         # to 33 at balance:X-bi-6-4d-2, which deleted DC-12 with the twin
-        # rows it counted (rulings R-BAL166, R-BAL258).
-        assert len(results) == 33
+        # rows it counted (rulings R-BAL166, R-BAL258), and to 32 at
+        # task#3077, which deleted DC-10 with the deploy's ledger hooks
+        # (step#2914), and to 31 at step#1034's task#5586, which deleted
+        # DC-04 with the CC Payback rows it chained (ruling#5552).
+        assert len(results) == 31

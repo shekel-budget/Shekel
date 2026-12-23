@@ -1,6 +1,6 @@
 """The "repeating on" control's weekday reading, in a real browser (plan step R8-c).
 
-Plan step **recurrence:R8-c** (rulings plan#2668, plan#2670) made the
+Plan step **recurrence:R8-c** (ruling#2668, ruling#2670) made the
 "repeating on" control ONE ``<select>`` (``repeats_on``) that reads a monthly
 or yearly rule's first date one of four ways: the same day of the month, a
 clamped month-end day, the weekday counted from the month's start ("the third
@@ -35,18 +35,18 @@ that half, on the transaction and transfer forms:
 The payroll-line form takes the same control, and ``verify_line_cadence_form.py``
 drives it.
 """
-import os
 import time
 from urllib.parse import parse_qs, urlsplit
 
 from _recurrence_form_cadence import _choose_placement
 from _recurrence_form_kit import (
     DEV_BASE_URL,
-    DEV_DATABASE,
     POST_SPACING_SECONDS,
     _check,
     _leave_date,
+    _may_write,
     _posted_opening,
+    _said,
     _selectable_unit,
     _set_interval,
     _settle,
@@ -55,11 +55,6 @@ from _recurrence_form_kit import (
     _visible,
     _watch_previews,
 )
-
-#: Whether the round trip runs: it WRITES, so it is opt-in and refused against
-#: the shared ``shekel`` (:func:`_drive_weekday_round_trip`), the rule
-#: ``verify_line_cadence_form.py``'s write pass set.
-WRITE = os.environ.get("VERIFY_WRITE") == "1"
 
 #: Names every definition the round trip creates, so :func:`_cleanup_weekday`
 #: finds them after an aborted run.  Not the kit's ``MARK``: the refusal pass
@@ -77,7 +72,7 @@ LAST_TUESDAY = "2026-11-24"
 
 #: Thu 2026-04-30: April's last day in a 30-day month, so the 31st is open as
 #: a nominal day; its LAST Thursday; and past the 28th, so no from-start week
-#: (no fifth weekday, ruling plan#2670).
+#: (no fifth weekday, ruling#2670).
 SHORT_MONTH_END = "2026-04-30"
 
 #: Tue 2026-11-10: the SECOND Tuesday, the from-start reading re-worded.
@@ -579,6 +574,7 @@ def _drive_weekday_reading(page, kind: str, url: str) -> None:
     page.goto(f"{DEV_BASE_URL}{url}", wait_until="domcontentloaded")
     page.wait_for_selector("#recurrence_unit")
     units = _unit_ids(page)
+    _choose_accounts(page, kind)
     _drive_offers(page, kind, units)
     _drive_moves(page, kind)
     _drive_typed_date(page, kind)
@@ -623,13 +619,41 @@ def _cleanup_weekday(context, page) -> None:
             time.sleep(POST_SPACING_SECONDS)
 
 
-def _fill_definition(page, kind: str, name: str) -> None:
-    """Fill the round trip's non-cadence controls: a name, an amount, its accounts.
+def _choose_accounts(page, kind: str) -> None:
+    """State the accounts the definition moves money in, never the form's first.
 
     The source is the owner's ``Checking`` (the refusal pass's idiom) and a
     transfer's destination the first offered account of the plain
-    ``Savings`` type: a loan destination would lock the bounds this pass
-    states, and a card's would make it a payment.
+    ``Savings`` type: a loan destination would lock the bounds these drives
+    state, and a card's would make it a payment.
+
+    **The accounts bound the dates**: no row may land on or before the day an
+    account's books open (ruling R-PC85), so the preview and the save drop
+    every date these drives compute that is not after it.  The form opens on
+    the first account by name, so a drive that left it there was graded on
+    whichever account that was: on 2026-12-20 a card opened that day took
+    both sides of the transfer form, and its preview rightly left November's
+    paycheck out (task#3317).
+
+    Args:
+        page: The Playwright page, on the create form.
+        kind: "transaction" or "transfer".
+    """
+    checking = _sql("SELECT id FROM budget.accounts WHERE name = 'Checking' "
+                    f"AND user_id = {int(_form_owner(page))}")[0]
+    if kind == "transaction":
+        page.select_option("#account_id", checking)
+        return
+    savings = _sql(
+        "SELECT a.id FROM budget.accounts a JOIN ref.account_types t "
+        "ON t.id = a.account_type_id WHERE t.name = 'Savings' AND a.is_active "
+        f"AND a.user_id = {int(_form_owner(page))} ORDER BY a.id LIMIT 1")[0]
+    page.select_option("#from_account_id", checking)
+    page.select_option("#to_account_id", savings)
+
+
+def _fill_definition(page, kind: str, name: str) -> None:
+    """Fill the round trip's non-cadence controls: a name, an amount, its accounts.
 
     Args:
         page: The Playwright page, on the create form.
@@ -638,22 +662,12 @@ def _fill_definition(page, kind: str, name: str) -> None:
     """
     page.fill("#name", name)
     page.fill("#amount", "1.00")
-    checking = _sql("SELECT id FROM budget.accounts WHERE name = 'Checking' "
-                    f"AND user_id = {int(_form_owner(page))}")[0]
+    _choose_accounts(page, kind)
     if kind == "transaction":
-        page.select_option("#account_id", checking)
         category = page.evaluate(
             """() => Array.from(document.getElementById('category_id').options)
                      .map(o => o.value).find(v => v)""")
         page.select_option("#category_id", category)
-        return
-    savings = _sql(
-        "SELECT a.id FROM budget.accounts a JOIN ref.account_types t "
-        "ON t.id = a.account_type_id WHERE t.name = 'Savings' AND a.is_active "
-        f"AND a.user_id = {int(_form_owner(page))} ORDER BY a.id LIMIT 1")[0]
-    page.select_option("#from_account_id", checking)
-    page.select_option("#to_account_id", savings)
-    _settle(page)
 
 
 def _check_stored(kind: str, definition_id: str, rows_table: str) -> None:
@@ -743,12 +757,7 @@ def _drive_weekday_round_trip(context, page) -> None:
         page: The Playwright page.
     """
     print("\n=== weekday round trip (VERIFY_WRITE=1) ===")
-    if not WRITE:
-        print("   SKIPPED: set VERIFY_WRITE=1 against a copy of the dev database to run it")
-        return
-    if DEV_DATABASE == "shekel":
-        _check("the weekday round trip runs against a copy, never the shared 'shekel'",
-               False, "point the app at a copy and set VERIFY_DEV_DATABASE to its name")
+    if not _may_write("the weekday round trip"):
         return
     for kind, url, table, rows_table, prefix in (
             ("transaction", "/templates/new?type=expense", "transaction_templates",
@@ -773,8 +782,7 @@ def _drive_weekday_round_trip(context, page) -> None:
         with page.expect_navigation():
             page.click("form:has(#recurrence_unit) button[type=submit]")
         time.sleep(POST_SPACING_SECONDS)
-        said = " | ".join(page.locator(".alert, .invalid-feedback").all_inner_texts())
-        _check_saved(page, kind, (table, rows_table, prefix), said)
+        _check_saved(page, kind, (table, rows_table, prefix), _said(page))
         _cleanup_weekday(context, page)
     _check("the round trip left no marked definition behind",
            not _marked("transaction_templates") and not _marked("transfer_templates"),

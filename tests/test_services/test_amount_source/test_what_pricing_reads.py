@@ -13,16 +13,16 @@ from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import (
     derived_amount_basis,
     amounts_by_key,
-    resolve_transaction_amount,
 )
 from tests._test_helpers import (
     write_past_the_amount_seam,
     add_txn,
     capture_sql_statements,
-    create_savings_account,
+    priced_alone,
 )
 from app.services.balance_at import BalanceContext
-from app.services.transfer_legs import parent_of
+from app.services.cash_ledger._inputs import _load_inputs
+from app.services.cash_ledger._input_graph import PRICING
 
 from ._helpers import (
     _OLD_PRICE,
@@ -33,7 +33,8 @@ from ._helpers import (
     _salary_template,
     _template_row,
     _legs_of,
-    _generated_transfer,
+    _priced_transfer_template,
+    _template_transfer,
     _loan_payment,
 )
 
@@ -68,14 +69,19 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         a derived one.  Reaching past the mapping is the only way left to hold
         a derived row beside a rival figure, and that it is the only way left
         is what X-au-k bought.
+
+        Both asks are of the amounts door, the row a set of one (step#4093,
+        ruling#4123).  The first loads the row's inputs before the nudge
+        is planted, so the second re-selects nothing and the planted state
+        reaches the rule, as in :meth:`test_a_legs_answer_ignores_its_parents_column`.
         """
         template = _priced_template(seed_user)
         txn = _template_row(seed_periods[0], template)
         basis = _basis_for(seed_user)
-        before = resolve_transaction_amount(txn, basis)
+        before = priced_alone(amounts_by_key, txn, basis)
         with db.session.no_autoflush:
             write_past_the_amount_seam(txn, nudge)
-            assert resolve_transaction_amount(txn, basis) == before
+            assert priced_alone(amounts_by_key, txn, basis) == before
             write_past_the_amount_seam(txn, None)
 
     def test_a_declared_row_cannot_carry_a_rival_figure_at_all(
@@ -111,14 +117,20 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         re-price to ``$199.00`` stand, and the shadow's own rival
         ``$4,242.42`` went with the shadow, which has no column to hold it.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, template = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-        )
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         expense_leg, _income_leg = _legs_of(xfer)
         basis = _basis_for(seed_user)
+        # Priced once BEFORE the rival is planted, as a screen prices it
+        # before anything moves (step#4093).  The set door loads what it
+        # prices, re-selecting a transfer missing an input, and a re-select
+        # rebuilds the ownership composite from the two columns -- which
+        # refuses the figure-beside-a-declaration this case plants, a state
+        # only writing past the mapping can make.  Loaded first, the planted
+        # state reaches the RULE, which is this case's subject.
+        assert amounts_by_key([expense_leg], basis) == {
+            expense_leg.cell_key: _OLD_PRICE,
+        }
         with db.session.no_autoflush:
             # The rival figure is written past the mapping, for the reason
             # ``test_a_template_rows_answer_ignores_its_own_column`` states:
@@ -145,7 +157,7 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         basis = _basis_for(seed_user)
         with db.session.no_autoflush:
             state_own_amount(txn, Decimal("36.00"))
-            assert resolve_transaction_amount(txn, basis) == Decimal("36.00")
+            assert priced_alone(amounts_by_key, txn, basis) == Decimal("36.00")
             state_own_amount(txn, Decimal("35.00"))
 
 
@@ -190,9 +202,10 @@ class TestTheBasisIsOneDerivationPerReadPass:
 
         The "fast no-op when there are no candidates" property the row-set
         producers had, KEPT rather than traded away for the sharing: both
-        derivations are lazy and each half of :func:`live_override` answers
-        ``None`` from the row's own columns before it touches one.  Without that
-        the salary projection would run on every read pass in the app.
+        derivations are lazy, so a row set that names neither kind resolves
+        neither (``live_override``, whose two halves answered ``None`` from the
+        row's own columns, went at plan step X-au-d).  Without that the salary
+        projection would run on every read pass in the app.
 
         **The BASIS is built inside the capture, and that is what makes this a
         control.**  Built outside it, an eagerly-loading derivation issues its
@@ -223,13 +236,12 @@ class TestTheBasisIsOneDerivationPerReadPass:
 
         assert _answer == {row.id: Decimal("35.00")}
         # **Graded on the two derivations' own memos since plan step
-        # balance:X-bi-7c** (ruling **R-BAL59**, the rule-5 batch).  The three
-        # statements are finding **BAL-511** (closed at X-bi-7d-2: the grid read path is flat across the cutover).
-        # An ordinary expense row is a ONE-OFF -- a rule-less definition's
-        # placed row, TEMPLATE-priced (rule 3) -- so pricing it reads the row's
-        # OWN relations: its definition, that definition's price series, and
-        # the one salary-profile row rule 2's refinement asks about (measured
-        # 2026-09-16: three statements per row loaded bare).  This asserted
+        # balance:X-bi-7c** (ruling **R-BAL59**, the rule-5 batch).  An
+        # ordinary expense row is a ONE-OFF -- a rule-less definition's placed
+        # row, TEMPLATE-priced (rule 3) -- so pricing it reads the row's OWN
+        # relations: its definition, that definition's price series, and the
+        # one salary-profile row rule 2's refinement asks about, which the set
+        # door loads before it prices (step#4093).  This asserted
         # ``statements == []`` while the row OWNED its figure and rule 1
         # answered from the row alone; what the control has always been about
         # is the two DERIVATIONS of the basis, and neither may have resolved.
@@ -243,20 +255,22 @@ class TestTheBasisIsOneDerivationPerReadPass:
             f"derivation; got {touched}"
         )
         # The loan derivation's memo is the pass's ``LoanCalendars`` since plan
-        # step recurrence:R25 (it was ``LoanPricing._loans``); its params memo
-        # is the first thing any loan price loads, and the calendar is built
-        # over it, so both empty is "no loan resolved".
+        # step recurrence:R25 (it was ``LoanPricing._loans``); any loan price
+        # asks it for the loan's contract first, so it holding no contract is
+        # "no loan resolved" (one memo since plan step recurrence:R16-f, where
+        # the params and the calendar each had their own).
         # Pylint: ``protected-access`` -- the loan derivation's memo IS the fact.
         terms = basis.loans._terms  # pylint: disable=protected-access
-        # Pylint: ``protected-access`` -- its two memos ARE the fact.
-        assert not terms._params and not terms._calendars, (  # pylint: disable=protected-access
+        # Pylint: ``protected-access`` -- its memo IS the fact.
+        assert not terms._contracts, (  # pylint: disable=protected-access
             "pricing an ordinary expense row must not resolve the loan "
             f"derivation; got {touched}"
         )
-        # The row's own reads, BOUNDED so growth is seen: the definition, its
-        # one salary-profile check, its version series -- finding BAL-511's
-        # three, per definition.  A fourth here is a new per-row read.
-        assert len(statements) <= 3, touched
+        # The row's own reads were BOUNDED here (``<= 3``: finding BAL-511's
+        # three per definition) until ruling#4124 deleted the bound: the
+        # set door loads them, a fixed handful whatever the set's size, which
+        # ``test_the_door_loads_what_it_prices`` grades as one row against
+        # forty rather than as a cap on a cost the design permits.
 
     def test_the_salary_projection_runs_ONCE_however_many_row_sets_ask(
         self, app, db, seed_user, seed_periods,
@@ -266,6 +280,12 @@ class TestTheBasisIsOneDerivationPerReadPass:
         The direct control on **N-268**: the dashboard pulse priced rows the
         cash fold had already priced, and paid a second full projection for it.
         The second ask must issue no statement at all -- not merely fewer.
+
+        **Both rows are loaded through the amount model's own door first**
+        (ruling#4124, which kept this control when the query caps went):
+        with every input the rules read already in the session, a statement
+        on either ask can only be a derivation running, so the first ask's
+        statements are the projection's and the second's must be none.
         """
         template, _profile = _salary_template(seed_user)
         # DERIVED, not owning: an OWN paycheck is answered by rule 1 off its own
@@ -281,6 +301,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         db.session.commit()
         basis = _basis_for(seed_user)
         _touch(first, second)
+        _load_inputs([first, second], PRICING)
 
         _first, first_statements = capture_sql_statements(
             lambda: amounts_by_key([first], basis),
@@ -331,12 +352,15 @@ class TestTheBasisIsOneDerivationPerReadPass:
         so reading them again issues none, and this count cannot say whether
         the second ask re-read them.  The legs are built after the commit and
         before either capture, which reads the transfer's columns back where
-        ``_touch`` read each row's.
+        ``_touch`` read each row's.  **The transfer is loaded through the
+        amount model's own door first** (ruling#4124), so the first ask's
+        statements are the loan resolve's and the second's must be none.
         """
         xfer = _loan_payment(seed_user, derive=True)
         db.session.commit()
         basis = _basis_for(seed_user)
         first, second = _legs_of(xfer)
+        _load_inputs([xfer], PRICING)
 
         _first, first_statements = capture_sql_statements(
             lambda: amounts_by_key([first], basis)[first.cell_key],
@@ -367,21 +391,25 @@ class TestTheBasisIsOneDerivationPerReadPass:
         "mirrors" the first's candidate filter -- kept in step by hand, which is
         the shape that eventually disagrees.  They became one method
         (``LoanPricing.live_cash``) at plan step X-au-c2b and NO method at plan
-        step X-au-g-2c-2: a derived shadow is priced by rule 4, so the settle
+        step X-au-g-2c-2: a derived payment is priced by rule 4, so the settle
         books what the display shows because both ask the resolver.
 
         The control is unchanged in kind and stronger in reach -- it now spans
         two packages rather than two callers of one method: what the screen
         publishes (``amounts_by_key``) and what a tick would book
-        (``transaction_service.settle_amount`` of the leg's transfer, the one
-        composition since ruling plan#1983's settle fold deleted
+        (``transaction_service``'s settle composition, the one
+        composition since ruling#1983's settle fold deleted
         ``transfer_service.leg_settle_amount``) must be the same figure.
         Both are asked of the checking-side LEG since plan step
         ``balance:X-bi-6-4d-2``, which prices a leg off its transfer and its
         side's record and deleted ``settle_amount(shadow)``; they were asked
         of the checking-side twin row until then (``amounts_by_key``,
         ``settle_amount``), and the figure is unchanged (ruling R-BAL167
-        class 1, plan step balance:X-bi-6-4d-2).
+        class 1, plan step balance:X-bi-6-4d-2).  The tick's figure is asked
+        of the settle's set door, ``transaction_service.settle_amounts_by_key``,
+        with the leg a set of one since step#4093 (ruling#4123:
+        callers price a set), where ``settle_amount`` was asked of the leg's
+        transfer; that door values a leg as its transfer too.
         """
         # The payment is the transfer, and the leg is its checking side, where
         # it was the checking-side shadow's transfer and account until plan
@@ -392,7 +420,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         leg = transfer_legs.leg_of(xfer, xfer.from_account_id)
 
         displayed = amounts_by_key([leg], basis)[leg.cell_key]
-        booked = transaction_service.settle_amount(parent_of(leg), basis)
+        booked = transaction_service.settle_amounts_by_key([leg], basis)[leg.cell_key]
 
         assert booked == displayed == Decimal("1499.10")
 

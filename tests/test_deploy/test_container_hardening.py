@@ -17,21 +17,18 @@ positives or negatives.
 
 A separate subprocess-driven test verifies that ``docker compose
 config`` parses the merged base + shared-mode override and surfaces
-the hardening fields on the merged result.  That test skips when
-Docker is not available on the test host (matching the C-32/C-33
-patterns in the sibling ``test_deploy_configs.py`` and
-``test_proxy_trust_and_headers/``).
+the hardening fields on the merged result.  It is ``docker``-marked:
+the package's conftest says whether a run may use its daemon, and once
+admitted it never skips (finding#4712).
 """
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
-from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._compose import load_compose, rendered
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -45,8 +42,10 @@ BUNDLED_NGINX_CONF = DEPLOY_DIR / "nginx-bundled" / "nginx.conf"
 # Production services that must carry the full hardening bundle.
 # valkey (redis before ruling R-BAL298) was hardened in an earlier
 # commit; including it here pins the regression surface so the
-# existing fields cannot be removed.
-HARDENED_SERVICES = ("db", "app", "nginx", "valkey")
+# existing fields cannot be removed.  migrate, the one-shot deploy
+# (card step#2166), runs the app's image as the app's user and carries
+# the app's hardening.
+HARDENED_SERVICES = ("db", "app", "migrate", "nginx", "valkey")
 # The services the shared-mode merge still runs: nginx is parked in
 # its disabled profile there, so the merged result holds no nginx.
 MERGED_SERVICES = tuple(name for name in HARDENED_SERVICES if name != "nginx")
@@ -55,31 +54,6 @@ MERGED_SERVICES = tuple(name for name in HARDENED_SERVICES if name != "nginx")
 # representation of mem_limit (raw bytes from ``compose config``,
 # string suffixes from the source YAML).
 MIB = 1024 * 1024
-
-DOCKER_SUBPROCESS_TIMEOUT_S = 60
-
-
-def _docker_available() -> bool:
-    """Mirror the helper from C-32's test_deploy_configs.py.
-
-    Returns True only when the ``docker`` CLI is installed and the
-    daemon answers ``docker info``.  Hosts without Docker (locked-down
-    CI sandboxes) skip subprocess-based tests rather than failing.
-    """
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0
-
 
 def _parse_mem_limit(raw) -> int:
     """Convert a compose ``mem_limit`` value to a byte count.
@@ -242,10 +216,14 @@ class TestBaseComposeHardeningFields:
         """Nginx writes to /var/cache/nginx (proxy/client_body temp
         dirs) and probes /var/run, /run during the alpine image's
         docker-entrypoint.d phase.  Each path must be a tmpfs so the
-        read-only rootfs does not break nginx -t at startup.
+        read-only rootfs does not break nginx -t at startup, and the
+        cache's must say ``mode=1777``: without a mode it takes the
+        image directory's, root's 0755, and the ``nginx`` user the
+        service runs as cannot start (finding#4685;
+        ``test_bundled_nginx.py`` runs it).
         """
         tmpfs = parsed["services"]["nginx"].get("tmpfs") or []
-        for required in ("/var/cache/nginx", "/var/run", "/run"):
+        for required in ("/var/cache/nginx:mode=1777", "/var/run", "/run"):
             assert required in tmpfs, (
                 f"nginx service tmpfs missing {required!r}: {tmpfs}"
             )
@@ -255,6 +233,7 @@ class TestBaseComposeHardeningFields:
         [
             ("db", 256),
             ("app", 256),
+            ("migrate", 256),
             ("nginx", 64),
             ("valkey", 64),
         ],
@@ -365,9 +344,9 @@ class TestBaseComposeHardeningFields:
         starve the entrypoints of CAP_CHOWN/CAP_SETUID/CAP_SETGID
         and the container would fail to start.
 
-        The app service runs as the unprivileged ``shekel`` user
-        baked into the Dockerfile (USER directive), so it does not
-        need a compose-level ``user:`` override and is intentionally
+        The app and migrate services run as the unprivileged ``shekel``
+        user baked into the Dockerfile (USER directive), so they do not
+        need a compose-level ``user:`` override and are intentionally
         excluded from this parametrize.
         """
         service = parsed["services"][service_name]
@@ -617,9 +596,9 @@ class TestProdComposeOverrideInheritsHardening:
         Class-scoped so the YAML is parsed once and reused across
         every parametrize case in the class.
         """
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
+    @pytest.mark.parametrize("service_name", ("app", "migrate"))
     @pytest.mark.parametrize(
         "field",
         (
@@ -632,24 +611,28 @@ class TestProdComposeOverrideInheritsHardening:
             "pids_limit",
             "logging",
             "user",
+            "deploy",
+            "healthcheck",
         ),
     )
-    def test_app_override_does_not_redeclare_hardening(
+    def test_app_image_override_does_not_redeclare_hardening(
         self,
         parsed: dict,
+        service_name: str,
         field: str,
     ) -> None:
-        """Each hardening key the base file sets on the app service
-        must NOT appear under ``services.app`` in the override.
+        """Each hardening key the base file sets on the services that
+        run the app's image must NOT appear under them in the override.
         Redeclaring would reset the value to whatever the override
         specified -- silently weakening the posture if the override
-        forgot a directive.
+        forgot a directive (or, for migrate's ``healthcheck``, bringing
+        back the image's gunicorn probe a deploy never answers).
         """
-        app = parsed["services"]["app"]
-        assert field not in app, (
+        service = parsed["services"][service_name]
+        assert field not in service, (
             f"deploy/docker-compose.prod.yml redeclares "
-            f"services.app.{field!r}; this overrides (rather than "
-            f"inherits) the base file's hardening.  Remove the "
+            f"services.{service_name}.{field!r}; this overrides (rather "
+            f"than inherits) the base file's hardening.  Remove the "
             f"redeclaration and let compose merge from base."
         )
 
@@ -672,25 +655,15 @@ class TestMergedComposeHardeningSurvivesOverride:
         """Return the merged base + shared-mode override compose
         document as a parsed dict.
 
-        Skips the entire class if Docker is not available on the
-        test host: there is no in-Python equivalent of compose's
-        merge logic and a stubbed merge would not catch the
-        regressions this class is meant to detect.
+        Compose itself renders it: there is no in-Python equivalent
+        of compose's merge logic and a stubbed merge would not catch
+        the regressions this class is meant to detect.  A render that
+        fails fails the class (``rendered``'s assertion).
 
         Class-scoped so the subprocess only runs once per test
         session despite the parametrize cases below.
         """
-        if not _docker_available():
-            pytest.skip(
-                "docker not available; cannot run docker compose config"
-            )
-        result = render_production_compose(production_compose_environment())
-        assert result.returncode == 0, (
-            f"docker compose config failed:\n"
-            f"  stdout: {result.stdout}\n"
-            f"  stderr: {result.stderr}"
-        )
-        return yaml.safe_load(result.stdout)
+        return rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)
 
     @pytest.mark.parametrize("service_name", MERGED_SERVICES)
     def test_merged_service_carries_security_opt(
@@ -779,7 +752,8 @@ class TestMergedComposeHardeningSurvivesOverride:
         """Production hands Valkey its password as a file, never in the
         container's stored environment: the merge mounts the
         ``valkey_password`` secret, from ``secrets/valkey_password``
-        under production's directory, at the path ``start.sh`` reads,
+        in the stack's folder (the checkout's root, in this render), at
+        the path ``start.sh`` reads,
         and blanks ``VALKEY_PASSWORD``, which ``start.sh`` would
         otherwise fall back to.
         """
@@ -789,8 +763,8 @@ class TestMergedComposeHardeningSurvivesOverride:
                       if line.startswith("secret=")]
         assert [f"/run/secrets/{mount['target']}" for mount in valkey["secrets"]
                 if mount["source"] == "valkey_password"] == [read_at]
-        assert merged["secrets"]["valkey_password"]["file"] == (
-            "/opt/docker/shekel/secrets/valkey_password")
+        assert merged["secrets"]["valkey_password"]["file"] == str(
+            REPO_ROOT / "secrets" / "valkey_password")
         assert valkey["environment"]["VALKEY_PASSWORD"] == ""
 
     def test_merged_app_reads_valkey_s_own_password_file(
@@ -798,7 +772,7 @@ class TestMergedComposeHardeningSurvivesOverride:
         merged: dict,
     ) -> None:
         """The app logs in with the password Valkey holds, from the same file
-        (ruling plan#2633): the merge mounts the ``valkey_password`` secret into
+        (ruling#2633): the merge mounts the ``valkey_password`` secret into
         the app at the path Valkey reads it from, blanks the app's
         ``VALKEY_PASSWORD`` so its stored environment holds no password (and
         .env's placeholder never reaches it), and gives it no store address,

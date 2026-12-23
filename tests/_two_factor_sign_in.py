@@ -1,14 +1,14 @@
 """The shared test sign-in, the seed companion's credentials, and what two-factor tests type and read.
 
 **Every shared test sign-in is** :func:`sign_in_from_a_trusted_browser`
-(rulings plan#3621, plan#3623): the account has two-factor, its browser is one
+(ruling#3621, ruling#3623): the account has two-factor, its browser is one
 it trusts, and the password signs it in with no code, as a person signs in on
 their own browser every day.  A code is accepted once per thirty-second step
 (``mfa_service.verify_totp_code``), so a sign-in that typed one would make
 every code its test then types in that step a replay; this one types none.  A
 test of the code form itself types codes, on a browser of its own.
 
-Ruling plan#3434: every companion must use two-factor, and the login gate holds
+ruling#3434: every companion must use two-factor, and the login gate holds
 a signed-in companion without it at setup (``app/login_gate.py``), so a browser
 signed in with her password alone reaches no page of hers.  A test that needs
 her on her pages signs her in through :func:`sign_in_seed_companion`, which
@@ -20,7 +20,7 @@ just made, which is what a test of the hold, or of her setup, starts from.
 The one spelling of her credentials is here, and ``seed_companion`` writes
 them.
 
-**The one home of what the two-factor tests type and read** (plan#3517):
+**The one home of what the two-factor tests type and read** (task#3517):
 :func:`code_now`, the code to type for a secret, and its clock rule;
 :func:`post_her_password`; :func:`redirect_path`;
 :func:`two_factor_row_of`, a user's two-factor row read fresh; and
@@ -134,7 +134,7 @@ def sign_in_by_password(browser, email, password, lands_on, **request_arguments)
 def sign_in_from_a_trusted_browser(browser, email, password, lands_on, **request_arguments):
     """Sign *browser* in to the account *email* names, on a browser it trusts.
 
-    THE shared test sign-in (rulings plan#3621, plan#3623).  The account must
+    THE shared test sign-in (ruling#3621, ruling#3623).  The account must
     already have two-factor, as every account past setup does.  This trusts
     *browser* through the service, as a code sign-in that asked to be trusted
     leaves it (``tests._trusted_devices.trust_browser``), then posts the

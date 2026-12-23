@@ -34,25 +34,33 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   **There is no shared-container path and no flag to select one**; a run that cannot reach a
   rootless daemon exits 2 with instructions rather than falling back to the daemon that serves
   production. CI runs the same wrapper, on its runners' own throwaway daemons (see **CI** below).
+
 - **What the private cluster costs.** Measured 2026-09-05 on `tests/test_utils/` (385 tests), same
   host, back to back: 12.7 s against the shared cluster, 14.1 s in a private one with the image
   built and its layers warm, 22.0 s on the first run after a rebuild. The fixed part is the image
   verification (1.4 s, and it runs on EVERY invocation rather than trusting the tag) plus the
   container's whole life -- start, readiness and removal -- at 0.33 s. Quote none of these without
   the date.
+
 - **Container-spawning deploy tests are excluded by default.** The `tests/test_deploy` integration
   tests that drive a real `docker` daemon are marked `@pytest.mark.docker`, and `./scripts/test.sh`
   defaults to `-m "not docker"` so a routine local run never spawns containers on the host's
   production Docker daemon (which the homelab `wud`/`cadvisor`/`alloy` stack watches). CI's shards
   pass `-m ""` to the wrapper, so they still execute them. A `tests/test_deploy/conftest.py` guard
-  also skips them if a bare `pytest` reaches the system daemon outside CI. Since the wrapper selects
-  and exports an isolated `DOCKER_HOST` itself, the local opt-in is now just
-  `PYTEST_MARKER_EXPR=docker ./scripts/test.sh tests/test_deploy/...` --
+  asks the test cluster's own rule (`scripts/private_cluster.py`'s `daemon`, finding#4423) and skips
+  them all, with its refusal as the reason, when a bare `pytest` would put them on a daemon that is
+  not rootless outside CI and without `SHEKEL_ALLOW_HOST_DOCKER=1`. It is the only place they skip:
+  a test it admits fails when its container, image or `openssl` does (finding#4712, finding#1267).
+  Since the wrapper selects and exports an isolated `DOCKER_HOST` itself, the local opt-in is now
+  just `PYTEST_MARKER_EXPR=docker ./scripts/test.sh tests/test_deploy/...` --
   `SHEKEL_ALLOW_HOST_DOCKER=1` is no longer part of it and means "accept the churn on the production
   daemon". Measured 2026-09-05: 25 passed, 3 skipped on the rootless daemon against 28 skipped on
-  the system one; the 3 are a published-port collision in the nginx fixtures, and they SKIP rather
-  than fail, so that defect thins a green suite silently. Full rationale and the daemon-isolation
-  plan: `docs/test-harness-isolation.md`.
+  the system one; the 3 were a published-port collision in the nginx fixtures (finding#1268), which
+  skipped rather than failed. Measured 2026-12-21: 103 passed, 0 skipped on the rootless daemon, and
+  0 of 20 containers publishing `-p 0:443` there failed to start; an nginx image that cannot be had
+  skipped the runtime class's 11 tests on the old guard and errors all 11 on this one. Full
+  rationale and the daemon-isolation plan: `docs/test-harness-isolation.md`.
+
 - **Full suite:** ~13,000 tests, roughly 5-8 min at the default `-n 12` parallelism (set in
   `pytest.ini` `addopts`). Measured 2026-08-30: 11,788 passed in 278-296 s over four runs, ~18 s
   run-to-run variance. Measured 2026-09-04 on `chore/test-restart-default`, all three on the shared
@@ -63,6 +71,7 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   to 477 s, so a bare number is not evidence, and the count moves with the branch (the 2026-09-04
   third figure differs because the commit that produced it adds a test). None of them is a
   contention measurement: each ran alone. The wrapper's own output is the current measurement.
+
 - **Concurrent invocations need no coordination, and the slot that provided it is deleted.**
   `scripts/suite_slot.sh` (PR #199, 2026-09-02) was a mandatory mkdir-based mutex; `balance:X-br-4`
   removed it with the shared postmaster it protected. Its header named TWO hazards and only one of
@@ -89,31 +98,47 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   wrapper prints any other live pytest it can see, with its worktree, and proceeds.
   **The cwd locates a peer and the argv does not** -- a lane still before the lock links the main
   checkout's venv, so its command line names the main checkout whatever tree it is testing.
-- **A suite runs what its tree's lock names** (ruling plan#2828). Each lane has its own venv:
+
+- **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv:
   `tools/quill/lane.py` builds a new lane's, and where the tree holds `uv.lock`, outside CI, the
-  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run.
-  Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved and 0.06 s to
-  build one with uv's cache warm, both also with no network; uv writes through a link into its
-  target, `rm` of the link leaves the target whole, a dangling link makes uv refuse (`File exists`),
-  and with `VIRTUAL_ENV` naming another venv uv warns and writes only the project's. The wrapper
-  puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`, and a session an older
-  lane's start began holds the main checkout's venv first there: replacing the link alone left that
-  session's suite stopping at `import valkey`. A lane's commands typed before its first run after
-  merging the lock still run its link. CI's install action builds each job's own set, so the wrapper
-  leaves CI's venv alone, reading `CI` through `scripts/private_cluster.py`.
+  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv
+  is the Dockerfile's, as CI's is, never the host's (ruling#4699): the wrapper exports it by
+  `scripts/dockerfile_uv.sh`, CI's recipe, into `~/.cache/shekel-uv`, in a directory named by the
+  Dockerfile's sha256, and puts it on `PATH` after the venv. So the first run on a Dockerfile asks
+  docker for it, and the network where the daemon does not hold its stage; later runs ask for
+  nothing. Nothing prunes a directory no tree's Dockerfile names any more (41 MB each, measured
+  2026-12-16), or the `new.*` a run killed while it exports leaves inside one, and any of them may
+  be deleted: the next run exports it again. Only what the wrapper runs takes that uv. Every other
+  run of uv here is the host's: one typed by hand, the tools' own tests (`pytest tools/quill`, the
+  commit hook's too), `tools/quill/lane.py`'s first sync, the rehearsal bench and the image scan
+  (ruling#3877). Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved
+  and 0.06 s to build one with uv's cache warm, both also with no network; uv writes through a link
+  into its target, `rm` of the link leaves the target whole, a dangling link makes uv refuse
+  (`File exists`), and with `VIRTUAL_ENV` naming another venv uv warns and writes only the
+  project's. The wrapper puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`,
+  and a session an older lane's start began holds the main checkout's venv first there: replacing
+  the link alone left that session's suite stopping at `import valkey`. A lane's commands typed
+  before its first run after merging the lock still run its link. CI's install action builds each
+  job's own set, so the wrapper leaves CI's venv alone, reading `CI` through
+  `scripts/private_cluster.py`.
+
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper
   re-verifies that image on EVERY invocation rather than trusting the tag -- so a stale or damaged
   one is rebuilt at the door instead of being cloned from for the whole run. See "Building the test
   template" below for the one caller that still runs `scripts/build_test_template.py` directly.
+
 - **Before reporting done:** every batch (or the single full- suite invocation) must end in
   `<N> passed`; any `failed`, `errors`, or `xfailed` lines block the "done" report.
+
 - **During development:** run only relevant test files; targeted runs typically finish in seconds.
+
 - **Override parallelism:** `-n 0` for single-process debugging, `-n auto` to match the host CPU
   count, or any specific number. The CLI flag overrides `pytest.ini`'s default. Past `-n 12` the
   marginal speedup falls off because PostgreSQL's cluster- wide `pg_database` catalog lock (formerly
   the WAL/fsync pipeline pre-Phase-3) is the serialised resource; see
   `docs/audits/test_improvements/test-performance-research.md` for the full profile.
+
 - **CI: six shards, each through the wrapper at `-n logical`** (plan step `bank_import:X-gy`,
   rulings R-BI38..R-BI41, 2026-09-22). `.github/workflows/ci.yml` runs a `scope` job (the change-set
   classifier), `commit-trailers` (step X-cx's L4, on the range `scope` hands over), `landing` (step
@@ -141,10 +166,11 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   SMT and postgres sharing two physical cores, which no arm measured apart. Six shards ran 6.4-9.7
   min per job; their union was the runner's own collection of that tree exactly (15,166 items, none
   in two shards, the container tests included). Quote none of these without the date.
+
 - **Test timeout:** 50 s per test, configured in `pytest.ini`; it covers setup + call + teardown,
   and anything past it raises a timeout error rather than hanging the suite. It is the one limit on
-  a test's idle time: the test cluster sets no idle-in-transaction limit (ruling plan#3027), so a
-  test idle on a seed fixture's open transaction is bounded only by this cap. One idle short of it
+  a test's idle time: the test cluster sets no idle-in-transaction limit (ruling#3027), so a test
+  idle on a seed fixture's open transaction is bounded only by this cap. One idle short of it
   passes; one idle past it fails on it, named. The cluster still bounds one statement and one lock
   wait (`scripts/private_cluster.py`, `_SETTINGS`), which raise PostgreSQL's own statement-timeout
   or lock-timeout error in the test.
@@ -209,6 +235,18 @@ nothing on a cluster with `fsync=off` and 20x on any cluster with durability on,
 affordable: with docker's default durability the same suite took 753 s against 356 s, because one
 drop+create cycle is 1618 ms with fsync on and 31 ms with it off.
 
+**The private cluster's data lives in memory** (step#4640, ruling#4660):
+`scripts/private_cluster.py` mounts a tmpfs at its data directory and copies the baked cluster in
+before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the kernel's write-back.
+Both figures for the disk are net of its background rate, measured just before each run. Measured
+2026-12-15, with the data in the container's writable layer: one full local run's cluster dirtied
+500 GB of pages, and the disk took 121 GB. Its data directory peaked at 500 MB, 128 MB of it WAL,
+against the tmpfs's 2 GiB cap. Measured 2026-12-16, with the data in memory: that run's cluster
+dirtied none, and the disk took 0.09 GB.
+`tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself. The image's
+bake runs the same way (`scripts/_bake_container.py`): its container copies the stopped cluster out
+of memory before it ends, so a bake's disk cost is the image it saves.
+
 ## Optional per-directory batching (historical)
 
 The 8-batch split below was required when the suite was ~28 min sequentially and the 10-min CI
@@ -257,18 +295,17 @@ moved rebuilds at the door.
 **The key is not a function of the migrations alone**, which is why it covers more than
 `migrations/`: `_populate_template` re-applies the in-code trigger definitions AFTER
 `alembic upgrade`, deliberately, so the latest definition wins over the migration-frozen one.
-Editing `app/audit_infrastructure.py`, `app/posting_infrastructure.py` or
-`app/opening_infrastructure/` changes the template without touching a migration at all. A key that
-hashed only the migrations would go stale silently, which is the one failure mode that corrupts
-results rather than merely slowing them -- and the verification, not the key, is the correctness
-argument.
+Editing `app/audit_infrastructure.py` or `app/opening_infrastructure/` changes the template without
+touching a migration at all. A key that hashed only the migrations would go stale silently, which is
+the one failure mode that corrupts results rather than merely slowing them -- and the verification,
+not the key, is the correctness argument.
 
 **Running it by hand** is still the recovery path if you want to inspect the build: it is
 idempotent, dropping and recreating `shekel_test_template` on every run, and prints four steps --
 drop+create, populate (Alembic chain to `head` + audit infrastructure + reference seed +
 `TRUNCATE system.audit_log`), verify (account-type count, audit trigger count, `system.audit_log`
-row count), close (`ALLOW_CONNECTIONS false`, ruling plan#3870). Once closed, the template refuses
-every connection, a superuser's included, so inspect a copy:
+row count), close (`ALLOW_CONNECTIONS false`, ruling#3870). Once closed, the template refuses every
+connection, a superuser's included, so inspect a copy:
 `CREATE DATABASE ... TEMPLATE shekel_test_template`, as the image verifier does. It reads
 `TEST_ADMIN_DATABASE_URL` for the admin DSN (default `postgresql:///postgres`). The cluster must
 already hold the `shekel_app` role, which the bake creates before it builds
@@ -293,25 +330,25 @@ by the per-test clone: two xdist workers writing to `budget.transactions` cannot
 each writes to its own database. Cluster-scoped state (roles, tablespaces, replication slots,
 cluster-wide settings) is shared by every database on the cluster, so by every worker of the run.
 
-**No test changes cluster state another worker reads** (plan#2954). A database is itself a cluster
+**No test changes cluster state another worker reads** (step#2954). A database is itself a cluster
 object, and every test creates one and drops it when it ends, but only under its own worker's names:
 `shekel_test_<worker>` and that name's world snapshots (`tests/_worker_database.py`). The one
 cluster-scoped thing every worker reads, the `shekel_app` role, is created by the baked test-db
-image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as the entrypoint
-creates it before it migrates. It exists for the whole run, and a test grants to it only inside its
-own clone, which goes with that clone. A test that needs other cluster state gets it from the image
-the same way: changed mid-run, it races every other worker, and there is no way to keep it on one
-worker.
+image before the template is built (`scripts/build_test_db_image.py`, task#3636), as production's
+database container creates it (`deploy/postgres/provision_roles.sh`) before the deploy migrates. It
+exists for the whole run, and a test grants to it only inside its own clone, which goes with that
+clone. A test that needs other cluster state gets it from the image the same way: changed mid-run,
+it races every other worker, and there is no way to keep it on one worker.
 
 **No test checks that the per-test copies are separate, because PostgreSQL refuses every leak**
-(ruling plan#3870). No one can connect to a seed: the template and each world snapshot are created
-with connections switched off, so a test writes only to its own clone. A test's clone is created
-with no drop before it and dropped when the test ends, so one left standing makes the next clone
-under that name refuse (`already exists`) rather than be reused. A snapshot is created once, so a
-second world under its name is refused at its create rather than overwriting the first.
+(ruling#3870). No one can connect to a seed: the template and each world snapshot are created with
+connections switched off, so a test writes only to its own clone. A test's clone is created with no
+drop before it and dropped when the test ends, so one left standing makes the next clone under that
+name refuse (`already exists`) rather than be reused. A snapshot is created once, so a second world
+under its name is refused at its create rather than overwriting the first.
 
-**A test's environment never reaches the harness** (ruling plan#3900). A test may set any libpq
-setting (`PGHOSTADDR`, `PGSERVICE`, `PGOPTIONS` and the rest) with `monkeypatch`, as
+**A test's environment never reaches the harness** (ruling#3900). A test may set any libpq setting
+(`PGHOSTADDR`, `PGSERVICE`, `PGOPTIONS` and the rest) with `monkeypatch`, as
 `tests/test_scripts/test_dev_two_factor.py` does. pytest-flask's autouse fixtures take the shared
 `monkeypatch` before `db`, so the setting is still in force when `db`'s teardown drops the test's
 database. Every clone, drop and catalog read of the harness goes over one admin connection per
@@ -324,12 +361,12 @@ read the environment of that moment.
 only by the tests that happen to run on that worker, in whatever order they run, and any test can
 run on any worker and in any CI shard. A cost paid once per process belongs in a session-scoped
 fixture, as the seeded worlds are (`_seeded_snapshots` in `tests/_app_fixtures.py`, which builds
-every world the run declares in one pass, ruling plan#3767).
+every world the run declares in one pass, ruling#3767).
 
 The suite once kept such tests on one worker with `@pytest.mark.xdist_group` and `--dist=loadgroup`.
 pytest 9.2.0 with pytest-xdist 3.8.0 silently stopped honouring them, and the suite failed whenever
 the scheduler split a group whose tests collided. The groups are gone, and collection refuses a test
-that carries one (rulings plan#3768, plan#3814): `tests/conftest.py`'s `pytest_make_collect_report`
+that carries one (ruling#3768, ruling#3814): `tests/conftest.py`'s `pytest_make_collect_report`
 fails the file or class holding it, with an error saying where its state belongs. The error names
 each marked test, or each class when the mark is the module's own `pytestmark`. A marked class in a
 file whose other tests are also refused shows on the next run, once those are fixed, since pytest
@@ -347,7 +384,8 @@ If a test you did not write is failing:
 1. Determine what it tests.
 2. Determine whether your changes caused the failure.
 3. If your changes caused it, fix your code (not the test -- see CLAUDE.md rule 5).
-4. If your changes did not cause it, report the failure with full details and ask how to proceed.
+4. If your changes did not cause it, trace its cause, and fix it or file it as a card with full
+   details (CLAUDE.md rules 4 and 6).
 
 Never assume a failing test is someone else's problem. There is no one else.
 
@@ -403,9 +441,10 @@ expensive to find.
 ### 1. Use the APPLICATION's clock, never the process's
 
 `date.today()` reads the PROCESS timezone. The application's civil day is
-`app.utils.dates.display_today()` (`America/New_York`). Production and `docker-compose.dev.yml` both
-pin `TZ: America/New_York`, so the two agree there -- **CI does not pin it and runs UTC**, so for
-the four hours a day the calendars disagree, a test that mixes them fails.
+`app.utils.dates.display_today()` (`America/New_York`). The image pins `TZ=America/New_York` (its
+`Dockerfile`), so production and the dev stack run it and the two agree there.
+**CI runs `TZ: Pacific/Kiritimati`, in every job**, where the process date is a day ahead of the
+app's for eighteen hours out of every twenty-four, and a test that mixes them fails.
 
 > **Whenever a test builds a date that the application will compare against its own "today", the
 > test must use `display_today()`.**
@@ -413,18 +452,18 @@ the four hours a day the calendars disagree, a test that mixes them fails.
 That covers an `entry_date` posted to a route (`entry_service._reject_future_entry_date` refuses
 anything after `display_today()`, ruling R-M), a pay-period window that must contain the day
 `get_current_period` looks for, an anchor's `observed_on`, and any assertion on a date the app
-derived. Three live examples, all of which failed CI on 2026-08-01 and none of which was
-reproducible in a dev shell:
+derived. The examples below all failed CI on 2026-08-01 and none was reproducible in a dev shell
+(step#1034 deleted `test_c19_credit_payback_unique`, leaving `test_card_writers_at_once`):
 
 | site | was | is |
 |---|---|---|
-| `test_c19_credit_payback_unique.py` -- posted `entry_date` | `date.today()` | `display_today()` |
-| `test_c19_credit_payback_unique.py` -- period window | `date.today()` | `display_today()` |
+| `test_c19_credit_payback_unique/test_the_writers.py` -- posted `entry_date` | `date.today()` | `display_today()` |
+| `test_c19_credit_payback_unique/_helpers.py` -- period window | `date.today()` | `display_today()` |
 | `test_optimistic_locking_c18/_helpers.py::_make_entry` | `date.today()` | `display_today()` |
 | `test_account_anchor_invariant.py` -- signup period | `date.today()` | `display_today()` |
 
-**Do not "fix" this class by pinning CI's timezone.** That hides the coupling instead of removing
-it, and the coupling is what breaks the moment any environment differs.
+**Do not "fix" this class by setting CI's timezone to `America/New_York`.** That hides the coupling
+instead of removing it, and the coupling is what breaks the moment any environment differs.
 
 **How to check your work:** run the suite with the process clock shifted off the display clock. The
 whole suite must pass unchanged.
@@ -433,7 +472,7 @@ whole suite must pass unchanged.
 TZ=Pacific/Kiritimati ./scripts/test.sh     # process date one day AHEAD of the app's
 ```
 
-**This is a gate, not a suggestion.** `ci.yml`'s `lint-and-test` job sets `TZ: Pacific/Kiritimati`
+**This is a gate, not a suggestion.** `ci.yml` sets `TZ: Pacific/Kiritimati` for every job
 deliberately, so the process date runs a day ahead of the app's for eighteen hours out of every
 twenty-four and the coupling fails on most runs rather than on the four-hour window that let three
 of these reach `main`. Never "fix" a failure there by setting CI's zone to `America/New_York`.
@@ -513,11 +552,10 @@ discrepancy between what the code does and what it should do.
 ### Response Protocol
 
 1. **Within scope of the current task:** Fix it. Test the fix. Include it in the commit.
-2. **Outside scope but quick and safe:** Report it to the developer. Fix in a separate commit only
-   if the developer approves.
-3. **Outside scope and risky or complex:** Report it immediately. State: what the problem is, where
-   it is (file and function), what the impact could be, and your recommended next step. Lead with
-   it -- do not bury it at the end of a long message.
+2. **Outside scope:** File it as a card, and fix it there (CLAUDE.md rule 6). State: what the
+   problem is, where it is (file and function), what the impact could be, and your recommended next
+   step. One that is already mismanaging real money or exposing data is also told to the developer
+   at once. Lead with it -- do not bury it at the end of a long message.
 
 ### What You Must Never Do
 

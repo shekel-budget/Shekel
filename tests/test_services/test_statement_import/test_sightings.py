@@ -12,9 +12,9 @@ case where id order and the claimed order disagree.
 
 **The id step and the cross-source step are reached through
 :func:`~app.services.statement_import._plan._pair_group` directly**, the
-allowance ``test_anchor`` takes for ``resting_on``: the one adapter that
-exists carries no ids and there is one source, so no file can put either
-shape through the door.  The rows are still real -- built through the ORM,
+allowance ``test_anchor/test_the_release.py`` takes for ``resting_on``: these
+cases are on a checking account, whose one source carries no ids, so no file
+can put either shape through the door there.  The rows are still real -- built through the ORM,
 sightings and imports loaded the way the door loads them -- so the pairing is
 graded over the eager collection and the act order it actually reads.
 """
@@ -45,8 +45,8 @@ from app.services.statement_import import (
 )
 # Pylint: protected-access -- the pairing step and the id refusal are private
 # collaborations of the record door with no importer outside the package; a
-# test of the RULE reaches into them, the allowance ``test_anchor`` takes for
-# ``resting_on``.
+# test of the RULE reaches into them, the allowance
+# ``test_anchor/test_the_release.py`` takes for ``resting_on``.
 from app.services.statement_import._plan import (  # pylint: disable=protected-access
     _held_ids,
     _pair_group,
@@ -78,9 +78,10 @@ def _incoming(description, *, external_id=None, day=_DAY, amount="-25.00"):
 def _another_source(db):
     """Seed and return the id of a SECOND adapter in ``ref.statement_sources``.
 
-    One source ships today; the cross-source cases need a second, and what
-    the pairing reads is the import's ``source_id`` alone, so a catalogue row
-    with no parser behind it is exactly enough.
+    No two sources that ship are for one account's kind, and the cross-source
+    cases need two on one account.  What the pairing reads is the import's
+    ``source_id`` alone, so a catalogue row with no parser behind it is exactly
+    enough.
     """
     return db.session.execute(text(
         "INSERT INTO ref.statement_sources (name, display_name) "
@@ -172,7 +173,7 @@ class TestThePairingWithinASource:
         ).held == [(0, 0)]
         stale = _pair_group([_incoming("OLD WORDING")], recorded, secu, {})
         assert stale.fresh == [0]
-        assert stale.restated == "NEW WORDING"
+        assert stale.restated == ("NEW WORDING",)
 
     def test_a_line_only_ANOTHER_source_showed_pairs_by_COUNT(
         self, app, db, seed_user,
@@ -239,7 +240,7 @@ class TestThePairingWithinASource:
         )
 
         assert pairing.fresh == [0]
-        assert pairing.restated == "COFFEE"
+        assert pairing.restated == ("COFFEE",)
 
     def test_a_member_ANOTHER_source_holds_is_never_a_restatement(
         self, app, db, seed_user,

@@ -1,38 +1,148 @@
-"""Which files a run reads: the stack's own pin and never an exported one, the repository's own
-copy of the script, and the running-check it finds beside its checkout.
+"""Where a run comes from: the tree the script sits in, its files laid out as production
+installs them, and nothing of the environment it is started in (step#5223); and the migrate
+service it names as the compose file does.
 """
 
 from __future__ import annotations
 
-import shutil
+import pathlib
+import re
 
-from tests._repo_root import REPO_ROOT
+import pytest
 
-from ._helpers import _DEPLOY_LIB, _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS
+from tests.test_deploy._compose import service
+
+from ._helpers import (
+    _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS, _marker_program, _write_settings,
+    _write_tree,
+)
 
 
-class TestTheHarnessInheritsNoTarget:
-    """The stack's runs read no ``SHEKEL_*`` variable from the test's environment.
+#: What a program the script runs may be handed beyond its PATH and HOME: the variables bash
+#: puts in every program's environment itself.
+_BASH_S_OWN = {"HOME", "PATH", "PWD", "OLDPWD", "SHLVL", "_"}
 
-    The script takes every target from one (``SHEKEL_ENV_FILE``,
-    ``SHEKEL_DB_CONTAINER``, ...), and ``_Stack.run`` sets only some of them,
-    so one exported in the shell that runs the suite would aim a deploy at
-    whatever it names: a production pin, written by a test.
+
+#: A pin no run of the stack may write, which the caller's environment names.
+_DECOY = f"registry.example/decoy@sha256:{'d' * 64}"
+
+
+class TestNothingOfTheCallersReachesARun:
+    """The script keeps nothing of the environment it is started in (step#5223, task#5297).
+
+    Its first line's ``-p`` stops bash reading ``BASH_ENV`` and importing exported functions,
+    and its first lines start it again with PATH and HOME alone, fixed, so a caller's variable
+    cannot move what a deploy pins, where it looks, or which program answers it.
     """
 
-    def test_an_exported_env_file_is_not_the_one_deployed(
-        self, stack, tmp_path, monkeypatch,
-    ):
-        """A deploy with ``SHEKEL_ENV_FILE`` exported pins the stack's file, not that one."""
-        decoy = tmp_path / "decoy.env"
-        decoy.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
-        monkeypatch.setenv("SHEKEL_ENV_FILE", str(decoy))
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+    def test_the_caller_s_environment_changes_nothing(self, stack, tmp_path):
+        """A deploy started with the caller's ``SHEKEL_IMAGE``, ``SHEKEL_DIR``,
+        ``SHEKEL_ENV_FILE``, ``BASH_ENV``, PATH, ``DOCKER_CONFIG``, ``DOCKER_HOST`` and an
+        exported ``docker`` function deploys exactly as one started without them.
+
+        Compose takes a ``SHEKEL_IMAGE`` from its environment above ``.env``'s (measured
+        2026-12-21), so a caller's would start another image than the one the run checked: the
+        stub ``docker`` records what each call was handed, and none of it reaches one.
+        """
+        marker = tmp_path / "caller-ran.log"
+        decoy_dir = tmp_path / "decoy-stack"
+        decoy_dir.mkdir()
+        decoy_env = decoy_dir / ".env"
+        decoy_env.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
+        bash_env = tmp_path / "bash_env.sh"
+        bash_env.write_text(f"printf 'BASH_ENV\\n' >>'{marker}'\n", encoding="utf-8")
+        callers_bin = tmp_path / "callers-bin"
+        for program in ("docker", "awk", "sed", "grep", "stat", "find", "readlink"):
+            _marker_program(callers_bin, program, marker)
+        result = stack.run(
+            health="healthy",
+            environment={
+                "SHEKEL_IMAGE": _DECOY,
+                "SHEKEL_DIR": str(decoy_dir),
+                "SHEKEL_ENV_FILE": str(decoy_env),
+                "BASH_ENV": str(bash_env),
+                "PATH": f"{callers_bin}:/usr/bin",
+                "DOCKER_CONFIG": str(tmp_path / "docker-config"),
+                "DOCKER_HOST": "tcp://decoy.example:2375",
+                "BASH_FUNC_docker%%": f"() {{ printf 'function\\n' >>'{marker}'; }}",
+            },
+            **_NO_MIGRATIONS,
+        )
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert decoy.read_text(encoding="utf-8") == f"SHEKEL_IMAGE={_OLD}\n", (
+        assert decoy_env.read_text(encoding="utf-8") == f"SHEKEL_IMAGE={_OLD}\n", (
             _said(result, calls))
+        assert not marker.exists(), (
+            f"the caller's {marker.read_text(encoding='utf-8').split()} ran.  "
+            f"{_said(result, calls)}")
+        handed = stack.docker_environments
+        assert handed, _said(result, calls)
+        for names, values in handed:
+            assert values == "PATH=/usr/bin HOME=/root", f"{values}\n{_said(result, calls)}"
+            assert set(names.split()) <= _BASH_S_OWN, f"{names}\n{_said(result, calls)}"
+
+
+class TestTheTreeIsWhatRuns:
+    """The script runs from its tree: the five files it loads and its settings file, found
+    through ``readlink -f`` of itself, as production's link reaches it.
+
+    Ruling R-BAL254's words for a missing library hold for each of the six: the script
+    "refuses to start, before it touches anything", and names itself, since nothing has said
+    which copy it is.
+    """
+
+    def test_a_link_to_the_tree_runs_the_tree(self, stack, tmp_path):
+        """Started through a link in another folder, as ``/usr/local/bin/shekel-deploy``
+        starts it, it loads its tree's files and settings and deploys."""
+        link = tmp_path / "usr-local-bin" / "shekel-deploy"
+        link.parent.mkdir()
+        link.symlink_to(stack.script)
+        result = stack.run(script=link, health="healthy", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+
+    @pytest.mark.parametrize("missing, what", [
+        (pathlib.Path("scripts") / "_container_lib.sh",
+         "scripts/_container_lib.sh at ../scripts/"),
+        (pathlib.Path("deploy") / "_shekel_deploy_lib.sh",
+         "_shekel_deploy_lib.sh beside it, in deploy/"),
+        (pathlib.Path("deploy") / "_shekel_deploy_refusals.sh",
+         "_shekel_deploy_refusals.sh beside it, in deploy/"),
+        (pathlib.Path("deploy") / "_shekel_deploy_run.sh",
+         "_shekel_deploy_run.sh beside it, in deploy/"),
+        (pathlib.Path("deploy") / "_shekel_deploy_restore.sh",
+         "_shekel_deploy_restore.sh beside it, in deploy/"),
+        (pathlib.Path("deploy") / "shekel-deploy.conf",
+         "shekel-deploy.conf beside it, in deploy/"),
+    ], ids=["running-check", "functions", "refusals", "run", "restore", "settings"])
+    def test_a_tree_without_one_of_its_files_stops_before_touching_anything(
+        self, stack, tmp_path, missing, what,
+    ):
+        """No docker call, no pin written, nothing on stdout; the refusal names the copy that
+        is running and the file it lacks."""
+        script = _write_tree(tmp_path / "short-tree", leave_out=(missing,))
+        if missing != pathlib.Path("deploy") / "shekel-deploy.conf":
+            _write_settings(script, stack.settings())
+        result = stack.run(script=script, settings_file=False, health="healthy",
+                           **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert result.stdout == "", _said(result, calls)
+        assert f"ERROR: {script} cannot load {script.parents[1] / missing}," in result.stderr, (
+            _said(result, calls))
+        assert f"a tree holds {what}." in result.stderr, _said(result, calls)
+        assert calls == [], f"the script ran docker before stopping.  {_said(result, calls)}"
+        assert stack.pin == _OLD, _said(result, calls)
+
+    def test_a_tree_carrying_its_six_files_deploys(self, stack, tmp_path):
+        """The control: a tree of its own, laid out as production's is, with its settings."""
+        script = _write_tree(tmp_path / "whole-tree")
+        result = stack.run(script=script, health="healthy", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
 
 
 class TestTheScriptIsInTheRepository:
@@ -41,7 +151,7 @@ class TestTheScriptIsInTheRepository:
     It lived only on the host, so it sat outside every linter in the polyglot
     gate and nobody could review it -- which is why F-8 survived unnoticed.
     Kept from the retired source-level file; everything else that file
-    asserted is now observed behaviourally above.
+    asserted is now observed behaviourally by this package's other parts.
     """
 
     def test_the_canonical_copy_is_present_and_executable(self):
@@ -55,103 +165,22 @@ class TestTheScriptIsInTheRepository:
         )
 
 
-class TestTheRunningCheckIsReadFromTheScriptsCheckout:
-    """Ruling R-BAL254: one running-check, found beside the script's checkout.
+class TestTheMigrateServiceIsTheComposeFiles:
+    """Card step#2166: the migrate service, as the script names it, is ``docker-compose.yml``'s.
 
-    ``scripts/_container_lib.sh`` holds it for this script and the backup
-    scripts alike.  Production runs ``/usr/local/bin/shekel-deploy``, a
-    chain of symlinks into the repository, so the script finds the helper
-    through ``readlink -f`` of itself.  Every other test here runs the
-    repository's copy in place, which is that path's end; these pin the
-    chain that starts it, and what a copy without the helper does.
+    The script stops the migrate container by name, saves its log, and asks
+    each image for the entrypoint that service runs.  Each default is
+    a second spelling of a fact the compose file states, so it is held to it.
     """
 
-    def test_production_s_two_symlinks_find_the_helper(self, stack, tmp_path):
-        """Run through two symlinks, as production does, it deploys.
-
-        ``/usr/local/bin/shekel-deploy`` links to
-        ``/opt/docker/scripts/shekel-deploy.sh``, which links into the
-        repository: a script resolving only one hop would look for the
-        helper beside ``/opt/docker/scripts`` and stop.
-        """
-        hop = tmp_path / "opt-docker-scripts" / "shekel-deploy.sh"
-        hop.parent.mkdir()
-        hop.symlink_to(_DEPLOY_SCRIPT)
-        link = tmp_path / "usr-local-bin" / "shekel-deploy"
-        link.parent.mkdir()
-        link.symlink_to(hop)
-        result = stack.run(script=link, health="healthy", **_NO_MIGRATIONS)
-        calls = stack.invocations
-        assert result.returncode == 0, _said(result, calls)
-        assert stack.pin == _NEW, _said(result, calls)
-        assert f"running: {_DEPLOY_SCRIPT}\n" in result.stdout, (
-            f"the startup report did not name the file the chain resolves "
-            f"to.  {_said(result, calls)}"
-        )
-
-    def test_a_copy_without_the_helper_stops_before_touching_anything(
-        self, stack, tmp_path,
-    ):
-        """No helper beside it: it refuses to start, naming itself and the file.
-
-        The ruling's words: it "refuses to start, before it touches anything".
-        Nothing runs first -- not the startup report, not docker -- so the
-        refusal itself names the copy that is running.
-        """
-        copy = tmp_path / "hand-copy" / "deploy" / "shekel-deploy.sh"
-        copy.parent.mkdir(parents=True)
-        shutil.copy2(_DEPLOY_SCRIPT, copy)
-        result = stack.run(script=copy, health="healthy", **_NO_MIGRATIONS)
-        calls = stack.invocations
-        assert result.returncode == 1, _said(result, calls)
-        assert result.stdout == "", _said(result, calls)
-        assert (
-            f"ERROR: {copy} cannot load "
-            f"{copy.parent}/../scripts/_container_lib.sh" in result.stderr
-        ), _said(result, calls)
-        assert calls == [], (
-            f"the script ran docker before stopping.  {_said(result, calls)}"
-        )
-        assert stack.pin == _OLD, _said(result, calls)
-
-    def test_a_copy_without_its_functions_stops_before_touching_anything(
-        self, stack, tmp_path,
-    ):
-        """The running-check beside it but not its functions: it refuses the same way.
-
-        Ruling plan#3544 moved the run's helpers (all but three the script
-        keeps) into ``deploy/_shekel_deploy_lib.sh``, which the script loads from beside
-        itself as it loads the running-check, and refuses without.
-        """
-        copy = tmp_path / "half-copy" / "deploy" / "shekel-deploy.sh"
-        copy.parent.mkdir(parents=True)
-        shutil.copy2(_DEPLOY_SCRIPT, copy)
-        helper = copy.parents[1] / "scripts" / "_container_lib.sh"
-        helper.parent.mkdir()
-        shutil.copy2(REPO_ROOT / "scripts" / "_container_lib.sh", helper)
-        result = stack.run(script=copy, health="healthy", **_NO_MIGRATIONS)
-        calls = stack.invocations
-        assert result.returncode == 1, _said(result, calls)
-        assert result.stdout == "", _said(result, calls)
-        assert (
-            f"ERROR: {copy} cannot load "
-            f"{copy.parent}/_shekel_deploy_lib.sh" in result.stderr
-        ), _said(result, calls)
-        assert calls == [], (
-            f"the script ran docker before stopping.  {_said(result, calls)}"
-        )
-        assert stack.pin == _OLD, _said(result, calls)
-
-    def test_a_copy_that_carries_the_helper_deploys(self, stack, tmp_path):
-        """The control: the same copy, with both files it loads laid out beside it."""
-        copy = tmp_path / "carried" / "deploy" / "shekel-deploy.sh"
-        copy.parent.mkdir(parents=True)
-        shutil.copy2(_DEPLOY_SCRIPT, copy)
-        shutil.copy2(_DEPLOY_LIB, copy.parent / "_shekel_deploy_lib.sh")
-        helper = copy.parents[1] / "scripts" / "_container_lib.sh"
-        helper.parent.mkdir()
-        shutil.copy2(REPO_ROOT / "scripts" / "_container_lib.sh", helper)
-        result = stack.run(script=copy, health="healthy", **_NO_MIGRATIONS)
-        calls = stack.invocations
-        assert result.returncode == 0, _said(result, calls)
-        assert stack.pin == _NEW, _said(result, calls)
+    def test_the_container_and_the_entrypoint_are_the_compose_file_s(self):
+        """``MIGRATE_CONTAINER`` and ``MIGRATE_ENTRYPOINT`` default to the service's own."""
+        defaults = dict(re.findall(
+            r'^(MIGRATE_CONTAINER|MIGRATE_ENTRYPOINT)="\$\{SHEKEL_\w+:-([^}]+)\}"$',
+            _DEPLOY_SCRIPT.read_text(encoding="utf-8"), re.MULTILINE,
+        ))
+        migrate = service("migrate")
+        assert defaults == {
+            "MIGRATE_CONTAINER": migrate["container_name"],
+            "MIGRATE_ENTRYPOINT": migrate["entrypoint"][0],
+        }, defaults

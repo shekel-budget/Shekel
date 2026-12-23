@@ -1,6 +1,5 @@
 """The events a row's own workflows emit: mark-as-credit and unmark, an entry's create, update and
-delete, a reconcile that lands (and none when it stamps nothing), an entry payback's create,
-update and delete, and the settle from entries.
+delete, a reconcile that lands (and none when it stamps nothing), and the settle from entries.
 """
 
 from datetime import date
@@ -8,11 +7,14 @@ from decimal import Decimal
 
 from dataclasses import replace
 
+import pytest
+
+from app import ref_cache
+from app.enums import StatusEnum
 from app.utils.dates import display_today
 from app.models.transaction import Transaction
 from app.services import (
     cash_ledger,
-    credit_workflow,
     entry_service,
     reconcile_service,
     transaction_service,
@@ -25,62 +27,95 @@ from app.utils.log_events import (
     EVT_ENTRIES_SETTLED_DAY_RECORDED,
     EVT_ENTRY_CREATED,
     EVT_ENTRY_DELETED,
-    EVT_ENTRY_PAYBACK_CREATED,
-    EVT_ENTRY_PAYBACK_DELETED,
-    EVT_ENTRY_PAYBACK_UPDATED,
     EVT_ENTRY_UPDATED,
     EVT_TRANSACTION_SETTLED_FROM_ENTRIES,
 )
-from tests._test_helpers import typed
+from tests._test_helpers import add_txn, typed
 
 from ._helpers import _LogCapture
+from tests._cards import add_card
 
 
 class TestCreditWorkflowLogging:
-    """credit_workflow.mark_as_credit / unmark_credit emit one event each."""
+    """The Credit press and Undo CC emit one event each."""
 
     def test_mark_as_credit_emits_event(self, app, db, seed_user, _projected_expense):
-        """mark_as_credit emits ``credit_marked`` with payback id."""
-        with app.app_context(), _LogCapture(
-            "app.services.credit_workflow",
-        ) as cap:
-            payback = credit_workflow.mark_as_credit(
-                _projected_expense.id, seed_user["user"].id,
-            )
-            assert payback is not None
+        """The press emits ``credit_marked`` naming the card, the day and the figure.
 
-        record = cap.find(EVT_CREDIT_MARKED)
-        assert record is not None
-        assert record.category == BUSINESS
-        assert record.user_id == seed_user["user"].id
-        assert record.transaction_id == _projected_expense.id
-        assert record.payback_id == payback.id
-        assert record.amount == "50.00"
-
-    def test_unmark_credit_emits_event(self, app, db, seed_user, _projected_expense):
-        """unmark_credit emits ``credit_unmarked`` with deleted_payback_id."""
+        It named the payback it wrote until task#2929, which puts
+        the row on the card and writes none (ruling#2887 / ruling#2888).
+        """
         with app.app_context():
-            payback = credit_workflow.mark_as_credit(
-                _projected_expense.id, seed_user["user"].id,
+            card = add_card(seed_user)
+            row = db.session.get(Transaction, _projected_expense.id)
+            with _LogCapture("app.services.transaction_service._credit") as cap:
+                transaction_service.mark_as_credit(row)
+
+            record = cap.find(EVT_CREDIT_MARKED)
+            assert record is not None
+            assert record.category == BUSINESS
+            assert record.user_id == seed_user["user"].id
+            assert record.transaction_id == _projected_expense.id
+            assert record.card_account_id == card.id
+            assert record.settled_on == row.settled_on.isoformat()
+            assert record.amount == "50.00"
+
+    @pytest.mark.parametrize("door", ["undo_cc", "status_projected"])
+    def test_taking_a_row_off_the_card_emits_event(
+        self, app, db, seed_user, _projected_expense, door,
+    ):
+        """Undo CC, or Status set back to Projected, logs ``credit_unmarked`` naming the card.
+
+        task#3055: the two doors are one act, so the seam logs the
+        move where both reach it (``status_seam._covering._move_home``); the
+        row goes back to Projected with its payment on checking, and the
+        event names the card it left.
+        """
+        with app.app_context():
+            card = add_card(seed_user)
+            row = db.session.get(Transaction, _projected_expense.id)
+            transaction_service.mark_as_credit(row)
+            db.session.commit()
+            with _LogCapture("app.services.status_seam._covering") as cap:
+                if door == "undo_cc":
+                    transaction_service.undo_credit(row)
+                else:
+                    transaction_service.apply_requested_status(
+                        row, ref_cache.status_id(StatusEnum.PROJECTED),
+                    )
+
+            record = cap.find(EVT_CREDIT_UNMARKED)
+            assert record is not None
+            assert record.category == BUSINESS
+            assert record.user_id == seed_user["user"].id
+            assert record.transaction_id == _projected_expense.id
+            assert record.card_account_id == card.id
+
+    def test_undo_cc_on_a_bill_that_lives_on_the_card_emits_nothing(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A bill on the card, Paid there and Undo CC'd: its payment stays, so nothing is logged."""
+        with app.app_context():
+            card = add_card(seed_user)
+            row = add_txn(
+                db.session, seed_user, seed_periods[0], "Claude Max",
+                Decimal("100.00"), account=card,
             )
             db.session.commit()
-            with _LogCapture("app.services.credit_workflow") as cap:
-                credit_workflow.unmark_credit(
-                    _projected_expense.id, seed_user["user"].id,
-                )
+            transaction_service.settle_transaction(row)
+            db.session.commit()
+            with _LogCapture("app.services.status_seam._covering") as cap:
+                transaction_service.undo_credit(row)
 
-        record = cap.find(EVT_CREDIT_UNMARKED)
-        assert record is not None
-        assert record.user_id == seed_user["user"].id
-        assert record.transaction_id == _projected_expense.id
-        assert record.deleted_payback_id == payback.id
+            assert cap.find(EVT_CREDIT_UNMARKED) is None
+            assert [m.account_id for m in row.entries] == [card.id]
 
 
 class TestEntryServiceLogging:
     """entry_service emits one event per mutation."""
 
     def test_create_entry_emits_event(self, app, db, seed_user, _envelope_transaction):
-        """create_entry emits ``entry_created`` and propagates payback signal."""
+        """create_entry emits ``entry_created`` with the purchase's figure and account."""
         with app.app_context(), _LogCapture(
             "app.services.entry_service",
         ) as cap:
@@ -91,7 +126,6 @@ class TestEntryServiceLogging:
                     figure=typed(Decimal("12.50")),
                     description="Coffee",
                     purchased_on=date(2026, 1, 15),
-                    is_credit=False,
                 ),
             )
 
@@ -102,7 +136,10 @@ class TestEntryServiceLogging:
         assert record.transaction_id == _envelope_transaction.id
         assert record.entry_id == entry.id
         assert record.amount == "12.50"
-        assert record.is_credit is False
+        # Which account the money moved through, the CC tick's card when ticked
+        # (task#2930, which took the CC flag out of the receipt: the
+        # add door writes none).
+        assert record.account_id == _envelope_transaction.account_id
 
     def test_update_entry_emits_event(self, app, db, seed_user, _envelope_transaction):
         """update_entry emits ``entry_updated`` with sorted fields_changed."""
@@ -259,73 +296,6 @@ class TestReconcileServiceLogging:
 
 
 # ── Entry credit workflow ──────────────────────────────────────────
-
-
-class TestEntryCreditWorkflowLogging:
-    """entry_credit_workflow emits create/update/delete payback events."""
-
-    def test_payback_create_update_delete_cycle(
-        self, app, db, seed_user, _envelope_transaction,
-    ):
-        """A credit entry creates, updates, then deletes the payback."""
-        with app.app_context():
-            # CREATE: first credit entry triggers ``entry_payback_created``.
-            with _LogCapture(
-                "app.services.entry_credit_workflow",
-            ) as cap:
-                entry1 = entry_service.create_entry(
-                    transaction_id=_envelope_transaction.id,
-                    user_id=seed_user["user"].id,
-                    details=entry_service.EntryDetails(
-                        figure=typed(Decimal("25.00")),
-                        description="Card 1",
-                        purchased_on=date(2026, 1, 10),
-                        is_credit=True,
-                    ),
-                )
-            assert cap.find(EVT_ENTRY_PAYBACK_CREATED) is not None
-
-            # UPDATE: a second credit entry bumps the payback amount.
-            with _LogCapture(
-                "app.services.entry_credit_workflow",
-            ) as cap:
-                entry_service.create_entry(
-                    transaction_id=_envelope_transaction.id,
-                    user_id=seed_user["user"].id,
-                    details=entry_service.EntryDetails(
-                        figure=typed(Decimal("10.00")),
-                        description="Card 2",
-                        purchased_on=date(2026, 1, 11),
-                        is_credit=True,
-                    ),
-                )
-            update_record = cap.find(EVT_ENTRY_PAYBACK_UPDATED)
-            assert update_record is not None
-            assert update_record.new_amount == "35.00"
-            assert update_record.previous_amount == "25.00"
-
-            # DELETE: removing the credit entries deletes the payback.
-            entry_service.delete_entry(
-                entry1.id, seed_user["user"].id,
-            )
-            db.session.commit()
-            with _LogCapture(
-                "app.services.entry_credit_workflow",
-            ) as cap:
-                # Toggling the remaining credit entry off (via update)
-                # zeroes total_credit and triggers the delete branch.
-                entries = entry_service.get_entries_for_transaction(
-                    _envelope_transaction.id, seed_user["user"].id,
-                )
-                assert len(entries) == 1
-                entry_service.update_entry(
-                    entries[0].id, seed_user["user"].id,
-                    is_credit=False,
-                )
-            assert cap.find(EVT_ENTRY_PAYBACK_DELETED) is not None
-
-
-# ── Transaction service ────────────────────────────────────────────
 
 
 class TestTransactionServiceLogging:

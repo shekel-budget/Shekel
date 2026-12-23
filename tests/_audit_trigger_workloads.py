@@ -96,21 +96,20 @@ def build_owner():
     settings = UserSettings(user_id=user.id)
     db.session.add(settings)
 
-    # The paydays are recorded BEFORE the account, and the order is a
-    # precondition of the door rather than a preference:
-    # ``account_service.create_account`` refuses an owner with no pay
-    # periods (``_require_pay_period_schedule``), because the opening
-    # balance it posts derives its pay period from the day it asserts and
-    # an empty calendar has no such period.
+    # The paydays are recorded before the account.  The order was a
+    # precondition of the door until ruling#3318, which deleted
+    # ``account_service.create_account``'s refusal of an owner with no pay
+    # periods; it asks for none now.
     #
     # The span is anchored to the APP's civil day, not to a literal.  The
     # property the workloads need is that today falls INSIDE the recorded
-    # calendar -- ``create_account`` defaults its observation day to today
-    # and must find a period holding it -- and a hard-coded
-    # ``date(2026, 1, 2)`` holds that property only until the horizon runs
-    # out, at which point the builder would start refusing again for a
-    # reason that has nothing to do with the code under test.  Half the
-    # periods sit behind today and half ahead, on whatever day this runs.
+    # calendar -- ``create_account`` opens the account's books today, and
+    # :data:`PAYCHECKS_AFTER_THE_BOOKS_OPEN` counts the paychecks after the
+    # one holding that day -- and a hard-coded ``date(2026, 1, 2)`` holds
+    # that property only until the horizon runs out, at which point the
+    # repeating rule's rows would stop matching that count for a reason that
+    # has nothing to do with the code under test.  Half the periods sit
+    # behind today and half ahead, on whatever day this runs.
     periods = pay_period_write.record_paydays(
         user_id=user.id,
         first_payday=display_today() - timedelta(days=CADENCE_DAYS * (PERIOD_COUNT // 2)),
@@ -766,12 +765,93 @@ def audit_triggers_off():
 #   insert      4.7 -  13.1 %      base 23.4-24.3 ms  (52 rows)
 #   update    131.9 - 146.1 %      base  5.2-5.8 ms   (260 rows)
 #   delete     25.2 -  34.3 %      base  5.1-5.4 ms   (52 rows)
+#
+# 2026-11-13, FIVE runs on a settling machine (load average 3.80 falling to
+# 2.78 over the minute before each run, the tail of this session's own full
+# suite, which had ended about two minutes before the first; no other pytest
+# live), PostgreSQL 18.6 (the test image), after task#3985 added
+# ``budget.transactions.rolled_into_id``, a nullable integer (migration
+# ``0ec92ce1634b``), the one change to the surface pinned above.  Each range
+# overlaps the 2026-10-27 one: generate and delete start 0.1 and 0.3 points
+# below it and end inside it, insert ends 1.4 above, update starts 13.2 below
+# and ends 0.1 above, and regenerate starts 3.6 below and ends 4.8 above, on a
+# base about 7 ms lower:
+#
+#   generate    4.6 -   7.8 %      base 20.1-21.0 ms  (25 rows)
+#   regenerate  4.9 -  16.4 %      base 28.5-31.0 ms  (25 rows)
+#   insert      8.3 -  14.5 %      base 24.4-26.2 ms  (52 rows)
+#   update    118.7 - 146.2 %      base  5.3-6.9 ms   (260 rows)
+#   delete     24.9 -  32.0 %      base  5.4-6.4 ms   (52 rows)
+#
+# 2026-12-19, FIVE runs (load average 3.5-7.9 over the minute before each run,
+# falling from peers' suites that had ended; another session's short pytest was
+# live as runs 2 and 3 began, and runs 1 to 3 hold the slower bases),
+# PostgreSQL 18.6 (the test image), after task#4810 added
+# ``budget.transactions.on_card_from`` (migration ``f6d3a9c1e7b4``), a date that
+# is NULL on every row these workloads write.  Against the 2026-10-27 block,
+# generate and insert stay under its tops, regenerate tops out 4.6 points above
+# and delete 2.6, and update's range starts 11.7 below:
+#
+#   generate    4.2 -   7.3 %      base 19.9-33.6 ms  (25 rows)
+#   regenerate 10.2 -  16.2 %      base 21.5-36.3 ms  (25 rows)
+#   insert      6.1 -  10.1 %      base 24.1-44.0 ms  (52 rows)
+#   update    120.2 - 141.4 %      base  5.7-7.9 ms   (260 rows)
+#   delete     27.2 -  36.9 %      base  4.8-6.8 ms   (52 rows)
+#
+# 2026-12-20, FIVE runs (load average 0.91-1.32 over the minute before each
+# run, no other pytest live as the first began), PostgreSQL 18.6 (the test
+# image, the same digest as the two blocks above), on the merge of ``dev`` into
+# ``card/1033`` (task#5011), the first tree holding both of the columns
+# the two blocks above were each measured after: ``rolled_into_id`` and
+# ``on_card_from``, both NULL on every row these workloads write.  Each pin
+# above was measured with one of them, so neither was the merged surface's.
+# Against the 2026-10-27 block, generate starts 1.1 points below it and ends
+# inside it, insert and delete stay inside it, regenerate tops out 4.1 points
+# above and update 14.5, both starting inside it:
+#
+#   generate    3.6 -   8.9 %      base 20.0-20.9 ms  (25 rows)
+#   regenerate 11.0 -  15.7 %      base 20.9-21.8 ms  (25 rows)
+#   insert      6.6 -  10.7 %      base 24.4-28.3 ms  (52 rows)
+#   update    132.9 - 160.6 %      base  5.4-6.3 ms   (260 rows)
+#   delete     28.0 -  31.0 %      base  5.2-5.3 ms   (52 rows)
+#
+# 2026-12-21, FIVE runs (load average 3.3-4.8 over the minute before each run,
+# falling from this session's own tests; no other pytest live as the first
+# began), PostgreSQL 18.6 (the test image), after task#5092 added
+# ``budget.transactions.first_due_on`` (migration ``b3d7f1a9c5e2``), a date the
+# generate workload writes on every row.  Against the 2026-12-20 block, update
+# stays inside it, regenerate starts 2.3 points below it and ends inside it,
+# and generate, insert and delete top out 2.2, 2.3 and 2.1 points above it, the
+# generate top being the run whose base was slowest (37.1 ms; the other four
+# read 20.7-21.5):
+#
+#   generate    3.4 -  11.1 %      base 20.7-37.1 ms  (25 rows)
+#   regenerate  8.7 -  14.5 %      base 21.5-27.2 ms  (25 rows)
+#   insert      6.6 -  13.0 %      base 24.0-26.3 ms  (52 rows)
+#   update    137.5 - 145.8 %      base  5.7-6.1 ms   (260 rows)
+#   delete     26.3 -  33.1 %      base  5.2-5.5 ms   (52 rows)
+#
+# 2026-12-22, FIVE runs (load average 19.8-22.0 over the minute before each
+# run, two other lanes' suites live throughout, so the ORM workloads' bases
+# read 1.5 to 2 times the block above's), PostgreSQL 18.6 (the test image),
+# after step#1034 dropped ``budget.transactions.credit_payback_for_id``
+# (migration ``b7bf7238c785``), a column NULL on every row these workloads
+# wrote.  Against the 2026-12-21 block, insert stays inside it, generate starts
+# 4.6 points below it and ends inside it, and regenerate, update and delete top
+# out 9.1, 21.8 and 7.1 points above it, update starting 4.5 above its top; the
+# block was measured under load this heavy, and a quieter re-measure is the
+# comparison to trust:
+#
+#   generate   -1.2 -   8.8 %      base 31.2-49.6 ms  (25 rows)
+#   regenerate  9.1 -  23.6 %      base 34.2-54.0 ms  (25 rows)
+#   insert      7.8 -  11.8 %      base 41.3-50.6 ms  (52 rows)
+#   update    150.3 - 167.6 %      base  6.6-7.8 ms   (260 rows)
+#   delete     25.8 -  40.2 %      base  6.3-6.6 ms   (52 rows)
 
 #: :func:`fingerprint_of` the :func:`cost_surface` of the database the
-#: 2026-10-27 block above was measured on, the test image (PostgreSQL 18.6).
-#: The 2026-09-25 pin still held at commit ``bec6f2218``, the one below that
-#: migration (its full suite passed this gate), and of what the surface reads
-#: the migration changes only the audited table's column list.  A
-#: PostgreSQL upgrade that re-renders the catalogue's text moves the
-#: fingerprint too, and a re-measure is the right answer then as well.
-PINNED_COST_FINGERPRINT = "6665a3656a1c1a166f9847e0a505528d0b91158a4545597a041bbb2264c3783b"
+#: 2026-12-22 block above was measured on, the test image (PostgreSQL 18.6).
+#: Of what the surface reads, the column that block names changes only the
+#: audited table's column list, by one line.  A PostgreSQL upgrade that
+#: re-renders the catalogue's text moves the fingerprint too, and a re-measure
+#: is the right answer then as well.
+PINNED_COST_FINGERPRINT = "0c3e94ff4c22e3fc3cfbb31c43a6ddab6abcd224927db6e8b2f22858c8598bec"

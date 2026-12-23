@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- Transaction route package: shared helpers.
 
-The Marshmallow schema singletons, the credit-payback unique-index name
-constant, and the private render / ownership / FK helpers shared across the
+The Marshmallow schema singletons and the private render / ownership / FK
+helpers shared across the
 transaction route sub-modules.  The response-surface bundle and the phone
 card they answer with are shared with the transfer routes
-(:mod:`app.routes._mobile_card`, ruling **plan#1983**).  Schema
+(:mod:`app.routes._mobile_card`, **ruling#1983**).  Schema
 instances are constructed once at import time so every handler reuses the
 same instance (Marshmallow contract), preserving the pre-split monolith's
 behaviour.
@@ -26,6 +26,7 @@ from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.schemas.validation import (
+    CreditPressSchema,
     MarkDoneSchema,
     ShownLinesSchema,
     TransactionDeleteSchema,
@@ -43,19 +44,11 @@ from app.utils.auth_helpers import (
     is_not_found_to_transaction_doors,
     log_refused_lookup,
 )
-from app.utils.db_errors import is_unique_violation
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
     designed_error,
     refusal_for_a_gone_row,
 )
-
-# Name of the partial unique index that backstops commit C-19's
-# duplicate CC Payback fix.  Mirrors the literal in
-# ``migrations/versions/b3d8f4a01c92_*.py`` and
-# ``app.models.transaction.Transaction.__table_args__``; renaming
-# the index requires a coordinated edit across all three sites.
-_CREDIT_PAYBACK_UNIQUE_INDEX = "uq_transactions_credit_payback_unique"
 
 # Package-local alias of the shared foreign-key rejection message so the
 # mutation handlers import it alongside the other private helpers.
@@ -115,9 +108,15 @@ _mark_done_schema = MarkDoneSchema()
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
 
-# Undo CC's, also a DELETE: the bank lines the card's caption named for the
-# payback it deletes (plan step ``credit_card:CC-5-4a-5``, ruling **R-CC80**).
-_unmark_credit_schema = ShownLinesSchema()
+# The Credit press's form (task#3056): the day and the card the
+# popover shows, and the bank lines its caption named for a kept payment the
+# press puts on the card (ruling **R-CC127**).
+_credit_press_schema = CreditPressSchema()
+
+# Undo CC's: the bank lines the page named for what it frees, the payment it
+# takes off the card -- a DELETE's query string (plan step
+# ``credit_card:CC-5-4a-5``, ruling **R-CC80**; task#3055).
+_undo_credit_schema = ShownLinesSchema()
 
 
 def _mark_done_success_response(txn, target):
@@ -167,36 +166,6 @@ def _mark_done_success_response(txn, target):
             {"HX-Trigger": "mobileCardSettled"},
         )
     return render_transaction_cell(txn), 200, {"HX-Trigger": "balanceChanged"}
-
-
-def _credit_payback_idempotent_response(exc, txn_id):
-    """Translate a credit-payback unique-index violation into a 200.
-
-    Backstop for commit C-19 (audit finding F-008): if a writer that
-    holds no owner lock races ``credit_workflow.mark_as_credit`` (the
-    request's owner write lock serialises every request since plan step
-    ``balance:X-bn``) and a duplicate payback INSERT reaches PostgreSQL,
-    ``uq_transactions_credit_payback_unique`` rejects it and this
-    helper rolls back, re-fetches the source row, and renders the
-    cell at HTTP 200 -- matching what a serialised request would
-    have produced.  Other ``IntegrityError`` constraint hits return
-    the standard 400 so unrelated FK / check failures stay visible.
-    """
-    db.session.rollback()
-    if not is_unique_violation(exc, _CREDIT_PAYBACK_UNIQUE_INDEX):
-        return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
-    logger.info(
-        "Duplicate CC payback prevented on mark_credit id=%d "
-        "(idempotent success)", txn_id,
-    )
-    refreshed = _get_owned_transaction(txn_id)
-    if refreshed is None:
-        return "Not found", 404
-    return (
-        render_transaction_cell(refreshed),
-        200,
-        {"HX-Trigger": "gridRefresh"},
-    )
 
 
 def _stale_transaction_response(txn_id, target=None):
@@ -492,7 +461,7 @@ def _finalised_edit_response(txn, data):
     (``mutations._apply_regular_update``), the one user edit entry point
     since leaf ``balance:X-bi-6-1`` (the transfer-shadow path it shared
     the guard with is gone; a transfer's PATCH has its own,
-    ``routes/transfers/mutations._reject_finalised_transfer_edit``); the
+    ``routes/transfers/_gates._reject_finalised_transfer_edit``); the
     system mutation paths (recurrence, carry-forward, mark-done, cancel)
     deliberately bypass this lock.
 
@@ -537,12 +506,10 @@ def _update_schema_for(txn):
     declares no flag, so a flag in a crafted PATCH is dropped by
     ``Meta.unknown = EXCLUDE`` before any code could write it: a RECURRING
     definition's row since leaf 7b-2 (the writer finding **BAL-484**
-    recorded), and a transfer shadow or a CC payback since the family's
-    cutover (plan step ``balance:X-bi-7d-2``, ruling **R-BAL73**) -- such a
-    row has no definition and no cell of its own, so there is nothing for a
-    flag to land on.  Until that cutover the item schema was loaded for
-    every non-recurring row, because a legacy link-less one-off stated its
-    flags in cells of its own.
+    recorded), which is every other row (``Transaction.recurs`` says why).
+    Until the family's cutover (plan step ``balance:X-bi-7d-2``, ruling
+    **R-BAL73**) the item schema was loaded for every non-recurring row,
+    because a legacy link-less one-off stated its flags in cells of its own.
 
     Args:
         txn: The row being edited.

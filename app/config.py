@@ -2,7 +2,8 @@
 Shekel Budget App -- Configuration Classes
 
 Provides the Dev (host ``flask run``), DevContainer (the containerized dev
-app), Test, and Prod configuration classes, which the application factory
+app), Test, Prod and Deploy (the migrations, the seeds and the owner-login
+maintenance scripts) configuration classes, which the application factory
 builds based on the FLASK_ENV environment variable.
 """
 
@@ -27,9 +28,10 @@ load_dotenv()
 #
 # ``replaced_by_docker_secret`` is the placeholder the audit's Commit
 # C-38 runbook tells operators to leave in ``.env`` when migrating
-# to Docker secrets (Posture 2).  In steady-state Posture 2 the
-# entrypoint loader overwrites the env value with the real secret
-# from ``/run/secrets/secret_key`` before this check runs, so the
+# to Docker secrets (Posture 2).  In steady-state Posture 2 the web
+# server's entrypoint (``entrypoint.sh``, through ``_load_secret`` in
+# ``scripts/_entrypoint_lib.sh``) overwrites the env value with the real
+# secret from ``/run/secrets/secret_key`` before this check runs, so the
 # placeholder is not seen here.  But if the secret file is missing
 # or unreadable, the placeholder remains -- catching it here closes
 # the gap where the operator believes they are on Posture 2 but is
@@ -48,23 +50,25 @@ _KNOWN_DEFAULT_SECRETS = frozenset({
 # (32 bytes / 256 bits) which is well above this floor.
 _MIN_SECRET_KEY_LENGTH = 32
 
-# Sentinel password embedded in the ``.env.example`` DATABASE_URL and
-# TEST_DATABASE_URL templates so a fresh checkout cannot accidentally
-# boot under the historically-leaked default ``shekel_pass``.  An
-# operator who copies ``.env.example`` to ``.env`` and forgets to
-# substitute their own password is met with a loud app-level
-# ``ValueError`` from ``_reject_sentinel`` below, rather than a
-# generic Postgres "password authentication failed" at connect time.
+# Sentinel password embedded in the ``.env.example`` DATABASE_URL
+# template, which logs in as the database owner (ruling#3608), so
+# a fresh checkout cannot accidentally boot under the historically-leaked
+# default ``shekel_pass``.  An operator who copies ``.env.example`` to
+# ``.env`` and forgets to substitute their own password is met with a
+# loud app-level ``ValueError`` from ``_reject_sentinel`` below, rather
+# than a generic Postgres "password authentication failed" at connect
+# time.
 # See audit finding F-109 and the C-38 follow-up Issue 3 in
 # ``shekel-audits/security-2026-04-15/c-38-followups.md``.
 #
 # The token is intentionally specific (uppercase, hyphen-delimited,
-# 37 chars) so that a real password is extremely unlikely to contain
-# it as a substring.  The substring check is correct here because the
-# token surfaces inside a postgres URI ``user:password@host`` form;
-# parsing the URI would be heavier and is unnecessary given the
-# specificity of the marker.
-_DATABASE_URL_SENTINEL = "REPLACE-ME-WITH-YOUR-POSTGRES-PASSWORD"
+# 39 chars) so that a real password is extremely unlikely to contain
+# it as a substring.  It names the password that replaces it, the
+# owner's (``OWNER_ROLE_PASSWORD``), not the superuser's.  The
+# substring check is correct here because the token surfaces inside a
+# postgres URI ``user:password@host`` form; parsing the URI would be
+# heavier and is unnecessary given the specificity of the marker.
+_DATABASE_URL_SENTINEL = "REPLACE-ME-WITH-THE-OWNER-ROLE-PASSWORD"
 
 
 def _reject_sentinel(uri: str | None, *, var_name: str) -> str | None:
@@ -100,8 +104,8 @@ def _reject_sentinel(uri: str | None, *, var_name: str) -> str | None:
         raise ValueError(
             f"{var_name} still embeds the .env.example sentinel "
             f"password '{_DATABASE_URL_SENTINEL}'.  Copy "
-            ".env.example to .env and replace the sentinel with a "
-            "real PostgreSQL password before starting the "
+            ".env.example to .env and replace the sentinel with the "
+            "password of the login the URL names before starting the "
             "application or the test suite.  See audit finding "
             "F-109 / Commit C-38 follow-up Issue 3."
         )
@@ -166,8 +170,8 @@ class BaseConfig:
     # browser.  See audit findings F-006, F-035, F-045 / commit C-10.
 
     # The oldest session cookie Flask will open: KNOWN_LIFETIME, the thirty
-    # days a session lasts after its sign-in, however active (rulings
-    # plan#3069, plan#3926).  Flask refuses a cookie signed longer ago than
+    # days a session lasts after its sign-in, however active
+    # (ruling#3069, ruling#3926).  Flask refuses a cookie signed longer ago than
     # this whether or not the session is permanent (its
     # ``SecureCookieSessionInterface.open_session`` hands it to itsdangerous
     # as ``max_age``), and the activity hook in ``app/__init__.py`` re-signs
@@ -184,13 +188,13 @@ class BaseConfig:
     # still ends with the browser and Flask-Login's ``strong`` session
     # protection (F-038 / C-07) keeps wiping the session on IP / User-Agent
     # drift, which a permanent session is exempt from.  Nothing signs a
-    # browser back in once its session cookie is gone: plan#2173 deleted
-    # "Remember me", whose cookie could not be revoked (ruling plan#2406).
+    # browser back in once its session cookie is gone: step#2173 deleted
+    # "Remember me", whose cookie could not be revoked (ruling#2406).
     PERMANENT_SESSION_LIFETIME = KNOWN_LIFETIME
 
     # Maximum gap between authenticated requests before ``load_user``
     # rejects the session: the one idle rule, since Flask's cookie age
-    # above never cuts in first (ruling plan#3926).  This is a single-owner
+    # above never cuts in first (ruling#3926).  This is a single-owner
     # budget app holding only account balances and budget items -- no bank
     # links, no account numbers, no PII beyond an email -- reached only
     # behind full authentication.  The unattended-access blast radius of a
@@ -271,13 +275,13 @@ class BaseConfig:
     #
     # Storage backend URI for rate-limit counters: the in-memory store,
     # for the configurations that run where no Valkey runs beside them
-    # (host ``flask run`` under DevConfig, ruling plan#2619, and the
+    # (host ``flask run`` under DevConfig, ruling#2619, and the
     # suite under TestConfig, which then needs no Valkey).  The
     # configurations that run in a container beside Valkey take its
     # socket file instead (``_ValkeyStore``), so counters are shared
     # across Gunicorn workers and survive ``docker compose restart app``
     # cycles -- see audit finding F-034 and remediation Commit C-06.  No
-    # environment variable names the store (ruling plan#2633): the
+    # environment variable names the store (ruling#2633): the
     # deployment fixes where it is, so nothing can leave it unset and
     # there is no fallback.
     RATELIMIT_STORAGE_URI = "memory://"
@@ -382,7 +386,7 @@ class BaseConfig:
         os.getenv("HIBP_TIMEOUT_SECONDS", "3")
     )
 
-    # ---- Passkeys (plan#2538) -------------------------------------------
+    # ---- Passkeys (step#2538) -------------------------------------------
     #
     # The site's origin, as a browser writes it (``https://`` and the host,
     # no path): every passkey ceremony is bound to it, and the relying party
@@ -391,25 +395,26 @@ class BaseConfig:
     # origin works on no other, so the test site's passkeys are its own.
     # ``None`` where the environment names none; DevConfig and TestConfig
     # each state one, and ProdConfig refuses to build without one, or with
-    # one no browser writes (plan#3488).  Production's is named in
+    # one no browser writes (task#3488).  Production's is named in
     # ``deploy/docker-compose.prod.yml``; ``docker-compose.yml`` passes a
     # bundled install's from its ``.env``.
     PASSKEY_ORIGIN = os.getenv("PASSKEY_ORIGIN")
 
 
 #: Where the rate limiter's store is for the configurations that run in a container beside it
-#: (ruling plan#2633): Valkey's socket file, which ``deploy/valkey/start.sh`` makes (its
-#: ``--unixsocket``) in the folder every compose file mounts at ``/run/valkey`` (ruling
-#: plan#2612).  The deployment fixes it, so the app names it here and takes it from nowhere
+#: (ruling#2633): Valkey's socket file, which ``deploy/valkey/start.sh`` makes (its
+#: ``--unixsocket``) in the folder every compose file mounts at ``/run/valkey``
+#: (ruling#2612).  The deployment fixes it, so the app names it here and takes it from nowhere
 #: else.  The ``valkey+unix`` scheme makes limits use the valkey client, the one the lock holds
 #: (ruling R-BAL298), over a socket file.
 _VALKEY_STORE = "valkey+unix:///run/valkey/valkey.sock"
 #: The ACL user the app logs in to its store as (``deploy/valkey/users.acl``).
 _VALKEY_USER = "shekel"
 #: The variable the store's password arrives in, the source ``start.sh`` reads too.
-#: ``entrypoint.sh``'s ``_load_secret`` fills it from ``/run/secrets/valkey_password`` where
-#: that file is mounted (production, ``deploy/docker-compose.prod.yml``), as ``start.sh``
-#: reads the file first; each compose file sets it otherwise.
+#: ``entrypoint.sh`` fills it, through ``_load_secret`` (``scripts/_entrypoint_lib.sh``), from
+#: ``/run/secrets/valkey_password`` where that file is mounted (production,
+#: ``deploy/docker-compose.prod.yml``), as ``start.sh`` reads the file first; each compose file
+#: sets it otherwise.
 _VALKEY_PASSWORD = "VALKEY_PASSWORD"
 
 
@@ -456,12 +461,14 @@ class _ValkeyStore:
 def _runtime_database_uri(default: str | None = None) -> str | None:
     """Return the database URI the runtime app should connect under.
 
-    Production deploys provision two PostgreSQL roles:
+    Production provisions two PostgreSQL logins beside the superuser,
+    ``shekel_user``, whose password never leaves the database container
+    (``deploy/postgres/provision_roles.sh``; ruling#3412, ruling#3413):
 
-    * ``shekel_user`` (owner) -- holds DDL rights and runs migrations,
-      seeds, and audit cleanup.  The owner URL is exposed as
-      ``DATABASE_URL`` so the entrypoint scripts and migration
-      tooling pick it up by default.
+    * ``shekel_owner`` (owner) -- owns every object and runs the
+      migrations, the seeds and the audit cleanup, in the migrate service,
+      whose entrypoint (``scripts/owner_entrypoint.sh``) exposes its URL as
+      ``DATABASE_URL``.
     * ``shekel_app`` (least-privilege) -- DML-only role with no
       ability to ``DROP TABLE``, ``ALTER TABLE``, or otherwise mutate
       the schema.  An attacker with RCE in the Gunicorn process
@@ -470,14 +477,14 @@ def _runtime_database_uri(default: str | None = None) -> str | None:
       ``DATABASE_URL_APP``.
 
     The runtime app prefers ``DATABASE_URL_APP`` whenever it is set,
-    falling back to ``DATABASE_URL`` otherwise.  Deployment scripts
-    (``scripts/init_database.py``, ``scripts/build_test_template.py``)
+    falling back to ``DATABASE_URL`` otherwise.  The deploy does not
+    come here: :class:`DeployConfig` reads ``DATABASE_URL`` alone.  The
+    scripts that still run as the owner under another configuration
+    (``scripts/audit_cleanup.py``, ``scripts/build_test_template.py``)
     override ``DATABASE_URL_APP`` to the empty string at startup --
-    empty-as-unset per the resolver below -- so they always run as
-    the owner role even when a ``.env`` line would re-populate a
-    popped key via this module's ``load_dotenv()``.  See the
-    file-level docstring of ``scripts/init_database.py`` for the
-    rationale.
+    empty-as-unset per the resolver below -- so they run as the owner
+    role even when a ``.env`` line would re-populate a popped key via
+    this module's ``load_dotenv()``.
 
     Args:
         default: Fallback URI used when neither ``DATABASE_URL_APP``
@@ -558,16 +565,16 @@ class DevConfig(BaseConfig):
 
 
 class DevContainerConfig(_ValkeyStore, DevConfig):
-    """The containerized dev app (``docker-compose.dev.yml``; ruling plan#2651): DevConfig on
+    """The containerized dev app (``docker-compose.dev.yml``; ruling#2651): DevConfig on
     the store production runs, over the socket file the dev valkey service makes, refusing to
     build without the store's password as production does.
 
     Its own configuration rather than DevConfig deciding by what it is given, so no fallback
-    exists: host ``flask run`` stays on DevConfig, always in memory (ruling plan#2619), and a
-    password in the host's environment changes nothing there.  The container runs the
-    entrypoint, which creates the schemas and seeds the reference rows as production's does,
-    so ``create_app``'s development arm, which does both for host ``flask run``, is not this
-    configuration's.
+    exists: host ``flask run`` stays on DevConfig, always in memory (ruling#2619), and a
+    password in the host's environment changes nothing there.  The dev stack's migrate service
+    runs the deploy, which creates the schemas and seeds the reference rows as production's
+    does, so ``create_app``'s development arm, which does both for host ``flask run``, is not
+    this configuration's.
     """
 
 
@@ -626,12 +633,10 @@ class ProdConfig(_ValkeyStore, BaseConfig):
 
     DEBUG = False
     # Prefers DATABASE_URL_APP (least-privilege ``shekel_app`` role)
-    # when set, falling back to DATABASE_URL (owner ``shekel_user``).
-    # ``__init__`` below rejects a missing URI; deployment scripts
-    # blank DATABASE_URL_APP before ``create_app`` (empty-as-unset,
-    # dotenv-proof) to force themselves
-    # onto the owner role.  See ``_runtime_database_uri`` and
-    # ``scripts/init_database.py`` for the full policy.
+    # when set, falling back to DATABASE_URL (the owner's, where one is set).
+    # ``__init__`` below rejects a missing URI.  The deploy builds
+    # DeployConfig instead, which reads the owner's URL alone.  See
+    # ``_runtime_database_uri`` for the full policy.
     SQLALCHEMY_DATABASE_URI = _runtime_database_uri()
 
     # Connection pool settings for production.  Made explicit rather than
@@ -678,7 +683,7 @@ class ProdConfig(_ValkeyStore, BaseConfig):
     SESSION_COOKIE_NAME = "__Host-session"
 
     # No REMEMBER_COOKIE_* flags: the app issues no remember-me cookie
-    # since plan#2173 deleted "Remember me" (ruling plan#2406), so the
+    # since step#2173 deleted "Remember me" (ruling#2406), so the
     # flags audit finding F-017 set would harden a cookie nothing sends.
 
     # Production registration posture: defaults to disabled even when
@@ -696,7 +701,7 @@ class ProdConfig(_ValkeyStore, BaseConfig):
         """Validate production-critical settings on instantiation.
 
         ``create_app`` builds the configuration, so every production
-        boot runs these (finding plan#2652: it once copied the class,
+        boot runs these (finding#2652: it once copied the class,
         and none ran).
 
         Raises:
@@ -750,10 +755,74 @@ class ProdConfig(_ValkeyStore, BaseConfig):
         super().__init__()
 
 
+class DeployConfig(BaseConfig):
+    """The deploy's configuration: the migrations, the reference rows, the first user's seed,
+    and the maintenance scripts that run as the database owner.
+
+    The container chooses it (ruling#3451): the deploy's start sets ``FLASK_ENV=deploy``,
+    so every script run there builds this, and a script that needs a web secret refuses there
+    because it belongs in the web container.
+
+    **It connects with the owner's URL and nothing else.**  ``DATABASE_URL`` is the one setting
+    it reads for a database; ``DATABASE_URL_APP`` it never reads, so that variable, set in the
+    environment or by a ``.env`` line, cannot move the deploy onto the web login, and no script
+    it builds needs to blank it first.
+
+    **It asks for no web secret** (ruling#3413, ruling#3450): no ``SECRET_KEY``, no TOTP key,
+    and no rate-limit store, since the deploy serves no request and the limiter is off.  So the
+    deploy container holds one password, the owner's.  One read of a web secret is still on the
+    deploy's path, and it is a migration's, not this configuration's: ``3748145b83e3`` names
+    each sign-in count's record by a digest keyed with ``SECRET_KEY``, and needs it only on a
+    database older than that migration that holds a count or a lock.  Production is past it
+    (its stamp, read 2026-11-10); such a deploy stops naming the key and rolls back, and is run
+    once with the key supplied by hand (ruling#3450).
+    """
+
+    RATELIMIT_ENABLED = False
+
+    def __init__(self):
+        """Read the owner's URL, refusing to build the configuration without one.
+
+        Read when the configuration is built (``create_app``), as the rate-limit store's
+        password is (:class:`_ValkeyStore`), not when this module is imported: an import never
+        needs it, and a process that builds another configuration never reads it.
+
+        Raises:
+            ValueError: When ``DATABASE_URL`` is unset or empty, naming it; or when it still
+                embeds the ``.env.example`` sentinel password (:func:`_reject_sentinel`).
+        """
+        super().__init__()
+        uri = _reject_sentinel(os.getenv("DATABASE_URL"), var_name="DATABASE_URL")
+        if not uri:
+            raise ValueError(
+                "DATABASE_URL is not set, so the deploy has no database to connect to.  It "
+                "connects as the database owner, by DATABASE_URL alone, and never by "
+                "DATABASE_URL_APP, the web login's URL."
+            )
+        # Pylint: ``invalid-name`` -- Flask's ``from_object`` copies only upper-case names
+        # into ``app.config``, so a setting read when the configuration is built is an
+        # upper-case instance attribute, as ``_ValkeyStore``'s is.
+        self.SQLALCHEMY_DATABASE_URI = uri  # pylint: disable=invalid-name
+
+
+def configuration_name() -> str:
+    """Return the configuration the environment names: ``FLASK_ENV``, else ``development``.
+
+    The one reading of it: ``create_app`` builds the configuration this names when given none,
+    and ``scripts/seed_user.py``'s password guard judges the same name before the app is built.
+
+    Returns:
+        A key of :data:`CONFIG_MAP`, or whatever unknown name ``FLASK_ENV`` holds, which
+        ``create_app`` refuses.
+    """
+    return os.getenv("FLASK_ENV", "development")
+
+
 # Map environment names to config classes for the factory.
 CONFIG_MAP = {
     "development": DevConfig,
     "development-container": DevContainerConfig,
     "testing": TestConfig,
     "production": ProdConfig,
+    "deploy": DeployConfig,
 }

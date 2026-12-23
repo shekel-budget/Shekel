@@ -698,7 +698,7 @@ class TestTheStaleFormIsRefused:
             # balance, and not the 1,200.00 typed as owed.  Asked of the
             # amount's spellings, never of the bare digits, which the
             # account's own id can hold (its sequence starts at a million per
-            # table in name order, so a new table moves it; plan#2538).
+            # table in name order, so a new table moves it; step#2538).
             assert 'value="-1000.00"' in html
             assert "1200.00" not in html
             assert "1,200.00" not in html

@@ -279,9 +279,9 @@ def make_appreciating_account(seed_user, db_session, anchor_period, balance, rat
     Args:
         seed_user: The ``seed_user`` fixture dict.
         db_session: The test ``db.session``.
-        anchor_period: The :class:`~app.models.pay_period.PayPeriod` to
-            anchor the account against; its ``id`` becomes the account's
-            ``current_anchor_period_id``.
+        anchor_period: The :class:`~app.models.pay_period.PayPeriod` whose
+            start day the opening is observed on; the account stores no period
+            (rulings R-EH, R-EO).
         balance: The user-set market value, used as the anchor balance
             (Decimal -- construct from a string per the coding standard).
         rate: The annual appreciation rate as a Decimal fraction (e.g.
@@ -328,9 +328,10 @@ def make_appreciating_account(seed_user, db_session, anchor_period, balance, rat
 
 def make_investment_account(
     seed_user, db_session, anchor_period, balance, name="401k",
-    employer_type="none", match_pct=None, match_cap_pct=None,
+    employer_type="none", match_pct=None, match_cap_pct=None, *,
+    type_name="401(k)",
 ):
-    """Create a 401(k) account (INVESTMENT) with InvestmentParams (7% return).
+    """Create an INVESTMENT-kind account, a 401(k) by default, with InvestmentParams (7% return).
 
     The shared investment-account builder for the balance-seam parity
     suite and the cross-page balance-equality lock (promoted from the
@@ -351,9 +352,9 @@ def make_investment_account(
     Args:
         seed_user: The ``seed_user`` fixture dict.
         db_session: The test ``db.session``.
-        anchor_period: The :class:`~app.models.pay_period.PayPeriod` to
-            anchor the account against; its ``id`` becomes the account's
-            ``current_anchor_period_id``.
+        anchor_period: The :class:`~app.models.pay_period.PayPeriod` whose
+            start day the opening is observed on; the account stores no period
+            (rulings R-EH, R-EO).
         balance: The opening anchor balance (Decimal -- construct from a
             string per the coding standard).
         name: The account name (default ``"401k"``); parameterised so a
@@ -363,9 +364,14 @@ def make_investment_account(
             value (default ``"none"`` -- no employer contribution).
         match_pct: Employer match percentage (Decimal) or ``None``.
         match_cap_pct: Employer match cap percentage (Decimal) or ``None``.
+        type_name: The seeded ``AccountType`` name (default ``"401(k)"``, of
+            the Retirement category).  ``"Brokerage"`` builds an account of
+            the Investment category, the other one /retirement projects
+            (step#1112's review, finding M1).
 
     Returns:
-        The created 401(k) :class:`~app.models.account.Account`.
+        The created :class:`~app.models.account.Account`, a 401(k) unless
+        *type_name* names another type.
     """
     # Pylint: ``import-outside-toplevel`` -- this module imports no app
     # symbols at top level (its collection-time-safety convention); load
@@ -377,11 +383,12 @@ def make_investment_account(
     from app.models.ref import AccountType
     from app.services import account_service
 
-    inv_type = db_session.query(AccountType).filter_by(name="401(k)").one()
     account = account_service.create_account(
         account_service.AccountSpec(
             user_id=seed_user["user"].id,
-            account_type_id=inv_type.id,
+            account_type_id=(
+                db_session.query(AccountType).filter_by(name=type_name).one().id
+            ),
             name=name,
             anchor_balance=balance,
             observed_on=anchor_period.start_date,

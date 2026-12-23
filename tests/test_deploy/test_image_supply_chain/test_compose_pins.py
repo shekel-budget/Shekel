@@ -1,7 +1,7 @@
-"""Image supply-chain tests: production's compose override pins the app's image to
-SHEKEL_IMAGE, the image's full reference, starts the copy the machine holds, and refuses a
-missing pin; the base compose file and .env.example document the pin; and every other compose
-image is pinned by tag and digest (audit finding F-060, finding BAL-653).
+"""Image supply-chain tests: production's compose override pins the app's image, and the migrate
+service's with it, to SHEKEL_IMAGE, the image's full reference, starts the copy the machine holds,
+and refuses a missing pin; the base compose file and .env.example document the pin; and every
+other compose image is pinned by tag and digest (audit finding F-060, finding BAL-653).
 """
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ import re
 import pytest
 import yaml
 
-from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._compose import (load_compose, production_compose_environment,
+                                        render_production_compose)
 from tests.test_deploy._repository import image_address
 
 from ._helpers import (
@@ -20,7 +21,6 @@ from ._helpers import (
     PROD_COMPOSE_OVERRIDE,
     ENV_EXAMPLE,
     REQUIRED_PIN_PATTERN,
-    _docker_available,
     TAG_AND_DIGEST_PATTERN,
     PINNED_ELSEWHERE,
     _compose_images,
@@ -47,21 +47,35 @@ class TestProdComposeOverridePinsByDigest:
         Class-scoped so the YAML is parsed once and reused across
         every test in this class.
         """
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
     def test_app_service_overrides_image(self, parsed: dict) -> None:
         """The app service in the override declares an ``image:`` key.
 
         Without an override on this key, the merged compose would
-        inherit the base file's ``:latest`` and the pin never takes
-        effect.
+        inherit the base file's ``${SHEKEL_IMAGE:-<address>:latest}``,
+        which runs ``:latest`` when the pin is missing rather than
+        refusing, and the pin never takes effect.
         """
         app = parsed["services"]["app"]
         assert "image" in app, (
             "deploy/docker-compose.prod.yml does not override "
             "services.app.image; the base ``:latest`` reference would "
             "be used in shared-mode production (audit finding F-060)."
+        )
+
+    def test_migrate_service_runs_the_app_s_pinned_image(self, parsed: dict) -> None:
+        """The override pins the migrate service, the deploy, to the app's image.
+
+        Without its own ``image:`` here, the migrate service would inherit the
+        base file's ``:latest`` default and run whatever that tag names when the
+        pin is missing, holding the database owner's password, while the app
+        refuses.
+        """
+        services = parsed["services"]
+        assert services["migrate"].get("image") == services["app"]["image"], (
+            "deploy/docker-compose.prod.yml does not pin services.migrate.image "
+            "to the app's pin; the deploy could run the base file's ``:latest``."
         )
 
     def test_image_is_the_required_pin_alone(self, parsed: dict) -> None:
@@ -131,20 +145,24 @@ class TestBaseComposeDocumentsOverride:
         # current layout).
         app_match = re.search(r"^  app:\s*$", text, re.MULTILINE)
         assert app_match is not None, "no ``app:`` service in base compose"
-        # Find the image line after the app service marker: the address
-        # the deploy pulls a new target from, built from the deploy
-        # script's one name of the repository (ruling D12).
+        # Find the image line after the app service marker: the YAML
+        # anchor the migrate service runs the same image by, and a bundled
+        # install's pin, SHEKEL_IMAGE (ruling#3753), with ``:latest``
+        # at the address the deploy pulls a new target from as its default,
+        # built from the deploy script's one name of the repository (ruling
+        # D12).
         image_match = re.search(
-            rf"^    image:\s*{re.escape(image_address())}:latest$",
+            r"^    image:\s*(?:&[\w-]+\s+)?"
+            rf"\$\{{SHEKEL_IMAGE:-{re.escape(image_address())}:latest\}}$",
             text[app_match.start():],
             re.MULTILINE,
         )
         assert image_match is not None, (
             f"base docker-compose.yml's app service lost the "
-            f"``image: {image_address()}:latest`` line, the address the "
-            f"deploy pulls from.  If the image was moved entirely to the "
-            f"prod override, this test must be updated to assert on the "
-            f"override instead."
+            f"``image: ${{SHEKEL_IMAGE:-{image_address()}:latest}}`` line, "
+            f"the address the deploy pulls from.  If the image was moved "
+            f"entirely to the prod override, this test must be updated to "
+            f"assert on the override instead."
         )
         # Slice the block from app: to the image: line and look for
         # the audit pointer.
@@ -237,8 +255,6 @@ class TestComposeOverrideRequiresDigest:
         variable and its shape.  This is the load-bearing security
         property: the operator CANNOT accidentally deploy without a pin.
         """
-        if not _docker_available():
-            pytest.skip("docker not available")
         env = production_compose_environment()
         del env["SHEKEL_IMAGE"]
         result = render_production_compose(env)
@@ -263,8 +279,6 @@ class TestComposeOverrideRequiresDigest:
         what the machine lacks: the override's ``missing`` wins over the
         base file's ``always`` in the merge.
         """
-        if not _docker_available():
-            pytest.skip("docker not available")
         env = production_compose_environment()
         result = render_production_compose(env)
         assert result.returncode == 0, (
@@ -282,6 +296,14 @@ class TestComposeOverrideRequiresDigest:
             f"merged compose gives the app pull_policy "
             f"{app.get('pull_policy')!r}, where the override's 'missing' "
             f"wins over the base file's 'always'."
+        )
+        # The deploy runs the web server's pinned build: a migrate
+        # service left on the base file's ``:latest`` would run
+        # whatever that tag names, with the owner's password.
+        migrate = yaml.safe_load(result.stdout)["services"]["migrate"]
+        assert migrate["image"] == env["SHEKEL_IMAGE"], (
+            f"merged compose runs the deploy from {migrate['image']!r}, where "
+            f"it runs the app's pin {env['SHEKEL_IMAGE']!r}."
         )
 
 
@@ -311,8 +333,8 @@ class TestEveryComposeImageIsPinnedByDigest:
 class TestDevComposeRunsProductionsImages:
     """Each service ``docker-compose.dev.yml`` and ``docker-compose.yml`` both run from an
     image runs ONE image in both, tag and digest, so dev exercises what production runs (parity
-    audit findings D04, the store, and D15, the database).  An interim fence (ruling
-    plan#2560): each file still writes the pin, until step plan#2561 gives each image one
+    audit findings D04, the store, and D15, the database).  An interim fence
+    (ruling#2560): each file still writes the pin, until step#2561 gives each image one
     home, a service file both extend, and deletes this class."""
 
     def test_each_service_both_files_run_from_an_image_runs_one_image(self) -> None:
@@ -326,5 +348,5 @@ class TestDevComposeRunsProductionsImages:
         differing = {name: pair for name, pair in shared.items() if pair[0] != pair[1]}
         assert not differing, (
             f"docker-compose.dev.yml runs other images than docker-compose.yml: {differing}.  "
-            "Move both files' pins in one change (ruling plan#2560; plan#2561 gives each one "
+            "Move both files' pins in one change (ruling#2560; step#2561 gives each one "
             "home).")

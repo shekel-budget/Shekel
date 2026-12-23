@@ -231,13 +231,14 @@ def gate_deletable_tail(
         # whatever ``_regenerable`` says, and BEFORE the discard count below
         # -- so no confirmation reaches it.  Its refusal names every payment
         # and purchase, its amount and its row (plan step pay_calendar:C22,
-        # ruling R-PC116).  Whoever relaxes these locks MUST first reverse the
-        # postings (movement_removal.remove_movements, the one act that
-        # reverses and deletes a movement / the loan sync).
-        # A correction, an opening or a true-up, locks nothing (ruling
-        # plan#2782): worked out from the records it files by its day on
+        # ruling R-PC116).  Whoever relaxes these locks MUST first take the
+        # movements off the books (movement_removal.remove_movements, the one
+        # act that deletes a movement, which reversed their stored postings
+        # until task#3097 / the loan sync).
+        # A correction, an opening or a true-up, locks nothing
+        # (ruling#2782): worked out from the records it files by its day on
         # whichever paycheck stands, and the journal_entries.pay_period_id
-        # cascade takes only the stored copy, which the next re-sync rebuilds.
+        # cascade took only the stored copy, which the next re-sync rebuilt.
         raise PayPeriodLocked(
             blocking, pay_period_locks.locked_refusal(to_delete, blocking),
         )
@@ -272,22 +273,24 @@ def gate_removable_head(
 
     **What GOES with the paycheck**: an unpaid row its template made that the
     owner never changed (:func:`_regenerable`, the discard gate's own rule,
-    and holding no payment or purchase), and a transfer the same way, one row
-    since plan step ``balance:X-bi-6-4d-2`` deleted its twins.  They are what
-    populating the paycheck wrote when it was added, so removing it takes
-    back exactly that.
+    and holding no payment, purchase or carried money), and a transfer the
+    same way, one row since plan step ``balance:X-bi-6-4d-2`` deleted its
+    twins.  They are what populating the paycheck wrote when it was added, so
+    removing it takes back exactly that.
 
     **What STOPS it**, each asked of the whole head and named, in this order,
     the first that finds anything raising:
 
-    1. A row the owner typed, changed, paid, or marked Credit or Cancelled;
+    1. A row the owner typed, changed, paid, put on a card or marked Cancelled;
        any row or transfer the delete would take -- a hidden one included
        -- that holds a payment or purchase
        (:func:`app.services.pay_period_locks.items_holding_a_movement`, the
        one question every pay-period door asks, a transfer through the one
        ``transfer_legs`` clause since ruling **R-BAL157**); a transfer made
        by hand -- "items you entered or changed", the ruling's wording,
-       naming each.  **A row paid
+       naming each.  A row the owner never touched that holds money carried
+       from another paycheck is named for that instead
+       (**ruling#3979**).  **A row paid
        and set back to Projected is refused too** (ruling **R-PC115**): the
        revert keeps its payment, undated, which is history no bulk door
        deletes (**R-CC54**, **R-CC65**), and the database refuses to delete it
@@ -310,16 +313,18 @@ def gate_removable_head(
        refuse.  Rows filed in the head are refused by (1) first whatever they
        are dated.
 
-    **What the posted ledger booked in the head is NOT asked here** (ruling
-    **R-PC114**, amending R-PC109's "a balance entry the app booked").  The
-    ledger files every CORRECTION dated before the first paycheck in the
-    EARLIEST one (``PayCalendar.filing_period``, **R-PC53**; a cash movement
-    is filed in its row's own period), and every re-sync re-files there --
+    **What the ledger books in the head is NOT asked here** (ruling
+    **R-PC114**, amending R-PC109's "a balance entry the app booked").  A
+    reader windowing the ledger by paycheck files every CORRECTION dated
+    before the first paycheck in the EARLIEST one
+    (``LedgerLine.filed_period_id`` through ``PayCalendar.filing_period``,
+    **R-PC53**; a cash movement is filed in its row's own period), each time
+    it asks --
     so after "Add earlier paychecks" a loan's opening dated years back sits
     in an added paycheck, and refusing on it made the
     undo die at the first loan payment (review 1 of C21, measured on the
     developer's data).  Nothing is asked of the totals after the delete
-    either (ruling **plan#2517**): worked out from the records, a total moves
+    either (**ruling#2517**): worked out from the records, a total moves
     only if a record holding money goes, the delete reaches only rows,
     transfers and journal entries, and (1) refuses a row or a transfer
     holding money.  A row the head holds that still holds a payment
@@ -359,33 +364,76 @@ def gate_removable_head(
     return head
 
 
+#: Why an earliest paycheck's item stays, as :func:`_reject_held_rows` says it:
+#: the ruling's own wording, and the reason that is not the owner's doing.
+_YOURS = "you entered or changed"
+_HOLDS_A_CARRY = "with money carried from another paycheck"
+
+
 def _reject_held_rows(head: "list[DerivedPeriod]") -> None:
     """Refuse a head holding a row that is not an untouched template row.
 
     Refusal 1 of :func:`gate_removable_head`, in the ruling's wording: one
-    sentence per paycheck naming its items, then the one remedy.  An item is
-    named once however many reasons hold it: a changed row that also holds a
-    purchase, or a transfer whose two sides each keep a record of its one
-    payment.
+    sentence per paycheck naming its items, then the one remedy.  A row held
+    only because an envelope was carried into it is named in a sentence of its
+    own, since the owner neither entered nor changed it.
 
     Args:
         head: The periods the removal would take.
 
     Raises:
         PayPeriodRemovalRefused: A row or transfer in *head* is one the
-            owner entered or changed, or a row or transfer there -- a hidden
+            owner entered or changed, a row there holds money carried from
+            another paycheck, or a row or transfer there -- a hidden
             one included -- holds a payment or purchase (ruling
             **R-PC115**).
     """
-    period_ids = [period.period_id for period in head]
-    # Keyed per paycheck by what the owner sees -- a row, or a transfer once
-    # for both its legs -- so an item held for two reasons is named once.
-    held: "dict[int, dict[tuple[str, int], str]]" = {}
+    held = _items_held([period.period_id for period in head])
+    if not held:
+        return
+    sentences = []
+    for period in head:
+        items = held.get(period.period_id, {}).values()
+        for why in (_YOURS, _HOLDS_A_CARRY):
+            names = sorted(name for reason, name in items if reason == why)
+            if names:
+                noun = "item" if len(names) == 1 else "items"
+                sentences.append(
+                    f"{pay_period_locks.paycheck_name(period)} holds "
+                    f"{len(names)} {noun} {why} ({', '.join(names)})."
+                )
+    one = sum(len(items) for items in held.values()) == 1
+    sentences.append(
+        "Delete or move it first." if one else "Delete or move them first.",
+    )
+    raise PayPeriodRemovalRefused(" ".join(sentences))
+
+
+def _items_held(
+    period_ids: "list[int]",
+) -> "dict[int, dict[tuple[str, int], tuple[str, str]]]":
+    """Return every item that keeps its paycheck, with why and its name.
+
+    Keyed per paycheck by what the owner sees -- a row, or a transfer once for
+    both its legs -- so an item is named once, for one reason, however many hold
+    it: a changed row that also holds a purchase, a carried-into row the owner
+    then spent from (theirs, since they did), or a transfer whose two sides
+    each keep a record of its one payment.
+
+    Args:
+        period_ids: The paychecks the removal would take.
+
+    Returns:
+        ``{paycheck id: {item: (why, name)}}``, *why* being :data:`_YOURS` or
+        :data:`_HOLDS_A_CARRY`; a paycheck holding nothing is absent.
+    """
+    held: "dict[int, dict[tuple[str, int], tuple[str, str]]]" = {}
     for model in (Transaction, Transfer):
-        for row in _live_rows_of(model, model.template, period_ids):
+        for row in _live_rows_of(model, period_ids):
             if not _regenerable(row):
                 item, name = pay_period_locks.item_of(model, row.id, row.name)
-                held.setdefault(row.pay_period_id, {})[item] = name
+                why = _HOLDS_A_CARRY if _as_its_rule_wrote_it(row) else _YOURS
+                held.setdefault(row.pay_period_id, {})[item] = (why, name)
     # Ruling R-PC115's half: every item the delete would take -- hidden ones
     # included -- that holds a payment or purchase, so a paid row set back to
     # Projected (its revert keeps its payment, undated) is one of them.  A
@@ -394,24 +442,9 @@ def _reject_held_rows(head: "list[DerivedPeriod]") -> None:
     # holds (plan step C22), which truncate and regenerate name it by too.
     for movement in pay_period_locks.movements_held_in(period_ids):
         held.setdefault(movement.period_id, {})[movement.item] = (
-            movement.item_name
+            _YOURS, movement.item_name,
         )
-    if not held:
-        return
-    sentences = []
-    for period in head:
-        names = sorted(held.get(period.period_id, {}).values())
-        if names:
-            noun = "item" if len(names) == 1 else "items"
-            sentences.append(
-                f"{pay_period_locks.paycheck_name(period)} holds {len(names)} "
-                f"{noun} you entered or changed ({', '.join(names)})."
-            )
-    one = sum(len(names) for names in held.values()) == 1
-    sentences.append(
-        "Delete or move it first." if one else "Delete or move them first.",
-    )
-    raise PayPeriodRemovalRefused(" ".join(sentences))
+    return held
 
 
 def _reject_stubs(user_id: int, head: "list[DerivedPeriod]") -> None:
@@ -746,8 +779,15 @@ def regenerate_keep_through_period(
 
 
 
-def _live_rows_of(model, definition, period_ids):
-    """Load *model*'s live rows in *period_ids*, each with its definition.
+#: What :func:`_regenerable` reads off a row of each table, loaded with it.
+_REGENERABLE_READS = {
+    Transaction: (Transaction.template, Transaction.carried_from),
+    Transfer: (Transfer.template,),
+}
+
+
+def _live_rows_of(model, period_ids):
+    """Load *model*'s live rows in *period_ids*, each with what :func:`_regenerable` reads.
 
     The ONE query shape both arms of :func:`count_discardable_items` (and of
     :func:`_reject_held_rows`) load through, so the two cannot come to scope a
@@ -758,21 +798,19 @@ def _live_rows_of(model, definition, period_ids):
     or a transfer once, spelled again in ``pay_period_locks._items``); no row
     is a transfer's twin since ``balance:X-bi-6-4d-2``, so every live row of
     either table is one item.  ``selectinload`` fetches every row's
-    definition in one query rather than one per row, since this runs over
-    every period a truncate would drop.
+    definition, and the envelopes carried into it, in one query each rather
+    than one per row, since this runs over every period a truncate would drop.
 
     Args:
         model: ``Transaction`` or ``Transfer``.
-        definition: The relationship to the row's definition
-            (``Transaction.template`` / ``Transfer.template``).
         period_ids: The pay-period ids being deleted.
 
     Returns:
-        The rows, definitions loaded.
+        The rows, :data:`_REGENERABLE_READS` loaded.
     """
     return (
         db.session.query(model)
-        .options(selectinload(definition))
+        .options(*map(selectinload, _REGENERABLE_READS[model]))
         .filter(
             model.pay_period_id.in_(period_ids),
             model.is_deleted.is_(False),
@@ -787,11 +825,12 @@ def count_discardable_items(period_ids):
     A row needs the user's confirmation before truncate / regenerate
     wipes it when no rule would write it back (``recurs`` is ``False``: a
     hand-entered row, or a row of a definition with no cadence), when it is
-    a manual override, or when it carries a deliberate non-Projected status
-    (Credit / Cancelled -- settled rows, and any row or transfer holding a
-    payment or purchase, are already hard-locked upstream, so they never
-    reach here).  Transfers are counted once on their own table by the same
-    three questions (the transaction scan's ``transfer_id IS NULL`` kept
+    a manual override, when an envelope of another paycheck was carried into
+    it (plan step ``balance:X-ax``), or when it carries a deliberate
+    non-Projected status (Cancelled -- settled rows, and any row or
+    transfer holding a payment or purchase, are already hard-locked upstream,
+    so they never reach here).  Transfers are counted once on their own table
+    by the same questions (the transaction scan's ``transfer_id IS NULL`` kept
     their twin rows out until plan step ``balance:X-bi-6-4d-2`` deleted
     them).  That way a recurring transfer (regenerable) does not falsely
     trip the gate while a one-time or ad-hoc transfer does.  The
@@ -808,7 +847,7 @@ def count_discardable_items(period_ids):
     it: a rule-less definition's row is template-linked, so the SQL counted
     it REGENERABLE and truncate promised a row back that no rule will write
     (finding **BAL-492**, both halves).  The queries keep the period and
-    live scope (:func:`_live_rows_of`); the three owner-held facts
+    live scope (:func:`_live_rows_of`); the owner-held facts
     are asked in Python, and the two arms ask them through one predicate so
     a transfer and a transaction cannot be graded by different rules.
 
@@ -819,8 +858,8 @@ def count_discardable_items(period_ids):
         The number of unrecoverable rows (transactions plus transfers; a
         transfer counts once).
     """
-    transactions = _live_rows_of(Transaction, Transaction.template, period_ids)
-    transfers = _live_rows_of(Transfer, Transfer.template, period_ids)
+    transactions = _live_rows_of(Transaction, period_ids)
+    transfers = _live_rows_of(Transfer, period_ids)
     return (
         sum(1 for row in transactions if not _regenerable(row))
         + sum(1 for row in transfers if not _regenerable(row))
@@ -830,8 +869,12 @@ def count_discardable_items(period_ids):
 def _regenerable(row) -> bool:
     """Return whether regeneration would write *row* back as it stands.
 
-    A Projected row of a repeating definition that is not an override: the
-    rule both destructive gates ask, stated once.  It was a nested function
+    A Projected row of a repeating definition that is not an override and
+    that no envelope was carried into: the rule both destructive gates ask,
+    stated once.  **A carry is not regenerable** (plan step ``balance:X-ax``,
+    **ruling#3979**): a rule writes the row back at its own price, so the
+    money rolled over from another paycheck would leave the plan unsaid.  A
+    transfer is never carried into.  It was a nested function
     of :func:`count_discardable_items` until plan step ``pay_calendar:C21``
     lifted it, unchanged, for :func:`gate_removable_head`, which asks the
     same question of the head.  **It does not see a payment or purchase,
@@ -851,8 +894,26 @@ def _regenerable(row) -> bool:
     Returns:
         ``True`` when a rule would write the row back exactly.
     """
-    return row.recurs and not row.is_override and is_projected(row)
+    carried_into = isinstance(row, Transaction) and bool(row.carried_from)
+    return _as_its_rule_wrote_it(row) and not carried_into
 
+
+def _as_its_rule_wrote_it(row) -> bool:
+    """Return whether *row* is a repeating definition's own, untouched since.
+
+    The half of :func:`_regenerable` that is about the OWNER: such a row was
+    neither entered nor changed by them, so where it still cannot be written
+    back, what holds it is the money carried into it
+    (:func:`_items_held` tells the two apart).
+
+    Args:
+        row: A live ``Transaction`` or ``Transfer``.
+
+    Returns:
+        ``True`` for a Projected row of a repeating definition that is no
+        override.
+    """
+    return row.recurs and not row.is_override and is_projected(row)
 
 
 def settled_item_count(user_id: int) -> int:

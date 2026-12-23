@@ -30,7 +30,7 @@ _NO_RAISE_GROSS = Decimal("4000.00")  # the entry: $104,000 a year / 26
 
 #: Inside seed_periods period 6, 03-27, the first paycheck whose pay period
 #: (03-08..03-21) opens after the March 1 raise: period 5, 03-13, pays
-#: 02-22..03-07 and so half of it (ruling plan#3089, task plan#3100).
+#: 02-22..03-07 and so half of it (ruling#3089, task#3100).
 _AS_OF_AFTER_RAISE = date(2026, 3, 29)
 
 

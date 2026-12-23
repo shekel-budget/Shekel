@@ -7,7 +7,7 @@ this card writes, and the act that ACCEPTS the figure is plan step X-f3c-4.
 **What is graded here and what is graded one layer down.**  The service suites
 own the money -- ``tests/test_services/test_outstanding_difference.py`` owns
 the subtraction and its scope, and
-``tests/test_services/test_bank_agreement.py`` owns the span verdict and its
+``tests/test_services/test_bank_agreement/`` owns the span verdict and its
 four firing controls.  This file owns what a browser can reach: that the card
 renders on the page AND through its refresh fragment, that both mounts publish
 the same figures, that an account the question does not apply to gets no card
@@ -27,7 +27,6 @@ from decimal import Decimal
 from app.extensions import db
 from app.services import account_service, outstanding_difference
 from app.services.balance_at import BalanceContext
-from app.enums import StatementBalanceEvidenceEnum
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
@@ -50,7 +49,7 @@ def _build_a_difference(seed_user, seed_periods):
     ``1000.00``.  Outstanding difference: ``$150.00``.
     """
     create_settled_cash_transaction(
-        seed_user, db.session, seed_periods[4], Decimal("150.00"),
+        seed_user, seed_periods[4], Decimal("150.00"),
         settled_on=_ON, name="Groceries",
     )
     append_balance_assertion(
@@ -59,7 +58,7 @@ def _build_a_difference(seed_user, seed_periods):
     )
     db.session.commit()
 
-from tests.test_services.test_statement_import.test_anchor import _seed_import
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 
 def _reconciled_account(seed_user, seed_periods):
@@ -82,11 +81,11 @@ def _reconciled_account(seed_user, seed_periods):
     _seed_import(
         db, account, stated="350.00",
         effective_on=date(2026, 3, 2),
-        evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+        proved=True,
         lines=[(date(2026, 3, 2), "-50.00")],
     )
     create_settled_cash_transaction(
-        seed_user, db.session, seed_periods[4], Decimal("50.00"),
+        seed_user, seed_periods[4], Decimal("50.00"),
         settled_on=date(2026, 3, 2), name="Groceries", account=account,
     )
     append_balance_assertion(
@@ -344,7 +343,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
         with app.app_context():
             account = _reconciled_account(seed_user, seed_periods)
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[4], Decimal("10.00"),
+                seed_user, seed_periods[4], Decimal("10.00"),
                 settled_on=date(2026, 3, 2), name="Cash out", account=account,
             )
             db.session.commit()
@@ -381,7 +380,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             )
             _seed_import(
                 db, account, stated="1000.00", effective_on=date(2026, 3, 2),
-                evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+                proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
@@ -397,7 +396,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
                 (date(2026, 3, 5), "25.00"), (date(2026, 3, 6), "10.00"),
             ):
                 create_settled_cash_transaction(
-                    seed_user, db.session, seed_periods[4], Decimal(amount),
+                    seed_user, seed_periods[4], Decimal(amount),
                     settled_on=day, name=f"row {day}", account=account,
                 )
             append_balance_assertion(
@@ -412,8 +411,8 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
 
             assert "These 6 days run from Mar 1, 2026 to Mar 6, 2026." in said
             assert (
-                "2 of them fall outside the lines of every statement you"
-                " have imported" in said
+                "2 of them fall outside every statement you have imported"
+                in said
             )
             assert "fall inside an imported statement" not in said
 
@@ -451,7 +450,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             for day, amount in ((date(2026, 3, 2), "50.00"),
                                 (date(2026, 3, 3), "25.00")):
                 create_settled_cash_transaction(
-                    seed_user, db.session, seed_periods[4], Decimal(amount),
+                    seed_user, seed_periods[4], Decimal(amount),
                     settled_on=day, name=f"row {day}",
                 )
             db.session.commit()
@@ -466,8 +465,8 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
 
             assert "These 789 days run from Jan 5, 2024 to Mar 3, 2026." in said
             assert (
-                "781 of them fall outside the lines of every statement you"
-                " have imported" in said
+                "781 of them fall outside every statement you have imported"
+                in said
             )
             assert (
                 "6 of them fall inside an imported statement but could not be"

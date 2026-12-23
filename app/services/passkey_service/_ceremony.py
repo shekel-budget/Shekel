@@ -5,7 +5,7 @@ The relying party (:func:`server`, its id the origin's host by
 :func:`app.utils.passkey_origin.relying_party_id`), the user handle, the
 clock, a ceremony's state as the route keeps it, and the checks every
 assertion meets, whichever ceremony asked for it: a sign-in's, a re-confirm's,
-and the sign-in by a new passkey that adding one ends with (ruling plan#3525).
+and the sign-in by a new passkey that adding one ends with (ruling#3525).
 Its own module because both halves of the package walk it: the add
 (:mod:`._adding`) and the authentications (:mod:`app.services.passkey_service`).
 

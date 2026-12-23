@@ -2,9 +2,9 @@
 Shekel Budget App -- removing a user's passkey, the one act a page's Remove runs.
 
 A user removes their own passkeys on their Security page (``auth.security``,
-``auth.remove_passkey``; plan#2538), and the owner removes a companion's on
+``auth.remove_passkey``; step#2538), and the owner removes a companion's on
 Settings > Companions (``settings.companion_remove_passkey``, as ruled for
-her trusted devices, plan#3439).  The act, its refusal, its write, its
+her trusted devices, ruling#3439).  The act, its refusal, its write, its
 "was this you?" banner and its record are stated once, here, as forgetting a
 trusted device is (:func:`app.routes._trusted_devices.forget_device_or_404`),
 so a second door that removes a passkey calls this rather than copying its

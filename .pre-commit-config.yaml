@@ -33,7 +33,7 @@ repos:
         args:
           - app/
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
       - id: pylint-scripts
         name: pylint scripts/ (10.00/10 floor)
         entry: pylint
@@ -48,7 +48,7 @@ repos:
         args:
           - scripts/
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
       - id: pylint-manual-harnesses
         name: pylint tests/manual/ (E/F only -- the proof instruments compile)
         entry: pylint
@@ -91,7 +91,7 @@ repos:
         args:
           - tools/pylint/shekel_checkers/
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
       - id: pylint-cross-tree-duplicates
         name: cross-tree duplicate-code (app/ + scripts/)
         entry: pylint
@@ -157,7 +157,7 @@ repos:
         pass_filenames: false
         args: [tools/quill, -c, /dev/null, -q]
       # A commit on card/N names the task in progress there, stamped, and none
-      # is made while no task is (ruling plan#1872; tools/quill/commit_hook.py,
+      # is made while no task is (ruling#1872; tools/quill/commit_hook.py,
       # its module docstring the rule).  prepare-commit-msg is the stage
       # `git commit --no-verify` does not skip, and commit-msg judges what the
       # editor leaves.  pre-commit passes the message file; always_run makes a
@@ -166,7 +166,7 @@ repos:
       # `python` off PATH, for the reason the pip tools below run theirs: a
       # shell without the venv active would run the host's, and no stage gets
       # past this hook (measured 2026-10-28: the host's python failed every
-      # commit, "No module named 'cryptography'"; plan#1990).  And the hook
+      # commit, "No module named 'cryptography'"; task#1990).  And the hook
       # imports the standard library alone (its test runs it under
       # `python -S`), so no installed package can fail a commit.
       - id: quill-task
@@ -263,7 +263,7 @@ repos:
         files: ^tools/(rehearsal|ci)/.*\.py$
         pass_filenames: false
         args: [tools/rehearsal, -c, /dev/null, -q, -m, not cluster]
-      # tools/update: the Monday lock refresh (ruling plan#2351).  The same
+      # tools/update: the Monday lock refresh (ruling#2351).  The same
       # 10.00/10 floor and the same tests ci.yml step 4b runs.  It judges its
       # lock through quill's door, so an edit to quill runs its tests too.
       - id: pylint-update
@@ -317,7 +317,10 @@ repos:
       # scripts/test.sh builds it, or replaces an older lane's link, in any
       # tree holding uv.lock), so the path is the one home of each pin and the
       # host package is irrelevant. These mirror the ci.yml polyglot-lint job, which
-      # installs the same pins; CI remains the enforced gate.
+      # installs the same pins; CI remains the enforced gate. CI runs the
+      # shellcheck and shfmt hooks below themselves, so which files are shell
+      # (identify's tags: a name, or an executable's first line) and shfmt's
+      # flags are spelled here alone (finding#4469).
       - id: shellcheck
         name: shellcheck (shell; masked-errexit groups via .shellcheckrc)
         entry: shellcheck
@@ -335,7 +338,7 @@ repos:
         types: [yaml]
       - id: jactionlint
         name: jactionlint (GitHub workflows)
-        # Its profile is .github/jactionlint.yaml's (ruling plan#2355).  The
+        # Its profile is .github/jactionlint.yaml's (ruling#2355).  The
         # whole .github/ tree fires it, as it does zizmor: a run with no
         # operands checks dependabot.yml beside the workflows, and the config
         # file is itself under .github/.  Naming shellcheck makes a missing
@@ -360,7 +363,7 @@ repos:
         files: ^app/static/(js|css)/.*\.(js|css)$
         pass_filenames: false
       - id: hadolint
-        name: hadolint (Dockerfile)
+        name: hadolint (Dockerfiles)
         # hadolint is AUR-only (no pip/pacman package), so skip with a loud
         # notice if the host binary is absent rather than blocking every
         # local commit. The ci.yml polyglot-lint job installs a pinned
@@ -368,7 +371,7 @@ repos:
         # this surface (install locally with: yay -S hadolint-bin).
         entry: bash -c 'if command -v hadolint >/dev/null 2>&1; then hadolint "$@"; else echo "hadolint not installed (yay -S hadolint-bin) -- skipped locally; CI enforces."; fi' --
         language: system
-        files: ^Dockerfile$
+        files: (^|/)Dockerfile$
       - id: gitleaks
         name: gitleaks (committed-secret scan)
         entry: gitleaks dir . --no-banner --redact

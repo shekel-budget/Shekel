@@ -7,15 +7,16 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from app.enums import AcctTypeEnum, InterestAccrualConventionEnum, StatusEnum
+from app.enums import AcctTypeEnum, StatusEnum
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
 
-from tests._test_helpers import make_loan_payment_template
+from tests._test_helpers import create_loan_account, make_loan_payment_template
 from tests.oracles.recurrence_baseline import MONTHLY
 
 from ._helpers import (
+    _behind_by_unplanned_installments,
     _create_loan_account,
     _create_mortgage,
     _create_other_loan,
@@ -71,11 +72,10 @@ class TestAmortizationSchedule:
 
         The loan originates on 2026-03-01 so its first installment (Apr 1)
         is after the frozen 2026-03-20 today.  Originated a month earlier,
-        the Mar 1 installment would be due and unpaid, and an overdue
-        installment is NOT in the plan (ruling D1 / finding B-9): the fold
-        then clears the loan in the post-contractual extension and the
-        table honestly runs past 360 --
-        ``test_schedule_lists_the_plan_when_an_installment_is_overdue``.
+        the Mar 1 installment would be due and unpaid, billed the day after
+        the read (ruling#3982, ruling#3983); had the owner deleted a
+        recurring payment's row for it, the table would honestly run past
+        360 -- ``test_schedule_lists_the_plan_when_an_installment_is_overdue``.
         """
         expected_count = 360
 
@@ -109,9 +109,8 @@ class TestAmortizationSchedule:
         Pre-Commit-5 the dashboard called ``generate_schedule``,
         which had no ``as_of`` concept and marked any payment record
         as Confirmed based solely on the ``is_confirmed`` field.
-        Post-Commit-5 the dashboard routes through
-        ``compute_payoff_scenarios``, whose replay only consumes
-        confirmed payments with ``payment_date <= as_of``; confirmed
+        Post-Commit-5 the confirmed rows are the payments on the
+        loan's record by the read's ``as_of`` alone; confirmed
         payments dated AFTER today are data-hygiene cases and are
         the plan's to price (Projected badge) -- the new
         architecture's stricter semantic for the Confirmed badge.
@@ -264,15 +263,16 @@ class TestAmortizationSchedule:
     def test_schedule_lists_the_plan_when_an_installment_is_overdue(
         self, auth_client, seed_user, db, seed_periods,
     ):
-        """An overdue, unpaid installment is absent; the plan runs past the contract.
+        """An overdue installment the owner deleted is absent; the plan runs past the contract.
 
         The schedule lists what the loan is projected to PAY -- the balance
         seam's forward plan (plan step R7d-g-3, ruling **R-R88**) -- and an
-        installment due before today that no payment answers is not in it
-        (ruling D1 / finding B-9: a plan cannot have already happened).  A
-        $250k / 6.5% / 360-month mortgage originated 2026-01-01 with its Feb
-        1 2026 payment (#1) confirmed and its Mar 1 2026 payment (#2) unpaid
-        at the frozen 2026-03-20 today: the plan's first row is #3 (Apr 1
+        installment whose row the owner deleted pays nothing, though its month
+        is charged (rulings R-R37, R-R71).  A $250k / 6.5% / 360-month
+        mortgage originated 2026-01-01, paid by a recurring payment at its
+        level P&I, with its Feb 1 2026 payment (#1) confirmed and its Mar 1
+        2026 row (#2) deleted at the frozen 2026-03-20 today
+        (``_behind_by_unplanned_installments``): the plan's first row is #3 (Apr 1
         2026), the numbering runs continuously from there, and because the
         missed $1,580.17 is never paid it rides the balance to the contract's
         end -- ``1580.17 * 1.0054167 ** 358 ~= $10,930`` above the
@@ -282,7 +282,12 @@ class TestAmortizationSchedule:
         the last row is #368 (Sep 2056) and reaches $0.00.  Until R7d-g-3
         the composer's committed slice listed a contractual row for the
         missed month as if it would be paid, and stopped at #360 with the
-        residue absorbed into a phantom final payment.
+        residue absorbed into a phantom final payment.  Until plan step
+        recurrence:R16-f the loan had no recurring payment and its Mar 1
+        installment was simply unpaid (B-9: a plan cannot have already
+        happened); such a loan is planned as its contract line now, which
+        bills a missed installment the day after the read and closes at #360
+        (ruling#3982, ruling#3983).
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
@@ -292,6 +297,13 @@ class TestAmortizationSchedule:
             status_enum=StatusEnum.DONE,
         )
         db.session.commit()
+        # The recurring payment's own Feb 1 row is deleted too: the hand-made
+        # transfer above is that installment's payment, and the occurrence
+        # would otherwise be priced beside it.
+        _behind_by_unplanned_installments(
+            seed_user, db.session, acct, seed_periods,
+            (date(2026, 2, 1), date(2026, 3, 1)),
+        )
 
         resp = auth_client.get(f"/accounts/{acct.id}/loan/schedule")
         assert resp.status_code == 200
@@ -304,13 +316,14 @@ class TestAmortizationSchedule:
         assert html.count('badge bg-success">Confirmed</span>') == 1
         assert row_numbers[0] == 1
         assert 2 not in row_numbers, (
-            "the overdue, unpaid Mar 1 installment is not in the plan"
+            "the overdue Mar 1 installment the owner deleted is not in the plan"
         )
         planned = row_numbers[1:]
         assert planned[0] == 3
         assert planned == list(range(3, 3 + len(planned)))
         assert planned[-1] == 368, (
-            "the missed installment's residue takes 8 extension installments "
+            "the missed installment's residue takes 8 installments past the "
+            "contract "
             f"to clear: the last row is #368, got #{planned[-1]}"
         )
         # The last data row's balance cell -- the money cell right before the
@@ -334,8 +347,10 @@ class TestAmortizationSchedule:
         payment with a $125 extra due the 1st and a $50 sweep due the 15th
         whose Mar 15 occurrence is a catch-up paid the day after the frozen
         2026-03-20 today -- so the table is month-by-month, not
-        payment-by-payment: the catch-up is a row of its own dated the day
-        it is paid (Mar 21, $50.00, all principal, balance $249,950.00),
+        payment-by-payment: the catch-up is a row of its own, due before the
+        loan's first installment and so dated its own due date (Mar 15,
+        $50.00, all principal, balance $249,950.00; it read Mar 21, the day it
+        is paid, until plan step recurrence:R16-f, ruling R-R109),
         and April is ONE row (Apr 1: $1,755.17 paid, $1,353.90 interest,
         $401.27 principal, balance $249,548.73) with no separate Apr 15 row.
         """
@@ -360,7 +375,7 @@ class TestAmortizationSchedule:
             r'<tr class="(?:table-success)?">\s*<td>\d+</td>\s*<td>([^<]+)</td>',
             html,
         )
-        assert row_dates[:2] == ["Mar 21, 2026", "Apr 1, 2026"], row_dates[:3]
+        assert row_dates[:2] == ["Mar 15, 2026", "Apr 1, 2026"], row_dates[:3]
         assert "Apr 15, 2026" not in row_dates
         assert "$249,950.00" in html
         assert "$1,755.17" in html
@@ -526,64 +541,27 @@ class TestAmortizationSchedule:
     ):
         """C-5.13-11: Totals row values match the sum of individual data rows.
 
-        Computes expected totals from the amortization engine directly
-        and verifies they appear in the rendered HTML.
+        For $250K at 6.5% for 360 months with no escrow, no extra, the plan
+        is the contract: 359 installments of the level M(250000, 0.065/12,
+        360) = $1,580.17 and a last that closes the loan for $1,580.55
+        ($1,572.03 left and its $8.52 of interest), so the payments total
+        359 x 1,580.17 + 1,580.55 = $568,861.58 and the interest that less
+        the $250,000.00 lent, $318,861.58.  No escrow means Payment total =
+        P&I total.
 
-        For $250K at 6.5% for 360 months with no escrow, no extra:
-        Total interest = sum of all monthly interest values over the
-        full schedule.  The engine computes this precisely using Decimal.
-        No escrow means Payment total = P&I total.
+        *The expected totals were summed off the amortization engine's own
+        contractual walk (``project_forward``) until plan step
+        recurrence:R16-f deleted it (ruling R-R53); it and the one replay
+        gave these two figures alike, measured 2026-11-14, so they are
+        pinned as figures.*
         """
-        # Compute expected totals from the engine via
-        # ``project_forward`` (Commit 9 of the amortization-engine
-        # split removed ``generate_schedule``).  The fixture loan has
-        # no payments and no overrides, so a pure contractual
-        # projection over the full term replicates the legacy
-        # surface's output exactly.
-        from app.services.amortization_engine import (  # pylint: disable=import-outside-toplevel
-            PeriodTerms,
-            ProjectionInputs,
-            calculate_monthly_payment,
-            project_forward,
-        )
-        from app.services.installment_calendar import (  # pylint: disable=import-outside-toplevel
-            first_installment_date,
-        )
-
-        principal = Decimal("250000.00")
-        rate = Decimal("0.06500")
-        term = 360
         # Originated on the first of the frozen today's month (2026-03-01)
         # so the first installment (Apr 1) is after today and the plan is
         # the whole contract: 360 installments, none overdue (see
         # ``test_schedule_has_correct_row_count``).
         origination_date = date(2026, 3, 1)
-        starting_date = first_installment_date(origination_date, 1)
-        contractual = calculate_monthly_payment(principal, rate, term)
-
-        schedule = project_forward(
-            ProjectionInputs(
-                starting_balance=principal,
-                starting_date=starting_date,
-                remaining_months=term,
-                payment_day=1,
-                terms_schedule=[PeriodTerms(
-                    start_date=starting_date,
-                    annual_rate=rate,
-                    monthly_pi=contractual,
-                    convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                )],
-            ),
-        )
-        expected_interest = sum(
-            (row.interest for row in schedule), Decimal("0.00"),
-        )
-        # No escrow on this test loan, so Payment = P&I total.
-        expected_payment = sum(
-            (row.payment for row in schedule), Decimal("0.00"),
-        )
-        formatted_interest = f"${expected_interest:,.2f}"
-        formatted_payment = f"${expected_payment:,.2f}"
+        formatted_interest = "$318,861.58"
+        formatted_payment = "$568,861.58"
 
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=origination_date,
@@ -642,6 +620,29 @@ class TestAmortizationSchedule:
             "The confirmed row must carry the payment's real $500.00 extra"
         )
 
+    def test_a_loan_nobody_pays_extra_on_has_no_extra_column(
+        self, auth_client, seed_user, db, seed_periods,
+    ):
+        """The column shows only where extra was paid, never for the lender's last bill.
+
+        $30,000.00 at 7.25% over 60 months levels at $597.58 and closes on
+        $597.64, so the last row is above the level on a loan that is paid
+        exactly as billed.
+        """
+        acct = create_loan_account(
+            seed_user, db.session, name="Closes Above Its Level",
+            principal=Decimal("30000.00"), rate=Decimal("0.07250"), term=60,
+            origination_date=date(2026, 3, 1), payment_day=1,
+        )
+        db.session.commit()
+
+        html = auth_client.get(
+            f"/accounts/{acct.id}/loan/schedule",
+        ).data.decode()
+
+        assert "$597.64" in html
+        assert ">Extra</th>" not in html
+
     def test_schedule_uses_committed_schedule(
         self, auth_client, seed_user, db, seed_periods,
     ):
@@ -650,12 +651,12 @@ class TestAmortizationSchedule:
         Creates a mortgage with a confirmed transfer.  If the schedule
         used only the original (no-payments) schedule, no rows would
         be marked Confirmed.  Presence of Confirmed badges proves the
-        committed schedule (via the composer's history_rows) is used.
+        loan's recorded payments are what the table lists.
 
         Re-pinned for Commit 5 of the amortization engine split.
         See ``test_schedule_confirmed_rows_marked`` for the full
-        rationale (same architectural change: composer's replay only
-        consumes confirmed payments with ``payment_date <= as_of``;
+        rationale (same architectural change: the confirmed rows
+        are the payments on the record by the read's ``as_of``;
         a future-dated DONE is the plan's and renders as Projected).
         Previous fixture used April 2026 seed_periods after the frozen
         today (2026-03-20); this rewrite uses February 2026 so the DONE

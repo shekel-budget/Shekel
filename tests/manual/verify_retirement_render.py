@@ -437,7 +437,7 @@ def _raise_probe(inputs):
         for raise_obj in profile.raises
         if raise_obj.id == raise_id
     )
-    # The start's year: a DATE since plan step salary plan#3048, a year column
+    # The start's year: a DATE since plan step salary step#3048, a year column
     # before it -- read whichever this tree's row carries, so the harness runs
     # on both sides of that step.
     starts = getattr(row, "effective_date", None)
@@ -536,7 +536,8 @@ def _savings(user_id):
 
     ``compute_dashboard_data`` carries the Horizon range, which is where the
     second read pass on this page came from: its retirement / investment bands
-    reuse the /retirement engine and that engine built its own context.  The two
+    reused the /retirement engine until task#4845, and that engine
+    built its own context.  The two
     narrow producers are captured beside it because they share the loader whose
     calendar read this leaf routes through the pass.
     """

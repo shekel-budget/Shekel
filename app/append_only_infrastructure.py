@@ -31,10 +31,9 @@ a spelling this app already uses in production, at
 ticked purchases and holds no ORM instance for a listener to fire on -- and
 blind to a raw statement, a psql session and a migration.
 
-**Why a trigger and not a REVOKE.**  ``budget.journal_entries`` and
-``budget.account_postings`` are held append-only for the runtime by
-``posting_infrastructure.apply_ledger_append_only_privileges``, a
-``REVOKE UPDATE, DELETE ... FROM shekel_app``.  That posture refuses every
+**Why a trigger and not a REVOKE.**  The stored ledger's two tables were held
+append-only for the runtime by a ``REVOKE UPDATE, DELETE ... FROM shekel_app``
+until step#2915 dropped them.  That posture refuses every
 spelling the APP can produce and is **invisible to the test suite**, which
 connects as the owner role: a door written to edit an assertion would pass
 locally and fail in production.  A trigger refuses the app, the suite, psql and
@@ -135,8 +134,7 @@ means to permit, never after.
   ``scripts/init_db_role.sql`` grants it no ``TRUNCATE`` either.
 
 Three callers must produce identical infrastructure, exactly as
-:mod:`app.audit_infrastructure`, :mod:`app.posting_infrastructure` and
-:mod:`app.opening_infrastructure` do:
+:mod:`app.audit_infrastructure` and :mod:`app.opening_infrastructure` do:
 
 1. The Alembic migration that installs it (``f4a7c2d9e51b``, amended by
    ``b8e3d5a06c94``, by ``balance:X-bj-1``'s revision, which added the fourth
@@ -193,10 +191,9 @@ APPEND_ONLY_TRIGGERS: tuple[str, ...] = (
 
 _UPDATE_TRIGGER, _DELETE_TRIGGER, _TRUNCATE_TRIGGER = APPEND_ONLY_TRIGGERS
 
-#: The tables held append-only at this tier, schema-qualified.  ``ref`` and the
-#: posting ledger are deliberately absent: the ledger has its own posture
-#: (``posting_infrastructure.apply_ledger_append_only_privileges``) and no
-#: account-scoped column for this function to read.
+#: The tables held append-only at this tier, schema-qualified.  ``ref`` is
+#: deliberately absent: its tables carry no account-scoped column for this
+#: function to read.
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "budget.account_anchor_history",
     "budget.anchor_releases",
@@ -302,10 +299,9 @@ def _drop_trigger_sql(table: str) -> tuple[str, ...]:
 
     PostgreSQL has no ``CREATE TRIGGER IF NOT EXISTS``, so every apply pairs a
     guarded drop with a fresh create to stay idempotent -- the same pattern
-    :mod:`app.posting_infrastructure` and :mod:`app.opening_infrastructure`
-    use.  All three names are dropped whatever is installed, which is what
-    lets this run against a database still carrying X-f3c-2c's single
-    combined trigger.
+    :mod:`app.opening_infrastructure` uses.  All three names are dropped
+    whatever is installed, which is what lets this run against a database
+    still carrying X-f3c-2c's single combined trigger.
 
     Args:
         table: The schema-qualified table the triggers are attached to.

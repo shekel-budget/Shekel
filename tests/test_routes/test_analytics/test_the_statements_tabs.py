@@ -7,7 +7,12 @@ from html import unescape
 
 from app.utils.dates import display_today
 
-from tests._test_helpers import create_settled_cash_transaction, freeze_today
+from tests._test_helpers import (
+    add_txn,
+    create_account_of_type,
+    create_settled_cash_transaction,
+    freeze_today,
+)
 
 from ._helpers import _shell_autoload_target
 
@@ -19,10 +24,10 @@ class TestIncomeStatementTab:
     """Tests for GET /analytics/income-statement HTMX partial endpoint.
 
     Build-Order Step 5: the confirmed-ledger income statement.  The
-    money queries read the double-entry posting ledger, so content
+    money queries read the ledger worked out from the records, so content
     tests settle through ``create_settled_cash_transaction`` (the real
-    go-forward posting path) -- a directly-inserted transaction never
-    posts and would not appear.
+    settle path) -- a directly-inserted row has no covering movement, so
+    it books nothing and would not appear.
     """
 
     def test_income_statement_requires_auth(self, app, client):
@@ -109,14 +114,14 @@ class TestIncomeStatementTab:
         """Outside every period, a bare pay_period window uses the most recent.
 
         The frozen today (2026-03-20) sits outside seed_user's only period
-        (the 2024-01-05 bootstrap anchor period), so ``_resolve_window_params``
+        (the 2024-01-05 bootstrap period), so ``_resolve_window_params``
         falls back from "current period" to the user's most recent one.  The
         S6/D8 empty state names its window, which pins WHICH period the
         fallback chose -- the old "this window" wording only proved that
         something empty rendered, and hid that this test never reached the
-        no-periods-at-all month fallback its docstring used to claim (every
-        seeded account requires a bootstrap anchor period, so that branch is
-        unreachable through fixtures).
+        no-periods-at-all month fallback its docstring used to claim (account
+        create refused an owner with no pay period until ruling#3318, so
+        that branch was unreachable through fixtures).
         """
         with app.app_context():
             resp = auth_client.get(
@@ -131,16 +136,16 @@ class TestIncomeStatementTab:
         """A settled income + expense in a period section and net out.
 
         Income 2000, expense 300 -> net income 1700.  Both settle through
-        the real posting path so they land on the confirmed ledger the
-        statement reads.
+        the real settle path, so the ledger the statement reads books
+        them.
         """
         with app.app_context():
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("2000.00"),
+                seed_user, seed_periods[0], Decimal("2000.00"),
                 is_income=True, name="Paycheck",
             )
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("300.00"),
+                seed_user, seed_periods[0], Decimal("300.00"),
                 is_income=False, name="Groceries",
             )
             db.session.commit()
@@ -279,8 +284,8 @@ class TestTheWindowIsAnsweredByTheDerivation:
         The owner is still in period 5, so that is what the page must default
         to.  On the merge base ``date.today()`` answered 2026-03-27 and the
         page opened on period 6.  In the deployed container the two agree --
-        both compose files pin ``TZ: America/New_York`` (the 2026-06-12 parity
-        audit's finding M01) -- so this grades the code rather than the
+        the image pins ``TZ=America/New_York`` (the 2026-06-12 parity audit's
+        finding M01) -- so this grades the code rather than the
         deployment, which is the whole point of the row.
         """
         freeze_today(monkeypatch, date(2026, 3, 27), at_time=time.min)
@@ -367,14 +372,12 @@ class TestBalanceSheetTab:
     """Tests for GET /analytics/balance-sheet HTMX partial endpoint.
 
     Build-Order Step 5: the confirmed-ledger balance sheet.  The seed
-    Checking's $1000 opening is dated by its origination ``created_at``
-    (the real DB clock), which the module's frozen 2026-03-20 ``today``
-    predates, so the default as-of does NOT fold it.  Content is therefore
-    exercised with a settled transaction whose settle day is pinned inside
-    the frozen range; the opening is excluded but as a WHOLE entry, so the
-    tie-out still closes.  A far-future ``today`` refreeze is avoided
-    deliberately: Flask-Login would treat the real-clock session as
-    idle-expired and redirect the request to login.
+    Checking's $1000 opening is dated the day before its 2024-01-05
+    assertion (ruling R-HG), so the module's frozen 2026-03-20 ``today``
+    folds it.  Content is exercised with a settled transaction whose settle
+    day is pinned inside the frozen range.  A far-future ``today`` refreeze
+    is avoided deliberately: Flask-Login would treat the real-clock session
+    as idle-expired and redirect the request to login.
     """
 
     def test_balance_sheet_requires_auth(self, app, client):
@@ -452,16 +455,16 @@ class TestBalanceSheetTab:
         A $500 income settled on a day inside the frozen range
         (2026-02-15) folds into the default as-of (2026-03-20): Checking
         +500 (Asset) and Retained Earnings +500 (Income closed into
-        equity).  The seed opening's journal entry_date is the real-clock
-        origination ``created_at`` (after the frozen today), so it is
-        excluded -- but as a WHOLE entry (both its Asset and Equity legs),
-        so the tie-out still closes.  A far-future refreeze is avoided
+        equity).  The seed opening is dated the day before its 2024-01-05
+        assertion (ruling R-HG), long before the as-of, so it folds in too,
+        its Asset and Equity legs together, and the tie-out closes over
+        both.  A far-future refreeze is avoided
         deliberately: it would make Flask-Login treat the real-clock
         session as idle-expired.
         """
         with app.app_context():
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("500.00"),
+                seed_user, seed_periods[0], Decimal("500.00"),
                 is_income=True, name="Paycheck",
                 settled_on=date(2026, 2, 15),
             )
@@ -478,15 +481,17 @@ class TestBalanceSheetTab:
             assert "Equity" in html
             assert "Checking" in html
             assert "Retained Earnings" in html
-            assert "$500.00" in html
+            assert "$500.00" in html  # Retained Earnings
+            assert "$1,500.00" in html  # Checking: the $1,000 opening + $500
+            assert "$1,000.00" in html  # the opening's equity twin
             assert "In balance" in html
 
     def test_balance_sheet_before_opening_is_empty(self, app, auth_client,
                                                    seed_user):
         """An as-of before any posted source shows the empty state.
 
-        The seed opening is dated no earlier than the account's
-        origination, so an as-of of 2001-01-01 folds nothing.
+        The seed opening is dated 2024-01-04, the day before its origination
+        assertion (ruling R-HG), so an as-of of 2001-01-01 folds nothing.
         """
         with app.app_context():
             resp = auth_client.get(
@@ -518,3 +523,89 @@ class TestBalanceSheetTab:
             )
             assert resp.status_code == 200
             assert 'value="2026-03-20"' in resp.data.decode()
+
+
+# ── A Card's Bill on Both Tabs ────────────────────────────────────
+
+
+class TestACardsBillOnBothTabs:
+    """Both tabs count a card's unmarked bill from its date, through the owner's day.
+
+    ruling#4578 and ruling#4580, task#4583.  A Visa opened at $0.00
+    holds $40.00 dated Mar 19 and $25.00 dated Mar 20, neither marked, and
+    checking $1,000.00.
+    """
+
+    @staticmethod
+    def _two_bills(seed_user, period, db):
+        """The Visa and its two unmarked bills, committed."""
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Visa",
+            anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
+        )
+        for amount, on in (("40.00", date(2026, 3, 19)), ("25.00", date(2026, 3, 20))):
+            add_txn(
+                db.session, seed_user, period, "Groceries", Decimal(amount),
+                due_date=on, account=card,
+            )
+        db.session.commit()
+
+    @staticmethod
+    def _tab(auth_client, path):
+        """One tab's rows, ``{label: amount}``, and its words with their spacing folded."""
+        resp = auth_client.get(path, headers={"HX-Request": "true"})
+        assert resp.status_code == 200
+        html = resp.data.decode()
+        rows = re.findall(
+            r"<td(?: class=\"fw-bold\")?>([^<]+)</td>\s*"
+            r"<td class=\"text-end[^\"]*\">([^<]+)</td>", html,
+        )
+        return dict(rows), " ".join(html.split())
+
+    def test_both_bills_count_once_their_days_have_come(
+        self, app, db, auth_client, seed_user, seed_periods,
+    ):
+        """Read Mar 20: the Visa owes 40 + 25 = $65.00, and March spent $65.00.
+
+        Each tab says a card's bills count before they are marked, the one
+        thing in the confirmed ledger that has not posted.
+        """
+        with app.app_context():
+            self._two_bills(seed_user, seed_periods[5], db)
+
+            sheet, sheet_words = self._tab(auth_client, "/analytics/balance-sheet")
+            income, income_words = self._tab(
+                auth_client, "/analytics/income-statement?window=month&month=3&year=2026",
+            )
+
+        assert sheet["Visa"] == "$65.00"
+        assert sheet["Checking"] == "$1,000.00"
+        assert sheet["Total Liabilities"] == "$65.00"
+        assert "In balance" in sheet_words
+        assert income["Total Expenses"] == "$65.00"
+        caption = "A card's bills count from their dates, marked or not."
+        assert caption in sheet_words
+        assert caption in income_words
+
+    def test_the_day_they_stop_at_is_the_owners(
+        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
+        """02:00 UTC on Mar 20 is still Mar 19 in New York: the Mar 20 bill has not come.
+
+        So both tabs hold the $40.00 alone.  The balance sheet's day was the
+        process's (``date.today()``) until task#4583, which is Mar 20 at that
+        instant and would count both.
+        """
+        freeze_today(monkeypatch, date(2026, 3, 20), at_time=time(2, 0))
+        with app.app_context():
+            assert date.today() == date(2026, 3, 20)
+            assert display_today() == date(2026, 3, 19)
+            self._two_bills(seed_user, seed_periods[5], db)
+
+            sheet, _words = self._tab(auth_client, "/analytics/balance-sheet")
+            income, _words = self._tab(
+                auth_client, "/analytics/income-statement?window=month&month=3&year=2026",
+            )
+
+        assert sheet["Visa"] == "$40.00"
+        assert income["Total Expenses"] == "$40.00"

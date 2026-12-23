@@ -41,9 +41,9 @@ pins its clock with), so a pin that moves between base and cut -- a version upda
 measured rather than masked by one shared venv.  uv installs it under this process's
 interpreter, every file checked against the lock's sha256, as the ``Dockerfile`` does, and
 ``psycopg-c`` built in an environment of its own with the build tools the side trusts by hash
-(ruling plan#2494), so the venv holds what runs and nothing that only built it.  A side whose
+(ruling#2494), so the venv holds what runs and nothing that only built it.  A side whose
 tree holds no ``uv.lock`` is a revision before the lock (ruling ``balance:R-BAL294``), and it is
-refused by name.  The venv is a stopgap (ruling plan#2404): step plan#2405 runs each side in its
+refused by name.  The venv is a stopgap (ruling#2404): step#2405 runs each side in its
 own production image, whose Python, libpq, files and settings a host venv only approximates.  It
 is CACHED outside git, under ``${XDG_CACHE_HOME:-~/.cache}/shekel-rehearsal/venvs/``, by the
 SHA-256 of those pins, as ``uv export`` writes them, and the interpreter's version, so two sides
@@ -110,15 +110,19 @@ _VERSION_NUM_PER_MAJOR = 10_000
 _LOCK = "uv.lock"
 #: The group (``pyproject.toml``) a side's venv is built with beside the runtime set:
 #: ``rehearsal``, ``time-machine``.  uv builds ``psycopg-c`` in an environment of its own, with
-#: the build tools the side's ``pyproject.toml`` trusts by hash (ruling plan#2494), so the
+#: the build tools the side's ``pyproject.toml`` trusts by hash (ruling#2494), so the
 #: venv holds none of them.
 _GROUPS = ("--no-default-groups", "--group", "rehearsal")
 #: Written into a venv as the last step of a build that succeeded: what makes it built.
 _BUILT_MARKER = ".rehearsal-built"
 #: How much of a failed uv's stderr a refusal quotes.
 _QUOTED_LINES = 20
-#: A tree's ``Dockerfile`` lines that set its image's environment.
-_IMAGE_ENV = re.compile(r"^ENV ([A-Z_][A-Z0-9_]*)=(\S+)$", re.MULTILINE)
+#: An instruction of a tree's ``Dockerfile`` that begins a stage.
+_STAGE = re.compile(r"FROM\s", re.IGNORECASE)
+#: An instruction of a tree's ``Dockerfile`` that sets its image's environment.
+_ENV = re.compile(r"ENV\s", re.IGNORECASE)
+#: The one form of ``ENV`` this kit reads: one ``NAME=value`` on one line.
+_IMAGE_ENV = re.compile(r"ENV\s+([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s*", re.IGNORECASE)
 #: The variable naming the process locale, which ``create_app`` refuses to start without at
 #: the value the image pins (ruling ``recurrence:R-R92``).
 _LOCALE = "LC_ALL"
@@ -253,20 +257,54 @@ def in_cluster(container: str, argv: list[str], *, stdin: IO[bytes] | None = Non
                 stdout=subprocess.PIPE if stdout is None else stdout)
 
 
+def _final_stage(dockerfile: str) -> list[list[str]]:
+    """The instructions of the last stage of the ``Dockerfile`` text ``dockerfile``, the stage
+    the image runs, each as its lines: from its last ``FROM`` on, a line ending ``\\`` joined
+    to the next, and a comment line, or a blank line inside an instruction, dropped, as Docker
+    reads them."""
+    stage: list[list[str]] = []
+    lines: list[str] = []
+    for line in dockerfile.splitlines():
+        if line.lstrip().startswith("#") or not line.strip():
+            continue
+        lines.append(line)
+        if line.rstrip().endswith("\\"):
+            continue
+        if _STAGE.match(lines[0].lstrip()):
+            stage = []
+        stage.append(lines)
+        lines = []
+    return [*stage, lines] if lines else stage
+
+
 def dockerfile_environment(tree: Path) -> dict[str, str]:
-    """Every variable the ``Dockerfile`` of the tree at ``tree`` sets by a one-line ``ENV``,
-    by name: what its image gives each process it runs.  The one reader of it, for a side's
-    environment (``sides.image_environment``) and the image builder's
-    (:func:`builder_environment`).
+    """Every variable the last stage of the ``Dockerfile`` of the tree at ``tree`` sets by
+    ``ENV``, by name: what the image gives each process it runs, beside what its base image
+    sets, which no file here says.  An earlier stage's ``ENV`` builds the image and is not
+    read.  The one reader of it, for a side's environment (``sides.image_environment``) and
+    the image builder's (:func:`builder_environment`).
 
     Raises:
-        BenchError: when the file cannot be read.
+        BenchError: when the file cannot be read, or its last stage sets a variable by any
+            ``ENV`` but one ``NAME=value`` on one line (a continued line, several pairs,
+            ``ENV NAME value``), the one form read here, so none is misread or skipped.
     """
+    path = tree / "Dockerfile"
     try:
-        dockerfile = (tree / "Dockerfile").read_text(encoding="utf-8")
+        dockerfile = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise BenchError(f"{tree} cannot give its image's environment: {exc}") from exc
-    return dict(_IMAGE_ENV.findall(dockerfile))
+    environment: dict[str, str] = {}
+    for instruction in _final_stage(dockerfile):
+        if not _ENV.match(instruction[0].lstrip()):
+            continue
+        pair = _IMAGE_ENV.fullmatch(instruction[0].strip()) if len(instruction) == 1 else None
+        if pair is None:
+            raise BenchError(f"{path} sets its image's environment by "
+                             f"{' '.join(line.strip() for line in instruction)!r}, not one "
+                             "NAME=value on one line, the one form the kit reads")
+        environment[pair.group(1)] = pair.group(2)
+    return environment
 
 
 def builder_environment(tree: Path, daemon: str) -> dict[str, str]:
@@ -276,7 +314,7 @@ def builder_environment(tree: Path, daemon: str) -> dict[str, str]:
     its build.  The builder hands its template builder the locale it was given, and that
     builder's ``create_app`` refuses to start under any other (ruling ``recurrence:R-R92``),
     so a shell with none and no ``.env`` above the tree made every image build fail,
-    measuring nothing (finding plan#2900).
+    measuring nothing (finding#2900).
 
     Raises:
         BenchError: when the tree's ``Dockerfile`` cannot be read, or pins no locale.

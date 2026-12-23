@@ -13,7 +13,7 @@ from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import record_settle_day, recorded_settle_day
-from tests._ledger_reads import family_movement_ids, net_posted_by_day
+from tests._ledger_reads import net_booked_by_day
 from tests._test_helpers import an_asserted_day, an_entered_day, create_envelope_txn
 
 from ._helpers import _gas_envelope, _full_edit_save
@@ -84,8 +84,8 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
             assert reloaded.settled_on == day, (
                 "a figure correction moved the day the money moved"
             )
-            assert net_posted_by_day(
-                family_movement_ids(txn_id),
+            assert net_booked_by_day(
+                db.session, reloaded.scenario_id,
             ) == {day: Decimal("245.32")}
 
     def test_a_SECOND_correction_replaces_the_first(
@@ -130,8 +130,8 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
             assert status_seam.recorded_settlement(second) == status_seam.Settlement(
                 Decimal("251.08"), MovementFigureSourceEnum.TYPED,
             )
-            assert net_posted_by_day(
-                family_movement_ids(txn_id),
+            assert net_booked_by_day(
+                db.session, second.scenario_id,
             ) == {day: Decimal("251.08")}
 
     def test_re_posting_a_CORRECTED_figure_unchanged_writes_nothing(

@@ -6,23 +6,26 @@
 # no-op there). Anchored to the working directory, which is the repo root for
 # every pylint invocation in this project: CI, the Claude Code hooks,
 # pre-commit, and the /standards command all run pylint from the root.
-# init-hook runs before load-plugins for exactly this.
-init-hook='import sys, os; sys.path.insert(0, os.path.abspath("tools/pylint")); sys.path.insert(0, os.path.abspath("."))'
+# init-hook runs before load-plugins for exactly this.  homelab-apply's
+# modules, forge/host, go on the end of the path, so production's package's
+# test (packages/homelab-shekel), which builds the package through
+# homelab-apply's build, imports them by their flat names (`import build`) as
+# its conftest.py puts them on pytest's path.  At the end, a name they share
+# with any other module, such as the root's conftest.py, is that module's.
+init-hook='import sys, os; sys.path.insert(0, os.path.abspath("tools/pylint")); sys.path.insert(0, os.path.abspath(".")); sys.path.append(os.path.abspath("forge/host"))'
 # Load the docparams extension (param/return description enforcement) plus the
-# project's own checkers in tools/pylint/shekel_checkers.py:
+# project's own checkers in tools/pylint/shekel_checkers/:
 # shekel-decimal-from-float, shekel-refname-compare, shekel-bare-money-quantize,
-# shekel-disable-rationale,
-# shekel-transaction-status-bypass (every
+# shekel-disable-rationale, shekel-transaction-status-bypass (every
 # Transaction.status_id change must go through the
-# transaction_service.apply_status_change seam), shekel-ledger-model-bypass
-# (every posted-ledger model import must stay inside the posting-ledger
-# services), shekel-unclassified-fenced-export (every public function in a
-# fenced module must be explicitly classified as a balance producer or not, so
-# the balance fence fails CLOSED rather than leaking a new producer nobody
-# listed), and shekel-private-module-import (a package's private modules are
-# private: no module may import another package's _module, nor any name from
-# it -- the balance arc's D-gate). See docs/coding-standards.md
-# (Type Safety, Reference Tables) for the rules they enforce.
+# status_seam.apply_status_change seam), shekel-unclassified-fenced-export
+# (every public function in a fenced module must be explicitly classified as a
+# balance producer or not, so the balance fence fails CLOSED rather than
+# leaking a new producer nobody listed), and shekel-private-module-import (a
+# package's private modules are private: no module may import another package's
+# _module, nor any name from it -- the balance arc's D-gate). See
+# docs/coding-standards.md (Type Safety, Reference Tables) for the rules they
+# enforce.
 load-plugins=pylint.extensions.docparams,shekel_checkers
 
 [FORMAT]

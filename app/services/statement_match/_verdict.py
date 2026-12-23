@@ -70,7 +70,7 @@ closes it.
 
 **What it costs instead is the MATCH.**  `E` now holds a purchase, and a row
 holding a purchase is worth ``$0.00`` to the offer
-(``_settle_price.settle_price``, ruling **R-BAL81**), so
+(``_settle_price.settle_prices``, ruling **R-BAL81**), so
 :func:`~._resolve.resolve_rows` refuses any later act naming `E` as a whole as
 no longer available -- the proposal beside it becomes impossible to accept,
 and the bank line that proposal explained can no longer be matched to `E`: it
@@ -96,7 +96,7 @@ MATCH paragraph above gives.  The create and the later accept are always TWO
 requests -- a batch runs every match before any creation
 (:func:`~._batch.apply_reviewed`), and the import's filing runs through that
 batch -- so the accept's offer set is a fresh candidate scan, and that scan
-never offers `E`: ``_settle_price.settle_price`` prices it ``0`` and
+never offers `E`: ``_settle_price.settle_prices`` prices it ``0`` and
 ``_valuation.transaction_candidate`` returns ``None`` for it.
 :func:`~._resolve.resolve_rows` therefore refuses the Accept as naming a row
 no longer available, before :func:`~._valuation.repriced` is reached for `E`
@@ -115,9 +115,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ._already_held import ArrivalsAlreadyHeld
+from ._already_held import AlreadyHeld
 from ._creations import PurchaseCreation
-from ._gaps import search_gap
+from ._gaps import SearchGap, search_gap
 from ._leftovers import CreatableLine
 from ._offers import MatchProposal
 
@@ -132,57 +132,15 @@ _ALREADY_EXPLAINED = (
     "explains would stay unexplained"
 )
 
-#: What the SCREEN adds to a withholding it is showing a live control beside --
-#: the register-specific half, exactly as :func:`~._bars._refusal_for` adds
-#: *nothing was changed* to a sentence the screen ends differently.  They
-#: differ because the acts do: a line the pass never finished looking at is a
-#: reason to go and look, and one whose destination a proposal explains is a
-#: reason to accept that proposal first.
+#: What the SCREEN adds where a proposal explains the rule's destination: a
+#: reason to accept that proposal first.  Each withholding ends with the ACT that
+#: resolves it, and the other two are worded by the value that knows it: what the
+#: pass did not look at (:attr:`~._gaps.SearchGap.do_first`), and the rows the
+#: line could already be (:attr:`~._already_held.AlreadyHeld.check_first`).
 #:
-#: **Neither names a POSITION**, and the first one did until plan step
-#: ``bank_import:X-gf-3b`` (ruling **bank_import:R-HC**): it read *"Check the
-#: match form BELOW"*, which went false the moment that form moved to a surface
-#: of its own.  A service sentence naming where something sits on a page is
-#: coupled to a layout the service cannot see -- EIGHT owner-visible sentences
-#: carried that coupling and all eight broke in one step, THREE of them derived
-#: here or in :mod:`._bars`.  *A first version of this note said five and two*,
-#: which counts the literal string "the match form below" and not the coupling
-#: (adversarial design review 2026-08-28).  What the sentence
-#: states is the ACT; the row renders the link, which is the one fact a service
-#: may not build (:attr:`~._bars.BarredLine.answer_door` sets the precedent).
-#:
-#: **It said *as new spending* until plan step ``bank_import:X-gj-2b-3``**, and
-#: ruling **bank_import:R-II** is what made that false: a merchant credit a
-#: rule files as a NEGATIVE purchase reaches this pipeline
-#: (:func:`~._verdict.ruled`), and calling a refund *new spending* to the owner
-#: is the mis-describing sentence over a working control that ruling **R-GJ**
-#: measured `$7,412.94` going through.  The verb is direction-neutral now,
-#: because the ACT is: matching a line against rows already held is the same
-#: remedy whichever way its money went.
-_LOOK_FIRST = (
-    "Match it against rows you already hold before recording it."
-)
-#: What to do about a line whose period already holds money that arrived.
-#: Beside :data:`_LOOK_FIRST` and :data:`_ACCEPT_FIRST` because the three are
-#: one vocabulary: every withholding this pass reports ends with the ACT that
-#: resolves it.
-#:
-#: **It named a SURFACE until this step's own review, which is the coupling
-#: ruling bank_import:R-HC forbids** and which the note on :data:`_LOOK_FIRST`
-#: directly above records eight sentences breaking on.  It read *"Check it on
-#: the reconcile screen."* -- and :attr:`~._leftovers.CreatableLine.warning` is
-#: rendered ON the reconcile screen (:func:`~._cards.creatable_card`), so the
-#: owner was told to go where they already were.  It names the act now, and
-#: *those rows* rather than *rows you already hold* because the sentence it
-#: follows has just named them.
-#:
-#: **PUBLIC where its two siblings are private**, and the asymmetry is the
-#: point: this is the only one of the three whose withholding is reported by a
-#: SECOND door as well (:func:`~._filing._inflow_filings`, for the deposit the
-#: same guard withholds), and the receipt and the screen must give the owner
-#: the same act.  The other two are reached from this module alone.
-CHECK_FIRST = "Match it against those rows before recording it as something new."
-
+#: **None of the three names a POSITION on a page** (ruling bank_import:R-HC): a
+#: service cannot see the layout, and eight sentences that did all went false in
+#: one step when a form moved.
 _ACCEPT_FIRST = "Accept that match first, or file this line somewhere else."
 
 
@@ -213,10 +171,14 @@ class RuleVerdict:
             **A withheld verdict is not a refusal**: the create door is still
             open for this line and its select still renders, because ruling
             **R-GH** withholds only the act nobody watches.
+        said_once: What the receipt adds after every line it held back
+            (:attr:`~._already_held.AlreadyHeld.said_once`); empty where
+            :attr:`withheld` needs nothing more.
     """
 
     creation: PurchaseCreation
     withheld: "str | None" = None
+    said_once: "tuple[str, ...]" = ()
 
 
 def _proposed_destinations(
@@ -266,36 +228,19 @@ def _proposed_destinations(
     )
 
 
-def look_first(gap: str) -> str:
+def look_first(gap: SearchGap) -> str:
     """Return what the screen says about a line the pass did not finish.
 
-    **The no-rule twin of** :data:`_LOOK_FIRST`, and it lost the same
-    positional clause for the same reason (plan step ``bank_import:X-gf-3b``):
-    it read *"check the match form BELOW"*, which the hand-build form's move to
-    its own surface made false.
-
-    **It said *as new spending* until plan step ``bank_import:X-gj-2b-3``**,
-    for the reason :data:`_LOOK_FIRST` states: since ruling
-    **bank_import:R-II** a line this composes for may be a refund.
-
-    **PUBLIC since that step, and it is the SAME sentence** the retired
-    queue composed for a parked line and an inflow (its model went at plan step
-    ``bank_import:X-gi-3``; the CARD prints this now).  Its note there said in as many
-    words that an inflow's gap *carries the same framing verb an outflow's
-    does*, citing this module -- while spelling the sentence a second time,
-    which is how the two came to differ by the clause this step has just had to
-    delete from one of them.  One composer now, for all three mechanisms.
+    For a line no rule reaches; one a rule does reach is told the same act after
+    the rule's own opening (:func:`ruled`).
 
     Args:
-        gap: The pass's own sentence (:func:`~._gaps.search_gap`).
+        gap: What the pass did not look at (:func:`~._gaps.search_gap`).
 
     Returns:
-        The sentence, for a line no rule reaches.
+        The sentence.
     """
-    return (
-        f"Before recording this, match it against rows you "
-        f"already hold: {gap}."
-    )
+    return f"Before recording this, {gap.do_first}: {gap.said}."
 
 
 def ruled(
@@ -303,7 +248,7 @@ def ruled(
     proposals: "tuple[MatchProposal, ...]",
     declined_lines: "dict[int, str]",
     bounds,
-    already_held: "dict[int, ArrivalsAlreadyHeld]",
+    already_held: "dict[int, AlreadyHeld]",
 ) -> "tuple[CreatableLine, ...]":
     """Return this pass's creatable lines, each carrying what it is owed.
 
@@ -321,22 +266,27 @@ def ruled(
         declined_lines: What each tier declined about a line, by line id
             (:attr:`~._propose.ProposedMatches.declined_lines`).
         bounds: What this pass did not look at
-            (:class:`~._gaps.ReviewBounds`), read for the two limits that
+            (:class:`~._gaps.ReviewBounds`), read for the limits that
             belong to the PASS rather than to any one line.
-        already_held: ``{line_id: ArrivalsAlreadyHeld}`` for the INFLOW lines
-            whose period already holds money ARRIVING that no bank line
-            explains
-            (:func:`~._reads.arrivals_already_held`), computed by the caller
-            because it holds the rows.  **Empty for every outflow**, which is
-            what makes the arm below a no-op on the outflow side rather than a
-            second rule about it.
+        already_held: What the books may already hold each line as, by line
+            id, computed by the caller because it holds the rows
+            (:func:`~._reads._already_held_by_line`,
+            :class:`~._already_held.AlreadyHeld`).  *It was empty for every
+            outflow until plan step ``bank_import:X-f6b-2``*, which is finding
+            **N-381**: a hand-logged purchase at another amount was invisible
+            to every guard on this door, and a rule filed the swipe a second
+            time.
 
     Returns:
         The same lines, with :attr:`~._leftovers.CreatableLine.verdict` set on
-        every line a stated rule names a destination for, and
+        every line a stated rule names a destination for,
         :attr:`~._leftovers.CreatableLine.warning` set on every line this pass
         has something to say about -- a WIDER set, because a line no rule
-        reaches can still be one the pass never finished looking at.
+        reaches can still be one the pass never finished looking at -- and
+        :attr:`~._leftovers.CreatableLine.already_held` set on every line the
+        books may already hold, rule or no rule: the card names those rows
+        as its positive signal, and a bill nobody stated a rule for is the
+        line that signal was measured missing on (finding **N-381**).
 
         **A rule that names no container reaches nothing**, and the three
         states that produce one are not this pass withholding anything: the
@@ -354,44 +304,52 @@ def ruled(
             None if placement is None
             else placement.creation_for(item.line.line_id)
         )
-        gap = search_gap(
-            item.line, declined_lines,
-            bounds.crowded_days, bounds.unpriceable_count,
-        )
+        gap = search_gap(item.line, declined_lines, bounds)
+        held = already_held.get(item.line.line_id)
         if creation is None:
             # No rule reaches it, so there is no verdict -- but the pass may
             # still have failed to LOOK, which is the line's own fact and not
-            # the rule's, and the screen owes it either way.
+            # the rule's, and the screen owes it either way.  What the books
+            # may already hold is the line's own fact too, and it rides on
+            # the line for the card to NAME rather than being folded into
+            # the warning: the rows are the signal (ruling **R-BI19**).
             lines.append(replace(
                 item, warning=None if gap is None else look_first(gap),
+                already_held=held,
             ))
             continue
         # **The gap is asked FIRST**, and the order is the one the receipt
         # reads in: a line the pass never finished looking at has not been
         # shown to collide with anything, so naming the collision first would
         # report a conclusion this pass did not reach.
-        held = already_held.get(item.line.line_id)
+        said_once = ()
         if gap is not None:
-            withheld, advice = gap, _LOOK_FIRST
+            withheld = gap.said
+            advice = (
+                f"{gap.do_first[0].upper()}{gap.do_first[1:]} before "
+                "recording it."
+            )
         elif creation.transaction_id in proposed:
             withheld, advice = _ALREADY_EXPLAINED, _ACCEPT_FIRST
         elif held is not None:
-            # **The DOUBLE-COUNT guard, asked of a refund too** (plan step
-            # ``bank_import:X-gj-2b``).  A merchant credit filed as a negative
-            # purchase is money ARRIVING, so the period may already hold a row
-            # for the same money -- exactly the hazard
-            # :func:`~._reads.arrivals_already_held` was added for on the
-            # income side.  That step routed these lines into THIS pipeline,
-            # which asked ``search_gap`` and the proposed-destination test and
-            # not this one; their fail sets are not nested (the gap reaches
-            # ACROSS periods by ``DAY_WINDOW``, this tests the row's OWN span),
-            # so neither substitutes for the other.
-            withheld, advice = held.why_it_could_double_count, CHECK_FIRST
+            # **The DOUBLE-COUNT guard, asked of a refund and a charge
+            # alike** (plan steps ``bank_import:X-gj-2b`` and
+            # ``bank_import:X-f6b-2``, ruling **R-BI19**): a purchase the
+            # owner logged by hand at another amount, or a bill priced at
+            # another figure, is a row the near tier's figure bound never
+            # admits and never reports, so the gap cannot see it and the
+            # proposed-destination test does not look for it.  The value says
+            # which rows, and the person decides.
+            withheld, advice = held.why_it_could_double_count, held.check_first
+            said_once = held.said_once
         else:
             withheld, advice = None, None
         lines.append(replace(
             item,
-            verdict=RuleVerdict(creation=creation, withheld=withheld),
+            already_held=held,
+            verdict=RuleVerdict(
+                creation=creation, withheld=withheld, said_once=said_once,
+            ),
             warning=(
                 None if withheld is None
                 else (

@@ -5,7 +5,7 @@ row on a connection of its own, runs the act in a worker thread, and commits
 the holder once the act is waiting on it (:func:`act_past_a_held_row`):
 committing before the act reaches the row would grade nothing.  Moved here
 from ``tests/test_routes/test_strangers_sign_in.py`` when a second module
-needed it (plan#3120).
+needed it (task#3120).
 """
 
 import time

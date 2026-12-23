@@ -1,13 +1,13 @@
 """Companions lists each companion's passkeys, each removable, and a reset removes them.
 
-Plan#2538, task plan#3487: on Settings > Companions each active companion's
+step#2538, task#3487: on Settings > Companions each active companion's
 passkeys are listed beside her two-factor and trusted devices, drawn by the
 macro the Security page draws one's own with (``auth/_passkey.html``), and the
-owner can remove each, as ruled for her trusted devices (plan#3439).  The
+owner can remove each, as ruled for her trusted devices (ruling#3439).  The
 owner's Remove runs the act her own Remove does
 (``app/routes/_passkeys.remove_passkey_or_404``): the passkey goes, her "was
 this you?" banner is raised, and the log names the owner as who pressed it.
-The owner's reset of her two-factor (ruling plan#3441) removes her passkeys
+The owner's reset of her two-factor (ruling#3441) removes her passkeys
 and her add in flight with her code, and its confirmation says so while she
 holds any.
 
@@ -269,7 +269,7 @@ class TestTheRefusals:
         """Both refused alike, nothing removed and no banner raised; hers still routes.
 
         "Alike" is the two pages with their CSRF tokens blanked: each token is
-        signed with the second it is minted in (finding plan#3244).
+        signed with the second it is minted in (finding#3244).
         """
         companion_id, owner_id = seed_companion["user"].id, seed_user["user"].id
         hers, _ = add_committed(seed_companion["user"])

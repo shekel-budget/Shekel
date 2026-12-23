@@ -1,9 +1,9 @@
 """A finished sign-in's clear never erases a wrong guess judged after its checks.
 
-Plan#3120.  A stranger's wrong guess takes no owner lock (ruling plan#3110):
+task#3120.  A stranger's wrong guess takes no owner lock (ruling#3110):
 the guess record's own row lock serialises the count.  The three completions
 that clear the count -- ``/login`` with no code, ``/mfa/verify`` and re-confirm
-(``/reauth``) -- clear it once every check has passed (ruling plan#3007), so a
+(``/reauth``) -- clear it once every check has passed (ruling#3007), so a
 guess judged between a completion's checks and its clear would have been
 deleted with the record, and every wrong guess counts.  Each clear now deletes
 the record only while it holds what the checks saw: the ``/login`` judgment's
@@ -25,7 +25,7 @@ never cleared cannot pass it by leaving the count alone.
 Each door's control is the same flow with no guess in the gap: the record is
 cleared.
 
-**The seed owner is made with two-factor** (plan#3600).  ``/login`` finishes
+**The seed owner is made with two-factor** (task#3600).  ``/login`` finishes
 a stranger's sign-in with no code only for an account without it, so its cases
 first take the owner's away through the one reset act
 (:func:`tests._two_factor_sign_in.reset_two_factor_of`), as
@@ -173,7 +173,7 @@ class TestLogin:
     def test_a_lock_opened_in_the_gap_stands(self, app, client, seed_user, monkeypatch):
         """Threshold 3, 2 before, the gap's guess is the third: signed in, and its lock stands.
 
-        The plan#3117 review's probe: a lock opened between the judgment and
+        The task#3117 review's probe: a lock opened between the judgment and
         the confirm under the owner's lock was gone once the sign-in finished.
         """
         reset_two_factor_of(seed_user["user"].id)
@@ -195,7 +195,7 @@ class TestLogin:
 
         The right password's judgment left 0 and no lock, and the gap's guess
         leaves 0 again, so only the lock's end tells the record from the one
-        the checks saw: the plan#3120 review's probe.
+        the checks saw: the task#3120 review's probe.
         """
         reset_two_factor_of(seed_user["user"].id)
         monkeypatch.setenv("LOCKOUT_THRESHOLD", str(_ONE_GUESS_LOCKS))

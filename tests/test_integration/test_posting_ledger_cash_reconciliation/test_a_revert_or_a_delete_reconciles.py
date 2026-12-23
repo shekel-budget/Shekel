@@ -10,20 +10,18 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import LedgerAccountClassEnum, PostingSourceEnum, StatusEnum
+from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db as _db
-from app.models.journal_entry import JournalEntry
 from app.models.transaction import Transaction
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_entry import TransactionEntry
-from app.services import posting_service, status_seam, transaction_service
+from app.services import status_seam, transaction_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.balance_predicates import balance_excluded_status_ids
 from tests._ledger_reads import (
     account_net,
-    family_movement_ids,
+    budgeted_nets_by_period,
     ledger_net,
-    period_nets_of_movements,
 )
 from tests._test_helpers import (
     add_txn,
@@ -52,14 +50,15 @@ from ._helpers import (
 # its own point in the chain, long before the drop, over an empty table, and
 # ``a3f7c8e21b64``'s downgrade REFUSES so Alembic cannot rewind past the drop --
 # so the case graded a producer that can never run again against one that runs
-# every day.  What it asserted, and what the rest of this oracle still asserts
-# without it: the two producers post leg-for-leg identical entries for one
-# settled source, and the ledger reconciles either way.  The GO-FORWARD half of
-# that is covered by every other case here; the historical half has no future.
+# every day.  What it asserted: the two producers posted leg-for-leg identical
+# entries for one settled source, and the ledger reconciled either way.  Every
+# other case here still asserts the second half, of the ledger worked out from
+# the records since step#2913; the go-forward writer went at
+# task#3133, and the historical half has no future.
 
 
 # ---------------------------------------------------------------------------
-# 8. Revert-and-recategorize regression lock (plan Section 2.8 CRITICAL)
+# 6. Revert-and-recategorize regression lock (plan Section 2.8 CRITICAL)
 # ---------------------------------------------------------------------------
 
 
@@ -78,7 +77,7 @@ class TestRevertAndRecategorizeReconciles:
         read holds nothing on Groceries, and Rent carries the expense.  Beyond the
         per-account check the Commit-6 lifecycle test makes, this asserts the
         COUNTER-ACCOUNT SWEEP reconciles after the move, attributing the effect to
-        Rent.  The sweep's parity arm grades the store's reversal of Groceries.
+        Rent.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -114,7 +113,7 @@ class TestRevertAndRecategorizeReconciles:
             ).status_code == 200
 
             # Rent now carries the expense; Groceries netted to zero; the whole
-            # ledger -- linked, counter (by linkage), per-entry, trial -- ties.
+            # ledger -- linked, counter (by linkage), trial -- ties.
             rent_counter = category_key(
                 rent_id, LedgerAccountClassEnum.EXPENSE,
             )
@@ -142,18 +141,16 @@ class TestRevertAndMoveReconciles:
         The route-level R2 regression (the 2026-07-02 adversarial review's H1
         class): a Paid $50 expense in period P is reverted to Projected AND
         moved to a future period F in ONE PATCH (the finalised lock lifts on
-        the revert), then re-settled.  The handler applies the new
-        ``pay_period_id`` BEFORE the end-of-handler reconcile (since ruling
-        **R-BAL58** the revert's own reconcile runs first and the handler
-        reconciles again after the move; this case holds under both), so a
-        reversal stamped with the row's current period would land in F --
-        leaving P's
-        entry and its reversal straddling two periods, where truncating F
-        CASCADE-deletes half the pair and permanently strands the other
-        (its link SET NULL, unhealable).  Under the R2 attribution
-        rule the reversal lands in P: P's entries net to zero per ledger
-        account, F carries exactly the re-settled -50/+50, and the whole
-        sweep ties after every step.
+        the revert), then re-settled.  The handler applies the revert first and
+        the new ``pay_period_id`` after it (ruling **R-BAL58**).  Until
+        task#3097 the handler reconciled the stored ledger after the move,
+        and since that ruling the revert reconciled it first too; this case
+        held either way.  Where the STORE's reversal of P's entry landed (in P,
+        by the R2 attribution rule) went off the grading at step#2914, and the
+        reversal itself at task#3097; the worked-out read holds
+        no reversal, so while the row is reverted P and F hold no line of it,
+        after the re-settle F carries exactly the -50/+50 and P still nothing,
+        and the whole sweep ties after every step.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -182,9 +179,7 @@ class TestRevertAndMoveReconciles:
                 },
             ).status_code == 200
             _assert_full_reconciliation(scenario_id)
-            # A reverted row books nothing: P and F each hold no line.  That the
-            # STORED reversal landed in the original period is the sweep's parity
-            # arm.
+            # A reverted row books nothing: P and F each hold no line.
             assert _period_ledger_nets(txn_id, original.id) == {}
             assert _period_ledger_nets(txn_id, moved_to.id) == {}
 
@@ -202,15 +197,13 @@ class TestRevertAndMoveReconciles:
 
 
 def _period_ledger_nets(transaction_id, pay_period_id):
-    """Return ``{chart key: net}`` for one transaction in one period, off the read.
+    """Return ``{chart key: net}`` for the one settled transaction in one period.
 
-    A period the row books nothing in returns ``{}``.  Scoped by the row's own
-    scenario.
+    Off the read, over the row's own scenario, in which no other row is settled.
+    A period the row books nothing in returns ``{}``.
     """
     scenario_id = _db.session.get(Transaction, transaction_id).scenario_id
-    return period_nets_of_movements(
-        family_movement_ids(transaction_id), scenario_id,
-    ).get(pay_period_id, {})
+    return budgeted_nets_by_period(_db.session, scenario_id).get(pay_period_id, {})
 
 
 # ---------------------------------------------------------------------------
@@ -226,20 +219,15 @@ class TestRevertedTransactionReconcilesAtZero:
     ):
         """Settle +50 expense, revert; the ledger nets to zero and ties.
 
-        Arithmetic: a $50 Groceries expense posts -50 / +50, then a revert to
-        Projected reconciles a -50 / +50 reversal (append-only).
-        Groceries-Expense nets to zero and Checking lands back on its
-        $1000.00 opening, the revert UN-DATES the row's kept covering movement
-        so it drops from the source effect too, and two entries survive (the
-        original is never edited).
+        Arithmetic: a $50 Groceries expense books -50 / +50, then a revert to
+        Projected UN-DATES the row's kept covering movement, so it books
+        nothing and drops from the source effect too: Groceries-Expense nets
+        to zero and Checking lands back on its $1000.00 opening.
 
-        **The pair's LINK assertion was re-expressed at plan step
-        ``balance:X-bi-3e-2``** under ruling **R-BAL61**'s clause "a revert
-        UN-DATES the covering movement and keeps it" and the ``X-bi-3e`` step
-        sentence that ruled it: the old assertion (``transaction_entry_id IS
-        NULL`` on both entries) pinned the SET NULL side effect of the
-        revert DELETING the movement, which is the behaviour that ruling
-        changed; the money assertions and the full sweep are unchanged.
+        **The stored pair's LINK assertion went at step#2914** with the suite's
+        grading of the store; what stays of ruling **R-BAL61**'s clause "a
+        revert UN-DATES the covering movement and keeps it" is the kept,
+        un-dated movement asserted below.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -247,7 +235,7 @@ class TestRevertedTransactionReconcilesAtZero:
             period = seed_user["bootstrap_period"]
 
             txn = create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("50.00"),
+                seed_user, period, Decimal("50.00"),
                 category=seed_user["categories"]["Groceries"],
             )
             db.session.commit()
@@ -258,12 +246,11 @@ class TestRevertedTransactionReconcilesAtZero:
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("50.00")
 
-            # Revert to Projected via the real primitives (seam, then reconcile).
+            # Revert to Projected through the seam.
             status_seam.apply_status_change(
                 txn, ref_cache.status_id(StatusEnum.PROJECTED),
                 settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.PROJECTED)),
             )
-            posting_service.sync_transaction_postings(txn)
             db.session.commit()
 
             assert account_net(
@@ -272,26 +259,11 @@ class TestRevertedTransactionReconcilesAtZero:
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            # Two entries survive (settle + reversal); neither was edited.
-            # They are the covering movement's (plan step X-bi-3a), and the
-            # revert KEEPS that mirror un-dated (plan step X-bi-3e-2, ruling
-            # R-BAL61) while the family reconcile reverses its legs -- so the
-            # pair stands as PURCHASE-sourced history still LINKED to the
-            # surviving movement, netting to zero.  (Through 3e-1 the revert
-            # deleted the mirror and the pair stood unlinked, SET NULL.)
+            # The revert KEEPS the covering movement (plan step X-bi-3a)
+            # un-dated (plan step X-bi-3e-2, ruling R-BAL61), so it books
+            # nothing.  (Through 3e-1 the revert deleted it.)
             (survivor,) = txn.covering_movements
             assert survivor.settled_on is None
-            assert (
-                _db.session.query(JournalEntry)
-                .filter(
-                    JournalEntry.scenario_id == scenario_id,
-                    JournalEntry.source_kind_id == ref_cache.posting_source_id(
-                        PostingSourceEnum.PURCHASE,
-                    ),
-                    JournalEntry.transaction_entry_id == survivor.id,
-                )
-                .count()
-            ) == 2
             _assert_full_reconciliation(scenario_id)
 
 
@@ -358,11 +330,9 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
                 description="Kroger",
                 purchased_on=posted_on,
                 **settle_day_columns(posted_on),
-                is_credit=False,
             )
             _db.session.add(entry)
             _db.session.flush()
-            posting_service.sync_transaction_postings(txn)
             db.session.commit()
 
             groceries_counter = category_key(
@@ -374,11 +344,6 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("40.00")
-            assert (
-                _db.session.query(JournalEntry)
-                .filter_by(transaction_entry_id=entry.id)
-                .count()
-            ) == 1
             _assert_full_reconciliation(scenario_id)
 
 
@@ -390,10 +355,11 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
 class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
     """The contributing gate, graded on the per-row twin and the sweep.
 
-    The writer posts a dated purchase only under a contributing parent
-    (``purchase_posts``, ruling **R-FM**): cancelling the envelope reverses
-    the purchase's leg.  The SQL oracle filters the same gate; the per-row
-    twin the counter arm uses must too, or a writer that dropped the term
+    The worked-out ledger books a dated purchase only under a contributing
+    parent (``cash_ledger``'s one movement scope, ruling **R-FM**): cancelling the
+    envelope takes the purchase's line off.  The SQL oracle filters the same
+    gate; the per-row twin the counter arm uses must too, or a read that
+    dropped the term
     would leave ``+40`` on the Groceries counter that the twin's ``-40``
     exactly explains, and only the linked arm would fire (the X-bi-4a M1
     fix's review, 2026-09-18).  So the twin is asserted at ``0`` DIRECTLY
@@ -404,7 +370,7 @@ class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
         """A $40 dated purchase under a $100 envelope, then the envelope Cancelled.
 
         Arithmetic: the purchase posts ``Checking -40.00 / Groceries +40.00``
-        on its bank day; the cancel reverses the pair (Checking back to its
+        on its bank day; the cancel takes the pair off (Checking back to its
         $1000.00 opening, Groceries 0.00).  The purchase keeps its
         ``settled_on``; the parent's exclusion is what makes the family worth
         ``0`` -- on the SQL oracle, on the per-row twin, and in the sweep.
@@ -428,11 +394,9 @@ class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
                 user_id=user_id,
                 amount=Decimal("40.00"), description="Kroger",
                 purchased_on=posted_on, **settle_day_columns(posted_on),
-                is_credit=False,
             )
             _db.session.add(entry)
             _db.session.flush()
-            posting_service.sync_transaction_postings(txn)
             db.session.commit()
             assert account_net(
                 _db.session, checking.id, scenario_id,
@@ -444,7 +408,6 @@ class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
                 txn, cancelled_id,
                 settlement=settlement_if_settling(txn, cancelled_id),
             )
-            posting_service.sync_transaction_postings(txn)
             db.session.commit()
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
@@ -499,7 +462,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
         purchase), so the seam writes no covering movement; the purchase
         carries no ``settled_on``, so it posts nothing.  Checking's linked
         ledger stays at its $1000.00 opening, the Groceries counter at 0.00,
-        the family holds no journal entry, and the independent movement
+        the family holds no line, and the independent movement
         effect is 0.00.  The sweep runs FIRST, because the sweep is the claim
         under test; the literals after it pin the same figures by hand.
         """
@@ -517,12 +480,11 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
                 transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
                 user_id=user_id,
                 amount=Decimal("65.00"), description="Kroger",
-                purchased_on=period.start_date, is_credit=False,
+                purchased_on=period.start_date,
             ))
             db.session.flush()
             transaction_service.settle_transaction(txn)
             db.session.commit()
-            txn_id = txn.id
             assert txn.status.is_settled
             assert txn.covering_movements == []
             (purchase,) = txn.purchases
@@ -541,9 +503,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            assert period_nets_of_movements(
-                family_movement_ids(txn_id), scenario_id,
-            ) == {}
+            assert budgeted_nets_by_period(_db.session, scenario_id) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -552,25 +512,21 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
 
 
 class TestHardDeletedTransactionReconcilesAtZero:
-    """A hard-deleted settled cash transaction leaves a balanced net-zero pair."""
+    """A hard-deleted settled cash transaction leaves nothing booked."""
 
-    def test_hard_delete_settled_cash_reconciles_via_null_linkage(
+    def test_hard_delete_settled_cash_leaves_nothing_booked(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """Hard-deleting a Paid ad-hoc expense severs the link but stays balanced.
+        """Hard-deleting a Paid ad-hoc expense books nothing of it and stays balanced.
 
         Arithmetic: a $50 Groceries expense books -50 / +50.  Deleting the ad-hoc
-        (template-less) row hard-deletes it: the route reverses the stored postings
-        FIRST (a -50 / +50 reversal), then the row is removed with its movement and
-        ``journal_entries.transaction_entry_id`` SET-NULLs on BOTH the original
-        and the reversal (the immutable legs survive, append-only).  The worked-out
+        (template-less) row hard-deletes it with its movement.  The worked-out
         read holds no line for a movement that is gone, so Groceries-Expense reads
-        0.00 and Checking its opening; that the STORED legs were reversed rather
-        than stranded is the sweep's parity arm.  This is the route-driven
-        production path (``delete_transaction`` -> the one removal act's
-        ``reverse_leaving_movements`` -> FK SET NULL; the row's own
-        ``reverse_postings_before_delete`` until plan task plan#2557) the
-        oracle claims to cover.
+        0.00 and Checking its opening.  This is the route-driven production path
+        (``delete_transaction``) the oracle claims to cover; what that path did
+        to the STORED postings (a reversal, then the FK SET NULL) went off the
+        grading at step#2914, and its reversal with the doors' syncs at
+        task#3097.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -591,7 +547,7 @@ class TestHardDeletedTransactionReconcilesAtZero:
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("50.00")
 
-            # Hard delete (ad-hoc row): reverse-before-delete, then SET NULL.
+            # Hard delete (ad-hoc row): the row goes, and its movement with it.
             assert auth_client.delete(
                 f"/transactions/{txn_id}",
             ).status_code == 200

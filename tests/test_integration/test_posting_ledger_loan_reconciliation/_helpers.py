@@ -10,29 +10,29 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.models.account import Account
-from app.models.pay_period import PayPeriod
 from app.models.scenario import Scenario
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import loan_ledger, posting_service
-from app.services.ledger_lines import LOAN_KINDS
+from app.services import balance_at, loan_ledger
+# The two families' kind tables are the chart's own, package-private since
+# task#3155 deleted their public sets (the stored chart's writer filed the
+# two under different columns); a family filter reads them by name so the fact
+# keeps one spelling.
+from app.services.ledger_lines._chart import _LOAN_KINDS
 from app.utils.balance_predicates import settled_status_ids
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._ledger_reads import (
     account_net,
     loan_correction_lines,
     posted_loan_balance_at,
-    posted_loan_balance_map,
     scenario_lines,
     trial_balance,
 )
-from tests._stored_ledger import entries_violating_balance
-from tests._ledger_parity import assert_ledger_parity
+from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
-    seam_confirmed_view,
+    seam_confirmed_rows,
     SPLIT_LOAN,
 )
 
@@ -134,11 +134,12 @@ def _make_loan(
 def _confirmed_rows_at(loan_account_id, scenario_id, as_of):
     """Return the seam's CONFIRMED schedule rows for a loan at *as_of*.
 
-    The walk-built confirmed view's rows (:func:`seam_confirmed_view`), which
-    since plan step E1d-b are the confirmed slice of the loan's resolved schedule
-    -- and, before it, were the deleted ``confirmed_loan_history_rows`` read of
-    the posted ledger.  Pinned at an explicit scenario and as-of for the same
-    reason :func:`_resolved_at` is.
+    The rows of the loan's recorded payments (:func:`seam_confirmed_rows`),
+    which the loan page's schedule shows (:func:`_page_confirmed_rows_at`) --
+    and, before plan step E1d-b, were the deleted
+    ``confirmed_loan_history_rows`` read of the posted ledger.  Pinned at an
+    explicit scenario and as-of for the same reason
+    :func:`_page_confirmed_rows_at` is.
 
     Args:
         loan_account_id: The loan account whose confirmed rows to read.
@@ -146,40 +147,41 @@ def _confirmed_rows_at(loan_account_id, scenario_id, as_of):
         as_of: The display boundary.
 
     Returns:
-        The chronological confirmed ``AmortizationRow`` list, or ``None`` when
-        the seam has no confirmed view for this loan (not configured, no
-        baseline, or not yet originated).
+        The chronological confirmed ``AmortizationRow`` list; empty when the
+        loan has no record to read (not configured, no baseline, or not yet
+        originated).
     """
-    view = seam_confirmed_view(loan_account_id, scenario_id, as_of)
-    return None if view is None else view.history_rows
+    return seam_confirmed_rows(loan_account_id, scenario_id, as_of)
 
 
-def _resolved_at(loan_account_id, scenario_id, as_of):
-    """Resolve ONE loan through the seam, at an explicit scenario and as-of.
+def _page_confirmed_rows_at(loan_account_id, scenario_id, as_of):
+    """Return the schedule page's confirmed rows for a loan, at an explicit scenario and as-of.
 
-    The suite's whole-loan read.  It goes through the seam's public entry
-    (:func:`app.services.balance_at._resolution.resolved_loan`, where the db-facing
-    resolution has lived since plan step E1d-a) rather than reaching into the
-    private module behind it, and it pins the scenario EXPLICITLY -- several
-    tests here resolve a loan under a named scenario (a what-if) or at a frozen
-    as-of, which ``BalanceContext.build`` would not reproduce (it looks the
-    user's BASELINE up for itself).
+    The recorded rows of the table the page renders
+    (:func:`app.services.balance_at.loan_schedule_rows`).  It pins the
+    scenario EXPLICITLY -- several tests here read a loan under a named
+    scenario (a what-if) or at a frozen as-of, which ``BalanceContext.build``
+    would not reproduce (it looks the user's BASELINE up for itself).  *It was
+    the loan page's composer call until task#4006 deleted the
+    composer, and ``_resolved_at``, the seam's whole-loan resolution, whose
+    schedule carried these rows, until plan step recurrence:R16-f.*
 
     Args:
-        loan_account_id: The loan account to resolve.
+        loan_account_id: The loan account whose rows to read.
         scenario_id: The scenario to scope the payment history to.
-        as_of: The date to resolve the loan AT.
+        as_of: The date to read the loan AT.
 
     Returns:
-        The :class:`~app.services.balance_at._resolution.ResolvedLoan`, or ``None`` when the
-        account is not a configured loan.
+        The chronological confirmed ``AmortizationRow`` list.
     """
     loan = _db.session.get(Account, loan_account_id)
-    return resolved_loan(loan, BalanceContext(
-        user_id=loan.user_id,
-        scenario=_db.session.get(Scenario, scenario_id),
-        as_of=as_of,
-    ))
+    return [
+        row for row in balance_at.loan_schedule_rows(loan, BalanceContext(
+            user_id=loan.user_id,
+            scenario=_db.session.get(Scenario, scenario_id),
+            as_of=as_of,
+        )) if row.is_confirmed
+    ]
 
 
 def _settle(
@@ -188,10 +190,11 @@ def _settle(
 ):
     """Settle a Checking -> loan payment transfer through the service.
 
-    Routes through ``create_settled_transfer`` (the sole transfer writer), which
-    posts the Step-2 cash entry AND fires the Commit-5 wiring that posts the
-    Step-4 correction -- so the returned payment is fully posted, exactly as
-    marking it Paid produces it.
+    Routes through ``create_settled_transfer``, which settles it through
+    ``transfer_service`` (the sole transfer writer) exactly as marking it Paid
+    does.  It also posted the payment's stored ledger entries until
+    step#2914 stopped saves writing the stored ledger; the worked-out read books
+    the same lines from the records.
 
     Settles ON the period's start by default (``settled_on=None``), so the
     payment is visible from its period start under C2's settled-date clock, so a
@@ -211,14 +214,14 @@ def _settle(
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# plan step plan#2913), and the source side reads ``transfers`` (status and settled
+# step#2913), and the source side reads ``transfers`` (status and settled
 # figure) and their side records in ``transaction_entries`` by its own SQL.
 
 
 def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
     """Sum a loan's four component lines (interest, escrow, refund, opening equity).
 
-    Keyed on the loan's own :data:`~app.services.ledger_lines.LOAN_KINDS` keys,
+    Keyed on the loan's own :data:`~app.services.ledger_lines._chart._LOAN_KINDS` keys,
     the lines the correction backs the non-principal onto and the opening and
     true-ups' counter.  Their net is ``sum(interest + escrow + excess)`` across
     the loan's payments plus the opening-equity legs, so it is the amount moved
@@ -227,7 +230,7 @@ def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
     return sum(
         (
             line.amount for line in scenario_lines(_db.session, scenario_id)
-            if line.key.kind in LOAN_KINDS and line.key.record_id == loan_account_id
+            if line.key.kind in _LOAN_KINDS and line.key.record_id == loan_account_id
         ),
         Decimal("0.00"),
     )
@@ -324,30 +327,6 @@ def _posted_balance(
     return result
 
 
-def _posted_period_map(
-    loan_account_id: int, scenario_id: int, periods: list[PayPeriod],
-) -> "dict[int, Decimal]":
-    """Return the dated posting window at every period END (the per-period form).
-
-    :func:`tests._ledger_reads.posted_loan_balance_map` -- the scalar window
-    applied at each period's END, which is what lets the early-settle case
-    below check period boundaries past the frozen today (no posted entry in
-    these fixtures is dated later, so such a period carries the confirmed sum
-    flat).  Because it IS the scalar per period, never assert the two agree --
-    that identity cannot fail; the assertions here are against hand-worked
-    figures.  Asserts non-``None`` for the same reason as
-    :func:`_posted_balance`.
-    """
-    result = posted_loan_balance_map(
-        loan_account_id, scenario_id, periods,
-    )
-    assert result is not None, (
-        f"posting window map returned None for configured loan {loan_account_id} "
-        f"in scenario {scenario_id} -- no OPENING posting where one was expected"
-    )
-    return result
-
-
 def _assert_completeness(loan_account_id: int, scenario_id: int) -> None:
     """Assert every settled payment that owes a correction has one.
 
@@ -392,40 +371,30 @@ def _assert_completeness(loan_account_id: int, scenario_id: int) -> None:
 
 
 def _assert_loan_reconciles(loan, scenario_id: int) -> None:
-    """Assert a loan's whole ledger reconciles: three-way + completeness + trial.
+    """Assert a loan's whole ledger reconciles: invariant + completeness + trial.
 
     The production-wide sweep run after each fixture's mutations (plan 8.3 / 8.4 /
     8.7).  It ties together, for one loan in one scenario:
 
-    * (a) the store's reader ``account_posting_total`` equals the worked-out net
-      of the loan's own line -- the store has caught up with the read;
-    * (b) the loan-aware superseding invariant, on the read and the independent
+    * (a) the loan-aware superseding invariant, on the read and the independent
       source query: ``linked_net == settled_income_cash - per_loan_correction_net``
       (the loan nets to cash minus the non-principal moved off it);
-    * (c) the same invariant through the store's readers
-      (``account_posting_total == settled_transfer_effect - per_loan_net``);
-    * (d) completeness -- every eligible payment owing a correction has one;
-    * (e) the stored journal's per-entry balance and the read's zero whole-ledger
-      trial balance;
-    * (f) the ledger worked out from the records equals the stored one to the
-      cent per (chart row, paycheck, day) over the scenario owner's whole
-      ledger, every loan's anchors and payment splits included (plan task
-      plan#2527).  It grades the STORE against the loan walk -- its filing,
-      its chart rows, whether it has caught up -- and no split VALUE: the
-      read and the writer take the split from the one walk, so a wrong split
-      moves both alike.
+    * (b) ``settled_transfer_effect``, a read of the records, equals that
+      independent source query;
+    * (c) completeness -- every eligible payment owing a correction has one;
+    * (d) the read's zero whole-ledger trial balance.
 
     IMPORTANT -- this is a STRUCTURAL / reader-consistency sweep, NOT a split-VALUE
-    check.  (a)/(b)/(c)/(e) are accounting IDENTITIES: given Step 2 is correct and
-    every correction balances (both DB-enforced by ``ck_account_postings_balanced``),
-    they hold no matter WHAT interest/principal the split posted -- if the split
+    check.  (a)/(b)/(d) are accounting IDENTITIES: given Step 2 is correct and
+    every correction balances, they hold no matter WHAT interest/principal the
+    split booked -- if the split
     booked interest 700 instead of 500, ``per_loan`` and the loan leg both shift and
     the identities still pass (this is why, in the injected-``+$10`` experiment, only
     the two invariant-only tests survived).  So every caller MUST pair this with a
     value assertion -- a hand-computed literal, its arithmetic shown -- which is
     what actually pins the split; the sweep's job is to catch a
     reader / scenario-scope / routing / balance defect the value checks do not.
-    (b)/(c) also assume the loan has NO OUTBOUND transfer:
+    (a)/(b) also assume the loan has NO OUTBOUND transfer:
     ``_independent_settled_income_cash`` sums transfers INTO the loan only, which
     restates ``settled_transfer_effect`` faithfully only while every loan side is a
     to-side (income) -- true for a payment, false for a hypothetical disbursement.
@@ -435,35 +404,22 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
     transfer touching a loan is a payment IN by construction.
     """
     loan_id = loan.id
-    linked_reader = posting_service.account_posting_total(loan_id, scenario_id)
     linked_read = account_net(_db.session, loan_id, scenario_id)
     per_loan = _per_loan_correction_net(loan_id, scenario_id)
     income_independent = _independent_settled_income_cash(loan_id, scenario_id)
-    income_reader = posting_service.settled_transfer_effect(loan_id, scenario_id)
+    income_reader = settled_transfer_effect(loan_id, scenario_id)
 
-    # (a) the store's reader == the worked-out net of the loan's own line.
-    assert linked_reader == linked_read, (
-        f"loan {loan_id}: account_posting_total {linked_reader} != worked-out "
-        f"linked net {linked_read} in scenario {scenario_id}"
-    )
-    # (b) superseding invariant, on the read and the independent source query.
+    # (a) superseding invariant, on the read and the independent source query.
     assert linked_read == income_independent - per_loan, (
         f"loan {loan_id}: linked net {linked_read} != income cash "
         f"{income_independent} - non-principal corrections {per_loan}"
     )
-    # (c) superseding invariant through the store's readers.
+    # (b) the records' settled-transfer effect == the independent query.
     assert income_reader == income_independent, (
         f"loan {loan_id}: settled_transfer_effect {income_reader} != independent "
         f"income cash {income_independent}"
     )
-    assert linked_reader == income_reader - per_loan, (
-        f"loan {loan_id}: account_posting_total {linked_reader} != "
-        f"settled_transfer_effect {income_reader} - corrections {per_loan}"
-    )
-    # (d) completeness.
+    # (c) completeness.
     _assert_completeness(loan_id, scenario_id)
-    # (e) the store's per-entry balance + the read's trial balance.
-    assert entries_violating_balance() == []
+    # (d) the read's trial balance.
     assert trial_balance(_db.session) == Decimal("0")
-    # (f) parity with the worked-out ledger.
-    assert_ledger_parity(_db.session, scenario_id)

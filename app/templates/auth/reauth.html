@@ -42,7 +42,7 @@
             </div>
           </div>
 
-          {# The code is always asked (ruling plan#3826): the login gate
+          {# The code is always asked (ruling#3826): the login gate
              holds an account without two-factor at setup, so everyone
              here has it on. #}
           <div class="mb-3">
@@ -64,7 +64,7 @@
         <div class="d-flex align-items-center my-3 text-body-secondary small">
           <hr class="flex-grow-1 my-0"><span class="px-2">or</span><hr class="flex-grow-1 my-0">
         </div>
-        {# A passkey re-confirm (plan#2538, ruling plan#3541): passkey.js asks
+        {# A passkey re-confirm (step#2538, ruling#3541): passkey.js asks
            this page's options, has the device sign them, and posts its
            answer in ``credential``, keeping the page's ``next``. #}
         <form method="POST"
@@ -84,7 +84,7 @@
 
         <div class="text-center mt-3">
           {# ``home`` is where a sign-in lands this user: the dashboard
-             for an owner, her own page for a companion (plan#2407). #}
+             for an owner, her own page for a companion (step#2407). #}
           <a href="{{ home }}" class="small text-muted">
             Cancel
           </a>

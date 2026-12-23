@@ -19,7 +19,7 @@ salary's stored fact is what one paycheck pays now
 (:class:`~app.models.salary_pay_entry.SalaryPayEntry`), so the walk is the
 basis's (``PayrollBasis._walk``, read through
 :meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on`, the pay in force
-on a day, since task plan#3100), which reads the
+on a day, since task#3100), which reads the
 two halves stated here: WHICH applications land between two days
 (:func:`applications_between`) and what ONE application does to a paycheck's
 pay (:func:`raise_pay`), each rounding to the cent the way a stub prints it.
@@ -71,7 +71,7 @@ RAISE_END_MODES = (RAISE_END_MODE_YEAR, RAISE_END_MODE_NONE)
 
 #: The window a raise's YEAR -- its start's or its terminal one -- may fall
 #: in: the ONE home of the numbers ``ck_salary_raises_valid_effective_date``
-#: (as the days of those years, since plan step salary plan#3048 dated the
+#: (as the days of those years, since plan step salary step#3048 dated the
 #: start) and ``ck_salary_raises_valid_terminal_year`` bound the columns by.
 #: The schemas build their per-control ``Range`` from these (the early message
 #: on the control); :func:`end_year_of` states the ceiling as a clause of the rule,
@@ -206,10 +206,10 @@ class RaiseTerms:
     thing the engine reads of a raise's type.
 
     Attributes:
-        effective_date: The day the raise starts (ruling **plan#3090**): its
+        effective_date: The day the raise starts (**ruling#3090**): its
             first application, and for a recurring raise the month and day
             it repeats on every later year it is believed.  A year and a
-            month until plan step salary plan#3048, which the walk landed on
+            month until plan step salary step#3048, which the walk landed on
             the month's 1st.
         is_recurring: Whether it applies every year from then on.
         percentage: The fractional raise, or ``None`` for a flat one.
@@ -271,8 +271,8 @@ def recorded_pay_holds(landed: date, opens: date) -> bool:
     """Whether pay recorded from an entry opening on *opens* holds a raise landing on *landed*.
 
     **The one statement of the day recorded pay holds a raise through**
-    (ruling **plan#3091**, amending R-SAL59's "on or before its payday" since
-    task plan#3100): recorded pay includes only the raises dated on or before
+    (**ruling#3091**, amending R-SAL59's "on or before its payday" since
+    task#3100): recorded pay includes only the raises dated on or before
     the first day its paycheck pays for, so an application landing on or
     before *opens* is in the entry's amount already, and one landing after it
     raises that amount.  Pricing reads it through
@@ -280,7 +280,7 @@ def recorded_pay_holds(landed: date, opens: date) -> bool:
     walks from does not hold; :meth:`~app.services.payroll_basis.PayrollBasis
     .raise_in_pay` finds the entry holding each application by it, for the
     raise doors' refusal and the Raises card's label.  It was spelled at both
-    until task plan#3778, a comparison and its complement.
+    until task#3778, a comparison and its complement.
 
     Args:
         landed: The day a raise application lands on.
@@ -297,7 +297,7 @@ def applications_between(raises, after, through):
 
     **The one statement of which forecast raises a paycheck is priced under**
     (plan step salary:X-av-3a, ruling **R-SAL59**).  An application lands on
-    its own DATE since plan step salary plan#3048 (ruling **plan#3090**): a
+    its own DATE since plan step salary step#3048 (**ruling#3090**): a
     raise's start date, and for a recurring raise the same month and day in
     each later year it is believed.  It landed on the 1st of its effective
     month until then, which is the same day for every raise that migration
@@ -380,8 +380,8 @@ def _is_believed_in(raise_obj, year):
     read together rather than because anything held them to each other.  Two
     spellings of one rule are two spellings whether or not they agree today
     (CLAUDE.md rule 14), and the money either side of a disagreement is a
-    projected paycheck against the banner announcing it.  Since task
-    plan#3101 the banner asks it nothing: it names the applications the
+    projected paycheck against the banner announcing it.  Since
+    task#3101 the banner asks it nothing: it names the applications the
     pricing walk applied (:meth:`~app.services.payroll_basis.PayrollBasis
     .banner_on`), so :func:`_applications` is the one caller.
 
@@ -408,8 +408,8 @@ def _applications(raises, through):
     day *through* has reached; a one-time raise contributes at most one.
     The counts are exactly those the per-raise loop this replaced produced --
     what changed is that they are interleaved by DATE rather than grouped by
-    raise, and since plan step salary plan#3048 that each lands on its own
-    month and day (ruling **plan#3090**) rather than on its month's 1st.  A
+    raise, and since plan step salary step#3048 that each lands on its own
+    month and day (**ruling#3090**) rather than on its month's 1st.  A
     recurring raise never starts on February 29
     (``ck_salary_raises_recurring_not_on_february_29``), so every year it
     repeats in has its day.

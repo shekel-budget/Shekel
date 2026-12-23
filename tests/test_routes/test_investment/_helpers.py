@@ -15,7 +15,8 @@ from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service
-from app.services.investment_projection import AccountPayrollFeed, InvestmentInputs
+from app.services.investment_projection import AccountPayrollFeed
+from app.services.paycheck_contributions import PaycheckContribution
 from tests._test_helpers import (
     figure_source_columns,
     generate_row_of,
@@ -77,17 +78,9 @@ def _cards_context(*, limit, ytd, paydays, current_index, as_of, cadence=14,
     return _ProjectionContext(
         params=InvestmentParams(annual_contribution_limit=limit),
         current_balance=Decimal("0"),
-        projection_start=as_of,
-        projection_ytd=ytd,
-        projection_seed=Decimal("0"),
-        inputs=InvestmentInputs(
-            periodic_contribution=Decimal("0"),
-            employer_params=None,
-            annual_contribution_limit=limit,
-            ytd_contributions=ytd,
-            ytd_contributions_seed=ytd,
+        contribution=PaycheckContribution(
+            amount_set=Decimal("0"), employer=Decimal("0"), year_to_date=ytd,
         ),
-        transfer_contributions=[],
         feed=AccountPayrollFeed.absent(),
         deductions=[],
         salary_profiles=[],
@@ -234,8 +227,15 @@ def _create_deduction(db_session, profile_id, account_id, amount="500.00"):
 
 def _create_transfer_template(db_session, user_id, from_id, to_id,
                                is_active=True):
-    """Create a recurring transfer template targeting an account."""
-    from tests._test_helpers import make_every_period_rule
+    """Create a recurring $250.00 transfer template targeting an account.
+
+    Priced through the write door's own writer, as both create doors price a
+    template: the page states what it puts in per paycheck.
+    """
+    from tests._test_helpers import (
+        make_every_period_rule,
+        state_template_price,
+    )
 
     # Authored through the write door (plan step R7c-b): the two-axis columns
     # are NOT NULL, so a rule naming only a pattern cannot be stored.
@@ -248,6 +248,7 @@ def _create_transfer_template(db_session, user_id, from_id, to_id,
     )
     db_session.add(tpl)
     db_session.flush()
+    state_template_price(tpl, Decimal("250.00"))
     # The definition first, then the cadence onto it (plan step R-F6).
     rule = make_every_period_rule(db_session, tpl)
     return tpl
@@ -320,7 +321,6 @@ def _add_envelope_expense_with_cleared_entries_inv(
             amount=amt,
             description="Cleared purchase",
             purchased_on=date(2026, 5, 15),
-            is_credit=False,
             **settle_day_columns(date(2026, 5, 15)),
         ))
     db_session.flush()
@@ -332,12 +332,8 @@ def _make_projected_shadow_income(
 ):
     """Seed a PROJECTED transfer into the investment account in *period*.
 
-    The shape the double count needed: a projected transfer contribution is
-    counted in the balance the projection seeds from AND is the kind of record
-    the growth-engine timeline re-applies.  It stays the fixture because it is
-    still the discriminating shape -- under rulings R-AB / R-AF the seed's
-    date and the window are disjoint, so the row is counted once, and this
-    is where that would fail if either moved.
+    Planned for a paycheck and not settled, so the balance holds it from the
+    day it is planned for.
     """
     from app.enums import StatusEnum  # pylint: disable=import-outside-toplevel
     from app.services import transfer_service  # pylint: disable=import-outside-toplevel

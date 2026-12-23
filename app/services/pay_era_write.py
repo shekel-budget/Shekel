@@ -268,7 +268,7 @@ def mint_era(user_id: int, era: Era) -> PayEra:
     row would pass through an intermediate state that is not the one the
     request means.  One statement judged against the state the operation
     LEAVES BEHIND has no such hole -- the same principle
-    ``pay_period_write._PaydayChange`` exists for one module over.
+    ``pay_period_change.PaydayChange`` exists for one module over.
 
     **The owner's ``budget.pay_schedule`` row must already exist**
     (``fk_pay_eras_schedule``): ``pay_period_write._apply`` calls
@@ -337,7 +337,7 @@ def mint_era(user_id: int, era: Era) -> PayEra:
 class EarliestRephase:
     """A change's era write when it moves the EARLIEST era's phase in place.
 
-    The other value ``pay_period_write._PaydayChange.era`` can hold beside an
+    The other value ``pay_period_change.PaydayChange.era`` can hold beside an
     :class:`~app.services.pay_rhythm.Era` to MINT, so a batch that does one
     cannot also do the other: the change carries ONE era write or none, and
     the type says which (review 2 of plan step ``pay_calendar:C18-b``).
@@ -438,8 +438,12 @@ def rephase_earliest_era(user_id: int, rephase: EarliestRephase) -> None:
     ``/register`` and ``scripts/seed_user.py``), whose new user no other
     transaction can see until it commits.  Two migrations write the table
     too -- ``6fc77e86d76f`` inserts the eras and ``3ec5291ca4e2`` updates
-    them -- and ``entrypoint.sh`` runs them (``scripts/init_database.py``)
-    before it hands over to gunicorn, so before the app serves a request.
+    them -- and the deploy runs them (``scripts/init_database.py``, in the
+    migrate service) while no web server serves: a migration arrives only
+    with a new image, and an ``up`` that moves it stops the web server's old
+    container before the deploy starts and starts the new one after it
+    (:mod:`app.services.user_write_lock` states that order and what would
+    break it; ruling#3534).
     *Until that step a first-schedule
     generate that read an empty record before a first schedule committed,
     and retired every era after this door's read, would have left the UPDATE

@@ -25,7 +25,7 @@ What it captures, per account:
 * the bank side: ``covered_runs``, ``recorded_span``, the whole
   ``fold_bank_balances`` (every recorded run with its chosen anchor and its
   checkpoints, and every recorded day plus one either side) and
-  ``recorded_opening_before`` the first recorded day;
+  ``window_opening`` for a file on the first recorded day;
 * the cash side: ``resolve_anchor``, ``governing_anchor``,
   ``reconciled_through``, every ``cash_anchor_facts`` row,
   ``earliest_assertion_day``;
@@ -99,19 +99,25 @@ def _plain(value):
 def _bank_side(account_id):
     """Every figure the import package answers about one account."""
     runs = statement_import.covered_runs(account_id)
-    span = statement_import.recorded_span(account_id)
+    span = statement_import.recorded_span(
+        account_id, statement_import.bank_record(account_id),
+    )
     folded = None
-    if span.first_day is not None:
+    if runs:
         days = []
-        day = span.first_day - timedelta(days=1)
-        while day <= span.last_day + timedelta(days=1):
+        day = runs[0][0] - timedelta(days=1)
+        while day <= runs[-1][1] + timedelta(days=1):
             days.append(day)
             day += timedelta(days=1)
         folded = statement_import.fold_bank_balances(account_id, days)
     opening_before = None
-    if span.first_day is not None:
-        opening_before = statement_import.recorded_opening_before(
-            account_id, span.first_day,
+    if runs:
+        opening_before = statement_import.window_opening(
+            account_id,
+            statement_import.ParsedStatement(
+                external_account_id="", lines=[],
+                declared_start=runs[0][0], declared_end=runs[0][0],
+            ),
         )
     return {
         "covered_runs": _plain(runs),
@@ -192,8 +198,19 @@ def _with_context(account, ctx):
 
 
 def _statements_page(user_id, account_id):
-    """The statements page's read model, every row."""
-    records = statement_import.import_history(user_id, account_id)
+    """The statements page's read model, every row of every page.
+
+    Every page since step#1241 gave the imports table pages: until then the
+    read returned the 20 newest and this dump said "every row" over them.
+    """
+    record = statement_import.bank_record(account_id)
+    records = [
+        row
+        for page in range(1, statement_import.last_import_page(account_id) + 1)
+        for row in statement_import.import_history(
+            user_id, account_id, record, page,
+        ).records
+    ]
     return [
         {
             "import_id": r.import_id,

@@ -7,15 +7,14 @@ calendar year.  Once the year-to-date total reaches the cap, the deduction stops
 for the remainder of the year and resumes the following January.
 
 This module owns the single definition of "how much of a deduction applies this
-period given the cap and the year-to-date total so far."  Both the net-pay path
-(``paycheck_calculator._lines._priced_lines``) and the investment-contribution
-timeline (``investment_projection.build_contribution_timeline``) clamp through
-this one function so the two surfaces can never disagree on a capped deduction.
+period given the cap and the year-to-date total so far."  The paycheck engine
+(``paycheck_calculator._lines._priced_lines``) clamps through it when it prices
+a paycheck, and what an investment account receives is read off that paycheck.
 
 Pure function, no ORM access -- mirrors ``app/utils/money.py`` /
 ``app/utils/balance_predicates.py``.  The "annual" window is the calendar year,
-matching the FICA wage-base cap (``paycheck_calculator._get_cumulative_wages``)
-and the growth engine's year-boundary reset (``growth_engine._project_one_period``);
+matching the FICA wage-base cap (``paycheck_calculator._stubs.YearToDate``)
+and the contribution limit's year (``balance_at._asset_contributions``);
 there is no per-deduction ``cap_year`` column, so the year is taken from the
 period date by the caller.
 """

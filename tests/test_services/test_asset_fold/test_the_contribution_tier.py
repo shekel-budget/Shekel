@@ -3,12 +3,15 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import EmployerContributionTypeEnum
 from app.services.balance_at import _asset_contributions, _cash_fold
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.cash_ledger import ReconciledThrough
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 from tests._test_helpers import (
     create_settled_transfer,
+    create_transfer,
     make_appreciating_account,
     make_salary_profile,
 )
@@ -28,7 +31,7 @@ from ._helpers import (
 def _flat_feed(amount, gross=None):
     """A feed paying *amount* on EVERY period it is asked about.
 
-    For the cases that drive :func:`_asset_contributions._dated_events`
+    For the cases that drive :func:`_asset_contributions._walk_paydays`
     directly over periods no owner has -- the calendar-year limit rules, which
     need a schedule spanning New Year.  The engine cannot price a paycheck for
     a calendar nobody holds, and these cases are about the LIMIT walk rather
@@ -108,11 +111,9 @@ class TestTheContributionTier:
     ):
         """$500 a period, credited on the pay period's start_date -- the payday.
 
-        ``PayPeriod`` says so in its own docstring ("start_date (payday)"), and
-        it is already the date every ``ContributionRecord`` carries.  So the
-        money is in the account from the payday and accrues for the whole
-        period, where the growth engine adds a period's contribution AFTER its
-        growth and it earns nothing in its own period.
+        ``PayPeriod`` says so in its own docstring ("start_date (payday)").  So
+        the money is in the account from the payday and accrues for the whole
+        period.
 
         Hand-computed on the $20,000 401(k) at 7%, and asserted at the DAY
         rather than at the period, because a period-level assertion cannot tell
@@ -220,6 +221,40 @@ class TestTheContributionTier:
             params=params, feed=feed,
         )[seed_periods[1].id].contribution == Decimal("100.00")
 
+    def test_a_withdrawal_gives_none_of_the_years_limit_back(
+        self, db, seed_user, seed_periods,
+    ):
+        """ruling#4200: what is taken out does not make room to put more in.
+
+        $500.00 off each paycheck against a $4,000.00 limit, at 0%, with
+        $1,000.00 planned out of the 03-27 paycheck.  The limit takes eight
+        deductions, 01-02 through 04-10.  The first is inside the $20,000.00
+        entered that day, so seven are credited: 20,000.00 + 7 * 500.00 -
+        1,000.00 = 22,500.00 on 05-21, the last saved day.
+
+        Handing the $1,000.00 back would let the 04-24 and 05-08 deductions in
+        and read $23,500.00.
+        """
+        account = _401k(
+            seed_user, seed_periods[0], Decimal("20000.00"),
+            opened_on=date(2026, 1, 2),
+        )
+        _salaried_deduction(seed_user, account, "500.00")
+        params = _params_for(account)
+        params.assumed_annual_return = Decimal("0")
+        params.annual_contribution_limit = Decimal("4000.00")
+        create_transfer(
+            seed_user, account, seed_user["account"], seed_periods[6],
+            amount=Decimal("1000.00"),
+        )
+        db.session.commit()
+
+        last_saved_day = date(2026, 5, 21)
+        assert _fold(
+            account, _ctx(seed_user, date(2026, 3, 1)), [last_saved_day],
+            params=params, feed=_feed_for(seed_user, account, params),
+        ) == {last_saved_day: Decimal("22500.00")}
+
     def test_the_employer_match_sizes_off_the_resolved_employee_total(
         self, db, seed_user, seed_periods,
     ):
@@ -238,8 +273,8 @@ class TestTheContributionTier:
 
         With the recorded half ignored the match would size off $100.00 alone
         and pay ``round(100.00 * 0.50) = $50.00``, so the two answers differ.
-        **The deduction must sit under the cap for that to hold** (ruling
-        plan#3553): at $200.00 it alone exceeds $181.15, both readings pay
+        **The deduction must sit under the cap for that to hold**
+        (ruling#3553): at $200.00 it alone exceeds $181.15, both readings pay
         $90.58, and the case stops catching the defect it names.
         """
         account = _401k(
@@ -284,7 +319,7 @@ class TestTheContributionTier:
         recorded-contribution query now runs for such an account.  It is the
         claim that no FIGURE changed, and the reason is that
         :func:`~app.services.balance_at._asset_contributions
-        .contribution_events` emits an event only for a non-zero amount.
+        .contribution_tier` credits only a non-zero amount.
 
         **It PASSES on both sides of that gate, by design, and saying so is
         the point** (measured 2026-09-06 against the reverted predicate).  It
@@ -332,24 +367,24 @@ class TestTheContributionTier:
         # builds none.
         cash = _cash_fold.assembled_fold(account, ctx)
         assert _asset_contributions._plan_for(
-            account, cash, _inputs(params, _flat_feed("0")),
+            cash, _inputs(params, _flat_feed("0")),
             periods[-1].start_date,
         ) is not None
         assert _asset_contributions._plan_for(
-            account, cash, _inputs(params), periods[-1].start_date,
+            cash, _inputs(params), periods[-1].start_date,
         ) is None
 
 
 class TestTheContributionWalksLimit:  # pylint: disable=protected-access
     """The annual limit is a calendar-year recurrence over BOTH feeds.
 
-    Pylint: ``protected-access`` -- this class drives ``_contribution_events``
+    Pylint: ``protected-access`` -- this class drives ``_walk_paydays``
     and ``_ContributionPlan`` directly, which is the point (see below): the walk
     is a pure function and the calendar-year rule needs periods the seeded
     fixture calendar does not contain.
 
 
-    Driven directly against :func:`_asset_contributions._dated_events` over
+    Driven directly against :func:`_asset_contributions._walk_paydays` over
     periods no owner has, because the rule that needs grading -- the reset at a
     calendar-year boundary -- needs periods spanning New Year, and the seeded
     fixture calendar covers five months.  The walk is pure, so nothing is
@@ -388,11 +423,26 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
             for index in range(count)
         ]
 
+    @staticmethod
+    def _credits(plan, periods, reconciled_through):
+        """Walk *plan* and return its ``[(payday, credited amount)]``, zeros left out.
+
+        The walk answered exactly this list until task#4843, when it
+        began answering every payday; the cases below grade what is credited,
+        so each keeps the figures it was written with.
+        """
+        return [
+            (entry.payday, entry.credited)
+            for entry in _asset_contributions._walk_paydays(
+                plan, periods, reconciled_through,
+            )
+            if entry.credited != Decimal("0")
+        ]
+
     def test_the_modelled_amount_is_capped_at_the_remaining_limit(self):
         """A $500 deduction against a $1,200 limit pays 500, 500, 200, 0.
 
-        Hand-computed: the cap is ``max(limit - ytd, 0)`` applied per period,
-        which is the growth engine's own ``cap_contribution_at_limit``.
+        Hand-computed: the cap is ``max(limit - ytd, 0)`` applied per period.
         """
         periods = self._periods(date(2026, 1, 2), 4)
         plan = _asset_contributions._ContributionPlan(
@@ -401,12 +451,37 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
             annual_limit=Decimal("1200.00"),
             transferred_by_payday={},
         )
-        events = _asset_contributions._dated_events(
+        events = self._credits(
             plan, periods, ReconciledThrough(date(2026, 1, 1)),
         )
         assert [amount for _day, amount in events] == [
             Decimal("500.00"), Decimal("500.00"), Decimal("200.00"),
         ]
+
+    def test_a_stored_limit_of_zero_lets_nothing_in(self):
+        """C24-4 / E-12: zero is a limit of $0.00, and ``None`` is no limit.
+
+        ``min(500.00, max(0 - 0, 0)) = 0.00`` on every payday; with no limit
+        the same plan credits all four.
+        """
+        periods = self._periods(date(2026, 1, 2), 4)
+        credited = {
+            limit: self._credits(
+                _asset_contributions._ContributionPlan(
+                    feed=_flat_feed("500.00"),
+                    employer_params=None,
+                    annual_limit=limit,
+                    transferred_by_payday={},
+                ),
+                periods,
+                ReconciledThrough(date(2026, 1, 1)),
+            )
+            for limit in (Decimal("0"), None)
+        }
+        assert credited[Decimal("0")] == []
+        assert [amount for _day, amount in credited[None]] == (
+            [Decimal("500.00")] * 4
+        )
 
     def test_the_walk_is_ORDER_SENSITIVE_which_is_what_the_window_settles(
         self,
@@ -422,7 +497,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
         that sorts by the stored ``period_index``.
 
         **What answers that changed at plan step C2-f2a and this control did
-        not.**  :func:`contribution_events` used to SORT its loaded rows; it
+        not.**  :func:`contribution_tier` used to SORT its loaded rows; it
         now takes a :class:`~app.services.pay_calendar.PeriodWindow`, which
         sorts at construction and is frozen, so the guarantee is a property of
         the value rather than a step at one door.  This test drives the
@@ -443,10 +518,10 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
             annual_limit=Decimal("1200.00"),
             transferred_by_payday={},
         )
-        chronological = _asset_contributions._dated_events(
+        chronological = self._credits(
             plan, periods, ReconciledThrough(date(2026, 1, 1)),
         )
-        reversed_walk = _asset_contributions._dated_events(
+        reversed_walk = self._credits(
             plan, list(reversed(periods)), ReconciledThrough(date(2026, 1, 1)),
         )
 
@@ -465,7 +540,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
         # And the half that makes the sensitivity above harmless at the DOOR:
         # the type ``resolve`` derives cannot HOLD that reversed order -- it
         # sorts at construction -- so the wrong answer measured here is not
-        # reachable through ``contribution_events``.
+        # reachable through ``contribution_tier``.
         assert list(PeriodWindow(periods=tuple(reversed(periods)))) == periods
 
     # **``test_the_door_walks_the_PAYDAY_whatever_the_stored_ordinal_says``
@@ -503,7 +578,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
             annual_limit=Decimal("1200.00"),
             transferred_by_payday={periods[0].start_date: Decimal("900.00")},
         )
-        events = _asset_contributions._dated_events(
+        events = self._credits(
             plan, periods, ReconciledThrough(date(2026, 1, 1)),
         )
         assert [amount for _day, amount in events] == [Decimal("300.00")]
@@ -516,7 +591,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
         2027 paydays start a fresh $600 and pay $500 again.
         """
         periods = self._periods(date(2026, 12, 4), 4)
-        events = _asset_contributions._dated_events(
+        events = self._credits(
             _asset_contributions._ContributionPlan(
                 feed=_flat_feed("500.00"),
                 employer_params=None,
@@ -531,6 +606,86 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
             ("2026-12-18", Decimal("100.00")),
             ("2027-01-01", Decimal("500.00")),
             ("2027-01-15", Decimal("100.00")),
+        ]
+
+
+    def test_payroll_the_balance_already_contains_uses_the_years_limit(self):
+        """26 paydays of $500 against $10,000, the balance entered June 30.
+
+        ruling#4868, finding#4840.  Hand-computed: the thirteen paydays 01-02 through
+        06-19 are inside the June 30 entry and paid ``13 * $500.00 =
+        $6,500.00``, so ``$3,500.00`` of the year is left: the seven paydays
+        07-03 through 09-25 pay $500.00 each and the last six pay nothing.
+        The walk skipped a covered payday before counting it, so it projected
+        all thirteen, ``$6,500.00`` more and $13,000.00 for the year.
+        """
+        periods = self._periods(date(2026, 1, 2), 26)
+        plan = _asset_contributions._ContributionPlan(
+            feed=_flat_feed("500.00"),
+            employer_params=None,
+            annual_limit=Decimal("10000.00"),
+            transferred_by_payday={},
+        )
+        events = self._credits(
+            plan, periods, ReconciledThrough(date(2026, 6, 30)),
+        )
+        assert events == [
+            (period.start_date, Decimal("500.00")) for period in periods[13:20]
+        ]
+        assert sum(amount for _day, amount in events) == Decimal("3500.00")
+
+    def test_every_payday_answers_its_parts_and_the_limit_used_through_it(self):
+        """The employee's amount, the employer's, and the year to date, apart.
+
+        Hand-computed over four paydays with a $200.00 transfer on the first,
+        a $500.00 deduction, a 100% match of the employee total up to 4% of a
+        $10,000.00 paycheck ($400.00), a $1,500.00 limit, and a balance entered
+        on the first payday.
+
+        * 01-02, inside that entry: ``200 + 500`` used, $700.00; match $400.00;
+          credited $0.00.
+        * 01-16: $500.00, $1,200.00 used, match $400.00, credited $900.00.
+        * 01-30: ``1,500 - 1,200 = $300.00`` left, $1,500.00 used, match
+          $300.00, credited $600.00.
+        * 02-13: $0.00, still $1,500.00 used, match $0.00, credited $0.00, and
+          still answered: a reader asking about that paycheck finds it.
+        """
+        periods = self._periods(date(2026, 1, 2), 4)
+        answered = _asset_contributions._walk_paydays(
+            _asset_contributions._ContributionPlan(
+                feed=_flat_feed("500.00", gross="10000.00"),
+                employer_params={
+                    "type_id": (
+                        ref_cache.employer_contribution_type_id(
+                            EmployerContributionTypeEnum.MATCH,
+                        )
+                    ),
+                    "match_percentage": Decimal("1.0000"),
+                    "match_cap_percentage": Decimal("0.0400"),
+                },
+                annual_limit=Decimal("1500.00"),
+                transferred_by_payday={
+                    periods[0].start_date: Decimal("200.00"),
+                },
+            ),
+            periods,
+            ReconciledThrough(date(2026, 1, 2)),
+        )
+        assert [
+            (
+                entry.payday.isoformat(), entry.employee, entry.employer,
+                entry.year_to_date, entry.credited,
+            )
+            for entry in answered
+        ] == [
+            ("2026-01-02", Decimal("500.00"), Decimal("400.00"),
+             Decimal("700.00"), Decimal("0")),
+            ("2026-01-16", Decimal("500.00"), Decimal("400.00"),
+             Decimal("1200.00"), Decimal("900.00")),
+            ("2026-01-30", Decimal("300.00"), Decimal("300.00"),
+             Decimal("1500.00"), Decimal("600.00")),
+            ("2026-02-13", Decimal("0.00"), Decimal("0.00"),
+             Decimal("1500.00"), Decimal("0.00")),
         ]
 
 

@@ -8,6 +8,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 
+from tests._cards import add_card
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
@@ -68,41 +69,26 @@ class TestUpdateEntry:
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
     ):
-        """PATCH with is_credit=true toggles a debit entry to credit."""
+        """PATCH with is_credit=true moves a checking purchase onto the owner's card.
+
+        task#3142, ruling#2888: the tick says where the money
+        went, so it MOVES the purchase (``entry_service._details.tick_edit``);
+        it set the old CC flag until then, which the ruling changed.
+        """
         with app.app_context():
+            visa = add_card(seed_user, "Visa")
             txn = seed_entry_template["transaction"]
             entry = _add_entry(txn, seed_user, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
-                data={"is_credit": "true"},
+                data={"is_credit": "true", "tick_drawn": "true"},
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
             entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.is_credit is True
-
-    def test_update_toggle_credit_off(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
-        """PATCH with is_credit=false toggles a credit entry to debit."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Amazon", is_credit=True,
-            )
-
-            resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
-                data={"is_credit": "false"},
-            )
-            assert resp.status_code == 200
-
-            db.session.expire_all()
-            entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.is_credit is False
+            assert entry.account_id == visa.id
 
     def test_update_validation_error_zero_amount(
         self, app, auth_client, seed_user, seed_periods,
@@ -345,7 +331,7 @@ class TestTheDerivedPostedIndicator:
 
         It must move WITH the reservation and not merely alongside it: the same
         purchase is released from its envelope's budget
-        (``cash_ledger._amounts._entry_checking_impact``), so a row still saying
+        (``cash_ledger.unspent_budget``), so a row still saying
         "the budget is still held back" would contradict the number beside it --
         the exact defect ``entry_list_view`` was created to make unrepresentable.
         """
@@ -365,35 +351,6 @@ class TestTheDerivedPostedIndicator:
             body = self._list(auth_client, txn.id)
 
         assert self._INSIDE in body
-        assert self._OUTSTANDING not in body
-
-    def test_a_credit_purchase_shows_no_indicator_at_all(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
-        """A credit-card purchase never touches checking, so the question is moot.
-
-        It leaves through its own CC Payback sibling rather than this account's
-        statement, so the reservation ignores its dates entirely.  Rendering
-        either arm of the indicator for one would be answering a question that
-        does not apply.
-        """
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            _add_entry(
-                txn, seed_user, "50.00", "Amazon",
-                purchased_on=_PURCHASED_ON, is_credit=True,
-            )
-            append_balance_assertion(
-                db.session, seed_user["account"],
-                Decimal("1000.00"), settle_instant_on(_ASSERTED_ON),
-            )
-            db.session.commit()
-
-            body = self._list(auth_client, txn.id)
-
-        assert b"Amazon" in body, "the entry must actually have rendered"
-        assert self._INSIDE not in body
         assert self._OUTSTANDING not in body
 
     def test_the_cleared_toggle_route_is_gone(

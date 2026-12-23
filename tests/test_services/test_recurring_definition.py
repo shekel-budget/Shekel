@@ -5,7 +5,7 @@ of "when does this stop" meet -- what the owner authored, read by the pure
 recurrence package, and what the destination allows, folded by
 ``loan_recurrence_sync``.  These grade the composition itself; the shapes are
 graded in ``test_recurrence_describe`` and the resolver in
-``test_loan_recurrence_sync``.
+``test_loan_recurrence_sync/test_the_payment_window.py``.
 
 **The load-bearing claim is that the narrowing reaches the WALK**, not merely
 the returned value.  A door that composed the two into a field nobody read
@@ -682,8 +682,8 @@ class TestTheDoorWalksTheDefinitionOnce:
 
         The loan originates on the day Goal's books start, so the two books
         floors agree and the closing is the one thing telling them apart: a
-        loan payment's floor is the loan's origination (ruling plan#3954,
-        task plan#4087), where it was the loan's opening record, which the
+        loan payment's floor is the loan's origination (ruling#3954,
+        task#4087), where it was the loan's opening record, which the
         fixtures date the same day as Goal's.
         """
         with app.app_context():

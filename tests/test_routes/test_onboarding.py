@@ -87,10 +87,10 @@ def _banner(html):
 
 
 class TestNoChecklistAtTheTwoFactorHold:
-    """A user without two-factor is shown no checklist (plan#3777).
+    """A user without two-factor is shown no checklist (task#3777).
 
     The login gate holds them at two-factor setup (``app/login_gate.py``,
-    plan#3452), so setting it up is the one thing they can do, and each of the
+    step#3452), so setting it up is the one thing they can do, and each of the
     checklist's links would lead back there.
     """
 

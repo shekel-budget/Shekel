@@ -12,7 +12,7 @@ cards) and their tests were removed in the same pass -- a sanctioned
 removal of features ruled out by the developer, not test-gaming (see
 ``docs/design/dashboard_card_audit.md`` "Retirements").  The pulse / tracks
 producers that replaced them are tested in
-``tests/test_services/test_dashboard_pulse.py``.
+``tests/test_services/test_dashboard_pulse/``.
 """
 
 from datetime import date
@@ -43,8 +43,7 @@ from tests._test_helpers import (
 class TestBillRowSingleBase:
     """E-21 (MED-03 / F-028 / F-056): the entry-tracked bill row's amount,
     remaining, and over-budget all anchor on ``estimated_amount`` -- the
-    declared budget base -- and the base is disclosed via
-    ``bill["amount_base"]``.  Pre-fix the amount cell used
+    declared budget base.  Pre-fix the amount cell used
     ``effective_amount`` (tier-3 actual when populated) while remaining
     used ``estimated_amount``, producing internally inconsistent rows.
 
@@ -145,7 +144,6 @@ class TestBillRowSingleBase:
             entry_total    = $50 + $30             = $80.00
             entry_remaining = estimated - entries  = $120.00 - $80.00 = $40.00
             entry_over_budget = (entries > est)    = ($80 > $120) = False
-        amount_base = "budget" (disclosed in the UI).
         """
         with app.app_context():
             txn = self._make_entry_tracked_txn(
@@ -161,7 +159,6 @@ class TestBillRowSingleBase:
             # effective=actual=$100); the row's three numbers share
             # one declared base.
             assert bill["amount"] == Decimal("120.00")
-            assert bill["amount_base"] == "budget"
             assert bill["is_tracked"] is True
             assert bill["entry_total"] == Decimal("80.00")
             assert bill["entry_remaining"] == Decimal("40.00")
@@ -169,24 +166,11 @@ class TestBillRowSingleBase:
             # Internal consistency: entry_total + entry_remaining == amount.
             assert bill["entry_total"] + bill["entry_remaining"] == bill["amount"]
 
-    def test_base_disclosed_in_dict(
+    def test_an_untracked_bill_shows_what_it_contributes(
         self, app, db, seed_user, seed_periods,
     ):
-        """C30-2: entry-tracked rows expose ``amount_base = "budget"``.
-
-        The disclosure field is what the template renders so the user
-        reads one mental model.  A non-entry-tracked bill has no
-        progress fields to disclose against, so ``amount_base`` is
-        None.
-        """
+        """C30-2: a $75.00 bill that tracks no purchases shows its $75.00 contribution."""
         with app.app_context():
-            envelope = self._make_entry_tracked_txn(
-                db, seed_user, seed_periods[0],
-                estimated="200.00",
-            )
-            # Non-entry-tracked bill: no template at all, so
-            # txn.tracks_purchases is False and amount falls back to
-            # effective_amount.
             plain = _add_txn(
                 db.session, seed_user, seed_periods[0],
                 "Plain bill", "75.00",
@@ -194,12 +178,9 @@ class TestBillRowSingleBase:
             )
             db.session.commit()
 
-            envelope_bill = self._bill(seed_user, envelope, date(2026, 1, 1))
             plain_bill = self._bill(seed_user, plain, date(2026, 1, 1))
 
-            assert envelope_bill["amount_base"] == "budget"
-            assert plain_bill["amount_base"] is None
-            # Non-entry-tracked unchanged: amount = effective_amount.
+            assert plain_bill["is_tracked"] is False
             assert plain_bill["amount"] == Decimal("75.00")
 
     def test_over_budget_consistent_with_amount(
@@ -279,10 +260,7 @@ class TestBillRowSingleBase:
 
             assert bill["amount"] == Decimal("120.00")
             assert bill["amount"] != Decimal("77.00")
-            assert bill["amount_base"] == "budget"
-            # Without entries the progress fields are off; the amount
-            # cell's base is still disclosed so the template can render
-            # the label.
+            # Without entries the progress fields are off.
             assert bill["is_tracked"] is True
             assert bill["entry_total"] is None
 
@@ -294,7 +272,7 @@ class TestComputeBalanceSection:
     """The hero-shaped balance fragment behind ``dashboard.balance_section``.
 
     The anchor editor's Cancel / Escape (and 409-conflict retry) reverts
-    through ``accounts._anchor_revert_url`` (``revert=dashboard`` ->
+    through ``accounts._anchor_surfaces.revert_url`` (``revert=dashboard`` ->
     ``dashboard.balance_section``), which renders ``_pulse_balance.html``.
     The producer therefore returns a ``pulse.hero``-shaped dict carrying
     the ``balance`` and ``account_id`` the click-to-edit control reads.

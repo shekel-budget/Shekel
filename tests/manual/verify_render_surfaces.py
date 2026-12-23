@@ -14,8 +14,8 @@ never "is the figure right".  A byte count is a coarse instrument on purpose:
 it is a REGRESSION check, and the figures are the other three harnesses' job.
 Two identical byte counts can both be wrong.
 
-**The two statements and the paycheck locks render here too** (plan task
-plan#2773): the Statements pill's two partials, by an HTMX GET, over each
+**The two statements and the paycheck locks render here too**
+(task#2773): the Statements pill's two partials, by an HTMX GET, over each
 window kind and once per paycheck, and the pay-periods settings section, whose
 chips show each paycheck's lock.  Their figures are
 ``verify_statement_baseline.py``'s; this one sees a statement page that stops
@@ -107,11 +107,16 @@ _HTMX = {"HX-Request": "true"}
 _HTMX_KEY = "HX "
 
 #: The per-account surfaces, formatted with each account id in turn.  A route
-#: that does not apply to an account's kind answers 404 by design.
+#: that does not apply to an account's kind answers 404 by design; a credit
+#: card's ``/details`` redirects to its own page (step#1035).
 ACCOUNT_ROUTES = [
     "/accounts/{}/details",
     "/accounts/{}/details/band",
     "/accounts/{}/details/balance-hero",
+    "/accounts/{}/card",
+    "/accounts/{}/card/band",
+    "/accounts/{}/card/purchases",
+    "/accounts/{}/card/balance-hero",
     "/accounts/{}/checking",
     "/accounts/{}/interest",
     "/accounts/{}/investment",
@@ -196,7 +201,7 @@ def main(out_path):
     # page from one address is far past production's default limit (30 a
     # minute), and a production configuration whose store cannot be reached
     # fails closed: under the release kit's (``tools.rehearsal.sides``) every
-    # GET answered a 500 before its view ran (plan task plan#2773's first
+    # GET answered a 500 before its view ran (task#2773's first
     # run, 259 of 259 on both sides, byte-identical).
     limiter.enabled = False
     with app.app_context():

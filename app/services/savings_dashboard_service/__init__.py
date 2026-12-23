@@ -50,9 +50,10 @@ Module map:
   what an account's tile shows on a day (plan step credit_card:CC-5-5d, ruling
   R-CC88): a configured loan on the day, every other account at the end of
   the day's pay period.  The live tile, the archived list, a debt goal and the
-  goal door (``app.services.savings_goal_door``) all read it, which is why
-  ``tile_balance_on`` and its loan test ``is_configured_loan`` are re-exported
-  below.
+  goal door (``app.services.savings_goal_door``) all read it, and a card's own
+  page reads it with the day its figure is as of (``tile_reading_on``), which
+  is why ``tile_balance_on``, ``tile_reading_on`` and its loan test
+  ``is_configured_loan`` are re-exported below.
 * :mod:`app.services.savings_dashboard_service._display` -- account
   grouping and the shared id-based category classifier.
 * :mod:`app.services.savings_dashboard_service._net_worth` -- the
@@ -60,8 +61,8 @@ Module map:
   per-category composition split, and the per-account sparklines.
 * :mod:`app.services.savings_dashboard_service._horizon` -- the ``Horizon``
   range producer (P-AC1 Loop B P1): the annual net-worth composition +
-  net-trajectory series with milestone flags, reusing the /retirement
-  engine, per-account growth params, and the loan resolver schedules.
+  net-trajectory series with milestone flags, valuing every account by the
+  balance seam's forward view (``balance_at.forward_balances``).
 * :mod:`app.services.savings_dashboard_service._orchestrator` --
   ``compute_dashboard_data`` (the full-page entry point),
   ``compute_debt_summary`` (the narrow debt producer behind the
@@ -117,18 +118,22 @@ from app.services.savings_dashboard_service._orchestrator import (
     compute_goal_progress,
 )
 from app.services.savings_dashboard_service._tile import (
+    TileReading,
     is_configured_loan,
     tile_balance_on,
+    tile_reading_on,
 )
 
 __all__ = [
     "DebtSummary",
     "GoalProgress",
     "NetWorthRegion",
+    "TileReading",
     "compute_account_balance_cell",
     "compute_dashboard_data",
     "compute_debt_summary",
     "compute_goal_progress",
     "is_configured_loan",
     "tile_balance_on",
+    "tile_reading_on",
 ]

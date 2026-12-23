@@ -3,7 +3,7 @@
 The line form shares the recurrence partial, so its "repeating on" control
 offers the weekday readings too: a monthly weekday cadence picks ONE paycheck
 a month, which ruling **R-SAL37** as amended admits (only weeks were withheld,
-plan#2591).  ``seed_periods`` is ten biweekly paychecks from Fri 2026-01-02;
+ruling#2591).  ``seed_periods`` is ten biweekly paychecks from Fri 2026-01-02;
 the paycheck engine reads projected paydays past them the same way.  The third
 Tuesdays of 2026, counted off a calendar: Jan 20, Feb 17, Mar 17, Apr 21, May
 19, Jun 16.  Read by its day instead, a line from Jan 20 is taken on the

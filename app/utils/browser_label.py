@@ -2,11 +2,11 @@
 Shekel Budget App -- a browser's name, read from its User-Agent.
 
 The Security page names each trusted device by the browser it was trusted
-on (plan#2173, ruling plan#2406).  The record keeps the raw User-Agent header
+on (step#2173, ruling#2406).  The record keeps the raw User-Agent header
 (``auth.known_devices.user_agent``), which is a string like
 ``Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0``
 and names nothing a person would recognise.  This module turns it into
-``Firefox on Linux``.  And it suggests a new passkey's name (plan#2538): the
+``Firefox on Linux``.  And it suggests a new passkey's name (step#2538): the
 system alone, ``iPhone``, since a passkey is the device's or its password
 manager's, never one browser's (:func:`system_label`).
 
@@ -70,7 +70,7 @@ def _first_match(
 def system_label(user_agent: str) -> str | None:
     """Return a person's name for the system *user_agent* runs on.
 
-    The Security page's suggestion for a new passkey's name (plan#2538), which
+    The Security page's suggestion for a new passkey's name (step#2538), which
     the person may change before the passkey is made.
 
     Args:

@@ -28,29 +28,31 @@ replay_loan_stream(facts + projections) = the same replay, the whole timeline
 (ruling **R-R90**): the seam appends a loan's forward plan -- its projected
 rows and estimated occurrences -- to a copy of the recorded stream, behind
 every fact, and :func:`replay_loan_stream` replays it from the same seed the
-posted ledger's walk uses, the origination.  A projection cannot be placed
+ledger's walk uses, the origination.  A projection cannot be placed
 ahead of a fact (:func:`projection_boundary`), so the fact prefix of that
 replay IS :func:`walk_loan_ledger`'s output and the two cannot disagree on a
 recorded payment.
 
 ## Why it is a leaf, and what depends on it
 
-The posting ledger (:mod:`app.services.loan_posting_service`) is the GENERAL
+The worked-out ledger (:mod:`app.services.ledger_lines`) is the GENERAL
 ledger -- the balance sheet, the statements, the attribution.  It is NOT the
 answer to "what do I owe".  It projects THIS walk into the balanced corrections
-it reconciles onto the chart of accounts, which is what makes the posted rows a
+it books on the chart of accounts, which is what makes its loan lines a
 re-derivable projection of the loan's facts rather than a second opinion about
 them.  The dependency runs one way::
 
-    loan_posting_service (the general ledger)  ->  loan_ledger (the walk)
-    balance_at (the read seam)                 ->  loan_ledger (the walk)
+    ledger_lines (the general ledger)  ->  loan_ledger (the walk)
+    balance_at (the read seam)         ->  loan_ledger (the walk)
 
-The walk lived INSIDE the posting package until step B0, which put the general
-ledger in the position of owning the answer to "what do I owe" and left every
-other consumer reaching through its privates for the split.  Moving it here is
-what lets the ledger become a CHECKED PROJECTION of the walk
+The walk lived INSIDE the stored ledger's posting package
+(``loan_posting_service``) until step B0, which put the general ledger in the
+position of owning the answer to "what do I owe" and left every other consumer
+reaching through its privates for the split.  Moving it here is what let the
+stored ledger become a CHECKED PROJECTION of the walk
 (``sum(postings) == fold(ACTUAL events)``, plan step E1) instead of the source of
-truth it was mistaken for.  A consumer holding a walk cannot reach a balance from
+truth it was mistaken for, until task#3093 deleted that check and
+task#3133 the posting package.  A consumer holding a walk cannot reach a balance from
 any public name here -- the fold that would is seam-private -- which is why the
 walk needs no fence (plan step D-fold).
 
@@ -62,6 +64,16 @@ walk needs no fence (plan step D-fold).
   period governing it and the escrow in force on its date.  Pure.  Since plan
   step recurrence:R16-c-2 (ruling **R-R100**) every walk's charges come from it
   through :func:`with_contract_charges`.
+* :mod:`._periods` -- the loan's rate periods, each with the level payment it
+  bills: a recast the lender did not state amortizes what the ONE replay says
+  the contract leaves owing when the rate changes (plan step recurrence:R16-f,
+  ruling#3984).  Pure.
+* :mod:`._stream` -- the stream that replay folds: cash arriving, asserted
+  balances, the charges composed onto them and the day the recorded facts end.
+  Pure; split out of :mod:`._replay` at plan step recurrence:R16-f.
+* :mod:`._dated_money` -- money a loan's bills do not state, tried out on them
+  before a replay: when an extra a month starts, and which bill each amount
+  joins.  Pure (plan step recurrence:R16-f, ruling#4931 and ruling#4952).
 * :mod:`._replay` -- the ONE replay: charges accumulate, a payment allocates
   against what stands, an assertion resets the balance.  Pure.  **It is a shared
   primitive since plan step X-au-g-2c-3b-2**, when the settled walk here and the
@@ -80,8 +92,9 @@ walk needs no fence (plan step D-fold).
 * :mod:`._walk` -- the running-balance replay over that stream (the loan's FACTS:
   per-payment splits and per-anchor corrections), the payment-split view of it,
   and the visible-date re-key of its events (:func:`dated_deltas`, step E1a --
-  shared by the seam's fold and the posting writer's checked-projection assert
-  so neither carries its own copy of the one clock).  Renamed from ``_fold`` at
+  read by the seam's fold, and shared with the posting writer's
+  checked-projection assert until task#3093 deleted it, so neither
+  carried its own copy of the one clock).  Renamed from ``_fold`` at
   step D-fold, when the fold (the balance) left for the seam and only the walk
   (the facts) remained.
 * :mod:`._visible` -- WHEN each fact becomes countable (the ONE clock).
@@ -89,11 +102,11 @@ walk needs no fence (plan step D-fold).
   the owner's CALENDAR and the date-to-period locator until plan step **C2-d**,
   which moved that question to :mod:`app.services.pay_calendar` -- see that
   module's own header for why all three names went at once.
-* ``_installments`` -- DELETED at plan task plan#3389 (plan step
+* ``_installments`` -- DELETED at task#3389 (plan step
   recurrence:R16-e).  It was the payment feed's DATE half,
   ``payment_installments`` (plan step **balance:X-bl-2a**, finding
-  **N-432**), and its two consumers went first: the schedule replay at plan
-  task plan#3385 and the priced payment list at plan task plan#3388.  Which of a
+  **N-432**), and its two consumers went first: the schedule replay at
+  task#3385 and the priced payment list at task#3388.  Which of a
   loan's payments have happened is
   :func:`app.services.loan_loaders.income_legs`' partition, and the day each
   counts from is :func:`payment_visible_on`'s.
@@ -120,32 +133,42 @@ itself.
 Plan step **B1** (shipped at ``e227de08``).
 """
 
-from ._events import (
-    confirmed_shadows_through,
-    loan_event_stream,
-)
+from ._events import loan_event_stream
 from ._walk import (
     LoanAnchorCorrection,
     LoanLedgerWalk,
+    LoanRecordAsOf,
     compute_loan_payment_splits,
     dated_deltas,
-    load_loan_stream,
+    load_loan_record_as_of,
     replay_loan_stream,
     walk_loan_ledger,
     walk_loan_ledgers,
 )
 from ._charges import AccrualCharge, LoanCalendar
-from ._calendars import LoanCalendars
+from ._calendars import LoanCalendars, LoanContract
+from ._contract import closing_cash, contract_line, contract_projections
+from ._dated_money import (
+    DatedMoney,
+    first_bill_ahead,
+    money_per_bill,
+    monthly_money,
+    with_money_joined,
+)
+from ._periods import build_rate_periods, resolve_periods
 from ._replay import (
-    LoanCashEvent,
-    LoanEventStream,
     LoanReplay,
-    LoanResetEvent,
     PaymentOutcome,
     ResetOutcome,
+    replay_loan_events,
+)
+from ._stream import (
+    ClosingCash,
+    LoanCashEvent,
+    LoanEventStream,
+    LoanResetEvent,
     latest_recorded_on,
     projection_boundary,
-    replay_loan_events,
     with_contract_charges,
 )
 from ._visible import (
@@ -155,28 +178,40 @@ from ._visible import (
 
 __all__ = [
     "AccrualCharge",
+    "ClosingCash",
+    "DatedMoney",
     "LoanAnchorCorrection",
     "LoanCalendar",
     "LoanCalendars",
     "LoanCashEvent",
+    "LoanContract",
     "LoanEventStream",
     "LoanLedgerWalk",
+    "LoanRecordAsOf",
     "LoanReplay",
     "LoanResetEvent",
     "PaymentOutcome",
     "ResetOutcome",
     "anchor_visible_on",
+    "build_rate_periods",
     "compute_loan_payment_splits",
-    "confirmed_shadows_through",
+    "closing_cash",
+    "contract_line",
+    "contract_projections",
     "dated_deltas",
+    "first_bill_ahead",
     "latest_recorded_on",
-    "load_loan_stream",
+    "load_loan_record_as_of",
     "loan_event_stream",
+    "money_per_bill",
+    "monthly_money",
     "payment_visible_on",
     "projection_boundary",
     "replay_loan_events",
     "replay_loan_stream",
+    "resolve_periods",
     "walk_loan_ledger",
     "walk_loan_ledgers",
     "with_contract_charges",
+    "with_money_joined",
 ]

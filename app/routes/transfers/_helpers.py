@@ -25,11 +25,23 @@ from app.schemas.validation import (
     TransferCreateSchema,
     TransferUpdateSchema,
 )
+from app.enums import RecurrenceUnitEnum
 from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._render_helpers import (
     render_transaction_cell,
     render_transfer_cell,
 )
+from app.services.balance_at import BalanceContext
+from app.services.card_terms import is_configured_card
+from app.services.cash_ledger import is_card_payment_definition
+from app.services.recurrence import (
+    RecurrenceDescription,
+    RecurrenceSubmission,
+    follows_card_due_dates,
+    modelled_unit,
+)
+from app.services.recurring_definition import resolved_definition
+from app.services.recurring_view import described
 from app.services.transfer_legs import leg_of
 from app.utils.digit_strings import parse_row_id
 from app.utils.error_fragments import designed_error
@@ -41,6 +53,43 @@ _create_schema = TransferTemplateCreateSchema()
 _update_schema = TransferTemplateUpdateSchema()
 _xfer_create_schema = TransferCreateSchema()
 _xfer_update_schema = TransferUpdateSchema()
+#: The refusal of an edit that points a worked-out card payment at another
+#: account (plan step credit_card:CC-6), the card twin of
+#: ``LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION``: its amount is the card's to work
+#: out, so it pays the card it was set up for, and the database holds its
+#: settings to that card (``fk_card_payment_settings_payment``).  Formatted
+#: with the payment's name.  It named the payment's archive as the way to stop
+#: paying the card until task#3757, which refuses that archive: the
+#: payment is archived and deleted only with its card.
+CARD_PAYMENT_CANNOT_CHANGE_DESTINATION = (
+    "'{payment}' works out what to pay from its card's balance, so it pays "
+    "that card only, and is archived and deleted only with it. To pay "
+    "another account, set up a new transfer."
+)
+
+#: Where a worked-out card payment's repeat is set (plan step credit_card:CC-6,
+#: task#4046): its card's page, whose one door switches the payment
+#: between payoff rows and a payment scheduled with the card company and
+#: writes its repeat (task#2679), so no part of the repeat is stated on
+#: the transfer form.  The edit form shows it beside the repeat in place of the
+#: controls, and the update door refuses a submission stating any part of it
+#: (:func:`card_payment_repeat_refusal`).  Formatted with the payment's name
+#: and its card's.
+CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD = (
+    "'{payment}' is {card}'s own payment, so when it is paid is set on "
+    "{card}'s page, under Payment: each payday, or on each statement's due "
+    "date as you scheduled it with the card company."
+)
+
+#: The refusal of a repeat on each statement's due date into anything but a
+#: configured card (plan step credit_card:CC-6): its dates are the card's terms'.
+#: Formatted with the destination's name.
+A_DUE_DATE_REPEAT_PAYS_A_CARD = (
+    "'{account}' is not a credit card with its terms set, so it has no "
+    "statement due dates to repeat on. Choose a card that has its terms, or "
+    "another way for this to repeat."
+)
+
 # Mark Paid's one parameter: the bank lines the popover's captions named (plan
 # step ``credit_card:CC-5-4a-5``, ruling **R-CC127**); absent from the grid
 # leg's one-click, which is silent by ruling **R-CC56**.
@@ -134,15 +183,93 @@ def _first_unowned_template_fk(data):
     return None
 
 
-def _first_template_fk_refusal(template, data):
+def due_date_repeat_refusal(unit: RecurrenceUnitEnum | None, destination_id: int):
+    """Return the flash when *unit* is a card's due dates and the destination no card.
+
+    The one rule the transfer doors state about a repeat on each statement's
+    due date (plan step credit_card:CC-6), asked of the repeat and the
+    destination a save would LEAVE, ahead of everything that reads either: a
+    loan destination's own settling takes the unit as a cadence the loan's
+    contract can start.  It asks the predicate the form's offer reads
+    (:func:`~app.services.card_terms.is_configured_card`), and the read pass
+    refuses the same two states when it walks one
+    (``balance_at._definition_due_dates``), which is what these doors keep from
+    being reached.
+
+    Args:
+        unit: The repeat the save leaves, or ``None`` when it does not repeat.
+        destination_id: The destination the save leaves, ownership-checked by
+            the caller.
+
+    Returns:
+        :data:`A_DUE_DATE_REPEAT_PAYS_A_CARD` naming the destination, or
+        ``None`` for any other repeat and for a configured card.
+    """
+    if unit is None or not follows_card_due_dates(unit):
+        return None
+    destination = db.session.get(Account, destination_id)
+    if is_configured_card(destination):
+        return None
+    return A_DUE_DATE_REPEAT_PAYS_A_CARD.format(account=destination.name)
+
+
+def named_unit(submission: RecurrenceSubmission) -> RecurrenceUnitEnum | None:
+    """Return the unit *submission* names, or ``None`` when it names none.
+
+    ``None`` covers "Does not repeat" and a form that did not mention the
+    cadence alike (:attr:`~app.services.recurrence.RecurrenceSubmission.named_cadence`);
+    the create door reads it as the repeat the save leaves, and
+    :func:`_unit_the_edit_leaves` tells the two apart first.
+
+    Args:
+        submission: What the form stated about the recurrence.
+
+    Returns:
+        The named cadence's unit, or ``None``.
+    """
+    cadence = submission.named_cadence
+    return None if cadence is None else cadence.unit
+
+
+def _unit_the_edit_leaves(
+    template, submission: RecurrenceSubmission,
+) -> RecurrenceUnitEnum | None:
+    """Return the unit *template* repeats by after this edit, or ``None``.
+
+    The submitted unit where the form mentioned the cadence (``None`` is "Does
+    not repeat"), else the stored rule's: a partial update leaves it alone.  A
+    stored unit the application does not model answers ``None``, which is the
+    edit form's own repair path and no due date.
+
+    Args:
+        template: The stored :class:`TransferTemplate`.
+        submission: What the form stated about the recurrence
+            (:class:`~app.services.recurrence.RecurrenceSubmission`).
+
+    Returns:
+        The unit, or ``None`` when nothing repeats after the edit.
+    """
+    if submission.mentions_the_cadence:
+        return named_unit(submission)
+    rule = template.recurrence_rule
+    return None if rule is None else modelled_unit(rule.unit_id)
+
+
+def _first_template_fk_refusal(template, data, submission: RecurrenceSubmission):
     """Return the flash for the first unusable account reference in *data*, else None.
 
-    The two rules the transfer-template update route asks of its account
+    The four rules the transfer-template update route asks of its account
     keys, in the one order they can be asked: OWNERSHIP first
     (:func:`_first_unowned_template_fk`; an unowned id must be refused before
-    anything reads it), then the pair the write would LEAVE -- source and
-    destination, each the submitted value where present and the stored one
-    where absent -- may not be one account.
+    anything reads it), then a worked-out card payment's destination may not
+    move (:data:`CARD_PAYMENT_CANNOT_CHANGE_DESTINATION`, plan step
+    credit_card:CC-6: refused here with a sentence, before
+    ``fk_card_payment_settings_payment`` would refuse the flush), then the
+    pair the write would LEAVE -- source and destination, each the submitted
+    value where present and the stored one where absent -- may not be one
+    account, and last a repeat on a card's due dates the edit leaves must pay
+    a configured card (:func:`due_date_repeat_refusal`): the edit may have
+    moved the destination, changed the repeat, or both.
 
     **The second rule grades the EFFECTIVE pair because the schema cannot**
     (plan step R7d-f-5).  ``_reject_same_account_transfer`` runs only when a
@@ -160,20 +287,142 @@ def _first_template_fk_refusal(template, data):
         template: The stored :class:`TransferTemplate`, owner-checked by the
             route; read for the two account columns an absent key leaves alone.
         data: The loaded TransferTemplateUpdateSchema output (partial update).
+        submission: What the form stated about the recurrence, read for the
+            repeat the edit leaves.
 
     Returns:
         ``"Invalid <label>."`` for the first unowned reference,
-        :data:`SAME_ACCOUNT_TRANSFER_MESSAGE` when the effective pair is one
-        account, else ``None``.
+        :data:`CARD_PAYMENT_CANNOT_CHANGE_DESTINATION` when a card payment's
+        destination would move, :data:`SAME_ACCOUNT_TRANSFER_MESSAGE` when the
+        effective pair is one account, :data:`A_DUE_DATE_REPEAT_PAYS_A_CARD`
+        when the repeat the edit leaves cannot fall on this destination's due
+        dates, else ``None``.
     """
     unowned = _first_unowned_template_fk(data)
     if unowned is not None:
         return f"Invalid {unowned}."
     source = data.get("from_account_id", template.from_account_id)
     destination = data.get("to_account_id", template.to_account_id)
+    if (
+        is_card_payment_definition(template)
+        and destination != template.to_account_id
+    ):
+        return CARD_PAYMENT_CANNOT_CHANGE_DESTINATION.format(
+            payment=template.name,
+        )
     if source == destination:
         return SAME_ACCOUNT_TRANSFER_MESSAGE
-    return None
+    return due_date_repeat_refusal(
+        _unit_the_edit_leaves(template, submission), destination,
+    )
+
+
+def card_payment_repeat_refusal(
+    template, submission: RecurrenceSubmission,
+) -> str | None:
+    """Return the flash when an edit states any part of a card payment's repeat.
+
+    A card's worked-out payment repeats each payday or on each statement's due
+    date, as its card's page sets it (task#2679), so its edit form shows
+    the repeat and renders none of the recurrence controls (task#4046):
+    its submission mentions neither the cadence nor a bound.  One that does is
+    a crafted submission or a page rendered before the controls went, and it is
+    refused as the destination's move is
+    (:data:`CARD_PAYMENT_CANNOT_CHANGE_DESTINATION`), rather than read: a
+    re-pointed repeat would leave the payment on dates the card's page did not
+    choose, and the card's page reads the payment's kind off the repeat
+    (``card_payoff.current_choice``).  Read off the submission, as the loan's
+    standing payment's locked bounds are
+    (``_recurrence_form_refusals``, ``states_a_bound``): a form that may not
+    state the repeat states nothing about it, so a submission echoing the
+    stored repeat is the same crafted one.
+
+    Args:
+        template: The stored :class:`TransferTemplate`, owner-checked by the
+            route.
+        submission: What the form stated about the recurrence
+            (:class:`~app.services.recurrence.RecurrenceSubmission`).
+
+    Returns:
+        :data:`CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD` for a card payment's
+        edit whose submission mentions the cadence ("Does not repeat"
+        included) or states a bound, else ``None``.
+    """
+    if not is_card_payment_definition(template):
+        return None
+    if not (submission.mentions_the_cadence or submission.states_a_bound):
+        return None
+    return CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD.format(
+        payment=template.name, card=template.to_account.name,
+    )
+
+
+@dataclass(frozen=True)
+class CardPaymentLock:
+    """What the edit form of a card's worked-out payment shows in its controls' place.
+
+    The form's half of the two refusals the update door makes for such a
+    payment (task#4046): its destination may not move, and no part of
+    its repeat is stated here.  The destination control renders disabled with
+    the move's refusal as its help, as a loan's pinned payment does
+    (``_loan_destination.LoanDestinationLocks.pinned_reason``), and the
+    recurrence section renders the repeat as the Recurring page words it, with
+    where it is set, in place of every control.
+
+    Attributes:
+        card_id: The card, whose page the form links.
+        card_name: The card's name, for the link.
+        destination_reason: :data:`CARD_PAYMENT_CANNOT_CHANGE_DESTINATION` for
+            the payment, the disabled destination's help.
+        repeat: How the payment repeats, in the Recurring page's words
+            (:func:`~app.services.recurring_view.described`); ``None`` for a
+            payment with no repeat, which no door makes.
+        repeat_reason: :data:`CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD` for the
+            payment, beside its repeat.
+    """
+
+    card_id: int
+    card_name: str
+    destination_reason: str
+    repeat: RecurrenceDescription | None
+    repeat_reason: str
+
+
+def card_payment_lock(
+    template, ctx: BalanceContext,
+) -> CardPaymentLock | None:
+    """Return what *template*'s edit form shows in place of its locked controls.
+
+    Args:
+        template: The owner-checked :class:`TransferTemplate` being edited.
+        ctx: The form's read pass, which resolves the repeat as the Recurring
+            page's does.
+
+    Returns:
+        The :class:`CardPaymentLock` for a card's worked-out payment, else
+        ``None``: every other definition's form renders its controls.
+
+    Raises:
+        RecurrenceResolutionError: The payment repeats and its owner has no
+            pay periods (:func:`~app.services.recurring_view.described`), the
+            state the Recurring page refuses too.
+    """
+    if not is_card_payment_definition(template):
+        return None
+    card = template.to_account
+    return CardPaymentLock(
+        card_id=card.id,
+        card_name=card.name,
+        destination_reason=CARD_PAYMENT_CANNOT_CHANGE_DESTINATION.format(
+            payment=template.name,
+        ),
+        repeat=described(
+            template.recurrence_rule, resolved_definition(template, ctx),
+        ),
+        repeat_reason=CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD.format(
+            payment=template.name, card=card.name,
+        ),
+    )
 
 
 def _get_owned_transfer(xfer_id):
@@ -198,7 +447,7 @@ class _LegRequest:
     alike (``render=mobile_card``, ``card_prefix``, ``can_edit``).
 
     **It HOLDS the transaction routes' render target rather than re-reading
-    its fields** (ruling **plan#1983**): until then this class re-read
+    its fields** (**ruling#1983**): until then this class re-read
     ``render`` and ``card_prefix`` off the form itself and the leg card
     hard-coded ``can_edit``, a second reading of one form beside
     :meth:`~app.routes._mobile_card.RenderTarget.from_form`.  What a leg
@@ -264,9 +513,9 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     The leg is built here (:func:`~app.services.transfer_legs.leg_of`)
     rather than kept from before the act, because the act may have just
     moved it (a settle does).  Its record is not loaded: neither renderer
-    reads one (ruling **plan#2136**; it was pre-loaded until then, a
+    reads one (**ruling#2136**; it was pre-loaded until then, a
     statement per fragment that nothing read).  It is drawn by the renderers a row's door draws
-    a row with (ruling **plan#1983**):
+    a row with (**ruling#1983**):
     :func:`~app.routes._mobile_card.render_mobile_card` for the card, which
     takes only the refusal of *extra*, as a row's card does, and
     :func:`~app.routes._render_helpers.render_transaction_cell` for the

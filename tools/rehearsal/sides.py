@@ -6,15 +6,16 @@ THE ENVIRONMENT IS BUILT WHOLE (:func:`side_environment`): nothing of the shell 
 kit reaches a side, so an operator's ``DATABASE_URL_APP``, ``VALKEY_PASSWORD`` or
 ``SHEKEL_FAKE_TODAY`` cannot.  What production gives the app beside its secrets and URLs is read
 from the side's own tree (:func:`image_environment`), so a cut that changes it is measured with
-it: every ``ENV`` of its ``Dockerfile`` but ``PATH``, the ``TZ`` its production compose file
-pins, and the passkey origin that file names, which a side's app refuses to start without from
-plan#3488 on, and a side from before it names none and reads none.  The
-rate-limit store is not among them: neither probe serves a request, and the app names its store
-in its own code (plan#2634), needing only the store's password to make its app, so every side is
-given one no store holds (:data:`_UNHELD_PASSWORD`).  A harness that renders pages in this
+it: every ``ENV`` of its ``Dockerfile``'s last stage but ``PATH``, the ``TZ`` the image pins among
+them (ruling#3807, ruling#3811), which no compose file sets, and the passkey origin its production
+compose file names, which a side's app refuses to start without from task#3488 on; a side from
+before it names none and reads none.  The rate-limit store is not read: neither probe serves a
+request, and the app names its store in its own code (task#2634), needing only the store's password
+to make its app, so every side is given one no store holds (:data:`_UNHELD_PASSWORD`).  A harness
+that renders pages in this
 environment turns the limiter off first (``tests/manual/verify_render_surfaces.py``).  That the
 store serves the app is graded elsewhere: on every pull request against the real store, and at a
-release by its check after the deploy (ruling plan#2473).
+release by its check after the deploy (ruling#2473).
 
 THE CLOCK IS PINNED at ONE instant for every side: noon of the dump's civil day in base's zone,
 computed once a run (:func:`pinned_instant`), so a run that crosses midnight deploys every side
@@ -35,16 +36,17 @@ _DEPLOY_PROBE = _SIDE / "deploy.py"
 #: The side probe that boots a side's app under the pinned instant, run by path.
 _BOOT_PROBE = _SIDE / "boot.py"
 #: The store's password every side is given (``VALKEY_PASSWORD``): the app names its store in
-#: its own code and refuses to make its app without the password (plan#2634).  No store holds
+#: its own code and refuses to make its app without the password (task#2634).  No store holds
 #: it, so a deploy, which serves no request, that reached for the store would fail rather than
 #: pass on a live one: where nothing listens at the code's address the connection fails naming
 #: it, and where a store does, the store refuses the password.
 _UNHELD_PASSWORD = "rehearsal.invalid"
-#: The production compose file's pin of the app's civil timezone.
-_COMPOSE_TZ = re.compile(r"^\s+TZ: (\S+)$", re.MULTILINE)
-#: The production compose file's passkey origin (plan#3488).
-_COMPOSE_ORIGIN = re.compile(r"^\s+PASSKEY_ORIGIN: (\S+)$", re.MULTILINE)
+#: The variable naming the process timezone, which the image pins and the app's civil day is
+#: read in where it reads the process clock (ruling#3807).
+_TZ = "TZ"
+#: The production compose file, and its passkey origin (task#3488).
 _COMPOSE = Path("deploy") / "docker-compose.prod.yml"
+_COMPOSE_ORIGIN = re.compile(r"^\s+PASSKEY_ORIGIN: (\S+)$", re.MULTILINE)
 #: ``PYTHONHASHSEED``, fixed on every side (design s.3 item 5).
 _HASH_SEED = "0"
 #: Switches python-dotenv off, so ``app/config.py``'s ``load_dotenv()`` reads no ``.env``, as
@@ -60,30 +62,31 @@ _QUOTED_LINES = 20
 
 def image_environment(worktree: Path) -> dict[str, str]:
     """What production gives the app beside its secrets and URLs, read from the side's own
-    tree: every ``ENV`` of its ``Dockerfile`` but ``PATH`` (which names the image's venv;
-    :func:`bench.dockerfile_environment`), the app's ``TZ`` from its production compose file,
-    and the ``PASSKEY_ORIGIN`` that file names, where it names one: a tree from before
-    plan#3488 names none, and its app reads none.
+    tree: every ``ENV`` of its ``Dockerfile``'s last stage but ``PATH``, which names the
+    image's venv (:func:`bench.dockerfile_environment`), the app's ``TZ`` among them, and the
+    ``PASSKEY_ORIGIN`` its production compose file names, where it names one: a tree from before
+    task#3488 names none, and its app reads none.
 
     Raises:
-        bench.BenchError: when either file cannot be read, or the compose file pins no
-            single ``TZ`` or names more than one ``PASSKEY_ORIGIN``.
+        bench.BenchError: when the ``Dockerfile`` cannot be read, sets its environment in a
+            form the kit does not read, or sets no ``TZ``, so the zone production runs the
+            app in is not known; or when the compose file cannot be read or names more than
+            one ``PASSKEY_ORIGIN``.
     """
     image = bench.dockerfile_environment(worktree)
+    if _TZ not in image:
+        raise bench.BenchError(f"{worktree / 'Dockerfile'} sets no {_TZ}, so the zone "
+                               "production runs the app in is not known")
     try:
         compose = (worktree / _COMPOSE).read_text(encoding="utf-8")
     except OSError as exc:
         raise bench.BenchError(f"{worktree} cannot give production's environment: {exc}") \
             from exc
-    zones = _COMPOSE_TZ.findall(compose)
-    if len(zones) != 1:
-        raise bench.BenchError(f"{worktree / _COMPOSE} pins {len(zones)} TZ lines, not one")
     origins = _COMPOSE_ORIGIN.findall(compose)
     if len(origins) > 1:
         raise bench.BenchError(
             f"{worktree / _COMPOSE} names {len(origins)} PASSKEY_ORIGIN lines, not one")
     environment = {name: value for name, value in image.items() if name != "PATH"}
-    environment["TZ"] = zones[0]
     if origins:
         environment["PASSKEY_ORIGIN"] = origins[0]
     return environment
@@ -92,10 +95,9 @@ def image_environment(worktree: Path) -> dict[str, str]:
 def side_environment(state: bench.State, url: str, secret_key: str) -> dict[str, str]:
     """The whole environment a side probe runs in, its deploy and its boot, inheriting
     nothing: production's (:func:`image_environment`, its passkey origin among it), its
-    configuration, the copy's URL, a
-    secret key of the run's, a store password no store holds (:data:`_UNHELD_PASSWORD`), the
-    fixed hash seed, python-dotenv switched off (:data:`_NO_DOTENV`), and the side's venv first
-    on ``PATH``.
+    configuration, the copy's URL, a secret key of the run's, a store password no store holds
+    (:data:`_UNHELD_PASSWORD`), the fixed hash seed, python-dotenv switched off
+    (:data:`_NO_DOTENV`), and the side's venv first on ``PATH``.
 
     Raises:
         bench.BenchError: when the side's tree cannot give production's environment.
@@ -114,14 +116,13 @@ def side_environment(state: bench.State, url: str, secret_key: str) -> dict[str,
 
 def pinned_instant(made: bench.Bench) -> datetime:
     """The one instant every side's clock is pinned at in a run: noon of the dump's civil day
-    (:meth:`bench.Listing.noon`) in the zone base's production compose file pins
-    (:func:`image_environment`).
+    (:meth:`bench.Listing.noon`) in the zone base's image pins (:func:`image_environment`).
 
     Raises:
         bench.BenchError: when base's tree cannot give production's environment.
     """
     base = made.made["base"]
-    return made.listing.noon(image_environment(base.worktree)["TZ"])
+    return made.listing.noon(image_environment(base.worktree)[_TZ])
 
 
 def _probe(probe: Path, state: bench.State, url: str, secret_key: str, moment: datetime

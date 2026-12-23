@@ -28,6 +28,12 @@ side records and the other does not.  The third is why the running balances can
 agree while the residue does not, and naming it is what stops the report
 calling a true-up an agreement.
 
+**A card's lines waiting to post are a fourth, set apart from the second**
+(ruling#5371): a purchase the bank has not posted yet is in the books and in no
+record the bank keeps, so it is named as waiting and never set against the
+bank's lines, and the level a verdict reads is the gap less what waits
+(:attr:`AgreementDay.off_by`).
+
 **And the level is still reported**, because the residue cannot say how far
 apart the two records are TODAY and cannot say which side rests on an
 assumption.  A first import seats its anchor by ``assumed_last_day`` (finding
@@ -50,9 +56,10 @@ both sides have a figure** (plan step ``balance:X-f3c-2b-2c``; rulings
   opening figure -- the developer's statement reaches back months before his
   books open, which is finding **N-314**'s shape and not a disagreement this
   report can act on.
-* **The bank** covers a day's MOVEMENT when the day lies inside the window an
-  import declares (:attr:`BankAgreement.runs`), and its BALANCE where a run's
-  anchor reaches the day.
+* **The bank** covers a day's MOVEMENT when some import covers the day: it
+  lies inside the window the import declares, and is not the day of a line
+  removed on its own since (:attr:`BankAgreement.runs`, ruling#5438).  It
+  covers the day's BALANCE where a run's anchor reaches the day.
 
 So a day's MOVEMENT is compared only when BOTH records cover it, and its
 BALANCE only when both state one.  A day only one side covers is still shown,
@@ -70,23 +77,31 @@ imports read ``0.00`` for the bank and was compared against it, so the
 counts and totals took a figure the bank never stated, and the reconcile
 verdict came out right only through a separate count of imported days.
 
-**The drawn days run to whichever record reaches LATER** (plan step
-``balance:X-bk-2``, plan#1192; finding **BAL-651**, rulings plan#2346,
-plan#2399 and plan#2400): the bank's last recorded line, or the books' last
-RECORD -- a settled row or a true-up
+**The drawn days are the days the files DECLARE, first through last**
+(**finding#1516**), read off the same runs that say which days the bank
+covers.  A file covers a quiet day it declares as fully as one with a line on
+it: nothing moved there, and a row the books hold on such a day disagrees.
+*They ran from the first recorded LINE to the last until then*, so a quiet
+declared day before the first line or after the last was imported and never
+compared, and no span holding one could reconcile.
+
+**They run on to the books' last record where that is LATER** (plan step
+``balance:X-bk-2``, step#1192; finding **BAL-651**, ruling#2346,
+ruling#2399 and ruling#2400): the last declared day, or the books' last RECORD --
+a settled row or a true-up
 (:func:`~app.services.balance_at.cash_last_record_on`) -- and never past the
-reader's NOW.  *They stopped at the last statement line until then*, so a
+reader's NOW.  *They stopped at the bank's own record until then*, so a
 record made after every statement was never drawn, the Reconcile page's hero
 counted none of those days unpriced, and the page read Done over days no
 statement had priced.  The days past the bank's record are shown with the
 bank's side unknown and are counted in :attr:`BankAgreement.unpriced_days`;
 the LEVEL summary (:attr:`BankAgreement.standing_gap`,
 :attr:`BankAgreement.constant_offset`) still reads through the bank's last
-drawn day (:attr:`ComparedSpan.bank_through`), as it did before (ruling
-plan#2399).
+drawn day (:attr:`ComparedSpan.bank_through`), as it did before
+(ruling#2399).
 
 **Two halves, and this module is the first** (plan step ``balance:X-bk-2``,
-plan#1192, which split the 988-line module before adding to it): the
+step#1192, which split the 988-line module before adding to it): the
 agreement FOLD here prices every drawn day, and the one-day DRILL-DOWN behind
 the agreement page's day view -- every line and every row on one day, each
 with its match state -- is :mod:`._day_detail`, re-exported so a caller reads
@@ -125,13 +140,13 @@ _ONE_DAY = timedelta(days=1)
 #: The most days this report will COMPARE, counted back from the bank's last
 #: drawn day (:attr:`ComparedSpan.bank_through`); the days the books' records
 #: run past it are drawn too, and bounded by the same count apart, so the tail
-#: never pushes compared days off the start (ruling plan#2399).
+#: never pushes compared days off the start (ruling#2399).
 #:
 #: **A bound rather than a preference, because the span is user-supplied
-#: and nothing else bounds it.** ``bank_statement_lines.posted_on`` carries
-#: no CHECK and the SECU adapter parses any four-digit year, so ONE line
-#: dated 1900 -- a bank placeholder row, a mis-parsed column, a typo --
-#: makes the recorded span 46,000 days wide. Measured by adversarial
+#: and little else bounds it.** The import door holds a file's days to the
+#: years 1900 through 2099 (``statement_import._integrity``), so ONE file
+#: whose first day reads 1900 -- a bank placeholder row, a mis-parsed column,
+#: a typo -- makes the recorded span 46,000 days wide. Measured by adversarial
 #: review 2026-08-24: two lines, one dated 1900-01-01 and one dated today,
 #: rendered **26,402,650 bytes over 46,257 rows**, and every later load of
 #: that page allocates it again with no way to get the page back short of
@@ -141,14 +156,17 @@ _ONE_DAY = timedelta(days=1)
 #: :attr:`BankAgreement.recorded_through` applies at the other end.
 _MAX_COMPARED_DAYS = 731
 
-#: How many days a CONSTANT offset needs before it means anything.  One day
-#: satisfies "every gap is equal" vacuously.
-_MIN_DAYS_FOR_A_CONSTANT = 2
-
 
 @dataclass(frozen=True)
-class AgreementDay:
+class AgreementDay:  # pylint: disable=too-many-instance-attributes
     """One day of the two records, side by side.
+
+    Pylint: ``too-many-instance-attributes`` (8/7) -- the eight ARE one day of
+    two records: the day, the bank's movement and balance, and the books'
+    movement in three tiers (recorded, waiting, asserted) with their balance and
+    how much of it waits (ruling#5371 added the waiting pair).  Each is ``None``
+    by its own side's rule (below), so a wrapper per side would move that rule
+    into a value every reader, the template's columns included, unwraps.
 
     **Every figure is ``None`` where its side does not know it** (plan step
     ``balance:X-f3c-2b-2c``, see the module docstring), and that absence is
@@ -168,11 +186,20 @@ class AgreementDay:
             day inside an imported window, and ``None`` on a day inside NO
             import's window: nothing the bank said reaches it, which is an
             absence rather than the bank saying nothing moved.
-        recorded: What the app's own SETTLED rows moved that day, or ``None``
-            on and before the day the books opened
+        recorded: What the app's own SETTLED rows moved that day, and on a card
+            its unmarked rows counted from that date (ruling#2926), all but its
+            lines waiting to post (:attr:`waiting`); or ``None`` on and before
+            the day the books opened
             (:func:`~app.utils.books_boundary.books_hold`): that day's money is
             inside the opening equity (ruling **R-HG**), so the books hold no
             movement for it.
+        waiting: What a card's lines waiting to post moved that day -- its
+            purchases and refunds the bank has not been seen to take, and the
+            rows Credit put on it and not ticked, each on the day it was bought
+            -- or ``None`` exactly when :attr:`recorded` is.  **Never in the**
+            :attr:`residue` (ruling#5371): no record the bank keeps shows them
+            yet, so setting them against its lines would call a purchase in
+            flight a disagreement.  ``0.00`` on every account but a card.
         asserted: What a balance assertion moved that day, EVERY assertion
             included, or ``None`` exactly when :attr:`recorded` is -- an
             assertion's correction is a movement of the books like a row's.
@@ -189,6 +216,10 @@ class AgreementDay:
             **R-BAL286**): the books state a balance from the close of their
             opening day, and on an earlier day they did not exist, so no
             figure the fold carries there is a balance the books held.
+        waiting_through: How much of :attr:`app_balance` is waiting to post
+            by the day's end, every waiting line dated on or before it, or
+            ``None`` exactly when :attr:`app_balance` is.  The part of
+            :attr:`gap` the bank's balance cannot hold yet (:attr:`off_by`).
         bank_balance: What the bank's own record says it held, or ``None``
             when no anchor reaches the day: it lies in a run no statement
             prices, or between runs -- bar the day before an anchored run's
@@ -199,8 +230,10 @@ class AgreementDay:
     day: date
     bank_lines: "Decimal | None"
     recorded: "Decimal | None"
+    waiting: "Decimal | None"
     asserted: "Decimal | None"
     app_balance: "Decimal | None"
+    waiting_through: "Decimal | None"
     bank_balance: "Decimal | None"
 
     @property
@@ -248,6 +281,23 @@ class AgreementDay:
         return self.app_balance - self.bank_balance
 
     @property
+    def off_by(self) -> "Decimal | None":
+        """Return :attr:`gap` less what waits to post by the day's end, or ``None``.
+
+        The level a VERDICT reads (ruling#5371): the Reconcile hero's off by and
+        its Done, :attr:`BankAgreement.standing_gap` and
+        :attr:`BankAgreement.constant_offset`.  The books' balance holds a card's
+        purchases the bank has not posted and the bank's cannot, so a gap made of
+        them alone is no disagreement: $305.00 owed in the books and $250.00 on
+        the bank's record, $55.00 of it waiting, is off by
+        ``-305 - -250 - -55 = 0.00``.  The day-by-day table keeps the whole gap
+        and names what waits beside it.  ``None`` exactly when :attr:`gap` is.
+        """
+        if self.gap is None:
+            return None
+        return self.gap - self.waiting_through
+
+    @property
     def agrees(self) -> bool:
         """Return whether this day is compared and its two records say the same thing.
 
@@ -272,15 +322,17 @@ class ComparedSpan:
 
     Attributes:
         first_day: The earliest day DRAWN.
-        last_day: The latest day drawn: the later of the bank's last
-            recorded line and the books' last record, never past the
+        last_day: The latest day drawn: the later of the last day a file
+            declares and the books' last record, never past the
             reader's NOW, so no still-Projected row can land inside the range
             (ruling R-G clamps one to ``as_of + 1``).  **It precedes
             :attr:`first_day` exactly when the whole statement postdates that
             NOW**: nothing was comparable, which is a different fact from
             holding no statement.
-        recorded_from: The FIRST day the account has a recorded line for.
-        recorded_through: The last day it has one for.
+        recorded_from: The FIRST day any of the account's files declares.
+        recorded_through: The last.  Every recorded line lies between the
+            two, since the import door refuses one outside its own file's
+            days.
     """
 
     first_day: date
@@ -290,16 +342,16 @@ class ComparedSpan:
 
     @property
     def bank_through(self) -> date:
-        """Return the last drawn day the bank's recorded lines reach.
+        """Return the last drawn day the bank's own record reaches.
 
-        :attr:`recorded_through` or, where lines run past the reader's NOW,
+        :attr:`recorded_through` or, where the files run past the reader's NOW,
         that NOW; :attr:`last_day` is the later of this day and the books'
         last record, so the minimum of the two stored ends recovers it.  It was
         :attr:`last_day` itself until the drawn days ran on past the bank's
         record to the books' last one (finding **BAL-651**); the LEVEL
-        summary reads through this day (ruling plan#2399), and the two-year
+        summary reads through this day (ruling#2399), and the two-year
         bound counts back from it, so the books' records running past the
-        last line move no compared day.  It precedes :attr:`first_day` where
+        last file move no compared day.  It precedes :attr:`first_day` where
         :attr:`last_day` does.
         """
         return min(self.recorded_through, self.last_day)
@@ -309,10 +361,10 @@ class ComparedSpan:
         """Return whether recorded days fall BEFORE the drawn range.
 
         True when the recorded span reaches further back than this report
-        draws (:data:`_MAX_COMPARED_DAYS`).  On real data that means a line is
-        mis-dated, and the page SAYS so rather than rendering the span: two
-        lines, one dated 1900-01-01 and one dated today, rendered 46,257 rows
-        and 26 MB before the bound existed.
+        draws (:data:`_MAX_COMPARED_DAYS`).  On real data that means a day in
+        a file is wrong, and the page SAYS so rather than rendering the span:
+        two lines, one dated 1900-01-01 and one dated today, rendered 46,257
+        rows and 26 MB before the bound existed.
         """
         return self.recorded_from < self.first_day
 
@@ -320,8 +372,8 @@ class ComparedSpan:
     def ends_early(self) -> bool:
         """Return whether recorded days fall AFTER the drawn range.
 
-        True when lines exist past the reader's NOW.  **Reported so the
-        truncation is never silent**: understating a comparison is the one
+        True when a file declares days past the reader's NOW.  **Reported so
+        the truncation is never silent**: understating a comparison is the one
         failure this page cannot afford.
         """
         return self.recorded_through > self.last_day
@@ -346,7 +398,7 @@ class BankAgreement:
             ``None`` where they hold none.  The drawn days run to it when it
             is later than the bank's record (finding **BAL-651**), and the
             Reconcile page's hero says how far the records run from it
-            (ruling plan#2346).
+            (ruling#2346).
         runs: The account's imported spans merged into contiguous runs, each
             with what prices it: a
             :class:`~app.services.statement_import.RecordedRun` carrying the
@@ -447,6 +499,29 @@ class BankAgreement:
             (day.residue for day in self.disagreeing if day.residue < 0),
             _ZERO_MONEY,
         )
+
+    @property
+    def waiting_days(self) -> "list[AgreementDay]":
+        """Return the drawn days a card's lines waiting to post moved money on.
+
+        Compared or not: a purchase waits whether or not a statement covers the
+        day it was bought, and the page names each (ruling#5371).
+        """
+        return [
+            day for day in self.days
+            if day.waiting is not None and day.waiting != _ZERO_MONEY
+        ]
+
+    @property
+    def waiting_total(self) -> Decimal:
+        """Return what a card's lines waiting to post moved across the drawn days.
+
+        Signed into the account, as the books' balance is: negative for
+        purchases, positive where refunds outweigh them.  Kept out of
+        :attr:`app_ahead` and :attr:`bank_ahead`, which are residues, because
+        none of it is money one record holds that the other should.
+        """
+        return sum((day.waiting for day in self.waiting_days), _ZERO_MONEY)
 
     @property
     def asserted_total(self) -> Decimal:
@@ -572,16 +647,22 @@ class BankAgreement:
         until the drawn days ran past the bank's record to the books' last
         one (finding **BAL-651**): the bank prices none of those later days,
         so this would read ``None`` wherever the records run past the
-        statements, and ruling plan#2399 kept the summary as it stood.
+        statements, and ruling#2399 kept the summary as it stood.
+
+        **Less what waits to post by then** (:attr:`AgreementDay.off_by`,
+        ruling#5371): a card's purchase the bank has not posted is in the books'
+        balance and cannot be in the bank's, so it is no distance between them.
 
         Returns:
-            That day's :attr:`~AgreementDay.gap`, or ``None`` when it was not
+            That day's :attr:`~AgreementDay.off_by`, or ``None`` when it was not
             drawn, when no anchor places a bank balance on it, or when it falls
             before the books open (ruling **R-BAL286**: the books state a
             balance from their opening day's close, the opening day included).
         """
         through = self.span.bank_through
-        return next((day.gap for day in self.days if day.day == through), None)
+        return next(
+            (day.off_by for day in self.days if day.day == through), None,
+        )
 
     @property
     def constant_offset(self) -> "Decimal | None":
@@ -602,11 +683,15 @@ class BankAgreement:
         day and every later drawn day (ruling **R-BAL286**) through the bank's
         last drawn day (:attr:`ComparedSpan.bank_through`), which is where the
         drawn days ended until they ran on to the books' last record (finding
-        **BAL-651**, ruling plan#2399 keeping this summary as it stood) -- and
+        **BAL-651**, ruling#2399 keeping this summary as it stood) -- and
         **a day among them the bank cannot price makes the answer** ``None``:
         the offset was not seen to hold there, so it is not called constant.
         A day before the books open is not among them, since the books state
-        no level there to be offset.  *Until plan step balance:X-f3c-2b-2c the
+        no level there to be offset.  **Each day's offset is its**
+        :attr:`AgreementDay.off_by` (ruling#5371): a card's purchase waiting to
+        post moves the gap on the day it was bought and is no starting figure,
+        so a bare gap of $0.00 then -$55.00 is constant at $0.00.  *Until plan
+        step balance:X-f3c-2b-2c the
         days were those on and after the account's first cash fact (finding*
         **BAL-616** *), so books restated back before that fact left out
         their opening day and the quiet days after it.*
@@ -614,35 +699,36 @@ class BankAgreement:
         Returns:
             The shared offset, or ``None``.  ``None`` covers three cases: no
             anchor places a bank balance on one of those days, the offset
-            MOVES (which says something about the records instead), or **too
-            few days carry a books balance to call anything constant**.
+            MOVES (which says something about the records instead), or **no
+            money moved after the first of them, on either record**.
 
-        **"Constant" needs something to be constant ACROSS.** One day
-        satisfies "every gap is equal" vacuously, and an earlier draft reported
-        a single day's offset as the signature -- on exactly the population
-        N-342 describes, an owner who imports a statement the same week they
-        start recording.  Reproduced by adversarial review 2026-08-24.  Two
-        days are therefore required.
-
-        **A further guard on "some money actually MOVED" was written and then
-        dropped**, because the days read end on a line day: the bank's last
-        drawn day carries a line in every reachable case, so the guard could
-        not be constructed and would have been an untested branch standing for
-        a case that does not arise.
+        **"Constant" needs something to be constant ACROSS**, and that is
+        MOVEMENT, not days.  The claim is that the movements are right and a
+        starting figure is not, and days on which nothing moved are no
+        evidence of it, however many there are.  One day never is: an earlier
+        draft reported a single day's offset as the signature -- on exactly
+        the population N-342 describes, an owner who imports a statement the
+        same week they start recording.  Reproduced by adversarial review
+        2026-08-24.  *Two days were required instead until the drawn days
+        became the declared ones (finding* **finding#1516** *), and that was
+        enough: the days ended on a line, so any second day held one.  A file
+        declaring quiet days at its end can now leave every later day quiet.*
         """
         through = self.span.bank_through
         stated = [
             day for day in self.days
             if day.day <= through and day.app_balance is not None
         ]
-        if len(stated) < _MIN_DAYS_FOR_A_CONSTANT:
+        # Only what both records can show is evidence the movements are right:
+        # a line waiting to post is in the books alone, as the offset leaves it.
+        if not any(day.bank_lines or day.recorded for day in stated[1:]):
             return None
-        gaps = {day.gap for day in stated}
-        if len(gaps) != 1:
+        offsets = {day.off_by for day in stated}
+        if len(offsets) != 1:
             return None
         # A single-element set of ``None`` pops ``None``, which is the answer
         # for an account with no anchor -- so no separate guard says it twice.
-        return gaps.pop()
+        return offsets.pop()
 
 
 def bank_agreement(
@@ -657,11 +743,13 @@ def bank_agreement(
             :class:`~app.services.balance_at.BalanceContext`.
 
     Returns:
-        The :class:`BankAgreement`, or ``None`` when the account has no
-        recorded statement line AT ALL -- there is no outside record to compare
+        The :class:`BankAgreement`, or ``None`` when no file has been imported
+        for the account AT ALL -- there is no outside record to compare
         against, which is an absence rather than an empty comparison.
-        **A statement whose every line postdates the reader's NOW is not that
-        case** and answers with an empty :attr:`BankAgreement.days`. Answering
+        **A file holding no line is not that case**: the days it declares are
+        compared like any other's, quiet on the bank's side.  **Nor is a
+        statement that wholly postdates the reader's NOW**, which answers with
+        an empty :attr:`BankAgreement.days`. Answering
         ``None`` there made the page tell the owner this account held no bank
         lines while the statements page one click away listed them, and nothing
         in the importer refuses a future-dated line -- reproduced by adversarial
@@ -670,33 +758,41 @@ def bank_agreement(
     Raises:
         BaselineMissingError: When *ctx* carries no scenario.
 
-    **The span ends at the later of the recorded lines' last day and the
-    books' last record (at most two years past the lines), and never past the
-    reader's NOW**, and the NOW bound
-    is load-bearing rather than defensive: a still-Projected row lands at
-    ``as_of + 1`` (ruling R-G), so a range stopping at ``as_of`` cannot
-    contain one.  Past that day the app's balance carries PLAN, and setting a
-    plan beside a bank line would report agreement where the app has merely
-    predicted what the bank did -- or a disagreement about money nobody has
-    spent.  When it truncates, :attr:`ComparedSpan.recorded_through` says so.
-    **The books' last record moves the end** (finding **BAL-651**, rulings
-    plan#2346 and plan#2399): a day the books describe after every statement
+    **The span is the days the account's files declare**
+    (**finding#1516**), first through last, **on to the books' last record where
+    that is later (at most two years past the files), and never past the
+    reader's NOW**.  The NOW bound is load-bearing rather than defensive: a
+    still-Projected row lands at ``as_of + 1`` (ruling R-G), so a range
+    stopping at ``as_of`` cannot contain one.  Past that day the app's balance
+    carries PLAN, and setting a plan beside a bank line would report agreement
+    where the app has merely predicted what the bank did -- or a disagreement
+    about money nobody has spent.  When it truncates,
+    :attr:`ComparedSpan.recorded_through` says so.
+    **A card's unmarked row dated by then is not plan** (ruling#2926): the
+    day's ``recorded`` carries it, so a line posted a day later reads as the
+    timing difference it is.
+    **The books' last record moves the end** (finding **BAL-651**,
+    ruling#2346 and ruling#2399): a day the books describe after every statement
     is drawn, unpriced, rather than hidden -- which is the Reconcile page's
     reason not to read Done over it.
     """
-    span = statement_import.recorded_span(account.id)
-    if span.first_day is None or span.last_day is None:
+    # ONE read of the bank's record says which days its files declare, prices
+    # them, and says what each run walks from.
+    record = statement_import.bank_record(account.id)
+    if not record.runs:
         return None
+    recorded_from = record.runs[0].first_day
+    recorded_through = record.runs[-1].last_day
     last_record_on = balance_at.cash_last_record_on(account, ctx)
-    bank_end = min(span.last_day, ctx.as_of)
+    bank_end = min(recorded_through, ctx.as_of)
     # The two-year draw counts back from the BANK's end, as it did before the
-    # tail existed, so the days the books run past the last line never push
-    # compared days off the start (ruling plan#2399: the summary stays).  The
+    # tail existed, so the days the books run past the last file never push
+    # compared days off the start (ruling#2399: the summary stays).  The
     # tail is bounded apart by the same constant, for the bound's own reason:
     # one line dated 1900 beside records through today would otherwise draw
     # every day between them.
     first_day = max(
-        span.first_day, bank_end - (_MAX_COMPARED_DAYS - 1) * _ONE_DAY,
+        recorded_from, bank_end - (_MAX_COMPARED_DAYS - 1) * _ONE_DAY,
     )
     last_day = bank_end
     if last_record_on is not None:
@@ -711,24 +807,20 @@ def bank_agreement(
     series = balance_at.cash_daily_facts_series(
         account, ctx, first_day, last_day,
     )
-    bank_moves = _bank_moves(account.id, first_day, last_day)
-    # ONE fold prices the days AND says which runs the lines form and what
-    # each walks from; the runs are read off it rather than queried again --
-    # and they are also what says which days the bank's movement covers.
-    folded = statement_import.fold_bank_balances(account.id, days)
+    folded = record.sampled_at(days)
     return BankAgreement(
         account_id=account.id,
         span=ComparedSpan(
             first_day=first_day,
             last_day=last_day,
-            recorded_from=span.first_day,
-            recorded_through=span.last_day,
+            recorded_from=recorded_from,
+            recorded_through=recorded_through,
         ),
         books_opened_on=series.opened_on,
         last_record_on=last_record_on,
         runs=folded.runs,
         days=[
-            _agreement_day(day, series, bank_moves, folded) for day in days
+            _agreement_day(day, series, record, folded) for day in days
         ],
     )
 
@@ -736,7 +828,7 @@ def bank_agreement(
 def _agreement_day(
     day: date,
     series: "balance_at.CashDaySeries",
-    bank_moves: "dict[date, Decimal]",
+    record: "statement_import.BankRecord",
     folded: "statement_import.BankBalances",
 ) -> AgreementDay:
     """Return one day of the two records, each figure ``None`` where its side does not know it.
@@ -750,36 +842,38 @@ def _agreement_day(
     Args:
         day: The civil day.
         series: The account's day facts, and the day its books opened.
-        bank_moves: What the bank's lines moved on each drawn day carrying one.
-        folded: The bank's fold, whose runs are the imported windows.
+        record: The bank's own record, for what its lines moved on the day.
+        folded: That record sampled at the drawn days, whose runs are the
+            imported windows.
 
     Returns:
         The :class:`AgreementDay`.
     """
     facts = series.facts[day]
     books_moved = books_hold(series.opened_on, day)
+    books_stated = books_state_balance(series.opened_on, day)
     return AgreementDay(
         day=day,
         bank_lines=(
-            bank_moves.get(day, _ZERO_MONEY)
+            record.moved_on(day)
             if _imported(folded.runs, day) else None
         ),
         recorded=facts.recorded if books_moved else None,
+        waiting=facts.waiting if books_moved else None,
         asserted=facts.asserted if books_moved else None,
-        app_balance=(
-            facts.balance
-            if books_state_balance(series.opened_on, day) else None
-        ),
+        app_balance=facts.balance if books_stated else None,
+        waiting_through=facts.waiting_through if books_stated else None,
         bank_balance=folded.balances.get(day),
     )
 
 
 def _imported(runs: "list[statement_import.RecordedRun]", day: date) -> bool:
-    """Return whether *day* lies inside some import's declared window.
+    """Return whether *day* lies inside what some import covers.
 
     Args:
         runs: The account's runs (:attr:`BankAgreement.runs`) -- the declared
-            windows, merged.
+            windows less the days a removed line's imports stopped covering,
+            merged (:func:`~app.services.statement_import.covered_runs`).
         day: The civil day.
 
     Returns:
@@ -821,32 +915,3 @@ def covered_pieces(
         for run in runs
         if max(run.first_day, first_day) <= min(run.last_day, last_day)
     ]
-
-
-def _bank_moves(
-    account_id: int, first_day: date, last_day: date,
-) -> "dict[date, Decimal]":
-    """Return what the bank's recorded lines moved on each day of a range.
-
-    Args:
-        account_id: The account whose lines to read.
-        first_day: Inclusive first day.
-        last_day: Inclusive last day.
-
-    Returns:
-        ``{day: signed total}``, one entry per day in the range carrying at
-        least one line.
-
-    **The aggregate is the import package's**
-    (:func:`~app.services.statement_import.bank_daily_movements`), narrowed to
-    the range here rather than restated as a second
-    ``SUM(amount) GROUP BY posted_on`` -- which is what this was, and what an
-    adversarial review measured on 2026-08-24 as two queries answering one
-    question.  The narrowing is in Python because an account holds a few
-    hundred recorded days and the same list is what the fold prefix-sums.
-    """
-    return {
-        day: amount
-        for day, amount in statement_import.bank_daily_movements(account_id)
-        if first_day <= day <= last_day
-    }

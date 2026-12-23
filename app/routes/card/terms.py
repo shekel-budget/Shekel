@@ -3,19 +3,25 @@ Shekel Budget App -- Card route package: the card's terms.
 
 ONE save door for the card's terms (plan step **credit_card:CC-2**, developer
 ruling **R-CC24**, 2026-09-18): the form that posts here renders every control
-every time, so a submit IS a whole version of the terms.  Since plan#2331
-(developer ruling **plan#2333**) the terms are a DATED SERIES, so the door
+every time, so a submit IS a whole version of the terms.  Since step#2331
+(developer **ruling#2333**) the terms are a DATED SERIES, so the door
 saves the version FOR the date the form names -- creating it, or correcting
 the version already on that date (**R-CC27**'s set-by-date shape, the APR's)
 -- and a change governs from its day: every statement that closes before it,
 and every reward on a day before it, stands (:mod:`app.services.card_statement`
 states where the boundary falls).  A second door REMOVES a version (developer
-ruling **plan#2587**), the fix a mistyped date needs, and refuses the card's
+**ruling#2587**), the fix a mistyped date needs, and refuses the card's
 only one.  Both are redirect-style POST handlers that flash and return to the
-cash detail page hosting the form (**R-CC25**).  A third, a GET, fills that
+card's page hosting the form (``card.dashboard``).  A third, a GET, fills that
 form from one version, its date included, so a correction states that
-version's own terms rather than the ones in force today (plan#2331's review,
-plan#2576).
+version's own terms rather than the ones in force today (step#2331's review,
+task#2576).
+
+A change of terms moves the card's due dates, so both write doors bring the
+unpaid payments that follow them along in the same transaction, asking first
+about any the owner changed (:mod:`app.routes.card._payments_follow`,
+**ruling#2671**).  A question rolls the write back, and its Apply posts the same
+door again.
 
 The writes are :mod:`app.services.card_terms`'s; the transaction is this
 module's.
@@ -23,13 +29,14 @@ module's.
 
 import logging
 
-from flask import Response, abort, flash, render_template, request
+from flask import Response, abort, flash, render_template, request, url_for
 
 from app.exceptions import CardTermsRemovalRefused
 from app.extensions import db
 from app.routes._form_errors import load_form_or_redirect
 from app.routes.card._bp import card_bp
 from app.routes.card._helpers import back_to_card, load_card_or_404
+from app.routes.card._payments_follow import PaymentsDoor, follow_the_terms_or_ask
 from app.schemas.validation import CreditCardTermsSchema
 from app.services import card_terms
 from app.utils.auth_helpers import require_owner
@@ -71,7 +78,18 @@ def save_terms(account_id):
         return data
 
     effective_date = data.pop("effective_date")
+    due_dates_before = card_terms.due_dates_of(
+        card_terms.load_card_term_versions(account.id),
+    )
     card_terms.set_terms(account.id, account.user_id, effective_date, data)
+    followed = follow_the_terms_or_ask(account, due_dates_before, PaymentsDoor(
+        f"You changed the terms of {account.name} from "
+        f"{effective_date.strftime('%b %-d, %Y')}.",
+        url_for("card.save_terms", account_id=account.id),
+        back,
+    ))
+    if followed is not None:
+        return followed
     db.session.commit()
     logger.info(
         "Saved card terms for account %d effective %s",
@@ -87,8 +105,8 @@ def edit_terms(account_id, row_id):
     """HTMX partial: the terms form filled from one version, to correct it.
 
     The page fills its form from the version in force TODAY, and a save on a
-    date already listed rewrites every term of that version (ruling
-    **plan#2587**: "Saving the same date again corrects an entry's terms").
+    date already listed rewrites every term of that version
+    (**ruling#2587**: "Saving the same date again corrects an entry's terms").
     So an older version corrected from the page would take today's terms
     for every control the owner did not retype.  Each version's Edit button
     swaps this fragment in instead: the same form
@@ -127,28 +145,37 @@ def remove_terms(account_id, row_id):
 
     Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
     not-found, not-yours and not-a-card alike) and not by the
-    configured-card gate: :func:`~app.services.card_terms.remove_terms` reads
-    the card's versions once, and a dormant card holds none, so its every
-    row answers 404 there -- the configured gate's answer, without its
-    second read of the same versions in one request.  A row of another
-    account answers 404 the same way.
+    configured-card gate: this door reads the card's versions once, and a
+    dormant card holds none, so its every row answers 404 from
+    :func:`~app.services.card_terms.remove_terms` -- the configured gate's
+    answer, without its second read of the same versions in one request.  A
+    row of another account answers 404 the same way.
 
-    The card's only version is refused in plain words (developer ruling
-    **plan#2587**), not with a 404: the row is the owner's and real, and the
+    The card's only version is refused in plain words (developer
+    **ruling#2587**), not with a 404: the row is the owner's and real, and the
     request was drawn when the card held two (a stale tab, or the second of
     two removes, which waits on the owner's write lock and counts after the
     first commits).  Nothing was written, and the rollback says so.
     """
     account = load_card_or_404(account_id)
     back = back_to_card(account.id)
+    versions = card_terms.load_card_term_versions(account.id)
+    due_dates_before = card_terms.due_dates_of(versions)
     try:
-        removed = card_terms.remove_terms(account.id, row_id)
+        removed = card_terms.remove_terms(versions, row_id)
     except CardTermsRemovalRefused as refused:
         db.session.rollback()
         flash(str(refused), "danger")
         return back.to_response()
     if not removed:
         abort(404)
+    followed = follow_the_terms_or_ask(account, due_dates_before, PaymentsDoor(
+        f"You removed a set of terms from {account.name}.",
+        url_for("card.remove_terms", account_id=account.id, row_id=row_id),
+        back,
+    ))
+    if followed is not None:
+        return followed
     db.session.commit()
     logger.info("Removed card terms row %d from account %d", row_id, account.id)
     flash("Card terms removed.", "success")

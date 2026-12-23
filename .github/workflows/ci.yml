@@ -14,10 +14,12 @@
 #                  the app (step 4c).
 #   lint           every pylint floor and the checker tests (steps 5-5c).
 #   test           the suite in six shards, each on its own runner through
-#                  ``scripts/test.sh`` (steps 5d-7b), and the rehearsal kit's
+#                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
 #                  cluster tests on one of them (step 7c).
 #   image          builds the app image from the Dockerfile, never pushed,
-#                  and checks what it holds (step 8).
+#                  checks what it holds, and deploys it three ways: from
+#                  scratch, over main's release, which it builds from main's
+#                  commit, and by a restore (step 8).
 #   polyglot-lint  the non-Python linters (its own check).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
 #                  NEEDS the first six and runs ``if: always()``, because a
@@ -41,24 +43,34 @@
 # .pre-commit-config.yaml and pytest.ini cite them.  Every job that runs
 # Python on the runner takes it and its packages from
 # .github/actions/install-lock: ``.python-version``'s interpreter and
-# ``uv.lock``'s packages, installed by the Dockerfile's uv.  The image job runs
-# Python only inside the image it builds.
+# ``uv.lock``'s packages, installed by the Dockerfile's uv.
 #
-# THE TIME LIMITS (rulings plan#2328, plan#2330).  Every job carries a
-# ``timeout-minutes`` of twice its longest successful run, rounded up to a
-# whole five minutes, so GitHub cancels a stalled job (the verdict reads a
-# cancelled grader as red, tools/ci/ci_verdict.py) rather than it holding a
-# pull request's check, which its enqueue waits on, for GitHub's default of
-# 360 minutes (run 38541852835, 2026-10-14: a shard still crawling when it was
-# cancelled by hand at 37.9 min).  The merge queue already drops a group
-# whose checks take 60 minutes (rulesets dev-queue and main-queue).  The
-# longest runs are every successful job of every run of this workflow created
-# 2026-10-01 to 2026-10-30, on ubuntu-24.04 (212 runs, every attempt, read
-# from GitHub's jobs API; a job GitHub lists again, unchanged, under a re-run
-# attempt counts once), each job's figure on its own limit's line.  Re-checked
-# on ubuntu-26.04 with every install uncached (run 41845380601, 2026-11-04):
-# each job took under half its limit, and the image job, with no run before
-# it, is sized from that one.
+# WHAT A JOB JUDGES.  Every job's first step is .github/actions/checkout: on a
+# pull request, the merge of its head with its base, which each job makes for
+# itself, one commit for the whole run (ruling#5131); on any other event the
+# commit the run is of.
+#
+# THE TIME LIMITS (ruling#2328, ruling#2330).  Every job carries a
+# ``timeout-minutes`` of twice its longest successful run on either host,
+# rounded up to a whole five minutes, so a stalled job is cancelled (the
+# verdict reads a cancelled grader as red, tools/ci/ci_verdict.py) rather
+# than holding a pull request's check, which its enqueue waits on, for
+# GitHub's default of 360 minutes (run 38541852835, 2026-10-14: a shard still
+# crawling when it was cancelled by hand at 37.9 min).  The merge queue
+# already drops a group whose checks take 60 minutes (rulesets dev-queue and
+# main-queue).  The longest runs, each job's on its own limit's line, are
+# every successful job of every run of this workflow GitHub holds, created
+# 2026-12-11 (the repository's move) to 2026-12-22, 3:27 PM EST (287 runs,
+# every attempt, read from its jobs API; a job listed again, unchanged, under
+# a re-run attempt counts once), and every successful job of the copy in this
+# project's own Gitea, on its six CI machines, 2026-12-21 and 22, to the first
+# run green on both hosts at one commit (25f92ae51; task#5147, task#5997).
+# There a job's first request for an input a push has just pinned waits for
+# the server of CI's inputs to fetch it, for at most 10 minutes, which no
+# limit allows for: the filler stored each new image in 4.7-6.4 s and
+# Debian's packages in 5.4-18.1 s (its journal, 2026-12-19 to 21), inside
+# every limit's margin, and an input it cannot fetch is refused at the 10
+# minutes, a red job either way.
 
 name: CI
 
@@ -90,13 +102,26 @@ on:
 permissions:
   contents: read
 
+# ── One run for each pull request ─────────────────────────────────
+# A push to a pull request's branch cancels the run of the head it replaced,
+# whose merge no one can land any more: on the six CI machines of the
+# project's own computer that run would hold machines the new one waits for
+# (task#5147).  Every other run, a push to main's or a queue group's, is a
+# group of its own, named by its run's id, so nothing cancels it: the queue
+# lands a group on its checks, and a run of main's is the record of what main
+# took.  The prefixes keep a pull request's number from naming a run's id.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pull-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 # ── The process clock, for every job ─────────────────────────────
 env:
   # ── The process clock is skewed off the app's ON PURPOSE ──────
   # ``date.today()`` reads the PROCESS timezone; the app's civil day is
-  # ``app.utils.dates.display_today()`` (America/New_York).  Production and
-  # docker-compose.dev.yml both pin ``TZ: America/New_York``, so a test that
-  # mixes the two passes everywhere a human runs it and fails only here --
+  # ``app.utils.dates.display_today()`` (America/New_York).  The image pins
+  # ``TZ=America/New_York`` (its Dockerfile), so production and the dev stack
+  # run it, and a test that mixes the two passes everywhere a human runs it
+  # and fails only here --
   # and, before this line, only for the four hours a night UTC and Eastern
   # disagreed.  That is how three "flaky" tests reached main: each was a
   # deterministic failure with a four-hour window (2026-08-01).
@@ -117,7 +142,7 @@ env:
 jobs:
   landing:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 114 runs: 0.52 min
+    timeout-minutes: 5  # longest: 0.65 min (GitHub), 0.20 (the copy)
     # The job's own token reads the pull request it judges (its base, head
     # branch and head commit), so this job alone adds ``pull-requests: read``
     # to the workflow's least privilege.  A job's permissions replace the
@@ -129,13 +154,10 @@ jobs:
       # The check reads the merge it judges beside the whole history of dev
       # and main -- the lines each branch took in and the commits that took
       # them, every card either ever marked, and what will have shipped once
-      # the merge and the other branch meet -- so this checkout is full; the
-      # history is only READ.
+      # the merge and the other branch meet -- which the checkout every job
+      # makes holds; the history is only READ.
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # This job holds secrets, so it runs the least third-party code it can:
       # the two packages the check imports (``requests``, and ``cryptography``
@@ -151,26 +173,27 @@ jobs:
       # ── 4e. The one write rule over ship markers ─────────────────
       # Which change may add, change or delete a card's ship marker
       # ``plan/ships/N`` (ruling balance:R-BAL359; step X-cx's M2): the merge
-      # this run checked out (``github.sha``: a pull request's trial merge,
-      # or the commit a queue group's target becomes) is judged as the change
-      # it makes to its first parent, the target's tip, for the ONE pull
-      # request the event names: a pull request's number, or a queue group's
-      # branch, which ends with the number of the one it merges (each event
-      # carries only its own field, and a push neither, so ``PULL`` is empty
-      # on a push).  The job's own token reads that pull request's base, head
-      # branch and head commit, and a merge whose second parent is not that
-      # head is not judged (exit 2).  A push to main was
+      # this job checked out (its ``HEAD``: a pull request's merge, which the
+      # checkout step made, or the commit a queue group's target becomes) is
+      # judged as the change it makes to its first parent, the target's tip as
+      # the event found it, for the ONE pull request the event names: a pull
+      # request's number, or a queue group's branch, which ends with the number
+      # of the one it merges (each event carries only its own field, and a push
+      # neither, so ``PULL`` is empty on a push).  The job's own token reads
+      # that pull request's base, head branch and head commit, from the API
+      # address the runner names (``GITHUB_API_URL``), and a merge whose second
+      # parent is not that head is not judged (exit 2).  A push to main was
       # judged in main's queue, its only way in (R-BAL322), so the check says
       # so and exits 0.
       #
       # Rule 7 is the plan tracker's to judge (its /ci/landing door; step 9.1,
-      # card plan#4279), asked only when the change records a card or writes a
+      # card step#4279), asked only when the change records a card or writes a
       # task's done file, with three repository secrets, which the door's
       # client, tools/ci/plan_door.py, reads by these names: PLAN_CI_ACCESS_ID and
       # PLAN_CI_ACCESS_SECRET, Cloudflare Access's service token ``shekel-ci``,
       # and PLAN_CI_KEY, the tracker's landing key (never its alert key: the
       # tracker keeps two, its Q119 2A).  They are repository secrets, not an
-      # environment's as the update App's key is (ruling plan#2472): this job
+      # environment's as the update App's key is (ruling#2472): this job
       # runs on every pull request and queue group, which an environment only
       # main may use would refuse.
       #
@@ -191,34 +214,50 @@ jobs:
       - name: Ship markers against the write rule
         env:
           EVENT_NAME: ${{ github.event_name }}
-          MERGE_SHA: ${{ github.sha }}
           PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref || '' }}
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_CI_ACCESS_ID: ${{ secrets.PLAN_CI_ACCESS_ID }}
           PLAN_CI_ACCESS_SECRET: ${{ secrets.PLAN_CI_ACCESS_SECRET }}
           PLAN_CI_KEY: ${{ secrets.PLAN_CI_KEY }}
-        run: python -m tools.quill.landing "${EVENT_NAME}" "${MERGE_SHA}" "${PULL}"
+        run: python -m tools.quill.landing "${EVENT_NAME}" "$(git rev-parse HEAD)" "${PULL}"
 
   tools:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest of 58 runs: 4.30 min
+    timeout-minutes: 30  # longest: 13.38 min (GitHub, run 51157685724), 9.23 (the copy, run 39)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The default depth-1 checkout: no tools test reads this checkout's
-          # history (the plan gate's git arms did, until step X-cx's S3b deleted
-          # the gate).
-          # Nothing here pushes, so the GITHUB_TOKEN need not persist in
-          # .git/config.  Avoids the credential-persistence vector (zizmor
-          # artipacked).
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       - name: Install the lock
         uses: $/.github/actions/install-lock
         with:
           install: all
+
+      # ``forge/host``'s tests build and install Arch packages as homelab-apply
+      # does on the host (step#5337), and production's package's test
+      # (packages/homelab-shekel) builds its package through homelab-apply's
+      # build (task#5459), both with the Ubuntu packages
+      # forge/ci-runner/forge-host-test-packages lists, which says why each.
+      # CI's machines carry them on their root disk and have no sudo; GitHub's
+      # image lacks some.  So the step installs only those the runner lacks,
+      # and runs no sudo when it lacks none (ruling#5747).  Ubuntu 26.04
+      # carries pacman and makepkg 7.1.0, the host's (measured 2026-12-21),
+      # and apt checks the archive's signature.
+      - name: Install what forge/host's tests build packages with
+        shell: bash
+        run: |
+          listed="$(grep -v '^#' forge/ci-runner/forge-host-test-packages)"
+          missing=()
+          for package in ${listed}; do
+            state="$(dpkg-query --show --showformat='${db:Status-Status}' "${package}" 2>/dev/null)" || true
+            [[ ${state} == installed ]] || missing+=("${package}")
+          done
+          if ((${#missing[@]})); then
+            sudo apt-get update -q
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+              "${missing[@]}"
+          fi
 
       # ── 4b. Every tools package, at one floor, in one step ───────
       # Each package's 10.00/10 pylint floor and its tests: quill
@@ -231,11 +270,20 @@ jobs:
       # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly
       # dependency update: the Monday lock refresh, its publish, the daily
       # queue and the daily issue saying a release is due, which updates.yml
-      # runs; rulings plan#2351, plan#2449, plan#2829).  A job
-      # of its own, beside
-      # lint and the shards rather than ahead of them.  ``yaml`` (PyYAML, in
-      # the lock's dev group) is what ``tools/ci/test_ci_workflow.py`` reads
-      # THIS file with, which is why the step follows the install.
+      # runs; ruling#2351, ruling#2449, ruling#2829).  Beside them, the
+      # forge's own Python: ``forge/ci-inputs`` (the server that answers CI's
+      # sealed machines, and the filler that fetches what they need beforehand;
+      # step#4458), ``forge/updates`` (that Renovate watches every version
+      # pinned here; step#4379), ``forge/host`` (homelab-apply, the one way
+      # a change reaches what root runs on the host, and root-inputs-check;
+      # step#5337) and ``forge/scheduled-checks`` (the daily read of the two
+      # scheduled checks' runs on Gitea, and the daily workflow audit's runner
+      # and units; step#4378).  Then production's package,
+      # ``packages/homelab-shekel``, whose test builds it through
+      # homelab-apply's build (task#5459).  A job of its own, beside lint and
+      # the shards rather than ahead of them.  ``yaml`` (PyYAML, in the lock's dev group)
+      # is what ``tools/ci/test_ci_workflow.py`` reads THIS file with, which is
+      # why the step follows the install.
       #
       # The rehearsal kit's tests that start a real private cluster carry the
       # ``cluster`` marker and are deselected here, so they run once, in the
@@ -254,15 +302,23 @@ jobs:
           pytest tools/rehearsal -c /dev/null -q -m "not cluster"
           pylint tools/update/ --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest tools/update -c /dev/null -q
+          pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/ci-inputs -c /dev/null -q
+          pylint forge/updates/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/updates -c /dev/null -q
+          pylint forge/host/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/host -c /dev/null -q
+          pylint forge/scheduled-checks/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/scheduled-checks -c /dev/null -q
+          pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest packages/homelab-shekel -c /dev/null -q
 
   tax-law:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 212 runs: 1.12 min
+    timeout-minutes: 5  # longest: 1.12 min (GitHub), 1.02 (the copy)
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # The runtime set only: importing the law imports the ``app`` package,
       # and the check needs nothing the dev tools add.
@@ -296,12 +352,10 @@ jobs:
 
   lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20  # longest of 203 runs: 8.47 min
+    timeout-minutes: 10  # longest: 4.82 min (the copy), 4.50 (GitHub)
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       - name: Install the lock
         uses: $/.github/actions/install-lock
@@ -310,7 +364,7 @@ jobs:
 
       # ── 5. Run pylint ────────────────────────────────────────────
       # Layered pylint gate:
-      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import:
+      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import:
       #     always fail on errors (E), fatals (F), and the project's custom
       #     checkers (tools/pylint/shekel_checkers/, loaded via .pylintrc) --
       #     the financial-correctness rules (decimal-from-float, refname-compare,
@@ -318,9 +372,8 @@ jobs:
       #     (every `# pylint: disable=` must carry a standard `Pylint:`
       #     why-comment),
       #     transaction-status-bypass (every Transaction.status_id change must go
-      #     through the transaction_service.apply_status_change seam),
-      #     ledger-model-bypass (every posted-ledger model import must stay
-      #     inside the posting-ledger services), and private-module-import
+      #     through the status_seam.apply_status_change seam), and
+      #     private-module-import
       #     (a package's private modules are private: no module may import
       #     another package's _module, nor any name from it -- the balance
       #     arc's D-gate) -- even if
@@ -332,7 +385,7 @@ jobs:
       #     that drops the score fails the build.  Enforced locally by the Stop
       #     hook via the scripts/hooks/ENFORCE_PYLINT_FLOOR sentinel.
       - name: Lint with pylint
-        run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a. Lint scripts/ ────────────────────────────────────────
       # Same layered gate for the operational CLI scripts.  scripts/
@@ -344,7 +397,7 @@ jobs:
       # gate cross-tree duplicate-code is a separate open decision in
       # docs/audits/pylint-cleanup/deep-quality-hunt.md.
       - name: Lint scripts with pylint
-        run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a2. Lint the pylint checker package ─────────────────────
       # The custom checkers ARE the enforcement machinery, so they hold the
@@ -355,7 +408,7 @@ jobs:
       # package only -- the tests/ subtree is out of general pylint scope
       # (ratified decision #1) and is covered by the pytest run in step 5b.
       - name: Lint checker package with pylint
-        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a3. Lint the manual verification harnesses (E/F only) ───
       # `tests/manual/` holds the proof instruments every cutover in the
@@ -408,7 +461,7 @@ jobs:
 
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40  # longest of 1,201 shard runs: 18.68 min (shard 3)
+    timeout-minutes: 55  # longest: 25.22 min (the copy, run 39, shard 3), 20.12 (GitHub)
     strategy:
       # One red shard must not cancel the others: a failing merge gate should
       # report every failure it has, not the first shard's.
@@ -420,18 +473,28 @@ jobs:
         # with no other edit.  (The ruling's number is also pinned by
         # tests/test_arch/test_the_shards_partition_the_suite.py and named in
         # the prose that cites R-BI39.)  The labels are the 0-based indexes,
-        # so a check named ``test (0)`` runs shard 0.
+        # so a check named ``test (0)`` runs shard 0.  On the six CI machines
+        # of this project's Gitea, which take a run's 13 jobs in turn, a whole
+        # run took 16.5 min, and 26.2 with three other worktrees' suites on
+        # the host, each within 3.1 min of its jobs' time over six machines
+        # (the copy's runs 19 and 26, 2026-12-21 and 22; task#5147): another
+        # count moves time between GitHub's run and setting jobs up.
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       - name: Install the lock
         uses: $/.github/actions/install-lock
         with:
           install: all
+
+      # ── 5c2. The suite's tools ───────────────────────────────────
+      # What the suite runs beside the lock (the forge's gitleaks), from the
+      # one action every job running the suite calls.  Any shard may draw the
+      # tests that need it, so every shard installs it.
+      - name: The suite's tools
+        uses: $/.github/actions/suite-tools
 
       # ── 5d. Record the runner's capacity ─────────────────────────
       # The hosted fleet is not one machine: the X-gy measurement drew AMD
@@ -530,8 +593,8 @@ jobs:
       # Shard 3 because it had the lowest mean wall time of the six over the
       # six newest green runs (449-693 s, against 704-742 s for shard 0, which
       # carries step 7b), measured 2026-10-20.  The bench case's second state
-      # is a commit it makes of HEAD's own tree, so the default depth-1 clone
-      # holds both; the bench runs uv, which the install step put on PATH.
+      # is a commit it makes of HEAD's own tree, so it reads no history; the
+      # bench runs uv, which the install step put on PATH.
       - name: Run the rehearsal kit's cluster tests (shard 3)
         if: strategy.job-index == 3
         run: pytest tools/rehearsal -c /dev/null -q -m cluster
@@ -540,23 +603,22 @@ jobs:
   # docker-publish.yml builds the release image only from main, on a push
   # and weekly, so without this job a change that breaks the build -- a lock
   # moving psycopg-c past what compiles here, a base or uv image a digest
-  # update moves -- would land in dev and fail only at the release (task plan#2366;
-  # a version-only update lands with no card once CI is green, ruling
-  # plan#2351).  The image is built from the Dockerfile as the release builds
+  # update moves -- would land in dev and fail only at the release (task#2366;
+  # a version-only update lands with no card once CI is green,
+  # ruling#2351).  The image is built from the Dockerfile as the release builds
   # it, loaded into this runner's docker, never pushed; the job holds no
   # secret.
   #
   # ONE RECIPE, THE RELEASE'S.  The build is .github/actions/build-image's,
-  # which the release builds by too (ruling plan#2752); its header says what
+  # which the release builds by too (ruling#2752); its header says what
   # the two share and why, and which of its refusals is read rather than
   # measured.  This job runs on the release's runner label.
   #
-  # Its time limit has no run of its own to be sized from yet (rulings
-  # plan#2328, plan#2330): it is twice the release build's longest
-  # (docker-publish.yml's build-and-push: this build plus its push and
-  # signing, longest of 200 successful runs to 2026-10-30, each with the
-  # layer cache on, whether or not it restored one), rounded up to a whole
-  # five minutes, until this job's own runs, which restore none, re-size it.
+  # In a CI machine of this computer's (2560 MiB, 2 vCPUs), main's release
+  # built too, it took 157 s alone and 164 s beside a whole run's other
+  # jobs.  The guest kept at least 1,651 MiB of its memory available, the
+  # least while main's release was built, and each stack about 1,760 (the
+  # copy in Gitea, runs 18 and 19, 2026-12-21).
   #
   # Each check's refusal is measured against real images, dated where it is
   # written.  Measured 2026-10-30, the checks' texts run on the rootless
@@ -564,15 +626,23 @@ jobs:
   # and no psycopg-c are each refused.
   image:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 1 run: 1.35 min (run 41845380601)
+    timeout-minutes: 15  # longest: 5.93 min (the copy, run 39), 4.02 (GitHub), each building main's release too
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
+      # The local name main's release is built under, for the upgrade.
+      MAIN_IMAGE: shekel:main
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: $/.github/actions/checkout
+
+      # The interpreter alone, for the deploys below, whose tool reads the
+      # standard library.  Its venv is no part of the image: .dockerignore
+      # leaves it out of the build.
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
         with:
-          persist-credentials: false
+          install: python
 
       - name: Build the image
         id: build
@@ -648,12 +718,12 @@ jobs:
               sync --project /src --locked --check --no-install-project \
               --no-default-groups --group server
 
-      # The runtime stage deletes the base image's pip (rulings plan#2443,
-      # plan#2446) and takes no uv, yet a uv the builder puts in /opt/venv
+      # The runtime stage deletes the base image's pip (ruling#2443,
+      # ruling#2446) and takes no uv, yet a uv the builder puts in /opt/venv
       # reaches it through the venv copy.  The package check above compares
       # packages, not files: it passes a uv binary copied in, and would pass
-      # uv from PyPI once the lock's runtime or server set held it (task
-      # plan#2543).  So the image's whole filesystem is searched, as root so
+      # uv from PyPI once the lock's runtime or server set held it
+      # (task#2543).  So the image's whole filesystem is searched, as root so
       # no directory is unreadable, for every name pip's files take (the
       # package and its dist-info, the commands, the wheel ensurepip keeps)
       # and uv's (its two commands, and the package and dist-info of uv from
@@ -670,8 +740,30 @@ jobs:
           test -z "${found}"
           '
 
+      # The app's user writes nothing of the image but the two mount points
+      # new volumes copy their owner from, and reads every file of the app
+      # and its venv (ruling#5386): the code and the home folder are root's,
+      # and COPY keeps the build context's modes, so a file the context holds
+      # unreadable would fail only when the app first imported it.  Run as
+      # the image's own user, its USER, which ``id`` prints; the number is
+      # test_dockerfile.py's to hold.  Measured 2026-12-21 on the rootless
+      # daemon: the built image passes; today's image (code and home its
+      # user's) and one with uv's 0666 lock file left in the venv each fail.
+      - name: The image's user writes only its two mount points
+        shell: bash
+        run: |
+          docker run --rm --network none --entrypoint sh "${IMAGE}" -c '
+          id
+          unreadable="$(find /home/shekel /opt/venv ! -readable -print)" || exit 1
+          writable="$(find /home/shekel /opt/venv /var/www -writable -print)" || exit 1
+          echo "unreadable: ${unreadable:-none}"
+          echo "writable: ${writable:-none}"
+          test -z "${unreadable}" \
+              && test "${writable}" = "$(printf "%s\n" /home/shekel/app/state /var/www/static)"
+          '
+
       # The Dockerfile's ENV TZ pins the image's process clock to the app's
-      # zone (rulings plan#3807, plan#3852; parity audit finding M01), and
+      # zone (ruling#3807, ruling#3852; parity audit finding M01), and
       # test_dockerfile.py holds the line to DISPLAY_TIMEZONE.  But the line
       # works only while the image holds the zone's tzdata file: glibc runs a
       # TZ it cannot find as UTC, silently, the line still there.  The app's
@@ -687,7 +779,7 @@ jobs:
       # Measured 2026-11-13 on the rootless daemon: the built image passes;
       # one without the line, and one with /usr/share/zoneinfo deleted, each
       # fail.  The runner's TZ above reaches no container.  The clock rework,
-      # plan#1068, deletes this step with the pin (ruling plan#3857).
+      # step#1068, deletes this step with the pin (ruling#3857).
       - name: The image's clock runs the app's zone
         shell: bash
         run: |
@@ -707,16 +799,74 @@ jobs:
           sys.exit(wrong)
           '
 
+      # Main's release, which the upgrade below starts from, built here from
+      # main's commit by the one recipe, never pulled (ruling#5132): no
+      # commit pins the published image, so CI's own machines, which reach
+      # no internet, could not fetch it (finding#4897).  So no pull request
+      # proves the published image can be pulled with no credential.  The
+      # commit is the one the checkout's history names main's, resolved here
+      # once: the build and the deploys take it from this step.  On a push to
+      # main, main already holds the commit under test, and the release before
+      # it is that commit's first parent, so no run upgrades a release to
+      # itself, nor one made again after main moved on to an older one.  Its
+      # tree is a worktree outside the workspace, so the build reads main's
+      # files alone and the checkout the deploys run from stays where it was.
+      - name: Main's commit, beside the checkout
+        id: main
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')"
+          if git merge-base --is-ancestor HEAD "${commit}"; then
+              commit="$(git rev-parse --verify 'HEAD^1^{commit}')"
+          fi
+          folder="${RUNNER_TEMP}/main"
+          git worktree add --quiet --detach "${folder}" "${commit}"
+          echo "Main's release is built from ${commit}."
+          {
+              echo "commit=${commit}"
+              echo "folder=${folder}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build main's release
+        uses: $/.github/actions/build-image
+        with:
+          context: ${{ steps.main.outputs.folder }}
+          push: false
+          load: true
+          tags: ${{ env.MAIN_IMAGE }}
+
+      # The image, deployed (ruling#3755): from scratch, over main's release
+      # built above, and by a restore of the upgraded stack's own backup, on
+      # this runner's daemon, each ending in a healthy app and a sign-in.
+      # The commands are README.md's own blocks, so a step the README lacks
+      # fails here.  The tool's docstring says what each run must end in and
+      # what stands in for the registry, which holds neither image, and for
+      # GitHub's files.
+      # Measured 2026-12-16 on the rootless daemon: the built image passes;
+      # one defect planted in the checkout's files for each run fails that
+      # run and none before it (from scratch, Nginx's cache tmpfs without its
+      # mode; the upgrade, a hand-over that skips the functions; the restore,
+      # one that leaves schema public the superuser's, finding#3735).
+      # So does the first on the superuser's or the owner's password given to
+      # the app under another variable's name, inside a URL, or by .env
+      # mounted in its folder, each of which the check by name passed.
+      - name: The image deploys from scratch, over main's release, and by a restore
+        shell: bash
+        env:
+          MAIN_COMMIT: ${{ steps.main.outputs.commit }}
+        run: |
+          python -m tools.ci.deploy_runs --image "${IMAGE}" \
+              --released "${MAIN_IMAGE}" --released-revision "${MAIN_COMMIT}"
+
   lint-and-test:
     needs: [landing, tools, tax-law, lint, test, image]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 197 runs: 0.55 min
+    timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # The interpreter alone: the verdict reads its input with the
       # standard library.
@@ -738,79 +888,71 @@ jobs:
   # Non-Python lint floors adopted in docs/audits/polyglot-cleanup
   # (shell, JS/CSS, Jinja templates, workflows, Dockerfile, YAML,
   # secrets, spelling). Mirrors the local .pre-commit-config.yaml hooks.
-  # Binary tools are pinned by version and downloaded (no extra
-  # third-party actions to SHA-pin); the Python tools (yamllint,
+  # Binary tools are downloaded, each checked against its sha256 (no
+  # extra third-party actions to SHA-pin); the Python tools (yamllint,
   # jactionlint, zizmor, djlint, rumdl) come from the lock. Each tool reads
   # its own in-repo config file. The dev and main rulesets require it beside
   # lint-and-test, so the floor blocks merges.
   polyglot-lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 208 runs: 1.65 min
+    timeout-minutes: 5  # longest: 1.88 min (the copy, run 39), 1.70 (GitHub)
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
-      # The Python linters (yamllint, jactionlint, zizmor, djlint, rumdl) and
-      # jinja2 for the template parse check, all from the lock.
+      # The Python linters (yamllint, jactionlint, zizmor, djlint, rumdl),
+      # pre-commit for the shell linters' hooks and jinja2 for the template
+      # parse check, all from the lock.
       - name: Install the lock
         uses: $/.github/actions/install-lock
         with:
           install: all
 
-      # Version-pinned standalone binaries, extracted to ~/.local/bin via
-      # `find` so a change in an archive's internal layout cannot break the
-      # step. shellcheck is pinned rather than the runner's own, whose version
-      # moves with the runner image; the optional masked-errexit groups
-      # .shellcheckrc enables need 0.8 or later (both are in v0.8.0's source
-      # and in neither of v0.7.2's, read 2026-11-01).
+      # Standalone binaries, each pinned by sha256 in
+      # forge/ci-inputs/tools.txt (finding#4456), which this step, the test job
+      # and the forge's secret check all install from, so the three run one
+      # gitleaks.  shellcheck is pinned rather than the runner's own, whose
+      # version moves with the runner image; the optional masked-errexit
+      # groups .shellcheckrc enables need 0.8 or later (both are in v0.8.0's
+      # source and in neither of v0.7.2's, read 2026-11-01).
       - name: Install pinned binary linters
         run: |
-          set -euo pipefail
-          bin="${HOME}/.local/bin"
-          mkdir -p "${bin}"
-          echo "${bin}" >> "${GITHUB_PATH}"
-          tmp="$(mktemp -d)"
-          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJf - -C "${tmp}"
-          curl -fsSL https://github.com/crate-ci/typos/releases/download/v1.50.2/typos-v1.50.2-x86_64-unknown-linux-musl.tar.gz | tar -xzf - -C "${tmp}"
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xzf - -C "${tmp}"
-          curl -fsSL -o "${tmp}/shfmt" https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64
-          curl -fsSL -o "${tmp}/biome" "https://github.com/biomejs/biome/releases/download/@biomejs/biome@2.5.14/biome-linux-x64"
-          curl -fsSL -o "${tmp}/hadolint" https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64
-          for t in shellcheck typos gitleaks; do
-              install -m 0755 "$(find "${tmp}" -type f -name "${t}" | head -1)" "${bin}/${t}"
-          done
-          install -m 0755 "${tmp}/shfmt" "${bin}/shfmt"
-          install -m 0755 "${tmp}/biome" "${bin}/biome"
-          install -m 0755 "${tmp}/hadolint" "${bin}/hadolint"
+          forge/ci-inputs/install-tools.sh "${HOME}/.local/bin" \
+              shellcheck typos shfmt biome hadolint gitleaks
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
+      # pre-commit's own two hooks, so CI reads the scripts a commit's hooks
+      # read, by the hooks' one rule: a shell script by its name, or by its
+      # first line when it is executable (finding#4469).  A selection by name
+      # here passed a script with no .sh, which only its committer's hooks read.
       - name: shellcheck (shell)
-        run: git ls-files -z '*.sh' 'entrypoint.sh' | xargs -0 -r shellcheck
+        run: pre-commit run shellcheck --all-files
 
       - name: shfmt (shell format check)
-        run: git ls-files -z '*.sh' 'entrypoint.sh' | xargs -0 -r shfmt -d -i 4 -ci -bn
+        run: pre-commit run shfmt --all-files
 
       - name: yamllint
         run: git ls-files -z '*.yml' '*.yaml' | xargs -0 -r yamllint
 
-      # Its profile is .github/jactionlint.yaml's (ruling plan#2355).  Naming
+      # Its profile is .github/jactionlint.yaml's (ruling#2355).  Naming
       # shellcheck makes a missing one exit 3, where jactionlint would
       # otherwise skip its shellcheck rule without a word.
       - name: jactionlint (GitHub workflows)
         run: jactionlint --shellcheck=shellcheck
 
+      # pre-commit's own hook, offline, as a commit's hooks run it: its
+      # checks that ask GitHub run daily on the host Gitea runs on instead
+      # (tools/update/workflow_audit.py; ruling#5134), so CI's sealed machines
+      # need no internet and a GitHub outage blocks no merge.  The hook reads
+      # the whole .github/ tree, so dependabot.yml is audited too.
       - name: zizmor (workflow security)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # The whole .github/ tree: dependabot.yml is audited too.
-        run: zizmor .github/
+        run: pre-commit run zizmor --all-files
 
       - name: biome (JS + CSS)
         run: biome lint app/static/js app/static/css
 
-      - name: hadolint (Dockerfile)
-        run: hadolint Dockerfile
+      - name: hadolint (Dockerfiles)
+        run: git ls-files -z 'Dockerfile' '*/Dockerfile' | xargs -0 -r hadolint
 
       - name: gitleaks (committed-secret scan)
         run: gitleaks dir . --no-banner --redact
@@ -829,7 +971,8 @@ jobs:
 
       - name: docker compose schema validation
         run: |
-          for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml; do
+          for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml \
+              forge/gitea/docker-compose.yml forge/updates/docker-compose.yml; do
               docker compose -f "${f}" config --no-interpolate -q
           done
           docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config --no-interpolate -q

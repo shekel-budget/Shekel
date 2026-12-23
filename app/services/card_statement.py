@@ -9,7 +9,7 @@ the caller loads the card's terms
 through the seam, and every function here takes plain values and returns
 plain data -- the :mod:`app.services.rate_period_engine` discipline.
 
-**The terms are a DATED SERIES** (plan#2331, developer ruling **plan#2333**):
+**The terms are a DATED SERIES** (step#2331, developer **ruling#2333**):
 each :class:`~app.models.credit_card_params.CreditCardParams` version is in
 force from its ``effective_date`` until the next one's, and before the
 earliest the earliest (:func:`terms_in_effect`, the ONE walk every reader of
@@ -22,7 +22,7 @@ rule, and picks the version itself:
   TRANSITIONAL cycle, from the last close under the old day to the first under
   the new one -- short or long by the date the owner enters, as Regulation Z
   allows (official interpretation comment 2(a)(4)-3 exempts it from the
-  equal-cycle rule).  plan#2333's example: close 20 through February, close 5
+  equal-cycle rule).  ruling#2333's example: close 20 through February, close 5
   from Mar 1, so the Feb 20 statement is ``[Jan 20, Feb 20)`` and the next
   ``[Feb 20, Mar 5)``.  A month that holds a change can hold two closes, which
   is why nothing here is keyed by month.
@@ -77,11 +77,13 @@ flip from that held balance to an owed figure is
 step credit_card:CC-5-5a moved it into the balance seam (ruling **R-CC47**),
 and plan step CC-5-5b moved it out again beside the balance doors that read
 it, so the net-worth surfaces, the doors and the statement read ONE flip.  The statement
-balance is ``owed(cash_balance_at(account, ctx, window.valuation_date))`` for
-the producer that will state it (no ``app/`` module calls this one yet); a
-payday row's base under **R-CC22** is the same flip of the fold at the end of
-the day before its day.  A consumer that flipped the sign itself would be a
-second home for it.
+balance is the card payment rule's (**R-CC22**), stated by
+:func:`app.services.balance_at.statements_to_fall_due` (task#2681): the flip
+of the fold at the end of :attr:`CycleWindow.valuation_date`, less any money
+dated by then that the fold does not hold yet, since the date decides the
+statement.  A payday row's base under R-CC22 is the same flip at the end of the
+day before its day.  A consumer that flipped the sign itself would be a second
+home for it.
 
 **The due date** (developer ruling **R-CC26**, 2026-09-18) is the first
 occurrence of the due day strictly AFTER the close date -- the same month when
@@ -89,17 +91,29 @@ its clamped date falls after the close (closes Sep 5, due Sep 28), the next
 month otherwise (closes Sep 20, due Oct 15).  Issuers state both days and this
 reads them as stated.
 
+**A payment that repeats on each statement's due date** (plan step CC-6,
+ruling#2671) walks :class:`DueDateSchedule`: the slice of the dated terms
+the due dates read, held as plain values so the recurrence walk that takes it
+can key a memo on it, and its :meth:`DueDateSchedule.on_or_after`, every due
+date in date order.  Close order is not date order: a short transitional cycle
+can fall due before the long one ahead of it.  So the statement a payment on one
+of those dates pays is asked by its due date
+(:func:`close_of_statement_paid_on`, task#2879), never read off the last close.
+
 All arithmetic is :class:`~decimal.Decimal`; :func:`~app.utils.money.round_money`
 is applied at the one boundary where a fraction of a cent can arise (the
 percentage of the balance), never in between (**R-CC8**'s convention).
 """
 
+import heapq
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.utils.dates import (
+    CALENDAR_DATE_MAX,
     clamped_day,
     grid_month_after,
     grid_month_on_or_before,
@@ -116,6 +130,19 @@ if TYPE_CHECKING:
 # The close instant is the end of the day BEFORE the close date, and the
 # close walks step from a span's end to the day before it by one day.
 _ONE_DAY = timedelta(days=1)
+
+#: The furthest a statement's due date can fall after its close.  The due date
+#: is the first occurrence of the due day strictly after the close
+#: (:func:`due_date_for`): in the close's own month when that day is still
+#: ahead, which is at most 30 days on; otherwise the next month's, which is at
+#: most the close's month length on (a due day at or below the close's day
+#: lands at or below that day next month) or, for a close on its month's last
+#: day, at most the next month's length.  No month is longer than 31 days.
+#: :meth:`DueDateSchedule.on_or_after` starts its walk this far before the
+#: day it is asked from, so no statement falling due on or after that day is
+#: missed, and :func:`close_of_statement_paid_on` looks back this far for the
+#: same reason.
+_LONGEST_DUE_AFTER_CLOSE = timedelta(days=31)
 
 
 @dataclass(frozen=True)
@@ -299,9 +326,10 @@ def cycle_containing(versions: "list[CreditCardParams]", day: date) -> CycleWind
     that close ends, and the close date itself opens the next.  Each close
     is the close day of the version in force on that date (the module
     docstring), so the cycle open when the close day changes is the
-    transitional one.  The placement the payment's "fold at the LAST close"
-    (design 3.5, CC-6) and the finance charge's "the cycle before the close
-    it posts at" (design 3.6, CC-3i) both start from.
+    transitional one.  The placement an each-payday payment's "fold at the LAST
+    close" (design 3.5, CC-6) and the finance charge's "the cycle before the close
+    it posts at" (design 3.6, CC-3i) both start from; a due-date payment asks
+    :func:`close_of_statement_paid_on` instead.
 
     Args:
         versions: The card's terms versions (non-empty), in any order.
@@ -381,6 +409,49 @@ def due_date_for(versions: "list[CreditCardParams]", closes: date) -> date:
     return clamped_day(grid_month_after(closes, due_day), due_day)
 
 
+def close_of_statement_paid_on(
+    versions: "list[CreditCardParams]", day: date,
+) -> date:
+    """Return the close date of the statement a payment dated *day* is due to pay.
+
+    Of the statements closed strictly before *day*, the one falling due next on
+    it, or one that closed later and has fallen due by then: a later balance holds
+    every earlier one's unpaid balance, so nothing it holds waits for the next
+    deadline (:meth:`DueDateSchedule.on_or_after` makes the same reading of two
+    statements due on one day).  With every statement past due, that is the last to
+    close.
+
+    **It is not the last close before the day, nor the earliest statement still
+    open**, because close order is not date order.  Close 5 due 27, then close 20
+    due 15 from Jan 10: Jan 27 pays Jan 5 though Jan 20 has closed since, as Jan 20
+    is not due until Feb 15.  Close 20 due 19, then close 5 due 6 from Mar 1: Mar 6
+    pays Mar 5 though Feb 20 is still open, and so do Mar 7 and Mar 19, as Mar 5
+    holds all of Feb 20's.  With one terms version it is always the last close.
+
+    Args:
+        versions: The card's terms versions (non-empty), in any order.
+        day: The payment's date.
+
+    Returns:
+        The statement's close date (:attr:`CycleWindow.closes`), before *day*.
+
+    Raises:
+        ValueError: When *versions* is empty (a dormant card).
+    """
+    # Newest first.  A close further back than the longest due date is past due
+    # on *day*, so it cannot be the next to fall due, and the answer closes no
+    # earlier than the one that is.
+    closes = [_last_close_on_or_before(versions, day - _ONE_DAY)]
+    while closes[-1] + _LONGEST_DUE_AFTER_CLOSE >= day:
+        closes.append(_last_close_on_or_before(versions, closes[-1] - _ONE_DAY))
+    due_on = {close: due_date_for(versions, close) for close in closes}
+    next_due = min(
+        (due for due in due_on.values() if due >= day),
+        default=CALENDAR_DATE_MAX,
+    )
+    return next(close for close, due in due_on.items() if due <= next_due)
+
+
 def minimum_payment(
     versions: "list[CreditCardParams]", closes: date, balance: Decimal,
 ) -> Decimal:
@@ -418,25 +489,143 @@ def minimum_payment(
     )
 
 
-def grace_kept(prior_balance: Decimal, credited_by_due: Decimal) -> bool:
-    """Return True iff the PRIOR statement was paid in full by its due date.
+@dataclass(frozen=True)
+class DueDateTerms:
+    """The slice of one terms version a statement's due date reads.
 
-    Grace (ruling **R-CC2**): no interest accrues on a cycle when the previous
-    statement's balance was paid in full by its due date.  The caller sums
-    the credits into the card -- payments, refunds, redemptions -- dated from
-    the prior close date through its due date inclusive; a credit dated AT the
-    close is outside that statement's balance (closed-open) and so counts
-    toward paying it.
+    The three columns :func:`due_date_for` and the close walks ask of a
+    :class:`~app.models.credit_card_params.CreditCardParams` version, held as
+    a plain value: the version is a mutable ORM row compared by identity, and
+    a same-date save rewrites it in place (:func:`app.services.card_terms.set_terms`),
+    so a memo keyed on the row would serve dates the card no longer has.
 
-    Args:
-        prior_balance: The prior statement's balance as an OWED figure.
-        credited_by_due: The credits into the card dated in
-            ``[prior.closes, due_date_for(versions, prior.closes)]``, as a
-            positive amount.
-
-    Returns:
-        ``True`` when nothing was owed, or the credits cover the balance.
+    Attributes:
+        effective_date: The first day the version governs.
+        statement_close_day: Its nominal close day, 1-31.
+        payment_due_day: Its nominal due day, 1-31.
     """
-    if prior_balance <= ZERO:
-        return True
-    return credited_by_due >= prior_balance
+
+    effective_date: date
+    statement_close_day: int
+    payment_due_day: int
+
+
+@dataclass(frozen=True)
+class DueDateSchedule:
+    """A card's statement due dates, as the dated terms that decide them.
+
+    What a repeat on each statement's due date walks (plan step CC-6,
+    ruling#2671): the read pass builds one from the card's versions
+    (:meth:`of`) and hands it to the recurrence walk, which never loads terms
+    itself.  Hashable and compared by value, so two reads of unchanged terms
+    are equal and a change of terms is a different value.
+
+    Attributes:
+        terms: The card's versions as :class:`DueDateTerms`, earliest
+            effective date first; never empty (a dormant card has no
+            statements, so it has no schedule).
+    """
+
+    terms: tuple[DueDateTerms, ...]
+
+    def __post_init__(self) -> None:
+        """Refuse an empty schedule: a dormant card has no statement to fall due.
+
+        Raises:
+            ValueError: When *terms* is empty.
+        """
+        if not self.terms:
+            raise ValueError(
+                "A due-date schedule needs at least one terms version: a card "
+                "with none is dormant and has no statement to fall due. Gate "
+                "on app.services.card_terms.load_card_term_versions first."
+            )
+
+    @classmethod
+    def of(cls, versions: "Iterable[CreditCardParams]") -> "DueDateSchedule":
+        """Return the schedule *versions* decide.
+
+        Args:
+            versions: The card's versions
+                (:func:`app.services.card_terms.load_card_term_versions`), in
+                any order; at least one.
+
+        Returns:
+            The :class:`DueDateSchedule`, its terms earliest first.
+
+        Raises:
+            ValueError: When *versions* is empty.
+        """
+        return cls(terms=tuple(sorted(
+            (
+                DueDateTerms(
+                    effective_date=version.effective_date,
+                    statement_close_day=version.statement_close_day,
+                    payment_due_day=version.payment_due_day,
+                )
+                for version in versions
+            ),
+            key=lambda terms: terms.effective_date,
+        )))
+
+    def falls_due_on(self, day: date) -> bool:
+        """Return whether a statement falls due on *day* under these terms.
+
+        What a terms change asks of a payment's date: it moved only where the
+        terms before the change answered yes and the terms after it answer no
+        (``routes/card/_payments_follow``).
+
+        Args:
+            day: The day asked about.
+
+        Returns:
+            ``True`` when *day* is one of :meth:`on_or_after`'s dates.
+        """
+        return next(self.on_or_after(day), None) == day
+
+    def on_or_after(self, day: date) -> Iterator[date]:
+        """Yield every statement due date on or after *day*, ascending, each once.
+
+        Each statement's due date is :func:`due_date_for`'s, under the version
+        in force at its close, so a change of terms moves the due dates of the
+        statements closing from its day and leaves the rest.
+
+        **In date order, which is not close order.**  A short transitional
+        cycle can fall due before the long one ahead of it: close day 20 and
+        due day 19, then close day 5 and due day 6 from Mar 1, closes Feb 20
+        (due Mar 19) and then Mar 5 (due Mar 6).  So the statements are walked
+        in close order and their due dates held until no statement still to
+        come can fall due before them: every later statement closes after the
+        current close and falls due after its own close, so a held date on or
+        before the current close is final.  **Two statements due on one day
+        are one date**: the later statement's balance holds the earlier one's
+        unpaid balance, so one payment answers both.
+
+        Bounded at :data:`~app.utils.dates.CALENDAR_DATE_MAX`, as every
+        recurrence walk is.
+
+        Args:
+            day: The first day to yield from.
+
+        Yields:
+            The due dates, ascending, none repeated, none after the calendar's
+            last day.
+        """
+        held: list[date] = []
+        last: date | None = None
+        closes = _first_close_after(
+            self.terms, day - _LONGEST_DUE_AFTER_CLOSE - _ONE_DAY,
+        )
+        while closes <= CALENDAR_DATE_MAX:
+            heapq.heappush(held, due_date_for(self.terms, closes))
+            while held and held[0] <= closes:
+                due = heapq.heappop(held)
+                if due >= day and due != last:
+                    last = due
+                    yield due
+            closes = _first_close_after(self.terms, closes)
+        while held and held[0] <= CALENDAR_DATE_MAX:
+            due = heapq.heappop(held)
+            if due >= day and due != last:
+                last = due
+                yield due

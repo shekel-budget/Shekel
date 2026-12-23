@@ -35,15 +35,24 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
-from app.services.cash_ledger import DefinitionRow, definition_cash
+from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
+from app.utils.plan_landing import landing_day
 
-from ._context import BalanceContext
-from ._definition_walk import WalkedPaychecks, unwritten_occurrences
-from ._landing import landing_day
+from ._definition_walk import (
+    UnwrittenOccurrence,
+    WalkedPaychecks,
+    unwritten_occurrences_each,
+)
 from ._plan_records import PlannedPayment
 from ._resolution import ResolvedLoan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 
 def estimated_from_definitions(
@@ -63,7 +72,8 @@ def estimated_from_definitions(
     against it):
 
     1. walk it through the seam's one definition walk
-       (:func:`~._definition_walk.unwritten_occurrences`) on every paycheck,
+       (:func:`~._definition_walk.unwritten_occurrences_each`, every one of
+       the loan's definitions in one batch, ruling#4624) on every paycheck,
        saved or projected (:attr:`~._definition_walk.WalkedPaychecks.SAVED_OR_PROJECTED`):
        its occurrences under its AUTHORED closing alone, each placed on the
        paycheck its row would live in, less any a row of the definition
@@ -75,7 +85,11 @@ def estimated_from_definitions(
        honoured (ruling **R-R37**) and a payment with none runs to the fold's
        own zero crossing;
     2. price each occurrence through the amount model's own arm
-       (:func:`~app.services.cash_ledger.definition_cash`, ruling **R-R67**).
+       (:func:`~app.services.cash_ledger.definition_cash_by_row`, ruling
+       **R-R67**): every definition's occurrences in ONE ask of that set door
+       (ruling#4162), which loads what it reads first, so a definition
+       loaded bare costs the walk a handful of statements rather than its
+       inputs once per definition.
 
     Occurrences PAST as well as future are priced (ruling **R-R64**): an
     occurrence the schedule places that nothing answers is "not generated
@@ -84,11 +98,11 @@ def estimated_from_definitions(
     have written (ruling D1).
 
     The walk's window (*through*) is the caller's: :func:`._plan.loan_plan`
-    hands the later of the post-contractual extension's end
-    (``_plan._extension_dates``) and the same span past the read, so a
+    hands the later of the installment sixty past the contract's last
+    (``_plan._window_end``) and the same span past the read, so a
     matured loan still owing is walked past today.  A definition still
     firing past the window belongs to a loan the plan cannot retire, which
-    :func:`._plan_fold.timeline_payoff_date` reports as ``None``.  An occurrence
+    :func:`~app.services.balance_at.loan_payoff_date` reports as ``None``.  An occurrence
     the loan's latest assertion subsumes (due at or before it) is priced
     here and dropped by the caller, on the one predicate its planned rows
     are dropped on (ruling **R-R72**).
@@ -100,7 +114,7 @@ def estimated_from_definitions(
         ctx: The read pass -- its calendar places the occurrences, its
             scenario scopes the rows, its basis prices the occurrences.
         as_of: The read pass's as-of -- the clamp floor is ``as_of + 1d``
-            (:func:`~._landing.landing_day`).
+            (:func:`app.utils.plan_landing.landing_day`).
         through: The last day the walk covers.
 
     Returns:
@@ -114,34 +128,46 @@ def estimated_from_definitions(
             occurrence (an empty series, a derive-mode payment whose loan will
             not resolve) -- exactly where its written row would refuse.
     """
-    basis = ctx.amounts()
-    estimated: list[PlannedPayment] = []
-    for template in resolved.definitions:
-        for unwritten in unwritten_occurrences(
-            template, ctx,
-            through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
-        ):
-            cash = definition_cash(
-                DefinitionRow(
-                    template=template,
-                    due_date=unwritten.due_date,
-                    period_start=unwritten.period.start_date,
-                    to_account_id=account.id,
-                ),
-                basis,
-                subject=(
-                    f"Template {template.id}'s occurrence "
-                    f"{unwritten.occurrence.isoformat()}"
-                ),
-            )
-            estimated.append(PlannedPayment(
+    walked = unwritten_occurrences_each(
+        resolved.definitions, ctx,
+        through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
+    )
+    # A list, not the map the door takes: two occurrences whose rows would
+    # carry the same four values are two payments, and the map below prices
+    # them once because the rule is a function of those four alone.
+    occurrences: list[tuple[UnwrittenOccurrence, DefinitionRow, str]] = [
+        (
+            unwritten,
+            DefinitionRow(
+                template=template,
                 due_date=unwritten.due_date,
-                effective_date=landing_day(unwritten.due_date, as_of),
-                cash=cash,
-                is_estimated=True,
-                unwritten=unwritten,
-            ))
-    return estimated
+                period_start=unwritten.period.start_date,
+                to_account_id=account.id,
+            ),
+            (
+                f"Template {template.id}'s occurrence "
+                f"{unwritten.occurrence.isoformat()}"
+            ),
+        )
+        for template, unwrittens in zip(
+            resolved.definitions, walked, strict=True,
+        )
+        for unwritten in unwrittens
+    ]
+    cash = definition_cash_by_row(
+        {row: subject for _unwritten, row, subject in occurrences},
+        ctx.amounts,
+    )
+    return [
+        PlannedPayment(
+            due_date=unwritten.due_date,
+            effective_date=landing_day(unwritten.due_date, as_of),
+            cash=cash[row],
+            is_estimated=True,
+            unwritten=unwritten,
+        )
+        for unwritten, row, _subject in occurrences
+    ]
 
 
 __all__ = ["estimated_from_definitions"]

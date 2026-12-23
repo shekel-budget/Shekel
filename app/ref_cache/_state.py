@@ -4,10 +4,8 @@ Split out of the flat ``app/ref_cache.py`` at plan step
 **bank_import:X-f6e-1**, when a twenty-sixth reference table took the module
 past pylint's 1,000-line ceiling (996 lines before it, 1,013 after).
 
-**The MOVE is pure and the step's own addition rides with it**: every name
-below stands exactly as it stood in the flat module, and the one thing that is
-new is ``StatementBalanceEvidenceEnum``'s spec -- the table whose arrival forced
-the split.  :mod:`app.ref_cache` re-exports every name this package DEFINES, so
+**The move is pure**: every name below stands exactly as it stood in the flat
+module.  :mod:`app.ref_cache` re-exports every name this package DEFINES, so
 the 98 modules that ``from app import ref_cache`` are untouched.  What it no
 longer re-exports is the flat module's incidental import leakage: 26 enum
 classes and 6 stdlib bindings that were module-level names only because they
@@ -38,9 +36,9 @@ from app.enums import (
     AmountSourceEnum,
     SettledDayBasisEnum,
     MovementFigureSourceEnum,
-    StatementBalanceEvidenceEnum,
     BusinessDayShiftEnum,
     CalcMethodEnum,
+    CardPaymentModeEnum,
     CompoundingFrequencyEnum,
     FilingStatusEnum,
     InterestAccrualConventionEnum,
@@ -48,12 +46,8 @@ from app.enums import (
     EmployerContributionTypeEnum,
     GoalModeEnum,
     IncomeUnitEnum,
-    LedgerAccountClassEnum,
-    LedgerAccountKindEnum,
     LoanAnchorSourceEnum,
     PeriodPlacementEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
     RaiseTypeEnum,
     RecurrenceUnitEnum,
     RoleEnum,
@@ -84,12 +78,10 @@ class _RefState:
 
     ``enum_ids`` maps each reference enum class to its ``{member: database
     PK}`` lookup; ``acct_type_meta`` maps an account-type PK to its
-    presentation metadata; ``ledger_class_debit_normal`` maps a
-    ledger-account-class PK to its natural-balance side (TRUE =
-    debit-normal); ``recurrence_unit_months`` maps each recurrence unit
-    measured in months to its span, and ``recurrence_day_of_month_units``
-    holds the units whose row says ``has_day_of_month`` (plan step plan#2302,
-    ruling plan#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
+    presentation metadata; ``recurrence_unit_months`` maps each recurrence
+    unit measured in months to its span, and ``recurrence_day_of_month_units``
+    holds the units whose row says ``has_day_of_month`` (step#2302,
+    ruling#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
     reader holding a stored ``*_id`` resolves its member in one lookup rather
     than scanning the enum.  Written once at startup (re-written in tests) and
     read-only thereafter via the accessor functions below.
@@ -109,7 +101,6 @@ class _RefState:
         default_factory=dict
     )
     acct_type_meta: dict[int, _AcctTypeMeta] = field(default_factory=dict)
-    ledger_class_debit_normal: dict[int, bool] = field(default_factory=dict)
     recurrence_unit_months: dict[Enum, int] = field(default_factory=dict)
     recurrence_day_of_month_units: set[Enum] = field(default_factory=set)
     initialized: bool = False
@@ -169,8 +160,8 @@ def _load_rows(db_session, label, query_callable):
 
     A table or column the schema does not have yet means a migration
     that creates the ref table, or adds a column to it, is pending --
-    the bootstrap window during ``flask db upgrade`` and the development
-    entrypoint, which build the app before they migrate.  Catch it, roll
+    the bootstrap window during ``flask db upgrade``, which builds the app
+    before it migrates.  Catch it, roll
     the session back (a failed query poisons the transaction so
     subsequent queries would otherwise fail with "current transaction is
     aborted"), log loud, and return ``None`` so the caller can record the
@@ -246,10 +237,6 @@ def _build_ref_specs(ref_models) -> list[_RefSpec]:
         _RefSpec(
             InterestAccrualConventionEnum, ref_models.InterestAccrualConvention,
         ),
-        _RefSpec(LedgerAccountClassEnum, ref_models.LedgerAccountClass),
-        _RefSpec(PostingKindEnum, ref_models.PostingKind),
-        _RefSpec(PostingSourceEnum, ref_models.PostingSource),
-        _RefSpec(LedgerAccountKindEnum, ref_models.LedgerAccountKind),
         _RefSpec(RecurrenceUnitEnum, ref_models.RecurrenceUnit),
         _RefSpec(PeriodPlacementEnum, ref_models.PeriodPlacement),
         _RefSpec(BusinessDayShiftEnum, ref_models.BusinessDayShift),
@@ -257,9 +244,9 @@ def _build_ref_specs(ref_models) -> list[_RefSpec]:
         _RefSpec(StatementSourceEnum, ref_models.StatementSource),
         _RefSpec(SettledDayBasisEnum, ref_models.SettledDayBasis),
         _RefSpec(MovementFigureSourceEnum, ref_models.MovementFigureSource),
-        _RefSpec(StatementBalanceEvidenceEnum, ref_models.StatementBalanceEvidence),
         _RefSpec(WithholdingKindEnum, ref_models.WithholdingKind),
         _RefSpec(FilingStatusEnum, ref_models.FilingStatus),
+        _RefSpec(CardPaymentModeEnum, ref_models.CardPaymentMode),
     ]
 
 
@@ -270,7 +257,7 @@ def _load_row_meta(
 
     Each is a dedicated query, so a reader holding a stored ``*_id`` or an
     enum member branches on a cached column without a name compare.  Split
-    out of :func:`init` at plan step plan#2302, when the third of them took
+    out of :func:`init` at step#2302, when the third of them took
     that function past pylint's branch ceiling; the three bodies are as they
     stood there.
 
@@ -298,19 +285,9 @@ def _load_row_meta(
                 "max_term_months": row.max_term_months,
             }
 
-    # Build the ledger-account-class natural-balance map.  Mirrors the
-    # account-type metadata block above: a dedicated query keyed by class
-    # PK (the spec loop only captures name->id), so a reader holding a
-    # ``budget.ledger_accounts.class_id`` can branch on the debit-normal
-    # side without a name compare.  Skipped when the table is unavailable
-    # (the pre-migration bootstrap window already warned during loading).
-    if "ledger_account_classes" not in unavailable:
-        for row in db_session.query(ref_models.LedgerAccountClass).all():
-            _cache.ledger_class_debit_normal[row.id] = row.is_debit_normal
-
     # Build the recurrence-unit month-span map and day-of-month set.  The row
-    # is the ONE home of which units are measured in months (ruling
-    # plan#2748): the occurrence engine walks ``months_per_unit`` and asks
+    # is the ONE home of which units are measured in months
+    # (ruling#2748): the occurrence engine walks ``months_per_unit`` and asks
     # ``has_day_of_month``, which the database GENERATES from it, so the
     # stride and the flag a rule's CHECKs read cannot disagree.  Keyed by
     # MEMBER, the shape of the code table they replace, so the engine keeps
@@ -374,7 +351,6 @@ def init(db_session):
     _cache.enum_ids.clear()
     _cache.enum_members.clear()
     _cache.acct_type_meta.clear()
-    _cache.ledger_class_debit_normal.clear()
     _cache.recurrence_unit_months.clear()
     _cache.recurrence_day_of_month_units.clear()
     for spec in specs:

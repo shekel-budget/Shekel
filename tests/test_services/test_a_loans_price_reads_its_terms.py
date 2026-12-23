@@ -1,13 +1,21 @@
-"""A loan's price reads its TERMS: never its own payment rows, and once per read pass.
+"""A loan's price reads its TERMS: never an unsettled payment row, and once per read pass.
 
 Two controls over the loan pricing tier -- the pass's
 :class:`~app.services.loan_ledger.LoanCalendars` and the amount model's
 :meth:`~app.services.cash_ledger.LoanPricing.derive_cash` over it -- moved here
-from ``test_loan_payment_service/test_the_contractual_payment.py`` when plan
-task plan#3388 deleted that package's payment list and, with it, the test
+from ``test_loan_payment_service/test_the_contractual_payment.py`` when
+task#3388 deleted that package's payment list and, with it, the test
 package (ruling **R-R93**).  Neither control ever graded the deleted code: the
 first used the list only to show the payment rows existed before it deleted
 them, and asks the rows directly now.
+
+**Since plan step recurrence:R16-f the term's LAST installment reads the
+loan's SETTLED payments** (ruling#3980): it bills what closes the loan on
+its record, and the record holds each settled payment at the figure its
+transfer stores as having moved.  So the first control is narrowed to the
+UNSETTLED rows rather than deleted, and the second to the installments before
+the last (``test_the_last_installments_bill`` grades what a settled payment
+does to the last).
 """
 
 from contextlib import contextmanager
@@ -38,16 +46,21 @@ from tests._test_helpers import (
 #: agree are one a caller can split.
 _ORIGINATION = date(2024, 1, 1)
 
+#: The mortgage's 360th installment, the 360th first-of-the-month from its
+#: first (2024-02-01): the one installment whose price reads its record.
+_LAST_INSTALLMENT = date(2054, 1, 1)
+
 
 def _create_loan_account(seed_user):
     """Create a mortgage account with LoanParams for the test user.
 
     A LOCAL factory rather than ``tests._test_helpers.create_loan_account``,
-    moved here with the two classes below.  What tells the two factories apart
-    is that this one does NOT open the loan's genesis posting ledger -- the
-    shared one always does -- and moving these controls onto the shared
-    factory would change what the producers they grade read, not tidy them,
-    so it is left as it was.
+    moved here with the two classes below.  It sets the loan's original
+    principal (250,000) apart from the account's cash anchor (200,000), the
+    one decoy left since plan step R20 dropped ``current_principal``.  *What
+    also told the two factories apart, until task#3132, was that the
+    shared one opened the loan's genesis postings in the stored ledger and this
+    one did not; neither opens anything now.*
 
     Returns:
         Account: the mortgage account.
@@ -101,6 +114,13 @@ def _transfers_into(loan):
     ).count()
 
 
+def _last_installment_price(seed_user, loan):
+    """The loan's last installment's derive-mode price, on a fresh read pass."""
+    return BalanceContext.build(seed_user["user"].id).amounts().loans.derive_cash(
+        _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id, Decimal("0.00"),
+    )
+
+
 @contextmanager
 def _statements_issued():
     """Record every SQL statement the engine executes inside the block.
@@ -127,7 +147,14 @@ def _statements_issued():
 
 
 class TestALoansPriceDoesNotReadItsOwnPayments:
-    """A loan's monthly P&I is its TERMS, so its payment rows cannot move it.
+    """A loan's monthly P&I is its TERMS, so no unsettled payment row can move it.
+
+    **Narrowed, not deleted, at plan step recurrence:R16-f**
+    (ruling#3980): the term's last installment bills what closes the loan on its
+    record, which a SETTLED payment is part of, at the figure it stored.  What
+    still holds for every installment is that an UNSETTLED row -- a projected
+    payment, the rows these prices are written onto -- moves no price, and
+    that an installment before the last reads no payment row at all.
 
     The cycle these tests exist to keep deleted: the loan's pricing terms
     (``_resolve_loan_basis`` until plan step recurrence:R25, the pass's
@@ -153,15 +180,19 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
     payment feed at all now.*
 
     *The first test proved the rows existed, and then that they were gone,
-    through the payment list* (``get_payment_history``) *until plan task
-    plan#3388 deleted the list; it counts the transfers into the loan
+    through the payment list* (``get_payment_history``) *until
+    task#3388 deleted the list; it counts the transfers into the loan
     directly since, which is the relation the list was read from.*
     """
 
-    def test_the_price_is_unchanged_when_every_payment_row_is_deleted(
+    def test_the_price_is_unchanged_when_every_unsettled_payment_row_is_deleted(
         self, app, db, seed_user, seed_periods,
     ):
-        """Deleting every payment row into the loan does not move its terms.
+        """Deleting every unsettled payment row into the loan moves neither its terms nor a price.
+
+        The three rows are PROJECTED (``create_transfer``), so they are the
+        unsettled rows; the last installment's price is compared too, since
+        it is the one price that reads the loan's record.
 
         The rows are removed by DELETE rather than by soft-deleting or
         cancelling: those two are read as statements about whether a row counts,
@@ -178,12 +209,13 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
             loan = _create_loan_account(seed_user)
             for period in seed_periods[:3]:
                 create_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     Decimal("1500.00"),
                 )
             db.session.commit()
 
-            before = LoanCalendars().loan_calendar_of(loan.id)
+            before = LoanCalendars().contract_of(loan.id).calendar
+            last_before = _last_installment_price(seed_user, loan)
             assert before is not None
             assert _transfers_into(loan) == 3, (
                 "the loan must hold payment rows for deleting them to mean anything"
@@ -197,7 +229,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
                 "a transfer into the loan survived the delete"
             )
 
-            after = LoanCalendars().loan_calendar_of(loan.id)
+            after = LoanCalendars().contract_of(loan.id).calendar
             assert after is not None
             # The whole TERM SET, period by period -- not one resolved figure.
             # A producer that read the rows could agree on the period governing
@@ -210,11 +242,16 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
                 (p.start_date, p.annual_rate, p.period_pi) for p in before.periods
             ]
             assert after.payment_day == before.payment_day
+            assert _last_installment_price(seed_user, loan) == last_before
 
     def test_pricing_a_loan_issues_no_statement_against_the_payment_rows(
         self, app, db, seed_user, seed_periods,
     ):
-        """The pricing path queries neither ``budget.transactions`` nor ``budget.transfers``.
+        """The terms load and an installment before the last query no payment table.
+
+        Neither ``budget.transactions`` nor ``budget.transfers``: the terms
+        load, and the price of an installment before the term's last over it
+        (the last reads the loan's settled payments, ruling#3980).
 
         The direction that matters: a producer reading the rows and agreeing
         with them is indistinguishable from one that never read them, by value
@@ -228,16 +265,22 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
             loan = _create_loan_account(seed_user)
             for period in seed_periods[:3]:
                 create_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     Decimal("1500.00"),
                 )
             db.session.commit()
             db.session.expire_all()
 
             with _statements_issued() as seen:
-                basis = LoanCalendars().loan_calendar_of(loan.id)
+                basis = LoanCalendars().contract_of(loan.id).calendar
+                cash = BalanceContext.build(
+                    seed_user["user"].id,
+                ).amounts().loans.derive_cash(
+                    date(2026, 3, 1), date(2026, 2, 20), loan.id, Decimal("0.00"),
+                )
 
             assert basis is not None
+            assert cash is not None
             assert seen, "the probe recorded nothing, so it graded nothing"
             touching = [
                 sql for sql in seen
@@ -265,7 +308,9 @@ class TestOnePassReadsOneLoanCalendar:
     a loan's terms beside the calendar the walk's charges are built from, so a
     pass that walked a derive-mode loan and priced its payments loaded the
     terms twice.  Both now read the pass's one
-    :class:`~app.services.loan_ledger.LoanCalendars`.
+    :class:`~app.services.loan_ledger.LoanCalendars`, which since plan step
+    recurrence:R16-f holds the loan's record too: the walk and the price of
+    the term's last installment read one load of it.
     """
 
     def test_pricing_after_the_walk_loads_no_terms_again(
@@ -290,6 +335,52 @@ class TestOnePassReadsOneLoanCalendar:
             assert not touching, (
                 f"the pricer loaded the loan's terms a second time: {touching}"
             )
+
+    def test_pricing_the_last_installment_after_the_walk_loads_no_payment_again(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The walk loads the loan's record; the last installment's price reads that load.
+
+        Plan step recurrence:R16-f: the pass's walk is the part of the
+        record it has seen (``loan_ledger.load_loan_record_as_of`` over
+        ``LoanCalendars.recorded_stream_of``), so pricing the term's last
+        installment, which reads the record, issues no statement against
+        the payment rows once the walk has run.
+        """
+        with app.app_context():
+            loan = _create_loan_account(seed_user)
+            db.session.commit()
+            ctx = BalanceContext.build(seed_user["user"].id)
+            ctx.loan_walk(loan)
+
+            with _statements_issued() as seen:
+                cash = ctx.amounts().loans.derive_cash(
+                    _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id,
+                    Decimal("0.00"),
+                )
+
+            assert cash is not None
+            touching = [sql for sql in seen if "budget.transfers" in sql]
+            assert not touching, (
+                f"the pricer loaded the loan's record a second time: {touching}"
+            )
+
+    def test_the_probe_sees_the_record_load_without_the_walk(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The control: with no walk first, the last installment's price DOES load the record."""
+        with app.app_context():
+            loan = _create_loan_account(seed_user)
+            db.session.commit()
+            ctx = BalanceContext.build(seed_user["user"].id)
+
+            with _statements_issued() as seen:
+                ctx.amounts().loans.derive_cash(
+                    _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id,
+                    Decimal("0.00"),
+                )
+
+            assert any("budget.transfers" in sql for sql in seen), seen
 
     def test_the_probe_sees_the_terms_load_without_the_walk(
         self, app, db, seed_user, seed_periods,

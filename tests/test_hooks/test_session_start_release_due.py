@@ -1,4 +1,4 @@
-"""The SessionStart hook says whether a release is due (ruling plan#4305).
+"""The SessionStart hook says whether a release is due (ruling#4305).
 
 ``RELEASE DUE`` while ``dev`` and ``main`` pin different versions, the line the old ``quill
 next`` printed, which the plan tracker's ``next`` does not (the tracker's ruling Q21 A).  The

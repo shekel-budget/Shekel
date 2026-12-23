@@ -19,7 +19,8 @@
    _acct_macros.html, shared with the account detail pages so the icon
    glyph and the detail-page target cannot drift apart across screens.
    detail_endpoint now resolves EVERY cash type (checking, interest, plain
-   Savings / Credit Card / custom) to accounts.cash_detail, so every cell
+   Savings / custom) to accounts.cash_detail and a credit card to its own
+   page, card.dashboard (step#1035), so every cell
    has a Details destination (account_detail_audit.md, decision 2). #}
 
 {# Display microcopy keyed on the producer's id-based category keys (grouping
@@ -188,11 +189,50 @@
         {% include "savings/_cockpit_balance.html" %}
       </div>
 
-      {# One caption line: type + rate, the loan payment or the projected
-         figure, and the folded home-equity caption on the Property cell
-         (D6-F fold-in; the Home Equity card is retired).  Every figure is
-         producer-computed; equity matches by account id. #}
+      {# A credit card's credit-used meter, under what it owes (ruling#5672,
+         step#1035): the share of the limit the tile's figure uses, the
+         producer's percent (0 to 100, app.services.card_figures.credit_used),
+         its words the whole percent the card page's chip prints too
+         (CreditUsed.whole_percent).
+         Outside the balance cell, which the anchor editor replaces.  Its
+         width comes from data-progress-pct (progress_bar.js: the CSP refuses a
+         style attribute).  Over the limit it fills in the warning ink, and the
+         caption below says by how much, so color is not the only signal. #}
+      {% set credit = ad.card.credit_used if ad.card is not none else none %}
+      {% if credit is not none %}
+      {% set used_pct = credit.whole_percent %}
+      <div class="progress progress-h-8 acct-cell__credit{% if credit.over_by is not none %} acct-cell__credit--over{% endif %}"
+           id="acct-credit-{{ ad.account.id }}"
+           role="meter"
+           aria-valuenow="{{ credit.percent }}"
+           aria-valuemin="0"
+           aria-valuemax="100"
+           aria-label="{{ ad.account.name }}: {{ used_pct }}% of the {{ money(credit.limit, cents=false) }} credit limit used">
+        <div class="progress-bar" data-progress-pct="{{ credit.percent }}"></div>
+      </div>
+      {% endif %}
+
+      {# The caption: a credit card's two lines (ruling#5672), what its meter
+         shows in words and its next payment; every other account's type +
+         rate, the loan payment or the projected figure, and the folded
+         home-equity caption on the Property cell (D6-F fold-in; the Home
+         Equity card is retired).  Every figure is producer-computed; equity
+         matches by account id. #}
       <div class="acct-cell__cap">
+        {% if ad.card is not none %}
+        {% if credit is not none %}
+        <span id="acct-credit-words-{{ ad.account.id }}"><span class="font-mono">{{ used_pct }}%</span> used &middot;
+          {% if credit.over_by is not none -%}
+          <span class="font-mono">{{ money(credit.over_by, cents=false) }}</span> over the limit
+          {%- else -%}
+          <span class="font-mono">{{ money(credit.left, cents=false) }}</span> left
+          {%- endif %}</span>
+        {% endif %}
+        {% set payment = ad.card.next_payment %}
+        {% if payment is not none %}
+        <span id="acct-next-payment-{{ ad.account.id }}">Next payment {{ payment.dated_on.strftime('%b %-d') }} &middot; <span class="font-mono">{{ money(payment.amount) }}</span></span>
+        {% endif %}
+        {% else %}
         <span>
           {{ ad.account.account_type.name if ad.account.account_type else '--' }}
           {%- if ad.interest_params is not none %} &middot; APY {{ "%.2f"|format(ad.interest_params.apy|to_percent) }}%{% endif -%}
@@ -210,6 +250,7 @@
            what it is projected to OWE, in the figure's sign above it. #}
         {% set last_proj = ad.shown_projected.items() | list | last %}
         <span>{{ last_proj[0] }} <span class="font-mono">{{ money(last_proj[1], cents=false) }}</span></span>
+        {% endif %}
         {% endif %}
         {% if property_equity %}
         {% for pe in property_equity if pe.account.id == ad.account.id %}

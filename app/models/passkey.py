@@ -1,24 +1,24 @@
 """
 Shekel Budget App -- Passkey Model (auth schema)
 
-One passkey a user added to their account (plan#2538): a key their phone or
+One passkey a user added to their account (step#2538): a key their phone or
 security key made for this site, which signs Shekel's challenge when the
 person unlocks it with Face ID, a fingerprint or the device's passcode.
 
-**What it lets its user do** (ruling plan#3465).  A passkey signs in on its
+**What it lets its user do** (ruling#3465).  A passkey signs in on its
 own, with no password and no code, and answers the re-confirm Shekel asks
 before a sensitive change.  An account that holds one keeps its password and
-code too, for now (ruling plan#3541): closing them while a row here names the
-account, so it cannot be phished, is step plan#3542, and the one statement of
+code too, for now (ruling#3541): closing them while a row here names the
+account, so it cannot be phished, is step#3542, and the one statement of
 "holds a passkey" it will read is in ``app.services.passkey_service``.
 
 **What the row stores is what verifying a signature needs, and no more.**
 The credential's id, which the browser sends back to name the key; its public
 key, as COSE bytes (RFC 9052) trimmed to its key type, its algorithm and
-that type's public members (ruling plan#3543), from which the signature is
+that type's public members (ruling#3543), from which the signature is
 checked; the signature counter; the name the user gave it; when
 it was added; and when it last signed Shekel in, which is never empty because
-a passkey is kept only once it has signed in (ruling plan#3525).  Nothing
+a passkey is kept only once it has signed in (ruling#3525).  Nothing
 derivable is stored
 (CLAUDE.md rule 14): not the authenticator's model id (AAGUID), not the
 transports it reported (no reader needs either), not a count of the user's
@@ -96,8 +96,8 @@ class Passkey(db.Model):
     )
     name = db.Column(db.String(NAME_MAX_LENGTH), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False)
-    # Never NULL: a new passkey signs in once before it is kept (ruling
-    # plan#3525), so every row has signed someone in, first at the moment it
+    # Never NULL: a new passkey signs in once before it is kept
+    # (ruling#3525), so every row has signed someone in, first at the moment it
     # was added.  Two readers: the Security page shows it as "last used",
     # and the service refuses a challenge issued at or before it, so one
     # signed answer cannot sign in twice (Apple's counter never moves, so

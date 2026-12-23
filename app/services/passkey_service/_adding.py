@@ -1,12 +1,12 @@
 """
 Shekel Budget App -- Adding a passkey: three acts, and the passkey kept only after the last.
 
-**A new passkey signs in once before it is kept** (ruling plan#3525).  No
+**A new passkey signs in once before it is kept** (ruling#3525).  No
 attestation is asked for, so nothing at registration proves the key the
 device made can verify a signature: it can load and still never verify (an
 RSA modulus too small to sign).  Kept, it would be a passkey that cannot sign
 in, or that its device cannot find on its own; and once an account with a
-passkey signs in only by passkey (step plan#3542, which ruling plan#3541 set
+passkey signs in only by passkey (step#3542, which ruling#3541 set
 for later), it would lock the account out.  So adding asks the device twice:
 
 1. :func:`registration_options` -- the device is asked to make a passkey.
@@ -17,7 +17,7 @@ for later), it would lock the account out.  So adding asks the device twice:
 3. :func:`add_passkey` -- that sign-in, verified against the key the
    registration read, keeps the passkey, its last use that moment.
 
-**Between the acts the add waits on the server** (ruling plan#3543), in its
+**Between the acts the add waits on the server** (ruling#3543), in its
 account's one row of ``auth.passkey_adds``
 (:class:`~app.models.passkey_add.PasskeyAdd`): the challenge of the act in
 flight and when it was issued, then the passkey the registration made.  The
@@ -37,9 +37,9 @@ answer and state replayed later keep nothing, even once that passkey is
 removed.  A row whose challenge is :data:`._ceremony.CHALLENGE_LIFETIME` old
 is refused and deleted when a completion reads it, and every account's dead
 row is deleted by the next add any account begins (:func:`_delete_dead_adds`,
-ruling plan#3578), so a dead add lasts only until anyone's next add.
+ruling#3578), so a dead add lasts only until anyone's next add.
 
-**The key is trimmed** (ruling plan#3543) before it is held or kept
+**The key is trimmed** (ruling#3543) before it is held or kept
 (:func:`_kept_key`): re-encoded with its key type, its algorithm and that key
 type's public members alone, so ``auth.passkeys.public_key`` is what a
 sign-in verifies by and no more, whatever else the authenticator put in it.
@@ -194,7 +194,7 @@ def _begin_add(user_id: int, challenge: bytes, moment: datetime) -> int:
 
 
 def _delete_dead_adds(moment: datetime) -> None:
-    """Delete every account's add whose challenge is dead at *moment* (ruling plan#3578).
+    """Delete every account's add whose challenge is dead at *moment* (ruling#3578).
 
     In the same write as the add begun, as the strangers' guess records
     clean up after themselves
@@ -241,7 +241,7 @@ def _add_in_flight(
     UPDATE`` and afresh (``populate_existing``), so a second completion of
     one act, or a newer add replacing the row, waits until the first's
     transaction ends, and then reads what it left.  The refusals keep
-    plan#3533's order, the add's age before its account; an expired row is
+    task#3533's order, the add's age before its account; an expired row is
     deleted only when it is the account's own, so a completion never deletes
     another account's add (an add begun deletes every dead one,
     :func:`_delete_dead_adds`).
@@ -441,14 +441,14 @@ def _kept_key(public_key: CoseKey, offered: set[int]) -> bytes:
 
     Its algorithm must be one the options offered, an integer (a CBOR array
     there is no algorithm, and no set can hold one), and its key type that
-    algorithm's.  The key is then trimmed (ruling plan#3543): re-encoded with
+    algorithm's.  The key is then trimmed (ruling#3543): re-encoded with
     its key type, its algorithm and that type's public members alone
     (:data:`_PUBLIC_MEMBERS`), so what is held and kept is what a sign-in
     verifies by and no more.  The trimmed key must load: asked to verify an
     empty signature over an empty message, a key that loads refuses the
     signature (``InvalidSignature``), and a malformed one raises while it is
     built, a member missing among them.  Loading is all this proves; that
-    the key verifies is proven by the add's sign-in (ruling plan#3525), which
+    the key verifies is proven by the add's sign-in (ruling#3525), which
     is checked against this trimmed key, and which this check keeps a key
     that cannot load from reaching: fido2 would raise on one there as no
     refusal at all.
@@ -578,7 +578,7 @@ def complete_registration(
 ) -> tuple[dict[str, object], dict[str, str | int]]:
     """Check the passkey *user*'s device made, named *name*, and ask it to sign in.
 
-    The add's first completion, which keeps nothing (ruling plan#3525): it
+    The add's first completion, which keeps nothing (ruling#3525): it
     returns the options of a sign-in by the new passkey, a sign-in's own,
     naming no passkey (:func:`._ceremony.sign_in_ceremony`), so the device
     must find it on its own.  The add's row moves on to that sign-in: its
@@ -631,7 +631,7 @@ def add_passkey(
 ) -> Passkey:
     """Keep the passkey *user*'s device made, once it has signed in with it.
 
-    The add's second completion (ruling plan#3525).  The answer must be by
+    The add's second completion (ruling#3525).  The answer must be by
     the new passkey and is checked as every sign-in's is: by the key the
     registration read, which the add's row holds
     (:func:`._ceremony.verify_signature`), by the account, which must be
@@ -651,7 +651,7 @@ def add_passkey(
     ``uq_passkeys_credential_id``), so two accounts adding one credential at
     once cannot both pass a check made before it: the constraint is asked,
     never tripped.  The add's row is deleted in the same transaction, so the
-    add completes once (ruling plan#3543).
+    add completes once (ruling#3543).
 
     Args:
         user: The signed-in account.

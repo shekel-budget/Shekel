@@ -311,9 +311,10 @@ def _resolve_openings(bind) -> list[tuple]:
             "a7c41f9d2b60 refuses to seed budget.account_openings: the posted "
             "ledger and the assertion series disagree about what these "
             "accounts' books opened with, and seeding either figure would move "
-            "every balance they render.  Re-run "
-            "account_posting_service.sync_account_anchor_postings_all_scenarios "
-            "for the owner and retry.\n  " + "\n  ".join(disagreements)
+            "every balance they render.  Re-sync the owner's postings with a "
+            "release from before step#2914 (its "
+            "account_posting_service.sync_account_anchor_postings_all_scenarios),"
+            " then retry.\n  " + "\n  ".join(disagreements)
         )
     return resolved
 
@@ -369,12 +370,13 @@ def upgrade():
 
     # **The audit trigger is attached HERE, and the deploy depends on it.**
     # ``app.audit_infrastructure`` lists this table, so
-    # ``EXPECTED_TRIGGER_COUNT`` becomes 51; ``entrypoint.sh`` compares that
-    # against the live count AFTER migrations and exits 1 when it is short, so
-    # a table registered but never triggered stops the container from starting
-    # at all.  The rebuild migration ``a5be2a99ea14`` cannot do it -- its CREATE
-    # is guarded on the table already existing -- which is why every migration
-    # that creates an audited table attaches its own pair
+    # ``EXPECTED_TRIGGER_COUNT`` becomes 51; ``scripts/deploy.sh`` step 3
+    # compares that against the live count AFTER migrations and refuses the
+    # deploy when it is short, so a table registered but never triggered stops
+    # the web server from starting at all.  The rebuild migration
+    # ``a5be2a99ea14`` cannot do it -- its CREATE is guarded on the table
+    # already existing -- which is why every migration that creates an audited
+    # table attaches its own pair
     # (``3f408018a71c`` is the precedent).
     #
     # It comes BEFORE the seeding INSERTs below so the backfill itself is

@@ -213,24 +213,6 @@ class TestCellProgressTooltip:
             html = resp.data.decode()
             assert "3 entries" in html
 
-    def test_tooltip_credit_note(self, app, auth_client,
-                                  seed_user, seed_periods_today):
-        """Tooltip mentions CC portion when credit entries exist.
-
-        Arithmetic: $150 debit + $100 credit = $250 total.
-        Credit note: 'includes $100.00 on CC'.
-        """
-        with app.app_context():
-            txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("100.00"), is_credit=True)
-            db.session.commit()
-
-            resp = auth_client.get(f"/transactions/{txn.id}/cell")
-
-            html = resp.data.decode()
-            assert "includes $100.00 on CC" in html
-
     def test_tooltip_no_credit_note_when_zero(self, app, auth_client,
                                                seed_user, seed_periods_today):
         """Tooltip omits CC note when no credit entries exist."""

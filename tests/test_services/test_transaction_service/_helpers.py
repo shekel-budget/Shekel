@@ -9,12 +9,11 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services.cash_ledger import resolve_transaction_amount
 from tests._test_helpers import (
-    amount_basis_for,
     figure_source_columns,
     make_expense_template,
     make_income_template,
+    resolved_amount,
 )
 
 
@@ -22,16 +21,18 @@ from tests._test_helpers import (
 
 
 def _make_entry(txn_id, user_id, amount, description, *,
-                purchased_on=None, is_credit=False):
+                purchased_on=None, account_id=None):
     """Create an entry directly via ORM (bypasses service validation).
 
     The transaction service operates on already-loaded entries, so
     these tests construct entries with raw ORM access to keep the
-    setup focused on the helper's contract.
+    setup focused on the helper's contract.  *account_id* is the account
+    the purchase's money moved on, the parent's when ``None``; a card's
+    puts it on the card.
     """
     # The parent, resolved here rather than taken as an argument: this
     # helper's whole point is that a caller passes IDS.  The entry takes its
-    # account (the parent's, because no door here says otherwise -- it is the
+    # account (the parent's unless the caller names one -- it is the
     # movement's OWN since plan step credit_card:CC-5-1) and its owner (the
     # parent's, which ``fk_transaction_entries_owner_transaction`` refuses to
     # see any other way).
@@ -39,13 +40,12 @@ def _make_entry(txn_id, user_id, amount, description, *,
     entry = TransactionEntry(
         **figure_source_columns(),
         transaction_id=txn_id,
-        account_id=parent.account_id,
+        account_id=parent.account_id if account_id is None else account_id,
         owner_id=parent.user_id,
         user_id=user_id,
         amount=Decimal(amount),
         description=description,
         purchased_on=purchased_on or date(2026, 1, 5),
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()
@@ -59,7 +59,8 @@ def _make_template(
 
     The shared builders (:func:`make_expense_template` and its income twin),
     so the definition is one the engine can generate from and its rows are
-    the engine's own (:func:`generate_row_of`, plan step balance:X-cf-3b).
+    the engine's own (:func:`~tests._test_helpers.generate_row_of`, plan step
+    balance:X-cf-3b).
     It was ``_make_envelope_template`` -- a hand-built, UNPRICED envelope
     template that half its callers then flipped to ``is_envelope = False`` --
     until that step; a case states the definition it means here instead.
@@ -90,5 +91,9 @@ def _plan_of(txn):
     ``estimated_amount`` column, which reads ``None`` on such a row before and
     after every settle.  A row the owner re-priced owns its figure and the
     column is that figure; the cases that grade a re-price read it there.
+
+    Asked of the amounts door with the row a set of one
+    (:func:`resolved_amount`) since step#4093 (ruling#4123:
+    callers price a set); it asked the one-row resolver until then.
     """
-    return resolve_transaction_amount(txn, amount_basis_for(txn))
+    return resolved_amount(txn)

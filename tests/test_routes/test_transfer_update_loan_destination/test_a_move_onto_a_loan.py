@@ -59,11 +59,11 @@ class TestARecurringTransferMovedOntoALoan:
 
         NEGATIVE CONTROL: delete the ``settle_destination_for_update`` call
         and the move SAVES, the stated stop unrefused, so this case fails on
-        the redirect to the list (measured at plan#4235).  Regeneration no
+        the redirect to the list (measured at task#4235).  Regeneration no
         longer refuses the savings transfer's own start (the schedule's
         opening payday): the walk drops each occurrence on or before the
-        loan's books, which open on its origination (ruling plan#3954).
-        Until plan#4087 it met the transfer service's R-C refusal of a
+        loan's books, which open on its origination (ruling#3954).
+        Until task#4087 it met the transfer service's R-C refusal of a
         payment before origination instead (``ValidationError: Cannot pay
         'Mortgage' before it originates``).
         """

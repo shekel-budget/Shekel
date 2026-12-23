@@ -3,18 +3,21 @@
 Ruling **R-FS**'s THIRD shape, split out of :mod:`._offers` at plan step
 ``bank_import:X-f6d-1``.  That module answers *what a MATCH is* -- a
 correspondence between lines the bank recorded and rows the app already holds
--- and these six names answer a different question: *what the owner may ask
+-- and the names here answer a different question: *what the owner may ask
 this import to CREATE*, and where.  Two subjects, two reasons to change, and
 the package already draws that seam one tier up in :mod:`._accept` against
 :mod:`._create`.
 
-**The sixth is :class:`CreatedSubject`** (plan step ``bank_import:X-f6f``,
-ruling **R-GG**), which is the other end of the same subject: the five values
-above are what the owner may ASK for, and that one is what an act DID create,
-carried to the write door so an undo can take it back.
+**:class:`CreatedSubject`** (plan step ``bank_import:X-f6f``, ruling
+**R-GG**) is the other end of the same subject: the requests are what the
+owner may ASK for, and that one is what an act DID create, carried to the
+write door so an undo can take it back.  Each door's own pair, what was
+asked and what it did, sits beside it: a purchase, a deposit, and since
+task#5268 a transfer (:class:`TransferCreation`, :class:`MadeTransfer`).
 
 **The split is a line cap made useful rather than worked around.**  Adding the
-fact a scored near miss needs (:attr:`~._subjects.CandidateRow.states_own_figure`)
+fact a scored near miss then needed (``CandidateRow.states_own_figure``, which
+went at step#1034's task#5717 with the rows whose figure was not their own)
 took :mod:`._offers` past this project's 1,000-line module bound, and the two
 honest answers to that are to cut the record or to cut the module.  Nothing
 here changed on the way across.
@@ -41,9 +44,12 @@ from app.utils.digit_strings import parse_row_id
 
 from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
+from ._submission import parse_day
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import DerivedPeriod
+
+    from ._submission import ReviewedLine, ReviewedRow
 
 
 @dataclass(frozen=True)
@@ -150,6 +156,27 @@ class PurchaseDestination:
         """
         return self.is_placed
 
+    def is_the_envelope(self, wanted: "NewEnvelope") -> bool:
+        """Return whether this is already the envelope *wanted* would create.
+
+        **The whole answer, never just its name**: two answers spelling one
+        word under two categories are two budget lines, and filing into the
+        other would put spending under a category the owner did not pick.  A
+        recurring definition's row is never it (:attr:`names_no_cadence`).
+        The label is not compared: it appends the pay-period span for a reader.
+
+        Args:
+            wanted: The envelope asked for.
+
+        Returns:
+            Whether filing into this row is what creating *wanted* here would
+            have been a second copy of.
+        """
+        return (
+            (self.name, self.category_id) == envelope_answer_key(wanted)
+            and self.names_no_cadence
+        )
+
     @property
     def label(self) -> str:
         """Return what to call this destination on screen.
@@ -204,12 +231,15 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
     """Return what identifies ONE new-envelope answer within one press.
 
     **The one spelling of "the same envelope this answer means"**, and it lives
-    here beside :class:`NewEnvelope` because the two callers are in different
+    here beside :class:`NewEnvelope` because its callers are in different
     modules: :class:`~._container.MintedEnvelopes` writes it as a press mints
-    definitions, and :func:`~._leftovers._marked_joining` reads it to say which
-    line CREATES and which JOINS.  A first version spelled the tuple twice, in
-    those two modules, which is exactly the silent drift a key stated once
-    prevents -- a mismatch converges nothing and raises nothing.
+    definitions, :func:`~._leftovers._marked_joining` reads it to say which
+    line CREATES and which JOINS, and a row or a definition already on the
+    books is compared with it (:meth:`PurchaseDestination.is_the_envelope`,
+    :meth:`~._placement.NamedDefinition.is_the_envelope`).  A first version
+    spelled the tuple twice, in the first two, which is exactly the silent
+    drift a key stated once prevents -- a mismatch converges nothing and raises
+    nothing.
 
     Both terms are load-bearing: the NAME and the CATEGORY are what the
     owner's answer states, and two answers spelling one word under two
@@ -335,10 +365,13 @@ class NewEnvelope:
 class PurchaseCreation:
     """What the owner submitted to turn one bank line into a purchase.
 
-    Ids and a name, and deliberately no figure and no day: :mod:`._create`
-    takes both days and the amount from the recorded LINE, inside the same
-    transaction, so a stale page cannot commit a number the bank did not state.
-    The same reason :class:`MatchSubmission` carries ids only.
+    **What to write is ids and a name, with no figure and no day**:
+    :mod:`._create` takes both days and the amount from the recorded LINE,
+    inside the same transaction, so a stale page cannot commit a number the
+    bank did not state.  **What the page showed travels beside it**
+    (:attr:`reviewed_line`, :attr:`separate_from`) and is only ever compared
+    (:meth:`~._adding.AddPass.reject_unreviewed`), as the reviewed rows of a
+    :class:`~._submission.MatchSubmission` are.
 
     **Exactly one destination arm is set**, and :mod:`._create` refuses every
     other shape rather than preferring one -- a door that silently picked an
@@ -364,12 +397,37 @@ class PurchaseCreation:
         template_id: A rule-less definition to PLACE a row of, in the line's
             period, or ``None`` -- the arm a TEMPLATE merchant answer comes to
             where the paycheck holds none of its rows (leaf 7b-3).
+        reviewed_line: The bank line as the card showed it, its made day
+            included, or ``None`` where no card did: a standing rule filed it,
+            or the page did not say, which the door refuses.
+        separate_from: The rows the owner was shown and answered are not this
+            line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
+            where they answered nothing.
     """
 
     line_id: int
     transaction_id: "int | None" = None
     new_envelope: "NewEnvelope | None" = None
     template_id: "int | None" = None
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+    @property
+    def select_value(self) -> str:
+        """Return which option of the destination control says this.
+
+        :attr:`~._placement.Placement.select_value`'s answer for an ADD that
+        was submitted rather than suggested, so a card drawn again opens on
+        what its owner picked.
+
+        Returns:
+            The option's value.
+        """
+        if self.new_envelope is not None:
+            return NEW_ENVELOPE
+        if self.template_id is not None:
+            return place_token(self.template_id)
+        return str(self.transaction_id)
 
 
 @dataclass(frozen=True)
@@ -390,7 +448,11 @@ class CreatedSubject:
     creation record takes the three facts it actually needs and no more.
 
     Attributes:
-        kind: Which table the subject is in.
+        kind: Which table the subject is in: a TRANSACTION's, a PURCHASE's,
+            or a LEG's, which is the transfers table, a leg being keyed by its
+            transfer (:class:`~._subjects.RowKind`).  The last is a transfer
+            the Transfer button made (task#5267); a SETTLEMENT is never
+            created by an act, its row's settle writing it.
         row_id: Its primary key within that table.
         version_id: The subject's ``version_id`` as this act LEFT it, which is
             what lets the undo tell a row nobody has touched from one the
@@ -398,11 +460,35 @@ class CreatedSubject:
             act found it**: a door that creates a row and then settles it has
             written twice, and recording the first revision would report its
             own second write as somebody else's edit.
+        definition_version_id: A made TRANSFER's definition's ``version_id``
+            as this act left it (task#5699), and ``None`` for every other
+            kind.  The button makes a one-time definition with every
+            transfer, and the owner edits that definition, not the settled
+            transfer, on the Transfers page, so the undo reads both
+            revisions (``_made_transfers._is_theirs``).
+
+    Raises:
+        ValueError: A LEG handed no definition revision, or another kind
+            handed one: the table holds the revision with a transfer and with
+            nothing else
+            (``ck_statement_match_creations_transfer_definition_version``),
+            so a door getting it wrong is refused here, before any write.
     """
 
     kind: "RowKind"
     row_id: int
     version_id: int
+    definition_version_id: int | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a definition revision on any kind but a transfer, and its absence there."""
+        if (self.kind is RowKind.LEG) != (self.definition_version_id is not None):
+            raise ValueError(
+                f"A created {self.kind.value} {self.row_id} was handed "
+                f"definition revision {self.definition_version_id!r}: a made "
+                "transfer carries its definition's revision, and nothing "
+                "else carries one."
+            )
 
     @classmethod
     def of(cls, row: "CandidateRow") -> "CreatedSubject":
@@ -521,8 +607,8 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
 class IncomeCreation:
     """What the owner submitted to record one bank line as an income row.
 
-    Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id
-    and nothing else**, and the emptiness is the design rather than a stub: a
+    Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id,
+    and what the owner was shown**: a
     purchase needs a container to be filed against and asks the owner which
     (:class:`PurchaseCreation`), while a deposit reserves nothing, so there is
     no arm to choose between and no name or category to state.  The figure and
@@ -538,8 +624,8 @@ class IncomeCreation:
     *Add as Interest income* and its OK wrote an UNCATEGORIZED row: two
     answers to one question, on the door that moves money.  The classification
     is derived by :func:`~._income.record_income_from_line` from the stored
-    rule now, so both consents reach ONE derivation and this value goes back to
-    being the one id it was.
+    rule now, so both consents reach ONE derivation and this value names no
+    category.
 
     **It is a value rather than a bare id, for the reason its sibling is one**:
     the batch carries two lists of acts, and a list of ints beside a list of
@@ -549,7 +635,7 @@ class IncomeCreation:
 
     **The Reconcile card renders no category picker, and that is a developer
     ruling of 2026-08-31 rather than an omission.**  The rule is the answer, so
-    the form posts one id and the door reads the rule.  A picker was considered
+    the form names no category and the door reads the rule.  A picker was considered
     and refused because a category typed at the card is a fact the app does not
     remember -- next month's deposit from the same signature would ask again,
     which is the ask-the-same-question-many-times shape ruling **R-GA** exists
@@ -557,9 +643,13 @@ class IncomeCreation:
 
     Attributes:
         line_id: The bank line to record.
+        reviewed_line: See :attr:`PurchaseCreation.reviewed_line`.
+        separate_from: See :attr:`PurchaseCreation.separate_from`.
     """
 
     line_id: int
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
 
 
 @dataclass(frozen=True)
@@ -596,6 +686,158 @@ class RecordedIncome:
     transaction_id: int
     match_id: int
     label: str
+    amount: Decimal
+    posts_on: date
+    pay_period_id: int
+
+
+#: What the Transfer pane submits for extra toward principal: a word no day
+#: can be spelled as (:meth:`LoanMonthAnswer.from_token`).
+LOAN_PRINCIPAL = "principal"
+
+
+@dataclass(frozen=True)
+class LoanMonthAnswer:
+    """Which month a payment into a loan pays, as the owner answered (ruling#5265).
+
+    A value of its own, rather than a bare date on :class:`TransferCreation`,
+    because the question has three answers there and a date has two states:
+    not asked (the transfer is into no loan), the month, or extra toward
+    principal.  ``None`` in its place on the creation is the first; this
+    value, the other two.  What each writes is
+    :func:`~._loan_month.loan_due_date`'s.
+
+    Attributes:
+        installment: The due date of the month the owner said it pays, as
+            the page showed it (:attr:`~._loan_month.LoanMonthQuestion.unpaid`),
+            or ``None`` for extra toward principal.
+    """
+
+    installment: date | None
+
+    @property
+    def token(self) -> str:
+        """Return this answer as the one form value the Transfer pane submits.
+
+        Stated once, here, in both directions (:meth:`from_token` reads it),
+        for :attr:`~._submission.ReviewedRow.token`'s reason (task#5274).
+
+        Returns:
+            The installment's ``YYYY-MM-DD``, or :data:`LOAN_PRINCIPAL`.
+        """
+        if self.installment is None:
+            return LOAN_PRINCIPAL
+        return self.installment.isoformat()
+
+    @property
+    def words(self) -> str:
+        """Return what the pane calls this answer.
+
+        Returns:
+            ``The payment due 2026-12-22`` or ``Extra toward principal``.
+        """
+        if self.installment is None:
+            return "Extra toward principal"
+        return f"The payment due {self.installment.isoformat()}"
+
+    @classmethod
+    def from_token(cls, raw: str) -> "LoanMonthAnswer":
+        """Return the answer *raw* names, refusing anything :attr:`token` never spells.
+
+        Args:
+            raw: One submitted ``loan_month-<line_id>`` value.
+
+        Returns:
+            The :class:`LoanMonthAnswer`.
+
+        Raises:
+            ValueError: When *raw* is neither :data:`LOAN_PRINCIPAL` nor a
+                day read by :func:`~._submission.parse_day`.
+        """
+        if not isinstance(raw, str):
+            raise ValueError("a loan month must be submitted as text")
+        if raw == LOAN_PRINCIPAL:
+            return cls(installment=None)
+        return cls(installment=parse_day(raw))
+
+
+@dataclass(frozen=True)
+class TransferCreation:
+    """What the owner submitted to make one bank line the transfer the books lack.
+
+    step#5047 (ruling#5048): the TRANSFER verb's act, which money moving
+    between two of the owner's own accounts ends on when the app holds no
+    transfer for it.  **One line and the other account**: the figure, the day
+    and the direction are the LOCKED line's, read inside the same
+    transaction, so a stale page cannot commit a number the bank did not
+    state.  Which account the money left is the line's sign: money leaving
+    this account went to the other one, and money arriving came from it.
+
+    **It is a value of its own, beside the other doors'**, for
+    :class:`IncomeCreation`'s reason: the batch carries one list per act
+    class, and a list of bare pairs is a shape a caller can hand to the wrong
+    door.  Whose account the line is on is the
+    :class:`~._scope.ReviewScope`'s, stated once.
+
+    Attributes:
+        line_id: The bank line to make a transfer of.
+        other_account_id: The owner's account at the other end of the
+            movement, as submitted.  The door proves it the owner's, live and
+            not the line's own before anything is written.
+        made_on: The owner's civil day the press was made, which the
+            transfer's one price version is stated from
+            (:func:`~app.services.one_time_transfer.place_one_time_transfer`'s
+            ``today``).  **Read off the app's clock by the door that builds
+            this** (``app.utils.dates.display_today``), never off the wire:
+            the doors below it read no clock.
+        separate_from: The rows the owner was shown that the line could be,
+            and said it is none of (ruling#5258, ruling#5461,
+            :func:`~._held_transfers.reject_unanswered`): each as the page
+            showed it, its figure and its revision, so a row edited since is
+            asked about again.  See :attr:`PurchaseCreation.separate_from`.
+            Empty where they answered nothing.
+        loan_month: Which month the payment pays, where the money went into
+            a loan (ruling#5265, :mod:`._loan_month`), or ``None`` where no
+            month was asked: a loan requires an answer, and an account that
+            is no loan refuses one.
+    """
+
+    line_id: int
+    other_account_id: int
+    made_on: date
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
+    loan_month: LoanMonthAnswer | None = None
+
+
+@dataclass(frozen=True)
+class MadeTransfer:
+    """What making one bank line a transfer did.
+
+    The transfer's twin of :class:`RecordedIncome`: what the receipt says and
+    the log records, each read off what was written rather than recomposed.
+
+    Attributes:
+        transfer_id: The ``budget.transfers`` row made: the one transfer of a
+            one-time definition (ruling#489), settled on the bank's day.
+        match_id: The ``budget.statement_matches`` act recording that the line
+            IS that transfer's side on this account, and naming the transfer
+            as what it made (``budget.statement_match_creations``).
+        name: The transfer's name, which names both accounts the way the
+            money moved (``Checking to Card``, numbered where the owner holds
+            the name already), so the receipt says where it went.
+        amount: The movement on THIS account, signed the bank's way: negative
+            when the money left it, positive when it arrived.  Read off the
+            payment the settle wrote here, so a receipt prints the figure the
+            database holds.
+        posts_on: The day the bank posted the line: this side's settle day,
+            which the other side borrows.
+        pay_period_id: The paycheck the transfer is placed in, the one holding
+            :attr:`posts_on`, carried out for :class:`RecordedIncome`'s reason.
+    """
+
+    transfer_id: int
+    match_id: int
+    name: str
     amount: Decimal
     posts_on: date
     pay_period_id: int

@@ -89,15 +89,14 @@ class TestADeletedTransferItsBooksHoldStaysDeleted:
                 # The save has no category: its select posts the empty option.
                 category_id="",
             )
-            as_found = _transfer_as_stored(seed_user, first_id)
+            as_found = _transfer_as_stored(first_id)
 
             resp = _apply_use(auth_client, f"/transfers/{template_id}", edit, first_id)
 
             # Left exactly as found: the transfer's every column (deleted,
-            # status, owner flag, amount and its source among them) and the
-            # owner's journal.
-            assert _transfer_as_stored(seed_user, first_id) == as_found
-            assert as_found[0]["is_deleted"]
+            # status, owner flag, amount and its source among them).
+            assert _transfer_as_stored(first_id) == as_found
+            assert as_found["is_deleted"]
             assert {row.id for row in _transfers(template_id, deleted=False)} == others
             # The nine live transfers at the new $60.00 from the first
             # paycheck on, and nothing for the deleted one: 9 x $60.00.
@@ -246,11 +245,11 @@ class TestOnlyTheRowsTheBooksHoldStay:
 def _on_the_last_saved_payday(seed_user, seed_periods, account):
     """*account*'s balance on the schedule's last saved payday, on a pass dated its first.
 
-    Ruling plan#4246.  ``seed_periods`` is ten FIXED paychecks from
+    ruling#4246.  ``seed_periods`` is ten FIXED paychecks from
     2026-01-02, so a read dated by the real clock -- the shared ``_forecast``
     reads thirty days past today -- lies past the last saved paycheck, where
     the cash tier works out each recurring item on every projected payday
-    (ruling plan#3930): a count that grows by one every 14 days.  Neither date
+    (ruling#3930): a count that grows by one every 14 days.  Neither date
     here moves with the clock.  On a pass dated the first payday a row due
     that day lands on the next (ruling R-G) and every later one on its own
     day, so the read, ending on the last saved payday, holds every saved row;
@@ -295,23 +294,18 @@ def _priced_before_its_first_paycheck(column, template_id, seed_periods):
     _db.session.commit()
 
 
-def _transfer_as_stored(seed_user, transfer_id):
-    """The transfer's row and the owner's journal-entry count, by SQL.
+def _transfer_as_stored(transfer_id):
+    """The transfer's row, by SQL.
 
     Every stored column, read after the session is expired, so a write the
-    resolver made to any of them -- or to the ledger -- shows.  It read the
-    transfer's two twins too, until plan step ``balance:X-bi-6-4d-2`` deleted
-    them and ``balance:X-bi-6-5`` the column they named it by.
+    resolver made to any of them shows.  It read the transfer's two twins too,
+    until plan step ``balance:X-bi-6-4d-2`` deleted them and ``balance:X-bi-6-5``
+    the column they named it by, and the owner's stored journal until step#2914.
     """
     _db.session.expire_all()
-    transfer = dict(_db.session.execute(
+    return dict(_db.session.execute(
         text("SELECT * FROM budget.transfers WHERE id = :id"), {"id": transfer_id},
     ).mappings().one())
-    journal = _db.session.execute(
-        text("SELECT count(*) FROM budget.journal_entries WHERE user_id = :user"),
-        {"user": seed_user["user"].id},
-    ).scalar_one()
-    return transfer, journal
 
 
 class _Forms(HTMLParser):

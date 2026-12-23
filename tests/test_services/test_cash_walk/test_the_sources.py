@@ -12,7 +12,7 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
-from tests._ledger_reads import family_movement_ids, movement_nets_by_date
+from tests._ledger_reads import budgeted_nets_by_day
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -40,11 +40,11 @@ class TestSourceFactValuation:
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("250.00"),
+            seed_user, period, Decimal("250.00"),
             is_income=True, settled_on=date(2026, 2, 1), name="pay",
         )
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("75.00"),
+            seed_user, period, Decimal("75.00"),
             settled_on=date(2026, 2, 2), name="spend",
         )
         db.session.commit()
@@ -63,7 +63,7 @@ class TestSourceFactValuation:
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("100.00"),
+            seed_user, period, Decimal("100.00"),
             settled_amount=Decimal("84.20"),
             settled_on=date(2026, 2, 1), name="spend",
         )
@@ -104,14 +104,16 @@ class TestSourceFactValuation:
     def test_a_credit_card_entry_never_leaves_checking(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """An envelope's CREDIT entries are excluded from the cash effect.
+        """An envelope's purchase ON THE CARD is excluded from checking's cash effect.
 
         The shape this valuation exists for, and the one an ``effective_amount``
         walk gets wrong.  A $200.00 grocery envelope settled with a $120.00 debit
-        purchase and an $80.00 credit-card purchase moved only $120.00 out of
-        checking -- the credit portion leaves when its CC Payback sibling
-        settles, so counting it here debits the money twice.  Hand-computed:
-        1000 - 120 = 880.00.
+        purchase and an $80.00 purchase on the card moved only $120.00 out of
+        checking -- the $80.00 is a movement on the card, so counting it here
+        debits the money twice.  Hand-computed: 1000 - 120 = 880.00.  (It was
+        a purchase carrying the old CC flag until step#1034 deleted the flag's
+        arm, finding#2975: the walk reads a purchase where its own account
+        says, ruling **R-BAL75**.)
 
         Measured on production 2026-07-25 before the shared
         :func:`~app.services.cash_ledger.settled_cash_leg` was adopted: an
@@ -129,28 +131,30 @@ class TestSourceFactValuation:
         owner finished the envelope to the day the money actually left, which
         is the whole point of the step.
         """
-        from app.services import posting_service  # pylint: disable=import-outside-toplevel
         from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_envelope_txn  # pylint: disable=import-outside-toplevel
+        from tests._test_helpers import create_account_of_type, create_envelope_txn  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Visa", Decimal("0.00"),
+            observed_on=period.start_date,
+        )
         txn = create_envelope_txn(
             seed_user, db.session, period, "Groceries", Decimal("200.00"),
         )
-        for amount, is_credit, day in (
-            (Decimal("120.00"), False, date(2026, 1, 5)),
-            (Decimal("80.00"), True, date(2026, 1, 6)),
+        for amount, account_id, day in (
+            (Decimal("120.00"), txn.account_id, date(2026, 1, 5)),
+            (Decimal("80.00"), card.id, date(2026, 1, 6)),
         ):
             db.session.add(TransactionEntry(
                 **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+                transaction_id=txn.id, account_id=account_id, owner_id=txn.user_id,
                 user_id=seed_user["user"].id,
                 amount=amount,
                 description="purchase",
                 purchased_on=day,
-                is_credit=is_credit,
                 **settle_day_columns(day),
             ))
         db.session.flush()
@@ -166,7 +170,6 @@ class TestSourceFactValuation:
         assert settled_figure(txn) == Decimal("200.00")
         assert purchases_total(list(txn.entries)) == Decimal("200.00")
         record_settle_day(txn, an_entered_day(date(2026, 2, 1)))
-        posting_service.sync_transaction_postings(txn)
         db.session.commit()
 
         [purchase_fact] = settled_cash_facts(account.id, scenario.id)
@@ -180,8 +183,8 @@ class TestSourceFactValuation:
         # amount the ledger books on the account's own line, in the SAME sign
         # and on the same day.  A flipped sign still balances every entry, so
         # nothing else would catch it.
-        assert movement_nets_by_date(
-            db.session, family_movement_ids(txn), linked_key(account), scenario.id,
+        assert budgeted_nets_by_day(
+            db.session, linked_key(account), scenario.id,
         ) == {purchase_fact.settled_on: purchase_fact.delta}
 
     def test_a_settled_transfer_out_reduces_the_walk_like_any_other_row(
@@ -290,7 +293,7 @@ class TestAttributionIsOneKey:
         )
 
         txn = create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("5.00"),
+            seed_user, period, Decimal("5.00"),
         )
         db.session.commit()
 
@@ -380,7 +383,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         leg = TransferLeg(
             transfer=xfer, account_id=account.id, is_income=False,
         )
-        # Read off the transfer's list (ruling plan#1984), checked by its own
+        # Read off the transfer's list (ruling#1984), checked by its own
         # SQL rather than handed to the leg.
         assert leg.record is db.session.query(TransactionEntry).filter(
             TransactionEntry.expense_transfer_id == xfer.id,
@@ -423,7 +426,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         db.session.add(other)
         db.session.flush()
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("400.00"),
+            seed_user, period, Decimal("400.00"),
             scenario=other, settled_on=date(2026, 2, 1), name="what-if spend",
         )
         db.session.commit()
@@ -445,7 +448,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
             seed_user, db.session, "Savings", Decimal("50.00"),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("25.00"),
+            seed_user, period, Decimal("25.00"),
             account=savings, settled_on=date(2026, 2, 1), name="other acct",
         )
         db.session.commit()
@@ -479,7 +482,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
             observed_on=seed_periods[0].start_date,
         )
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("75.00"),
+            seed_user, period, Decimal("75.00"),
             account=card, settled_on=date(2026, 2, 1), name="charge",
         )
         db.session.commit()
@@ -526,7 +529,7 @@ class TestASourceCannotPredateTheBooks:
         db.session.flush()
         with pytest.raises(ValidationError) as exc:
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("500.00"),
+                seed_user, period, Decimal("500.00"),
                 settled_on=date(2026, 1, 15), name="pre-opening",
             )
         assert "2026-01-15" in str(exc.value)
@@ -566,11 +569,11 @@ class TestASourceCannotPredateTheBooks:
             account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("500.00"),
+            seed_user, period, Decimal("500.00"),
             settled_on=date(2026, 2, 5), name="after-the-books",
         )
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("120.00"),
+            seed_user, period, Decimal("120.00"),
             settled_on=date(2026, 2, 20), name="later-still",
         )
         db.session.commit()

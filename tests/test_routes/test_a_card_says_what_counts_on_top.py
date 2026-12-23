@@ -1,0 +1,482 @@
+"""
+Shekel Budget App -- a card's screens say which purchases count on top of its typed balance
+
+Plan step **credit_card:CC-6**, its task#5064 (**ruling#5060**), and task#5065 for
+a row Credit put on the card (ruling **ruling#5061**).  The balance form,
+the Outstanding difference card, the list a balance is ticked against and the purchase row in
+its envelope each say so of a purchase on a card.  Checking's words are held to what they were:
+there an unticked purchase does hold its budget back.
+
+**The money.**  Checking holds a $500.00 groceries envelope in the Jan 16 paycheck; the Visa
+has a $250.00 bill dated Jan 17 and $55.00 of the groceries bought on it Jan 18, not ticked.
+Today is Jan 22.  Every case sends what the page it is on renders.
+"""
+
+import html as html_lib
+import re
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from werkzeug.datastructures import MultiDict
+
+from app.extensions import db
+from app.models.transaction_entry import TransactionEntry
+from tests._test_helpers import add_entry, add_txn, create_account_via_service
+from tests.test_routes._statement_forms import form_fields
+from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
+from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
+from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
+from tests.test_services.test_card_payment_price import _card, _spend
+from tests.test_services.test_card_reconcile_tick_keeps_its_date import _the_swipe
+
+_JAN_17 = date(2026, 1, 17)
+_JAN_18 = date(2026, 1, 18)
+_JAN_20 = date(2026, 1, 20)
+_JAN_21 = date(2026, 1, 21)
+_JAN_22 = date(2026, 1, 22)
+
+_CHECKING_EMPTY = (
+    "has been matched to your bank. Nothing is being held back twice."
+)
+
+
+@pytest.fixture(name="on_jan_22", autouse=True)
+def _on_jan_22():
+    """Today is Jan 22, inside Jan 16's paycheck, from before the client signs in."""
+    with _held_at(_JAN_22):
+        yield
+
+
+def _words(response):
+    """The response's text as one line, tags dropped and entities decoded."""
+    assert response.status_code in (200, 400), response.data[:400]
+    text = re.sub(r"<[^>]+>", " ", response.get_data(as_text=True))
+    return re.sub(r"\s+([,.:)])", r"\1", " ".join(html_lib.unescape(text).split()))
+
+
+def _spent_on_the_card(seed_user, seed_periods):
+    """The module's Visa: ``(card, the $55.00 purchase)``."""
+    card = _card(seed_user)
+    _spend(seed_user, card, seed_periods[1], "250.00", _JAN_17)
+    return card, _bought(seed_user, seed_periods, card, _JAN_18)
+
+
+def _opened_jan_20(seed_user, seed_periods, kind, held):
+    """A *kind* account whose books open Jan 20 at *held*, with a purchase bought Jan 18."""
+    account = create_account_via_service(
+        seed_user, db.session, kind, "Second", Decimal(held), _JAN_20,
+    )
+    db.session.commit()
+    if kind == "Credit Card":
+        _bought(seed_user, seed_periods, account, _JAN_18)
+    else:
+        row = _envelope(seed_user, seed_periods[1], "500.00", on_card=account)
+        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        db.session.commit()
+    return account
+
+
+def _editor(client, account, day, typed):
+    """The balance editor's fields as it renders them, *typed* and *day* over them."""
+    page = client.get(f"/accounts/{account.id}/anchor-form").get_data(as_text=True)
+    fields = dict(form_fields(
+        page, f"/accounts/{account.id}/true-up", attribute="hx-patch",
+    ))
+    assert {"anchor_balance", "observed_on"} <= set(fields)
+    return {**fields, "anchor_balance": typed, "observed_on": day.isoformat()}
+
+
+def _preview(client, account, day, typed):
+    """The difference preview the editor fetches for *typed* on *day*."""
+    return client.get(
+        f"/accounts/{account.id}/anchor-difference",
+        query_string=_editor(client, account, day, typed),
+    )
+
+
+def _list(client, account):
+    """The list a balance is ticked against, on *account*'s page."""
+    return client.get(f"/accounts/{account.id}/reconcile")
+
+
+def _tick_all(client, account):
+    """Post *account*'s list with every purchase it offers ticked."""
+    page = _list(client, account).get_data(as_text=True)
+    offered = re.findall(r'name="entry_ids" value="(\d+)"', page)
+    assert offered
+    door = f"/accounts/{account.id}/reconcile"
+    fields = form_fields(page, door, attribute="hx-post")
+    return client.post(door, data=MultiDict([
+        *fields, *(("entry_ids", entry_id) for entry_id in offered),
+    ]))
+
+
+class TestTheBalanceForm:
+    """What was typed beside what the records come to, and what counts on top."""
+
+    def test_the_posted_balance_agrees_and_the_purchase_is_named(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$250.00 for Jan 20: records $250.00, difference $0.00, $55.00 on top.
+
+        Before the task it read records $305.00 and difference -$55.00.
+        """
+        card, _ = _spent_on_the_card(seed_user, seed_periods)
+        response = _preview(auth_client, card, _JAN_20, "250.00")
+
+        assert re.findall(
+            r'<dd class="font-mono mb-0">([^<]+)</dd>', response.get_data(as_text=True),
+        ) == ["$250.00", "$250.00", "$0.00"]
+        words = _words(response)
+        assert "your records agree with this balance" in words
+        assert (
+            "Purchases not ticked as posted by this day, $55.00, count on top of this "
+            "balance."
+        ) in words
+
+    def test_a_posted_purchase_not_ticked_is_explained(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$305.00 for Jan 20, the purchase inside: $55.00 apart, and the same line says why."""
+        card, _ = _spent_on_the_card(seed_user, seed_periods)
+        words = _words(_preview(auth_client, card, _JAN_20, "305.00"))
+
+        assert "Your records $250.00 You entered $305.00 Difference $55.00" in words
+        assert "ticked as posted by this day, $55.00, count on top" in words
+
+    def test_checking_names_none(self, auth_client, seed_user, seed_periods):
+        """$55.00 bought from checking and not posted: no line about counting on top."""
+        row = _envelope(seed_user, seed_periods[1], "500.00")
+        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        db.session.commit()
+        words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "1000.00"))
+
+        assert "your records agree with this balance" in words
+        assert "count on top" not in words
+
+
+class TestTheOutstandingDifferenceCard:
+    """The card a balance leaves behind it."""
+
+    def test_nothing_is_unexplained_and_the_purchase_is_named(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$250.00 typed Jan 20: books $250.00 owed, $0.00 apart, $55.00 left out.
+
+        Each figure as the card's page states it, what is owed (ruling#5542); before
+        step#1035 the books read -$250.00 and the purchases -$55.00.
+        """
+        card, _ = _spent_on_the_card(seed_user, seed_periods)
+        _true_up(card, "250.00", _JAN_20)
+
+        words = _words(auth_client.get(f"/accounts/{card.id}/outstanding-difference"))
+
+        assert "Outstanding difference $0.00" in words
+        assert (
+            "Leaves out $55.00 of purchases not ticked as posted by that day. They count "
+            "on top of the balance you recorded."
+        ) in words
+        assert "Everything you have recorded adds up to the balance you declared." in words
+
+    def test_ticked_the_line_is_gone(self, auth_client, seed_user, seed_periods):
+        """$305.00 typed and the purchase ticked: $0.00 apart, nothing left out."""
+        card, _ = _spent_on_the_card(seed_user, seed_periods)
+        _true_up(card, "305.00", _JAN_20)
+        assert _tick_all(auth_client, card).status_code == 200
+
+        words = _words(auth_client.get(f"/accounts/{card.id}/outstanding-difference"))
+
+        assert "Outstanding difference $0.00" in words
+        assert "Leaves out" not in words
+
+
+class TestTheCardsList:
+    """The list after a balance: what is offered, and what is left once it is ticked."""
+
+    def test_an_unticked_purchase_counts_on_top(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """"1 purchase ($55.00) counting on top of that balance until ticked"."""
+        card, _ = _spent_on_the_card(seed_user, seed_periods)
+        _true_up(card, "250.00", _JAN_20)
+
+        words = _words(_list(auth_client, card))
+
+        assert (
+            "Tick everything your statement shows as posted: 1 purchase ($55.00) counting "
+            "on top of that balance until ticked, 1 payment that would book $250.00."
+        ) in words
+        assert "held back" not in words
+        assert "Mark ticked as settled" in words
+
+    def test_the_true_ups_own_prompt_says_it_too(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The editor's save answers with the list in the modal, in the same words."""
+        card, _ = _spent_on_the_card(seed_user, seed_periods)
+        words = _words(auth_client.patch(
+            f"/accounts/{card.id}/true-up",
+            data=_editor(auth_client, card, _JAN_20, "250.00"),
+        ))
+
+        assert "($55.00) counting on top of that balance until ticked" in words
+        assert "held back" not in words
+
+    def test_ticked_the_list_says_none_is_waiting(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The purchase alone on the card, ticked: the empty list's card words."""
+        card = _card(seed_user)
+        purchase = _bought(seed_user, seed_periods, card, _JAN_18)
+        _true_up(card, "55.00", _JAN_20)
+
+        words = _words(_tick_all(auth_client, card))
+
+        assert (
+            "Everything recorded on this account up to Jan 20 has been matched to your "
+            "card's statement. No purchase made by then is waiting to be ticked."
+        ) in words
+        assert "held back" not in words
+        assert db.session.get(TransactionEntry, purchase.id).settled_on == _JAN_18
+
+    def test_checking_keeps_its_words(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """An unposted $55.00 is "still held back"; ticked, nothing is held back twice.
+
+        The envelope's own close is offered too, at the $55.00 it holds.
+        """
+        checking = seed_user["account"]
+        row = _envelope(seed_user, seed_periods[1], "500.00")
+        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        _true_up(checking, "-1000.00", _JAN_20)
+
+        words = _words(_list(auth_client, checking))
+        assert (
+            "Tick everything your statement shows: 1 purchase ($55.00) still held back, "
+            "1 payment that would book $55.00."
+        ) in words
+        assert "on top" not in words
+
+        page = _list(auth_client, checking).get_data(as_text=True)
+        door = f"/accounts/{checking.id}/reconcile"
+        saved = auth_client.post(door, data=MultiDict([
+            *form_fields(page, door, attribute="hx-post"),
+            ("transaction_ids", str(row.id)),
+            *(("entry_ids", entry_id) for entry_id in re.findall(
+                r'name="entry_ids" value="(\d+)"', page,
+            )),
+        ]))
+        assert _CHECKING_EMPTY in _words(saved)
+
+
+class TestARowCreditPutOnTheCard:
+    """A $55.00 pharmacy bill planned on checking and put on the card, dated Jan 18."""
+
+    def _put_there(self, client, seed_user, seed_periods, card):
+        """Press Credit on it as the grid does; return its row."""
+        row = add_txn(
+            db.session, seed_user, seed_periods[1], "Pharmacy", Decimal("55.00"),
+            due_date=_JAN_18,
+        )
+        db.session.commit()
+        pressed = client.post(
+            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
+        )
+        assert pressed.status_code == 200
+        return row
+
+    def test_it_is_listed_by_name_on_one_line_and_its_tick_puts_it_inside(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$250.00 typed Jan 20: listed, $55.00 on top; ticked, nothing left out of it.
+
+        One line under Bills, the row's name and paycheck on it, not a heading over a list
+        of one.
+        """
+        card = _card(seed_user)
+        self._put_there(auth_client, seed_user, seed_periods, card)
+        _true_up(card, "250.00", _JAN_20)
+
+        response = _list(auth_client, card)
+        page, words = response.get_data(as_text=True), _words(response)
+        assert "1 purchase ($55.00) counting on top of that balance until ticked." in words
+        assert page.count("Pharmacy") == 1
+        assert "Bills 01/18 Pharmacy" in words
+        assert "Leaves out $55.00 of purchases" in _words(
+            auth_client.get(f"/accounts/{card.id}/outstanding-difference"),
+        )
+
+        saved = _words(_tick_all(auth_client, card))
+
+        assert "No purchase made by then is waiting to be ticked." in saved
+        assert "Leaves out" not in _words(
+            auth_client.get(f"/accounts/{card.id}/outstanding-difference"),
+        )
+
+    def test_a_press_the_opening_refuses_says_when_to_press(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Opened Jan 22, today, and the row dated Jan 18: refused, and told tomorrow.
+
+        The cell carries the refusal in its title, so the page is read with its tags.
+        """
+        card = create_account_via_service(
+            seed_user, db.session, "Credit Card", "Visa", Decimal("-250.00"), _JAN_22,
+        )
+        row = add_txn(
+            db.session, seed_user, seed_periods[1], "Pharmacy", Decimal("55.00"),
+            due_date=_JAN_18,
+        )
+        db.session.commit()
+
+        refused = auth_client.post(
+            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
+        )
+
+        assert refused.status_code == 400
+        assert (
+            "If that balance left Pharmacy out, press Credit tomorrow with 2026-01-23 or "
+            'later under "Money moved on".'
+        ) in html_lib.unescape(refused.get_data(as_text=True))
+
+
+class TestTheDayTheCardsBooksOpen:
+    """Nothing can be ticked on that day's balance, and the list says what to do."""
+
+    def test_the_list_is_closed_and_says_why(self, auth_client, seed_user, seed_periods):
+        """Added Jan 20 owing $250.00: the $55.00 is listed, its box is not live, no button."""
+        card = _opened_jan_20(seed_user, seed_periods, "Credit Card", "-250.00")
+
+        response = _list(auth_client, card)
+        page, words = response.get_data(as_text=True), _words(response)
+
+        assert "1 purchase ($55.00) counting on top of that balance until ticked." in words
+        assert (
+            "This card's records start on Jan 21, so nothing can be ticked on a balance "
+            "for Jan 20. If that balance already held one of these, type the balance "
+            "again for Jan 21 or later and tick it there."
+        ) in words
+        assert "Tick everything" not in words
+        assert 'type="submit"' not in page
+        closed = page[page.index("<fieldset disabled"):page.index("</fieldset>")]
+        assert page.count("<input") == closed.count("<input") == 1
+
+    def test_the_save_refuses_what_it_closed(self, auth_client, seed_user, seed_periods):
+        """Posted anyway, the tick is refused and nothing is recorded."""
+        card = _opened_jan_20(seed_user, seed_periods, "Credit Card", "-250.00")
+
+        response = _tick_all(auth_client, card)
+
+        assert response.status_code == 400
+        assert "books open on 2026-01-20" in _words(response)
+        assert _the_swipe(card).settled_on is None
+
+    def test_doing_what_it_says_works(self, auth_client, seed_user, seed_periods):
+        """$250.00 typed again for Jan 21 and the $55.00 ticked there: $250.00 owed that day."""
+        card = _opened_jan_20(seed_user, seed_periods, "Credit Card", "-250.00")
+        saved = auth_client.patch(
+            f"/accounts/{card.id}/true-up",
+            data=_editor(auth_client, card, _JAN_21, "250.00"),
+        )
+        assert saved.status_code == 200
+        assert "<fieldset" not in _list(auth_client, card).get_data(as_text=True)
+
+        assert _tick_all(auth_client, card).status_code == 200
+
+        assert _the_swipe(card).settled_on == _JAN_21
+        words = _words(_preview(auth_client, card, _JAN_22, "250.00"))
+        assert "Your records $250.00 You entered $250.00 Difference $0.00" in words
+        assert "count on top" not in words
+
+    def test_checking_keeps_its_list(self, auth_client, seed_user, seed_periods):
+        """Off a card the opening day's list still offers its ticks (step#5081)."""
+        account = _opened_jan_20(seed_user, seed_periods, "Checking", "250.00")
+
+        page = _list(auth_client, account).get_data(as_text=True)
+
+        assert "<fieldset" not in page
+        assert "Mark ticked as settled" in page
+
+
+class TestThePurchaseRow:
+    """The posted indicator's caption, in the envelope the purchase is under."""
+
+    def _titles(self, client, row):
+        """Every indicator caption in *row*'s purchase list, and its screen-reader word."""
+        page = client.get(f"/transactions/{row.id}/entries").get_data(as_text=True)
+        return [
+            (" ".join(html_lib.unescape(title).split()), " ".join(word.split()))
+            for title, word in re.findall(
+                r'<span class="text-(?:success|muted)"\s+title="([^"]*)">'
+                r'.*?<span class="visually-hidden">(.*?)</span>',
+                page, re.DOTALL,
+            )
+        ]
+
+    @pytest.mark.parametrize("row_on_the_card", [False, True], ids=["ticked_cc", "own_row"])
+    def test_on_a_card(self, auth_client, seed_user, seed_periods, row_on_the_card):
+        """Not ticked, it counts on top; ticked, the next balance typed holds it.
+
+        The same for a purchase ticked CC under a checking row and for one under a row
+        that lives on the card.
+        """
+        card = _card(seed_user)
+        row = _envelope(
+            seed_user, seed_periods[1], "500.00",
+            on_card=card if row_on_the_card else None,
+        )
+        _swipe(seed_user, row, card, "55.00", _JAN_18)
+        _true_up(card, "55.00", _JAN_20)
+        assert self._titles(auth_client, row) == [(
+            "Not yet seen to post, so it counts on top of the balance you type for the "
+            "card. Tick it on the card's list once it posts.",
+            "Still outstanding",
+        )]
+
+        assert _tick_all(auth_client, card).status_code == 200
+
+        assert self._titles(auth_client, row) == [(
+            "Marked as posted, so the next balance you type for the card holds it",
+            "Marked as posted",
+        )]
+
+    def test_on_checking_the_words_are_what_they_were(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """One not posted and one posted Jan 18, from checking."""
+        row = _envelope(seed_user, seed_periods[1], "500.00")
+        add_entry(db.session, seed_user, row, Decimal("30.00"), _JAN_17)
+        add_entry(
+            db.session, seed_user, row, Decimal("55.00"), _JAN_18, settled_on=_JAN_18,
+        )
+        db.session.commit()
+
+        assert self._titles(auth_client, row) == [
+            (
+                "Not yet seen on a statement, so the budget is still held back. Confirm "
+                "it at your next balance true-up.",
+                "Still outstanding",
+            ),
+            (
+                "Posted Jan 18 -- this money has left your account, so its budget is not "
+                "held back again",
+                "Already left your account",
+            ),
+        ]
+
+    def test_the_grids_first_render_says_it_too(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The phone card draws the list from the grid's own context, key by key."""
+        card = _card(seed_user)
+        _bought(seed_user, seed_periods, card, _JAN_18)
+
+        page = auth_client.get("/grid")
+
+        assert page.status_code == 200
+        assert "so it counts on top of the balance you type for the card" in " ".join(
+            page.get_data(as_text=True).split()
+        )

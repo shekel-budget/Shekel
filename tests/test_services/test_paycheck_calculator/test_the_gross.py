@@ -8,8 +8,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import pytest
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -23,6 +22,7 @@ from ._helpers import (
     FakeProfile,
     _WALK_OPENS,
     _walked_pay,
+    wages_before,
 )
 
 
@@ -78,7 +78,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         )
 
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         assert len(results) == 26
@@ -139,8 +140,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
             ]
             assert len(all_periods) == size
             answers[size] = calculate_paycheck(
-            payroll_basis(profile, all_periods), subject,
-            simple_tax_configs,
+            payroll_on(payroll_basis(profile, all_periods), {2026: simple_tax_configs}),
+            subject,
             ).earnings.gross_biweekly
 
         assert set(answers.values()) == {Decimal("2307.69")}, (
@@ -162,14 +163,14 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         first two of the post-raise run an extra cent, so each run held two
         figures.
 
-        **Between the runs is ONE paycheck the raise starts inside** (ruling
-        plan#3089, task plan#3100): each paycheck pays Sunday through the
+        **Between the runs is ONE paycheck the raise starts inside**
+        (ruling#3089, task#3100): each paycheck pays Sunday through the
         Saturday six days before its Friday payday, so 07-03 (Jan 2 + 13*14
         days) pays 06-14..06-27, wholly before the raise, and 07-17 pays
         06-28..07-11, 2 weekdays before and 8 after: $2307.69 x 2/10 =
         461.538 -> $461.54 and $2538.46 x 8/10 = 2030.768 -> $2030.77,
         $2492.31.  So the runs are 14 paychecks (01-02..07-03) and 11
-        (07-31..12-18); until plan#3100 they were 13 and 13, the raise whole
+        (07-31..12-18); until task#3100 they were 13 and 13, the raise whole
         from 07-03.  The yearly figure each paycheck reports is its RATE x 26
         (ruling R-SAL59), the pay in force on its last day, so 07-17 reports
         the new $65,999.96, not its own base x 26 = $64,800.06: $59,999.94
@@ -188,7 +189,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         )
 
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         assert len(results) == 26
@@ -268,7 +270,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         )
 
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         total = sum(r.earnings.gross_biweekly for r in results)
@@ -324,7 +327,7 @@ class TestGrossPerPaycheck:
         $2,100.10.  A money figure must never reach the even-rounding default
         implicitly.  Read on 2026-01-30, which pays 01-11..01-24, wholly
         after the raise; 01-02 pays 12-14..12-27 and was the case's payday
-        until ruling plan#3089 (task plan#3100) priced each weekday at its
+        until ruling#3089 (task#3100) priced each weekday at its
         own pay, so it pays $2,000.10 now.
         """
         profile = FakeProfile(
@@ -415,9 +418,10 @@ class TestEarningLines:
 
     Every figure here is derived by hand from the same rules the deduction
     cases above state ($60k over 26; 10% to $50k, 22% above, $15k standard
-    deduction; NC 4.5%; FICA 6.2% / 1.45%) and asserted as a constant, so the
+    deduction; NC 4.5%, withheld by NC-30's method to the dollar since
+    step#2682; FICA 6.2% / 1.45%) and asserted as a constant, so the
     engine is graded against arithmetic done outside it.  Base pay is
-    ``60000 / 26 = 2307.69``; the base case with no line nets ``1854.22``
+    ``60000 / 26 = 2307.69``; the base case with no line nets ``1854.07``
     (``test_basic_paycheck_no_deductions``).
     """
 
@@ -426,14 +430,14 @@ class TestEarningLines:
         return _period(start_date=period_date, period_id=1)
 
     def test_a_taxable_earning_joins_gross_fica_and_withholding(self, simple_tax_configs):
-        """+$100 taxable every paycheck: gross 2407.69, every tax line moves, net 1932.07.
+        """+$100 taxable every paycheck: gross 2407.69, every tax line moves, net 1932.42.
 
           gross    = 2307.69 + 100.00 = 2407.69     (base stays 2307.69)
           federal  : annual 62599.94 - 15000 = 47599.94; 10% -> 4759.99; /26 = 183.08
-          state    : 62599.94 * 0.045 = 2817.00; /26 = 108.35
+          state    : 62599.94 * 0.045 / 26 = 108.346 -> 108.00, to the dollar
           SS       : 2407.69 * 0.062 = 149.28
           Medicare : 2407.69 * 0.0145 = 34.91
-          net      = 2407.69 - 183.08 - 108.35 - 149.28 - 34.91 = 1932.07
+          net      = 2407.69 - 183.08 - 108.00 - 149.28 - 34.91 = 1932.42
         """
         line = FakeDeduction(name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning")
         profile = FakeProfile(
@@ -442,7 +446,9 @@ class TestEarningLines:
         )
         period = self._one()
 
-        result = calculate_paycheck(payroll_basis(profile, [period]), period, simple_tax_configs)
+        result = calculate_paycheck(
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}), period,
+        )
 
         assert result.earnings.base_biweekly == Decimal("2307.69")
         assert result.earnings.gross_biweekly == Decimal("2407.69")
@@ -453,10 +459,10 @@ class TestEarningLines:
         assert result.earnings.after_tax == []
         assert result.earnings.taxable_income == Decimal("2407.69")
         assert result.taxes.federal == Decimal("183.08")
-        assert result.taxes.state == Decimal("108.35")
+        assert result.taxes.state == Decimal("108.00")
         assert result.taxes.social_security == Decimal("149.28")
         assert result.taxes.medicare == Decimal("34.91")
-        assert result.earnings.net_pay == Decimal("1932.07")
+        assert result.earnings.net_pay == Decimal("1932.42")
         # The pass shares the deduction lists' shape and leaves them empty.
         assert result.deductions.pre_tax == [] and result.deductions.post_tax == []
 
@@ -469,7 +475,9 @@ class TestEarningLines:
         )
         period = self._one()
 
-        result = calculate_paycheck(payroll_basis(profile, [period]), period, simple_tax_configs)
+        result = calculate_paycheck(
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}), period,
+        )
 
         assert result.earnings.base_biweekly == Decimal("2307.69")
         assert result.earnings.gross_biweekly == Decimal("2307.69")
@@ -481,9 +489,9 @@ class TestEarningLines:
         assert result.earnings.total_after_tax == Decimal("100.00")
         assert (result.taxes.federal, result.taxes.state,
                 result.taxes.social_security, result.taxes.medicare) == (
-            Decimal("173.08"), Decimal("103.85"), Decimal("143.08"), Decimal("33.46"),
+            Decimal("173.08"), Decimal("104.00"), Decimal("143.08"), Decimal("33.46"),
         )
-        assert result.earnings.net_pay == Decimal("1954.22")
+        assert result.earnings.net_pay == Decimal("1954.07")
 
     def test_a_percentage_deduction_is_a_percentage_of_base_not_of_gross(self, simple_tax_configs):
         """6% pre-tax beside a $100 taxable earning: 6% x 2307.69 = 138.46, not 6% x 2407.69 = 144.46.
@@ -491,9 +499,9 @@ class TestEarningLines:
         Ruling R-SAL38 (3).  With the line taken from base:
           taxable income = 2407.69 - 138.46 = 2269.23
           federal : annual 62599.94 - 3599.96 (138.46 x 26) - 15000 = 43999.98; 10% -> 4400.00; /26 = 169.23
-          state   : 2269.23 x 26 = 58999.98 x 0.045 = 2655.00; /26 = 102.12
+          state   : 2269.23 x 26 = 58999.98 x 0.045 / 26 = 102.115 -> 102.00, to the dollar
           SS / Medicare on gross: 149.28 / 34.91
-          net     = 2407.69 - 138.46 - 169.23 - 102.12 - 149.28 - 34.91 = 1813.69
+          net     = 2407.69 - 138.46 - 169.23 - 102.00 - 149.28 - 34.91 = 1813.81
         """
         lines = [
             FakeDeduction(name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning"),
@@ -506,14 +514,16 @@ class TestEarningLines:
         )
         period = self._one()
 
-        result = calculate_paycheck(payroll_basis(profile, [period]), period, simple_tax_configs)
+        result = calculate_paycheck(
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}), period,
+        )
 
         assert result.deductions.pre_tax[0].amount == Decimal("138.46")
         assert result.earnings.gross_biweekly == Decimal("2407.69")
         assert result.earnings.taxable_income == Decimal("2269.23")
         assert result.taxes.federal == Decimal("169.23")
-        assert result.taxes.state == Decimal("102.12")
-        assert result.earnings.net_pay == Decimal("1813.69")
+        assert result.taxes.state == Decimal("102.00")
+        assert result.earnings.net_pay == Decimal("1813.81")
 
     def test_a_taxable_earnings_cadence_places_it_on_the_first_paycheck_of_the_month(
         self, simple_tax_configs,
@@ -536,23 +546,27 @@ class TestEarningLines:
         jan16 = _period(start_date=date(2026, 1, 16), period_id=2)
         basis = payroll_basis(profile, [jan2, jan16])
 
-        first = calculate_paycheck(basis, jan2, simple_tax_configs)
-        second = calculate_paycheck(basis, jan16, simple_tax_configs)
+        first = calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), jan2)
+        second = calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), jan16)
 
         assert first.earnings.gross_biweekly == Decimal("2352.69")
         assert [l.amount for l in first.earnings.taxable] == [Decimal("45.00")]
         assert second.earnings.gross_biweekly == Decimal("2307.69")
         assert second.earnings.taxable == []
-        assert _get_cumulative_wages(basis, jan16.start_date) == Decimal("2352.69")
+        assert wages_before(basis, jan16.start_date) == Decimal("2352.69")
 
     def test_the_year_to_date_wages_carry_the_taxable_earning_into_the_ss_cap(self):
         """A $100 taxable line reaches a $4,700 wage base one paycheck earlier.
 
         statutory max = 0.062 x 4700 = 291.40.  Without the line the third
-        paycheck (cumulative 4615.38) owes the remainder, 5.25; with it the
-        second paycheck (cumulative 2407.69) owes 142.12 and the third
-        (cumulative 4815.38) owes nothing -- which is what a cumulative that
-        left the earning out would get wrong.
+        paycheck (143.08 x 2 = 286.16 withheld before it) owes the remainder,
+        291.40 - 286.16 = 5.24; with it the second paycheck (149.28 withheld
+        before it) owes 291.40 - 149.28 = 142.12 and the third (291.40
+        withheld) owes nothing -- which is what a cumulative that left the
+        earning out would get wrong.  The remainder is counted in tax
+        withheld since plan step step#2637 (ruling#5255): it was the wages
+        left, ``(4,700.00 - 4,615.38) x 6.2% = 5.24644 -> 5.25``, a year a
+        cent over the limit.
         """
         configs = hand_built_law(
             2026,
@@ -574,18 +588,18 @@ class TestEarningLines:
             lines=[FakeDeduction(name="Bonus", amount="100", paycheck_line_kind="taxable_earning")],
         )
 
+        plain_payroll = payroll_on(payroll_basis(plain, periods), {2026: configs})
+        line_payroll = payroll_on(payroll_basis(with_line, periods), {2026: configs})
         plain_ss = [
-            calculate_paycheck(payroll_basis(plain, periods), p, configs).taxes.social_security
-            for p in periods
+            calculate_paycheck(plain_payroll, p).taxes.social_security for p in periods
         ]
         line_ss = [
-            calculate_paycheck(payroll_basis(with_line, periods), p, configs).taxes.social_security
-            for p in periods
+            calculate_paycheck(line_payroll, p).taxes.social_security for p in periods
         ]
 
-        assert plain_ss == [Decimal("143.08"), Decimal("143.08"), Decimal("5.25")]
+        assert plain_ss == [Decimal("143.08"), Decimal("143.08"), Decimal("5.24")]
         assert line_ss == [Decimal("149.28"), Decimal("142.12"), Decimal("0.00")]
-        assert _get_cumulative_wages(payroll_basis(with_line, periods), periods[2].start_date) == Decimal("4815.38")
+        assert wages_before(payroll_basis(with_line, periods), periods[2].start_date) == Decimal("4815.38")
 
     def test_a_lines_span_bounds_the_paychecks_it_is_taken_on(self, simple_tax_configs):
         """A rule from the second paycheck for two occurrences is taken on the 2nd and 3rd only.
@@ -619,7 +633,8 @@ class TestEarningLines:
         ]
         basis = payroll_basis(profile, periods)
 
-        results = [calculate_paycheck(basis, p, simple_tax_configs) for p in periods]
+        payroll = payroll_on(basis, {2026: simple_tax_configs})
+        results = [calculate_paycheck(payroll, p) for p in periods]
 
         assert [r.earnings.total_after_tax for r in results] == [
             Decimal("0.00"), Decimal("100.00"), Decimal("100.00"), Decimal("0.00"),
@@ -644,12 +659,13 @@ class TestEarningLines:
         ]
         basis = payroll_basis(profile, periods)
 
-        results = [calculate_paycheck(basis, p, simple_tax_configs) for p in periods]
+        payroll = payroll_on(basis, {2026: simple_tax_configs})
+        results = [calculate_paycheck(payroll, p) for p in periods]
 
         assert [r.earnings.total_after_tax for r in results] == [
             Decimal("100.00"), Decimal("50.00"), Decimal("0.00"),
         ]
         assert [r.earnings.net_pay for r in results] == [
-            Decimal("1954.22"), Decimal("1904.22"), Decimal("1854.22"),
+            Decimal("1954.07"), Decimal("1904.07"), Decimal("1854.07"),
         ]
         assert all(r.earnings.gross_biweekly == Decimal("2307.69") for r in results)

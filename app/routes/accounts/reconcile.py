@@ -57,13 +57,18 @@ from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
-from app.routes.accounts._cash_page import (
-    cash_detail_wrong_type,
-    load_cash_account_or_404,
-)
+from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.schemas.validation import ShownLinesSchema
 from app.schemas.validation.transactions import MarkDoneSchema
-from app.services import cash_ledger, reconcile_service
+from app.services import (
+    cash_ledger,
+    liability_sign,
+    reconcile_service,
+    transfer_service,
+)
+from app.services.account_projection import is_revolving
+from app.services.account_resolver import holds_anchored_cash
+from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import parse_row_id, parse_row_ids
@@ -156,6 +161,39 @@ def _submitted_corrections(
         if amount is not None:
             corrections[row_id] = amount
     return corrections
+
+
+def _submitted_balance_answers(
+    form,
+) -> "dict[int, transfer_service.BalanceAnswer]":
+    """Return ``{transfer id: answer}`` for the answers the panel posted.
+
+    Whether the balance typed for a card already includes a payment: on the paying
+    account's list one whose amount the owner typed over (**ruling#5127**), on the
+    card's each it shows already marked paid (**ruling#5128**).  A value that spells
+    no answer is dropped, and the save is then refused as unanswered where the question
+    stands.
+
+    **The last value posted under a name is the answer.**  A payment shown ticked posts
+    "not in it" from a hidden field and "in it" from the box after it, which a browser
+    leaves out once it is unticked.
+
+    Args:
+        form: The submitted ``request.form``.
+
+    Returns:
+        The answers, those of unticked transfers among them, which no settle reads.
+    """
+    prefix = reconcile_service.BALANCE_ANSWER_PREFIX
+    answers = {}
+    for field, raw in form.items(multi=True):
+        if not field.startswith(prefix):
+            continue
+        transfer_id = parse_row_id(field[len(prefix):])
+        answer = transfer_service.BalanceAnswer.read(raw)
+        if transfer_id is not None and answer is not None:
+            answers[transfer_id] = answer
+    return answers
 
 
 def _submitted_shown_lines(form) -> "dict[int, frozenset[int]]":
@@ -286,6 +324,30 @@ _PARTIAL_MESSAGE = (
 )
 
 
+def _panel_after_the_save(
+    account: Account, statement: "reconcile_service.Statement | None",
+) -> dict:
+    """Return the panel's context for the POST's answer, off a FRESH read pass.
+
+    The ONE place the POST reads the offer set, for a save that committed and
+    for one that rolled back: the offers are priced from a pass opened here,
+    after the write, so a card's worked-out payment reads the state the panel
+    now describes (task#2859).
+
+    Args:
+        account: The owned, attached account.
+        statement: The request's one statement (finding **N-222**), or ``None``
+            for an account carrying no assertion, where no save ran.
+
+    Returns:
+        The template context (:func:`reconcile_context`).
+    """
+    return reconcile_context(
+        account, panel=panel_id(account.id), statement=statement,
+        ctx=BalanceContext.build(current_user.id),
+    )
+
+
 def _refusal(
     account: Account, statement: "reconcile_service.Statement",
     message: str,
@@ -326,9 +388,7 @@ def _refusal(
         render_template(
             "accounts/_reconcile_panel.html",
             error=message,
-            **reconcile_context(
-                account, panel=panel_id(account.id), statement=statement,
-            ),
+            **_panel_after_the_save(account, statement),
         ),
         400,
         {"Shekel-Designed-Fragment": "1"},
@@ -389,8 +449,8 @@ def reconcile_statement(
     **The calendar comes from the caller and is not resolved here**, for
     :func:`governing_statement`'s reason: the cash detail page already holds one
     on its read pass (``ctx.calendar()``), and a second derivation inside one
-    render is two answers to "what are this owner's paydays".  This package
-    holds no read pass of its own, so the HTTP tier is where that read belongs
+    render is two answers to "what are this owner's paydays".  That package
+    builds no read pass, so the HTTP tier is where that read belongs
     (``pay_calendar:C11``).
 
     An account carrying NO assertion answers ``None`` -- there is nothing for an
@@ -417,6 +477,7 @@ def reconcile_statement(
 def reconcile_context(
     account: Account, panel: str,
     statement: "reconcile_service.Statement | None",
+    ctx: BalanceContext,
 ) -> dict:
     """Assemble the reconcile panel's context for one account.
 
@@ -441,12 +502,24 @@ def reconcile_context(
             of two answers inside one request -- with a write in between them,
             which is when two answers become a wrong one.  ``None`` for an
             account carrying no assertion at all.
+        ctx: The read pass the panel's offers are priced from (task#2859).
+            **Unlike the statement, it does not cross a write**: a card's
+            worked-out payment is priced off the pass's fold, and a fold
+            memoized before a save would offer what the save just changed.  So
+            the POST opens a fresh one for its answer
+            (:func:`_panel_after_the_save`).
 
     Returns:
         The template context.  ``outstanding`` is an
         :class:`~app.services.reconcile_service.OutstandingSet`, and it reports
         itself empty (the partial says so) for an account with nothing to
-        reconcile or no assertion at all.
+        reconcile or no assertion at all.  ``marked`` is the payments into a card
+        already marked paid (:class:`~app.services.reconcile_service.MarkedPayments`,
+        **ruling#5128**), none off a card.  ``on_a_card`` and ``ticks_open_on``
+        choose the partial's words on a card (ruling#5060): an unticked
+        purchase counts on top of the balance, and nothing can be ticked on one
+        dated by the day the card's books open
+        (:attr:`~app.services.reconcile_service.Statement.ticks_open_on`).
     """
     # An account with no assertion has nothing for an offer to be INSIDE of,
     # so the empty set is built here rather than passing a sentinel value.  The
@@ -455,11 +528,16 @@ def reconcile_context(
     outstanding = (
         reconcile_service.OutstandingSet.empty()
         if statement is None
-        else reconcile_service.outstanding_set(statement)
+        else reconcile_service.outstanding_set(statement, ctx)
     )
     return {
         "account": account,
         "outstanding": outstanding,
+        "marked": (
+            reconcile_service.MarkedPayments()
+            if statement is None
+            else reconcile_service.marked_payments(statement)
+        ),
         "reconciled_through": (
             None if statement is None else statement.observed_on
         ),
@@ -467,9 +545,19 @@ def reconcile_context(
         # ``governing_anchor`` share ``_governing_row``, so re-asking here would
         # be one request putting one question twice and trusting the answers to
         # agree -- finding **N-222**'s shape, which this builder already carries
-        # for the day.
+        # for the day.  Stated in the page's words (ruling#5542): a card's
+        # "$640.00 owed", in the words its balance was just typed in, and every
+        # other account's held balance, a custom debt's included (R-CC57,
+        # ``liability_sign.page_speaks_owed``); nothing compares it.
         "anchor_balance": (
-            None if statement is None else statement.anchor.balance
+            None if statement is None
+            else liability_sign.worded_balance(
+                account.account_type, statement.anchor.balance,
+            )
+        ),
+        "on_a_card": is_revolving(account),
+        "ticks_open_on": (
+            None if statement is None else statement.ticks_open_on
         ),
         "panel_id": panel,
     }
@@ -535,22 +623,24 @@ def prompt_fragment(
 
     Returns:
         The rendered fragment, or ``""`` -- for an account with nothing to
-        tick, and for one this panel does not serve.
+        tick or untick, and for one this panel does not serve.
     """
-    if cash_detail_wrong_type(account):
+    if not holds_anchored_cash(account):
         return ""
     # The assertion arrives from the caller; the CALENDAR does not.  This
     # fragment is appended to a true-up's response, whose write door holds no
     # pay calendar and whose other draws open read passes of their own, so
     # nothing on that path holds one to thread: this is where the one read of
-    # it happens.
+    # it happens, off a pass opened after that write.
+    ctx = BalanceContext.build(current_user.id)
     context = reconcile_context(
         account, panel="reconcile-panel-modal",
         statement=reconcile_service.Statement(
-            calendar_for(current_user.id), account.id, governing,
+            ctx.calendar(), account.id, governing,
         ),
+        ctx=ctx,
     )
-    if context["outstanding"].is_empty:
+    if context["outstanding"].is_empty and not context["marked"].held:
         return ""
     return render_template("accounts/_reconcile_modal.html", **context)
 
@@ -580,13 +670,13 @@ def reconcile_panel(account_id):
     transactions.
     """
     account = load_cash_account_or_404(account_id)
+    ctx = BalanceContext.build(current_user.id)
     return render_template(
         "accounts/_reconcile_panel.html",
         **reconcile_context(
             account, panel=panel_id(account.id),
-            statement=reconcile_statement(
-                account, calendar_for(current_user.id),
-            ),
+            statement=reconcile_statement(account, ctx.calendar()),
+            ctx=ctx,
         ),
     )
 
@@ -669,9 +759,7 @@ def record_reconciliation(account_id):
         # raised, because it is a legitimate empty state.
         return render_template(
             "accounts/_reconcile_panel.html",
-            **reconcile_context(
-                account, panel=panel_id(account.id), statement=None,
-            ),
+            **_panel_after_the_save(account, None),
         )
 
     rows = reconcile_service.TickForm.ROW
@@ -695,6 +783,7 @@ def record_reconciliation(account_id):
                     shared=_submitted_shared_lines(request.form),
                 ),
             ),
+            balance_answers=_submitted_balance_answers(request.form),
         )
         db.session.commit()
     except PageOutOfDate as exc:
@@ -738,9 +827,7 @@ def record_reconciliation(account_id):
         render_template(
             "accounts/_reconcile_panel.html",
             error=notice,
-            **reconcile_context(
-                account, panel=panel_id(account.id), statement=statement,
-            ),
+            **_panel_after_the_save(account, statement),
         ),
         200,
         {"HX-Trigger": "balanceChanged"},

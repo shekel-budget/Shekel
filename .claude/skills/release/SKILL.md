@@ -9,23 +9,23 @@ description: >
 
 # /release: ship dev to production
 
-Card `plan#9` (X-cx L9a). The rules are Josh's: he approves each release ONCE, by the approval
+Card `step#9` (X-cx L9a). The rules are Josh's: he approves each release ONCE, by the approval
 question of step 5 (R-BAL217, R-BAL279); a deploy waits for his answer at step 10 (R-BAL279); a
 refused release names the rule and offers the newest earlier cut that passes (R-BAL280); a money
 mover is rehearsed by its card's kit or refused, and every other change to what the image ships is
 NAMED unrehearsed in the approval question until the general kit exists (R-BAL281, the interim as
 he confirmed it 2026-10-13). A migration needs no kit: every release runs production's deploy step
 and the cut's on the same-day dump and compares every stored row, which rehearses each migration
-the cut adds (rulings plan#2873, plan#3200). `tools/release` is this skill's tested half;
+the cut adds (ruling#2873, ruling#3200). `tools/release` is this skill's tested half;
 everything with a person or a judgment in it is here.
 
 ## 0. Before anything
 
 - Run only when Josh says to release.
 - Run as a fresh session's whole work in the release worktree, `~/projects/shekel-release`: the one
-  worktree that holds `dev`, used for nothing else (plan#1829, plan#1838). Josh starts it with this
-  line in a new terminal, which brings its `dev` up to GitHub's BEFORE the session starts, because a
-  session reads its hooks from its own worktree when it starts (measured 2026-10-26):
+  worktree that holds `dev`, used for nothing else (ruling#1829, ruling#1838). Josh starts it with
+  this line in a new terminal, which brings its `dev` up to GitHub's BEFORE the session starts,
+  because a session reads its hooks from its own worktree when it starts (measured 2026-10-26):
 
   ```bash
   cd ~/projects/shekel-release && git fetch --prune origin && git merge --ff-only origin/dev && { [ ! -L .venv ] || rm .venv; } && uv sync --locked && claude "/release"
@@ -34,11 +34,21 @@ everything with a person or a judgment in it is here.
   It runs this skill to the end and stops. A session building a card does not run it: it gives Josh
   that line and does not start the release. The worktree is made once, by `git worktree add
   ~/projects/shekel-release dev` (git refuses while another worktree holds `dev`), and that line
-  keeps its venv its own, on `dev`'s lock (ruling plan#2828): it removes a link an earlier release
+  keeps its venv its own, on `dev`'s lock (ruling#2828): it removes a link an earlier release
   left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`,
-  which stays clean on `main` because production's deploy script is a symlink into it (trap u).
+  which stays clean on `main`: every worktree's edit hooks run its venv, and step 11 runs its
+  `deploy/verify_prod_deploy.sh`.
+- **Production changes by two commands**, `sudo shekel-install` and `sudo shekel-deploy`
+  (`docs/runbook/2_deployment.md` 2.1), which a session runs only on Josh's word: his "release" for
+  step 4's dump, his approval at step 5 for the rest. The `sudo` rule asks no password for either.
+  One that asks means this session is older than the account's group: the developer logs out of
+  the desktop and in again, and the run resumes in a new session. Every other `sudo` line is
+  Josh's to type.
+- **Before step 1, read `docs/runbook/2_deployment.md` 2.6 at `origin/dev`**
+  (`git show origin/dev:docs/runbook/2_deployment.md`). Where a subsection of it, for a card this
+  release carries, says how its release runs, its words win over the steps here.
 - **The auto-mode classifier can refuse an act outright, even one Josh's word already covers**
-  (10-20: inside the approved release, a copy into `/opt/docker/shekel` as 'Production Deploy';
+  (10-20: inside the approved release, a copy into production's folder as 'Production Deploy';
   after it, a repository settings change as 'Permission Grant'; and under his standing merge
   grant, an enqueue into `dev`'s queue as 'Merge Without Review', where the release's own enqueue
   passed). Each refusal is a question to Josh for that one act, its alert first; never route
@@ -66,7 +76,7 @@ everything with a person or a judgment in it is here.
 - The long waits (the pull request's checks and main's CI, whose test shards took 8-12 minutes on
   10-13) outrun one Bash call's 10-minute limit: run each in the background and read its file when
   it ends.
-- **A watch's exit is not its run's verdict** (finding plan#2950: on 11-05 `gh run watch
+- **A watch's exit is not its run's verdict** (finding#2950: on 11-05 `gh run watch
   --exit-status` exited 1 on a GitHub 504 while its run went on to pass). Each block that watches
   a run reads the run itself after the watch, as `<status> <conclusion>`: `completed success` is
   green, `completed` with any other conclusion is the run's failure, and anything else (a status
@@ -105,7 +115,7 @@ mkdir "$R" && printf 'R="%s"\nW="%s"\n' "$R" "$(git rev-parse --show-toplevel)" 
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}"
 git fetch --prune origin || exit 1
-C=$(sed -n 's/^CONTAINER_NAME="\${SHEKEL_CONTAINER_NAME:-\(.*\)}"$/\1/p' ~/projects/Shekel/deploy/shekel-deploy.sh)
+C=$(sed -n 's/^CONTAINER_NAME="\${SHEKEL_CONTAINER_NAME:-\(.*\)}"$/\1/p' /etc/shekel/deploy/shekel-deploy.sh)
 P=$(docker inspect "$C" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
 echo "container=$C production=$P main=$(git rev-parse origin/main)"
 [ -n "$C" ] && [ -n "$P" ] || { echo "no container or no label"; exit 1; }
@@ -125,14 +135,14 @@ Production's image names the commit it was built from, `P`. Only when it equals 
 `P`, what production runs) and the cut appended (`pinned=0`). A records-only merge is R-BAL363's
 door as `tools/quill/landing.py` defines it: every entry of `P..origin/main` adds a card's done
 file, `plan/ships/<N>`, and nothing else. Josh's answer of 2026-11-04 is to judge such a release
-from production (finding plan#2899): `main_beyond_production.txt` is the proof, kept in the
+from production (finding#2899): `main_beyond_production.txt` is the proof, kept in the
 record, and `plan` then reads the cards it records as carried, their work already live. A release
 merged into `main` is never one, since each card writes its tasks' files and a release moving
 versions alone changes the lock. Otherwise never judge a new release, since `plan` would not see
 what `main` holds beyond production:
 
-- An empty `container=` or `production=` (no such container, no label, or a deploy script whose
-  `CONTAINER_NAME` line changed): STOP and tell Josh.
+- An empty `container=` or `production=` (no such container, no label, or an installed deploy
+  script whose `CONTAINER_NAME` line changed): STOP and tell Josh.
 - `production is not in main`: STOP and tell Josh.
 - `main holds more than added done files`: `main` holds a change production lacks. The cases
   below say which; none matching is a STOP.
@@ -167,7 +177,7 @@ crash, which also exits 1: STOP and report it; it is never a refusal and never c
 Then, line by line:
 
 - `plan` reads the cards through the installed `quill`, by the plan server's `release-cards` read
-  (ruling plan#4303), so a read that cannot run, is refused, fails, or answers what is not of the
+  (ruling#4303), so a read that cannot run, is refused, fails, or answers what is not of the
   read's shape exits 2. What it carries is the change the release makes to the ship markers
   (`plan/ships/<N>`, R-BAL359), and whether a card moves money is its moves-money label
   (R-BAL287). A card reading `UNDONE` is one whose marker the release deletes, judged as a ship is
@@ -175,28 +185,32 @@ Then, line by line:
   landed each member it names, never deleting a marker by hand (that leaves the code in
   production, unseen).
 - For each card reading `moves money: yes`, find the rehearsal kit its lane wrote as its "Release
-  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling plan#1980); a kit
+  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling#1980); a kit
   written before that ruling is named by its lane's handoff file,
   `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the
   same file under `~/projects/shekel-handoffs/archive/` (`/handoff` moves it there). Append each
   directory found to `current.sh` as `KITS="<dir> <dir> ..."`. For each with no kit, re-run with
-  `--unrehearsed plan#N`; `plan` then refuses the release for it.
-- An `ADDED` migration needs no kit: step 4's row comparison rehearses every one (ruling
-  plan#2873). `plan` takes no revision as unrehearsed: given one, it judges nothing (exit 2).
+  `--unrehearsed step#N`; `plan` then refuses the release for it.
+- An `ADDED` migration needs no kit: step 4's row comparison rehearses every one
+  (ruling#2873). `plan` takes no revision as unrehearsed: given one, it judges nothing (exit 2).
 - A refusal naming a card the tracker does not hold, a card that is no work, or an entry under
   `plan/ships/` that is no card's marker (R-BAL287, R-BAL289) is no judgment for this run to make:
   STOP and report it to Josh.
-- Once production's tree holds the weekly update's workflow (`.github/workflows/updates.yml`),
+- While production's tree holds the weekly update's workflow (`.github/workflows/updates.yml`),
   `plan` reads its runs on GitHub, with no credential, and prints `monday update: lock refreshed
   <date> UTC, published by <run>`; a week with nothing to move still counts. None in the 8 days
-  before the run refuses the release whatever the cut (ruling plan#2351), so no earlier cut
-  answers it. Before `main` holds the workflow there is no such line and no such refusal: GitHub
-  runs it only from `main`.
+  before the run refuses the release whatever the cut (ruling#2351), so no earlier cut
+  answers it. Once the tree lacks the workflow (the switch-over to Gitea deletes it, step#4383),
+  `plan` reads this host's journal of the update's three steps instead (their units,
+  `shekel-update-prepare`, `-refresh` and `-publish`, step#4379) and prints `publish of the Monday
+  update: newest run ended <date> UTC, done`. A newest run of any of them that failed, one more
+  than 8 days old, or none on record refuses the release whatever the cut, named for the first such
+  step; a journal that cannot be read judges nothing (exit 2).
 - `plan` reads this host's journal of the daily image scan's runs at every release (its unit
-  `shekel-image-scan.service`, ruling plan#4027) and prints `image scan: newest run ended <date>
+  `shekel-image-scan.service`, ruling#4027) and prints `image scan: newest run ended <date>
   UTC, done`. A newest run that failed, one that ended longer before the run than
   `tools/release/_scans.py`'s `STALE_AFTER` allows, or none on record refuses the release whatever
-  the cut (rulings plan#3792, plan#4028), so no earlier cut answers it; a journal that cannot be
+  the cut (ruling#3792, ruling#4028), so no earlier cut answers it; a journal that cannot be
   read judges nothing (exit 2).
 
 Re-run with every flag at once until nothing more changes; the last run is `plan.txt`.
@@ -205,17 +219,19 @@ Re-run with every flag at once until nothing more changes; the last run is `plan
 
 The answer moves the cut, so this comes before any rehearsal.
 
-- **The Monday update stopped** (`REFUSED -- no Monday update published ...`): STOP before
-  anything else, whatever else `plan` printed. Tell Josh in plain words that the weekly package
-  update has not finished a run in 8 days, with the page the line names. The release resumes at
-  step 2 once a run has published: fixing what stopped it is a card's work, and then
-  `gh workflow run updates.yml --ref main` starts a run.
+- **The Monday update stopped** (`REFUSED -- no Monday update published ...`, or, once it runs
+  on this host, `REFUSED -- the newest Monday update ...` or `REFUSED -- no run of the Monday
+  update ...`): STOP before anything else, whatever else `plan` printed. Tell Josh in plain words
+  that the weekly package update has not finished a run in 8 days, or that its newest run failed,
+  with the page or the command the line names to read why. The release resumes at step 2 once a
+  run has published: fixing what stopped it is a card's work, and then the command the line
+  names starts a run (on GitHub, `gh workflow run updates.yml --ref main`).
 - **The image scan failed or stopped** (`REFUSED -- the newest image scan ...` or `REFUSED -- no
   run of the image scan ...`): STOP before anything else, whatever else `plan` printed. Tell Josh in
   plain words that the daily scan of production's image for CVEs failed, or has not run for as
   long as the line says, with the command the line names to read why. The release resumes at step
-  2 once a run is done: fixing what failed is a card's work (a failed scan files one, ruling
-  plan#3788), and Josh starts a run with the command the line names to start one.
+  2 once a run is done: fixing what failed is a card's work (a failed scan files one,
+  ruling#3788), and Josh starts a run with the command the line names to start one.
 - **Refused (exit 1):** name the rule and the cards in plain words, then offer the line
   `newest earlier cut that passes`: "Release up to <its subject> (<its cards>); <the rest> goes in
   the next release", or "Stop". When that line says `none`, say no earlier cut passes and the one
@@ -227,22 +243,24 @@ The answer moves the cut, so this comes before any rehearsal.
 
 ## 4. Rehearse: the row comparison, and each money mover's kit
 
-Every release takes the same-day dump and runs the row comparison on it once (ruling plan#3200); a
+Every release takes the same-day dump and runs the row comparison on it once (ruling#3200); a
 release carrying a money mover runs that card's kit on the same dump too.
 
-**The same-day dump**, taken by production's own deploy script and nowhere else (never a hand
+**The same-day dump**, taken by production's own deploy and nowhere else (never a hand
 `docker exec ... pg_dump`):
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}"
-shekel-deploy --dump-only > "$R/dump.txt" 2> "$R/dump_err.txt"; rc=$?; echo "exit=$rc"
+sudo shekel-deploy --dump-only > "$R/dump.txt" 2> "$R/dump_err.txt"; rc=$?; echo "exit=$rc"
 [ "$rc" = 0 ] && echo "DUMP=\"$(tail -n 1 "$R/dump.txt")\"" >> ~/projects/shekel-handoffs/releases/current.sh
 ```
 
-On exit 0 its last stdout line is the bare path, appended as `DUMP`. Exit 1 refused (no dump, no
-path line); exit 2 bad arguments, which is also what a deploy script older than `--dump-only`
-prints. Either is a STOP. A dump taken before Josh's first page load of the day fails a kit's settle
+On exit 0 its last stdout line is the bare path, appended as `DUMP`, which the group `shekel-dumps`
+reads. The run is a unit of root's service manager, whose whole output is `dump.txt`, systemd's own
+lines among it; `dump_err.txt` holds only what `sudo` says. Exit 1 refused (no dump, no path line)
+and exit 2 is bad arguments: either is a STOP, but for a refusal that an install or another run is
+running, which `dump.txt` names: run the block again once it has ended. A dump taken before Josh's first page load of the day fails a kit's settle
 grade by design, as the pay-period window tops up; the kit's first page load grade covers it (trap
 i).
 
@@ -257,8 +275,11 @@ i).
 ```
 
 It restores the dump in a cluster of its own, runs base's deploy step on one copy and the cut's on
-another, as production's entrypoint runs it, and compares every stored row. It tears all of it down
-itself, so it makes nothing step 12 removes. Read `rows.txt`:
+another, and compares every stored row. Each side's step and boot run as the cluster's superuser,
+where production since step#2166 deploys as the owner and boots as the web login: a deploy that
+needs a right only the superuser holds, or a boot that needs a grant the web login lacks, passes
+here and fails there (step#3712). It tears all of it down itself, so it makes nothing step 12
+removes. Read `rows.txt`:
 
 - **Exit 2** measured nothing, and `rows.txt` names why (the docstring's exit status lists every
   cause, a teardown that left something among them): STOP and report it.
@@ -275,9 +296,9 @@ itself, so it makes nothing step 12 removes. Read `rows.txt`:
   table and an indented line per column; each row is in `rows_report.txt`) is traced to the change
   in the cut that writes it: an `ADDED` migration in `plan.txt` (its `upgrade()`, `git show
   "$CUT":<its path>`), or a pull request in `production.txt` that changes what the deploy step
-  writes (`scripts/init_database.py`: the reference rows `app/ref_seeds.py` seeds, and its three
-  deploy hooks with the `app/services` code they call). `public.alembic_version` differs by the
-  stamp moving from production's revision to the cut's, exactly when the cut adds a migration. A
+  writes (`scripts/init_database.py`: the reference rows `app/ref_seeds.py` seeds, and, on a side
+  from before step#2914, three ledger hooks). `public.alembic_version` differs by the stamp moving
+  from production's revision to the cut's, exactly when the cut adds a migration. A
   `system.audit_log` row only on cut is the trigger's record of a write the deploy made, traced
   with the table and `row_id` it names. In the report a column one side lacks reads `null` on
   that side, so `7 -> null` can be a column the cut drops and `null -> 6` one it adds and fills
@@ -311,10 +332,10 @@ failing grade to the lane.
 **What a lane writing a kit is told:**
 
 - A kit is written only for a card that moves money, as its "Release kit" task, which `quill
-  claim` files and whose text sets the kit's limits (rulings plan#2860, plan#3201). A migration
-  needs none (ruling plan#2873).
-- The kit is the directory `~/projects/shekel-handoffs/kits/plan-N/`, N its card (ruling
-  plan#1980), which no note or file need name. Its README names what it grades and its
+  claim` files and whose text sets the kit's limits (ruling#2860, ruling#3201). A migration
+  needs none (ruling#2873).
+- The kit is the directory `~/projects/shekel-handoffs/kits/plan-N/`, N its card
+  (ruling#1980), which no note or file need name. Its README names what it grades and its
   command, which takes the dump's path and exits 0 only when every grade passes.
 - Its FIRST act creates `release-manifest.txt` in that directory (`touch`), and it only ever
   appends to it (`>>`), never truncates (`>`). One line per thing it makes, ending in a newline:
@@ -376,11 +397,11 @@ Header "Release ok". The question lists, in plain words with each id after its w
   side being one added or removed there, and a digest or commit cut to its first 12 characters; past
   what the question holds (the lock's first release adds every package), say how many of each file
   and that `production.txt` lists each. A change moving pinned versions alone lands with no card
-  (ruling plan#2351), so no card above names it. Keep the two lists apart and say what each covers
+  (ruling#2351), so no card above names it. Keep the two lists apart and say what each covers
   (neither heading prints when it has none):
   - `versions moved`: production's files, which the app runs or is built from;
   - `versions moved outside production`: the other files `tools/quill/_versions.py` reads for pins
-    (ruling plan#2876). A move here changes no file the app runs. A line of a workflow or of this
+    (ruling#2876). A move here changes no file the app runs. A line of a workflow or of this
     repository's own action is what `main`'s own workflows run from the merge;
     `docker-compose.dev.yml`'s is what a development checkout pulls.
 
@@ -394,10 +415,14 @@ Header "Release ok". The question lists, in plain words with each id after its w
   names `main`'s commit. Say too that the new image is not the old one byte for byte: each build
   installs Debian's newest system packages (the `Dockerfile`'s `apt-get` lines: OpenSSL, the
   database client and its library) and compiles the database driver against them;
+- that step 9 installs production's files from the merge, before the deploy: `production.txt`
+  lists each one that changes;
 - each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds host steps for, in
   plain words: what they change on the host, and that `shekel-deploy`'s own rollback cannot undo
-  them; and each host copy in 2.5's table that `production.txt` lists and no such step copies,
-  which the deploy leaves as it is on the host (finding plan#2567);
+  them; and, where no such step does it, each of these `production.txt` lists: one of the shared
+  Nginx's two files, which no install brings (2.5's table), so the host keeps the old one; and a
+  file under `deploy/valkey/`, or `deploy/postgres/provision_roles.sh`, which the running
+  container keeps reading as it was until it restarts (2.5);
 - the row comparison's verdict, whatever the release carries: how many stored rows change, in
   which tables and columns, each with the change step 4 traced it to, or that no row changes;
   each `ADDED` migration that moved no row, in plain words, with what it changes that the
@@ -504,7 +529,7 @@ gh run list --workflow docker-publish.yml --branch main --event push --limit 3 \
 ```
 
 It prints the build's run id, the push's run whose `headSha` is `$M`. The Monday rebuild of `main`
-(ruling plan#3724) can build the same commit, on the `schedule` event, and is never the merge's
+(ruling#3724) can build the same commit, on the `schedule` event, and is never the merge's
 build. Nothing printed means the run is not listed yet (on 10-14 it was listed about 20 seconds
 after the merge): run the block again until it prints one, never taking another run. Then, `<run>`
 being that id:
@@ -555,9 +580,9 @@ failed step's log shows a server answering a download with a 5xx error (11-05: `
 requested URL returned error: 504`). Then watch it again by the first block; the record keeps the
 failed attempt's two files. Anything else, or a second failure, is a STOP.
 
-## 8. Bring production's checkout and dev to main
+## 8. Bring the main checkout and dev to main
 
-Production's checkout first: the dry run reads it, and nothing waits on `dev`.
+The main checkout first: step 11 runs the verify script from it, and nothing waits on `dev`.
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
@@ -567,12 +592,12 @@ Production's checkout first: the dry run reads it, and nothing waits on `dev`.
 git -C ~/projects/Shekel fetch origin && git -C ~/projects/Shekel merge --ff-only origin/main; echo "exit=$?"
 ```
 
-`~/projects/Shekel` must be clean on `main` before its fast-forward. A change to `deploy/`, or to
-`scripts/_container_lib.sh`, which the deploy script sources from beside it (R-BAL254), is live from
-this moment: `shekel-deploy` runs that checkout's copy (trap u).
+`~/projects/Shekel` must be clean on `main` before its fast-forward. It changes nothing a deploy
+does: `shekel-deploy` runs root's own copy, `/etc/shekel/deploy`, which step 9's install brings. The
+verify script and the shared Nginx's two files (2.5) are this checkout's.
 
-Then that checkout's venv, at every release: the edit hooks in every worktree run it (ruling
-plan#1848), and each lane has its own for the rest (ruling plan#2828).
+Then that checkout's venv, at every release: the edit hooks in every worktree run it
+(ruling#1848), and each lane has its own for the rest (ruling#2828).
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
@@ -602,43 +627,68 @@ what `dev` should get), find its queue run on the branch `gh-readonly-queue/dev/
 again or STOP. Once it is merged, append `RM="<its merge sha>"` as step 6 appends `M`. Neither
 wait holds the deploy: go on to step 9, and read both before step 13.
 
-## 9. The dry run
+## 9. Production's files, then the dry run
 
 **Steps before the dry run.** A step 2.6 marks as coming before the dry run, for a card the release
 carries, runs here first, as step 5 runs one before the merge, its output into
 `$R/host_<card>_<step>.txt`; a read that does not hold is a STOP, and nothing deploys.
 
+**The install**, of the merge: the deploy and its dry run each refuse an image whose commit is not
+the installed files' (ruling#5433). It restarts no container, so production goes on as it was.
+
+```bash
+. ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
+: "${R:?}" "${M:?}"
+sudo shekel-install "$M" > "$R/install.txt" 2>&1; echo "exit=$?"
+```
+
+Read `install.txt` whole; it lists each file that changes. Two endings are an install done: exit 0,
+and exit 1 whose last message opens `shekel-install: <$M> is installed, but:` and goes on with
+`root-inputs-check finds <n>:` and its findings alone, which are the machine's and not this
+release's. Any other line under that message is a step after the install that failed (the record, a
+unit's restart or start), and `shekel-install: refused:` installed nothing: each is a STOP.
+
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${DIGEST:?}"
-shekel-deploy --dry-run "$DIGEST" > "$R/dryrun.txt" 2>&1; echo "exit=$?"
+sudo shekel-deploy --dry-run "$DIGEST" > "$R/dryrun.txt" 2>&1; echo "exit=$?"
 ```
 
-The dry run and the deploy are handed `$DIGEST`, the image step 7 built, never `:latest` (ruling
-plan#3740): the weekly rebuild moves `:latest` every Monday (ruling plan#3724), so the release
+The dry run and the deploy are handed `$DIGEST`, the image step 7 built, never `:latest`
+(ruling#3740): the weekly rebuild moves `:latest` every Monday (ruling#3724), so the release
 deploys exactly the image it checked, and a rebuild newer than it waits for the next release or a
-`shekel-deploy` by hand, WUD reporting it meanwhile. Read it, not its exit alone:
+`sudo shekel-deploy` by hand, WUD reporting it meanwhile. Read it, not its exit alone:
 
 - `current pin` is production's image now, its full reference; `target pin` must end `@$DIGEST`, at
   the address the deploy script builds from its `REPOSITORY` line.
+- `installed files: homelab-shekel <version>` must name `$M`. A line saying the previous version is
+  not in root's record means the deploy would have no automatic rollback
+  (`docs/runbook/2_deployment.md` 2.1, "The emergency command"): STOP and tell Josh.
 - The stamp line, `database is stamped at: <revision>`, is a real check. With `ADDED` migrations:
   `plan.txt` lists them in PATH order, not chain order, so take the one whose `down_revision`
   (`git show "$CUT":<its path>`) is not itself an `ADDED` revision; the stamp must be that
   `down_revision`. The lines under `MIGRATION-BEARING release` are FILE NAMES: they must be exactly
   the file names of `plan.txt`'s `ADDED` paths. With none, it must read `the target adds no
   migrations`. Any mismatch is a STOP.
+- A non-zero exit is a STOP, but for a refusal 2.6 names as the dry run's expected one for a card
+  the release carries, in 2.6's own words and with every line above read as here: that card's host
+  steps, at step 11, are what the deploy then needs.
 
 ## 10. Ask Josh to log out
 
 Header "Deploy". "The release is merged and its image is built. Log out of Shekel in every tab,
 then pick 'Logged out, deploy now'; I will tell you when to log back in." Options: "Logged out,
-deploy now" or "Not now". On "Not now" nothing deploys and `main` is ahead of production: the
-record says so, and the next `/release` stops at step 1 until this one resumes here at step 9.
+deploy now" or "Not now". On "Not now" nothing deploys and `main` is ahead of production. Put
+production's files back to the version that is running, `sudo shekel-install "$BASE"` in a block
+like step 9's, into `$R/install_back.txt` and read the same way: until then a restart from
+`/etc/shekel` would start that version under this release's files. The record says so, and the next
+`/release` stops at step 1 until this one resumes here at step 9, whose install runs again.
 
 ## 11. Deploy, verify, read main's CI
 
 **Host steps first.** `shekel-deploy` re-pins the image and nothing else, and its rollback restores
-the image alone. For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
+the image alone. A step that needs root is Josh's: ask him as step 5 asks for one before the merge.
+For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
 host steps for, run them as 2.6 orders them around the block below, each block a call of its own
 opening with the source line, its output into `$R/host_<card>_<step>.txt`, and append the snapshot
 path a step prints for its rollback to `current.sh` as `HS`. A step, deploy or verify that fails
@@ -650,13 +700,16 @@ not apply, STOP and ask Josh, with the ways out 2.6 names, before anything else.
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${C:?}" "${DIGEST:?}"
 date -Iseconds > "$R/deploy_since.txt"
-shekel-deploy "$DIGEST" > "$R/deploy.txt" 2>&1; echo "exit=$?"
+sudo shekel-deploy "$DIGEST" > "$R/deploy.txt" 2>&1; echo "exit=$?"
 ~/projects/Shekel/deploy/verify_prod_deploy.sh "$(cat "$R/deploy_since.txt")" > "$R/verify.txt" 2>&1; echo "exit=$?"
 docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.RestartCount}}'
 ```
 
 - A non-zero deploy rolled back or refused and named its dump: read `deploy.txt` whole, do not
-  re-run, and tell Josh.
+  re-run, and tell Josh. After a rollback the previous version runs under this release's files, and
+  the output names the install that puts its own back (`docs/runbook/2_deployment.md` 2.3): run it on
+  Josh's word. A block that died or was cut off did not stop the deploy, which is a unit of root's:
+  `journalctl -u shekel-deploy` holds its whole output.
 - Verify exits 0 with `VERIFY OK`; its first line names the container, `$C`. After an in-place
   RESTART (not a fresh deploy) it reads VERIFY FAILED on gunicorn's `Control server error: [Errno
   13]` line (BAL-628): read the ERROR line before treating a failure as real.
@@ -691,7 +744,7 @@ With kits, the guard names `"${KITS:?}"` too, and each directory gets a `--kit` 
 - **Exit 2** listed nothing; **any other exit, or no `verdict:` line**, is a crash. Remove
   nothing and report it.
 - An `other` line is its owner's, never this session's (trap bb). The dump stays in
-  `~/shekel-backups/`, named in the record.
+  `/var/lib/shekel/dumps/`, named in the record.
 
 ## 13. The record
 
@@ -699,14 +752,16 @@ With kits, the guard names `"${KITS:?}"` too, and each directory gets a `--kit` 
 sha, the resync PR and its merge sha (`RS`, `RM`), the image digest old -> new, the dry run's
 stamp, the dump's path, the host steps run and their snapshot (`HS`), step 4's trace of each changed
 table and column, and each verdict with its exit (plan, the row comparison, each kit, the checks,
-each queue run, the build, each host step, the dry run, the deploy, verify, main's CI, the census);
+each queue run, the build, each host step, the install, the dry run, the deploy, verify, main's CI,
+the census);
 a run that ended early says where and why, and names what it left open. Beside it:
 `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
 `dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
 `before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`
-and `build_failed_<run>_attempt<n>.txt` (a build re-run), `dryrun.txt`, `deploy_since.txt`,
+and `build_failed_<run>_attempt<n>.txt` (a build re-run), `install.txt`, `install_back.txt` (when
+step 10 wrote it), `dryrun.txt`, `deploy_since.txt`,
 `deploy.txt`, `verify.txt`, `main_ci_<run>.txt`, `cleanup.txt`.
 
 The last act of every run, however it ended, moves `current.sh` into the record, so no later block

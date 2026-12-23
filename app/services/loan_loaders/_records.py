@@ -1,7 +1,7 @@
 """Many loans' records at once: each kind a loan's walk folds, loaded once.
 
-The owner's half of :mod:`app.services.loan_loaders` (plan task plan#2649,
-ruling **plan#2623**: "load each kind of record once for the owner ... then
+The owner's half of :mod:`app.services.loan_loaders` (task#2649,
+**ruling#2623**: "load each kind of record once for the owner ... then
 work every line out in memory, each walk over its own account's slice").  A
 loan's walk folds four kinds of record -- its standing statements, its rate
 history, its escrow lines and its settled payments -- and each loader of a
@@ -35,9 +35,9 @@ from ._terms import (
     LoanAnchorFact,
     _escrow_lines_by_account,
     _merged_anchor_facts,
-    _rate_change_records_from,
     _rate_history_by_account,
     _standing_assertions_by_account,
+    rate_change_records,
 )
 
 
@@ -49,12 +49,11 @@ class LoanRecords:
         anchor_facts: Its opening and standing statements, in the loan's
             chronology (:func:`._terms.load_loan_anchor_facts`' list).
         rate_changes: Its rate-change feed, or ``None`` for a loan carrying
-            no rate history (:func:`._terms.load_rate_changes`' answer).
+            no rate history (:func:`._terms.rate_change_records`' answer).
         escrow_lines: Its escrow lines with every version
             (:func:`._terms.load_escrow_lines`' list).
         settled: Its settled payments' legs, each record held
-            (:func:`._legs.settled_income_legs`' list, under no caller
-            option).
+            (:func:`._legs.settled_income_legs`' list).
     """
 
     anchor_facts: list[LoanAnchorFact]
@@ -93,13 +92,13 @@ def load_loan_records(
     standing = _standing_assertions_by_account(account_ids)
     rates = _rate_history_by_account(account_ids)
     escrow = _escrow_lines_by_account(account_ids)
-    settled = _settled_legs_by_account(account_ids, scenario_id, options=())
+    settled = _settled_legs_by_account(account_ids, scenario_id)
     return {
         params.account_id: LoanRecords(
             anchor_facts=_merged_anchor_facts(
                 params, standing.get(params.account_id, []),
             ),
-            rate_changes=_rate_change_records_from(
+            rate_changes=rate_change_records(
                 rates.get(params.account_id, []),
             ),
             escrow_lines=escrow.get(params.account_id, []),

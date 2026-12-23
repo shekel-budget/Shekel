@@ -77,7 +77,6 @@ def _add_entry(txn, seed_user, amount, description, purchased_on=None):
         amount=Decimal(str(amount)),
         description=description,
         purchased_on=purchased_on or date.today(),
-        is_credit=False,
     )
     db.session.add(entry)
     db.session.commit()
@@ -163,25 +162,6 @@ class TestOneOffPurchaseTracking:
             assert settled_figure(txn) == Decimal("50.00")  # 30.00 + 20.00
             done_id = ref_cache.status_id(StatusEnum.DONE)
             assert txn.status_id == done_id
-
-    def test_credit_status_blocked_on_a_one_off_envelope(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Setting Credit status on a one-off envelope row is rejected (400).
-
-        Credit is per-entry on tracked rows, never per-transaction.
-        """
-        with app.app_context():
-            txn = _make_one_off(
-                seed_user, seed_periods_today[0], is_envelope=True,
-            )
-            credit_id = ref_cache.status_id(StatusEnum.CREDIT)
-            resp = auth_client.patch(
-                f"/transactions/{txn.id}",
-                data={"status_id": credit_id, "version_id": txn.version_id},
-            )
-            assert resp.status_code == 400
-            assert b"individual purchase tracking" in resp.data
 
 
 class TestOneOffFlagUI:

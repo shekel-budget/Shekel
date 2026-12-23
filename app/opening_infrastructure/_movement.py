@@ -113,8 +113,7 @@ def _create_movement_trigger_sql(table: str) -> str:
     lets one transaction re-date a movement and restate its account's opening
     in either order (the account-10 repair, **N-379**).
 
-    There is no DELETE arm, and the reason is the one
-    :mod:`app.posting_infrastructure` gives for its own: deleting rows can only
+    There is no DELETE arm: deleting rows can only
     ever move ``MIN(settled_on)`` LATER, so a delete cannot break this
     invariant, and a CASCADE disposal must not have to satisfy it mid-flight.
 

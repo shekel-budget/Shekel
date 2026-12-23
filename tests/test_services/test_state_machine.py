@@ -56,7 +56,6 @@ def _ids(app):
             "projected": ref_cache.status_id(StatusEnum.PROJECTED),
             "done": ref_cache.status_id(StatusEnum.DONE),
             "received": ref_cache.status_id(StatusEnum.RECEIVED),
-            "credit": ref_cache.status_id(StatusEnum.CREDIT),
             "cancelled": ref_cache.status_id(StatusEnum.CANCELLED),
         }
 
@@ -106,12 +105,6 @@ class TestLegalTransitionsFromProjected:
         with app.app_context():
             verify_transition(_txn(ids["projected"]), ids["received"])
 
-    def test_projected_to_credit(self, app):
-        """Mark as credit -- triggers the auto-payback workflow."""
-        ids = _ids(app)
-        with app.app_context():
-            verify_transition(_txn(ids["projected"]), ids["credit"])
-
     def test_projected_to_cancelled(self, app):
         """Cancel a projected item -- never paid."""
         ids = _ids(app)
@@ -145,7 +138,11 @@ class TestProjectedReachesEveryStatus:
     """
 
     def test_projected_reaches_every_seeded_status(self, app):
-        """The successor set is exactly the five statuses, identity included."""
+        """The successor set is every status, identity included.
+
+        Every status but Credit from task#3057, which took the edge into it
+        away, until step#1034 took Credit out of the statuses (ruling#5810).
+        """
         with app.app_context():
             reachable = allowed_transitions(
                 _txn(ref_cache.status_id(StatusEnum.PROJECTED))
@@ -212,16 +209,8 @@ class TestLegalTransitionsFromDoneReceived:
 
 
 class TestIllegalTransitionsFromDoneReceived:
-    """Done and Received cannot jump sideways to Credit or Cancelled --
-    the user must revert to Projected first so the audit log records
-    both legs of the change."""
-
-    def test_done_to_credit_rejected(self, app):
-        """Cannot reclassify a paid expense as credit without reverting first."""
-        ids = _ids(app)
-        with app.app_context():
-            with pytest.raises(ValidationError):
-                verify_transition(_txn(ids["done"]), ids["credit"])
+    """Done and Received cannot jump sideways to Cancelled -- the user must
+    revert to Projected first so the audit log records both legs of the change."""
 
     def test_done_to_cancelled_rejected(self, app):
         """Cannot cancel a paid expense -- the payment already happened."""
@@ -229,13 +218,6 @@ class TestIllegalTransitionsFromDoneReceived:
         with app.app_context():
             with pytest.raises(ValidationError):
                 verify_transition(_txn(ids["done"]), ids["cancelled"])
-
-    def test_received_to_credit_rejected(self, app):
-        """Income cannot become credit -- credit is expense-only."""
-        ids = _ids(app)
-        with app.app_context():
-            with pytest.raises(ValidationError):
-                verify_transition(_txn(ids["received"]), ids["credit"])
 
     def test_received_to_cancelled_rejected(self, app):
         """Cannot cancel received income -- the deposit already happened."""
@@ -245,33 +227,20 @@ class TestIllegalTransitionsFromDoneReceived:
                 verify_transition(_txn(ids["received"]), ids["cancelled"])
 
 
-# ── Credit / Cancelled successors ───────────────────────────────────
+# ── Cancelled's successors ──────────────────────────────────────────
 
 
-class TestCreditAndCancelledSuccessors:
-    """Credit and Cancelled both have a single non-identity successor:
-    Projected.  This keeps the carry-forward and audit invariants intact
-    -- a row reactivated from either state is observably identical to
-    a freshly projected row."""
-
-    def test_credit_to_projected(self, app):
-        """unmark_credit transitions credit -> projected."""
-        ids = _ids(app)
-        with app.app_context():
-            verify_transition(_txn(ids["credit"]), ids["projected"])
+class TestCancelledSuccessors:
+    """Cancelled has a single non-identity successor: Projected.  This
+    keeps the carry-forward and audit invariants intact -- a row
+    reactivated from it is observably identical to a freshly projected
+    row."""
 
     def test_cancelled_to_projected(self, app):
         """Reactivate a cancelled item back to projected."""
         ids = _ids(app)
         with app.app_context():
             verify_transition(_txn(ids["cancelled"]), ids["projected"])
-
-    def test_credit_to_done_rejected(self, app):
-        """Credit -> Done would skip the auto-payback cleanup workflow."""
-        ids = _ids(app)
-        with app.app_context():
-            with pytest.raises(ValidationError):
-                verify_transition(_txn(ids["credit"]), ids["done"])
 
     def test_cancelled_to_done_rejected(self, app):
         """Cancelled -> Done would resurrect a row without the projected step."""
@@ -295,13 +264,14 @@ class TestNoStateIsBothReachableAndAbsorbing:
     (``transaction_service.deletion_refusal`` names no status).
 
     **It is deliberately NOT "no terminal states".**  An absorbing state nothing
-    can ENTER is a retired vocabulary item, and this project has already ruled
-    for one: ``credit_card`` locked ruling 5 (2026-07-19, *do not reopen*) makes
-    ``Credit`` terminal at step ``CC3b`` while ``projected`` loses its edge to
-    it in the same commit.  A control banning terminal states outright would
-    have been in contradiction with a locked ruling on the day it was written,
-    and would have failed CC3b for doing exactly what the developer decided.
-    Grading the conjunction admits that shape and still refuses this one.
+    can ENTER is a retired vocabulary item, and this project ruled for one:
+    ``credit_card`` locked ruling 5 (2026-07-19) made ``Credit`` terminal at
+    step ``CC3b`` while ``projected`` lost its edge to it in the same commit.
+    A control banning terminal states outright would have been in
+    contradiction with a locked ruling on the day it was written.  Grading the
+    conjunction admits that shape and still refuses this one.  (ruling#2888
+    overrode ruling 5, and step#1034, CC3b's card, took Credit out of the
+    statuses whole rather than building the shape.)
 
     Walks the maps themselves rather than a list of statuses somebody
     remembered to write down, so a future trapdoor fails here and has to be a
@@ -351,7 +321,8 @@ class TestNoStateIsBothReachableAndAbsorbing:
         ``done`` reaches ``projected``, so the row gets out in two steps and
         BOTH arms pass, correctly.  What does strand is a closed cycle --
         planting ``credit: {credit, cancelled}`` with ``cancelled: {cancelled,
-        credit}`` fails THIS arm with ``['Cancelled', 'Credit']`` and leaves
+        credit}`` (Credit was a status then) failed THIS arm with
+        ``['Cancelled', 'Credit']`` and left
         the trapdoor arm green.  That is the evidence the two arms are not one
         assertion written twice.
         """
@@ -371,12 +342,13 @@ class TestNoStateIsBothReachableAndAbsorbing:
         THREE arms, because the first two each pass on a shape the other
         catches and neither can see an empty map:
 
-        1. the map holds exactly the seeded statuses -- without it every
-           assertion below is vacuous on a map that dropped a state, and
-           ``_trapdoors({})`` really does answer ``[]`` (measured);
+        1. the map holds exactly the seeded statuses its rows may be stored
+           in -- without it every assertion below is vacuous on a map that
+           dropped a state, and ``_trapdoors({})`` really does answer ``[]``
+           (measured).  Every seeded status for a transaction;
         2. no state is both REACHABLE and ABSORBING -- the trapdoor;
         3. every state has a PATH to Projected -- which is what
-           ``entry_service.removal_refusal`` rests its single *set the row back
+           ``entry_service.closed_purchases_refusal`` rests its *set the row back
            to Projected* remedy on, and what arm 2 alone does NOT grade:
            ``cancelled: {cancelled, done}`` passes arm 2 and fails this.
         """
@@ -443,17 +415,18 @@ class TestNoStateIsBothReachableAndAbsorbing:
             ]
 
     def test_it_ADMITS_a_retired_vocabulary_item(self, app):
-        """The predicate passes the shape ``credit_card`` CC3b will build.
+        """The predicate passes the shape ``credit_card`` CC3b was to build.
 
         ``credit: {credit}`` terminal WITH ``projected`` losing its edge to it,
         which is locked ruling 5 read as a map.  This is the half that makes
         the control a conjunction rather than a ban, and it fails the moment
-        somebody re-broadens it -- which is what would break CC3b.
+        somebody re-broadens it.  (step#1034 built no such shape: Credit left
+        the statuses whole, ruling#5810.)
         """
         with app.app_context():
             projected = ref_cache.status_id(StatusEnum.PROJECTED)
             done = ref_cache.status_id(StatusEnum.DONE)
-            credit = ref_cache.status_id(StatusEnum.CREDIT)
+            credit = -1  # the deleted status, standing in for its id
             retired = {
                 projected: {projected, done},
                 done: {done, projected},
@@ -497,21 +470,11 @@ class TestCorruptCurrentStateRejected:
 
 
 class TestTransferTransitions:
-    """Transfers get their own transition map: Credit is excluded (the
-    credit/auto-payback workflow is expense-only and refuses transfers,
-    so a Credit transfer would be balance-excluded on both accounts
-    with no compensating payback) and Received is excluded (a display
-    convention for regular income rows; transfers settle with Done).
+    """Transfers get their own transition map: Received is excluded (a display
+    convention for regular income rows; transfers settle with Done), as
+    Credit was while it was a status (until step#1034, ruling#5810).
     Before the split the shared map let a crafted PATCH push a transfer
     plus both shadows into either state."""
-
-    def test_projected_to_credit_rejected_for_transfer(self, app):
-        """The vanishing-transfer hole: projected -> credit must be refused."""
-        ids = _ids(app)
-        with app.app_context():
-            with pytest.raises(ValidationError) as excinfo:
-                verify_transition(_xfer(ids["projected"]), ids["credit"])
-            assert "transfer" in str(excinfo.value)
 
     def test_projected_to_received_rejected_for_transfer(self, app):
         """Received is a regular-income display convention, not a transfer state."""
@@ -544,14 +507,14 @@ class TestTransferTransitions:
         with app.app_context():
             verify_transition(_xfer(ids["cancelled"]), ids["projected"])
 
-    def test_credit_as_current_status_rejected_for_transfer(self, app):
-        """A transfer already sitting in Credit is corrupt for this entity;
+    def test_received_as_current_status_rejected_for_transfer(self, app):
+        """A transfer already sitting in Received is corrupt for this entity;
         the refusal message names the context so the operator knows the
         status is transaction-only rather than entirely unknown."""
         ids = _ids(app)
         with app.app_context():
             with pytest.raises(ValidationError) as excinfo:
-                verify_transition(_xfer(ids["credit"]), ids["projected"])
+                verify_transition(_xfer(ids["received"]), ids["projected"])
             assert "transfer" in str(excinfo.value)
 
     def test_every_transfer_legal_move_is_also_transaction_legal(self, app):
@@ -589,8 +552,8 @@ class TestTransferTransitions:
 
         Without this, ``test_every_transfer_legal_move_is_also_transaction_legal``
         would still pass if the two maps were made identical, and the asymmetry
-        it protects (transfers exclude Credit and Received, deliberately, for
-        the money reason in this module's docstring) would be gone unnoticed.
+        it protects (transfers exclude Received, deliberately, for the reason in
+        :class:`TestTransferTransitions`'s docstring) would be gone unnoticed.
         """
         with app.app_context():
             # pylint: disable-next=protected-access

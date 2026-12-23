@@ -9,12 +9,12 @@ from decimal import Decimal
 
 from app.models.salary_raise import SalaryRaise
 from app.services.paycheck_calculator import calculate_paycheck
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
 from app.services.paycheck_calculator._lines import _LineContext, _priced_lines
 from app.utils.money import ZERO
 from app import ref_cache
 from app.enums import RaiseTypeEnum
 from app.services.salary_raises import RaiseTerms, terms_of
+from tests._tax_configs import payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -25,6 +25,7 @@ from ._helpers import (
     FakeProfile,
     _WALK_OPENS,
     _walked_pay,
+    wages_before,
 )
 
 
@@ -63,7 +64,7 @@ class TestRecurringRaiseCompounding:
         2026-03-27 is the first paycheck paid wholly in March (03-08..03-21):
         3846.15 x 1.03 = 3961.5345 -> 3961.53.  2026-03-13, March's first
         payday, pays 02-22..03-07, five weekdays each side of Sunday 03-01
-        (ruling plan#3089): 3846.15 x 5/10 = 1923.075 -> 1923.08 and 3961.53
+        (ruling#3089): 3846.15 x 5/10 = 1923.075 -> 1923.08 and 3961.53
         x 5/10 = 1980.765 -> 1980.77, 3903.85 (it read 3961.53).
         """
         assert _walked_pay(self._march_merit(), date(2026, 3, 27)) == Decimal("3961.53")
@@ -131,7 +132,7 @@ class TestRecurringRaiseCompounding:
         wholly in March (03-07..03-20): 3846.15 x 1.03 = 3961.53; x 1.03 =
         4080.3759 -> 4080.38.  2027-03-12, March's first payday, pays
         02-21..03-06, five weekdays before Monday 03-01 and five after
-        (ruling plan#3089): 3961.53 x 5/10 = 1980.765 -> 1980.77 and 4080.38
+        (ruling#3089): 3961.53 x 5/10 = 1980.765 -> 1980.77 and 4080.38
         x 5/10 = 2040.19, 4020.96 (it read 4080.38).
         """
         assert _walked_pay(self._march_merit(), date(2027, 3, 26)) == Decimal("4080.38")
@@ -484,7 +485,7 @@ class TestTheBasisNamesItsRaiseSet:
     **The pay entry is dated 2026-01-09**, a payday on this calendar's rhythm
     (2029-01-05 less 78 fortnights) before the raise's first landing on
     2027-03-01: an entry replaces every raise dated by the first day its
-    paycheck pays for (ruling plan#3091, amending R-SAL59's "on or before its
+    paycheck pays for (ruling#3091, amending R-SAL59's "on or before its
     payday"), so an entry on the calendar's opening 2029-01-05 would
     already hold the 2027 and 2028 applications and the rows and the terms
     would differ by one application where this class needs three against one
@@ -569,10 +570,12 @@ class TestTheBasisNamesItsRaiseSet:
         believed = replace(stored, raise_terms=terms)
 
         assert calculate_paycheck(
-            stored, june, simple_tax_configs,
+            payroll_on(stored, {2029: simple_tax_configs}),
+            june,
         ).earnings.gross_biweekly == Decimal("2671.43")
         assert calculate_paycheck(
-            believed, june, simple_tax_configs,
+            payroll_on(believed, {2029: simple_tax_configs}),
+            june,
         ).earnings.gross_biweekly == Decimal("2423.07"), (
             "the paycheck's gross was priced off the profile's rows, not the "
             "raise set the basis names"
@@ -584,8 +587,8 @@ class TestTheBasisNamesItsRaiseSet:
         """The banner announces the set the paycheck was PRICED under.
 
         2029-03-16, paying 02-25..03-10, is the first paycheck the 2029-03-01
-        application reaches (ruling plan#3092; it was 03-02, the first dated
-        in March, until task plan#3101, though 03-02 pays 02-11..02-24).  It
+        application reaches (ruling#3092; it was 03-02, the first dated
+        in March, until task#3101, though 03-02 pays 02-11..02-24).  It
         badges the forever raise on the rows; under terms believed through
         2027 the raise moved nothing that year and must badge nothing --
         otherwise the surface announces a raise the gross beside it was not
@@ -598,10 +601,12 @@ class TestTheBasisNamesItsRaiseSet:
         believed = replace(stored, raise_terms=terms)
 
         assert calculate_paycheck(
-            stored, march, simple_tax_configs,
+            payroll_on(stored, {2029: simple_tax_configs}),
+            march,
         ).period.banner.text == "Merit +5%"
         assert calculate_paycheck(
-            believed, march, simple_tax_configs,
+            payroll_on(believed, {2029: simple_tax_configs}),
+            march,
         ).period.banner.text == "", (
             "the raise event was badged off the profile's rows while the "
             "paycheck was priced off the basis's terms"
@@ -614,7 +619,7 @@ class TestTheBasisNamesItsRaiseSet:
         the terms.  Under the rows the paychecks paying January and February
         carry two applications (``$2,544.22``): 01-05 through 03-02, which
         pays 02-11..02-24.  03-16 pays 02-25..03-10, three weekdays before
-        Thursday 03-01 and seven after (ruling plan#3089): 2,544.22 x 3/10 =
+        Thursday 03-01 and seven after (ruling#3089): 2,544.22 x 3/10 =
         763.266 -> 763.27 and 2,671.43 x 7/10 = 1,870.001 -> 1,870.00,
         ``$2,633.27``.  03-30 through 05-11 carry three (``$2,671.43``):
         ``5 x 2,544.22 + 2,633.27 + 4 x 2,671.43 = $26,040.09`` (it read
@@ -627,8 +632,8 @@ class TestTheBasisNamesItsRaiseSet:
         stored = payroll_basis(profile, periods)
         believed = replace(stored, raise_terms=terms)
 
-        assert _get_cumulative_wages(stored, eleventh.start_date) == Decimal("26040.09")
-        assert _get_cumulative_wages(believed, eleventh.start_date) == Decimal("24230.70"), (
+        assert wages_before(stored, eleventh.start_date) == Decimal("26040.09")
+        assert wages_before(believed, eleventh.start_date) == Decimal("24230.70"), (
             "the FICA wage-base cumulative summed the profile's rows' salary, "
             "not the raise set the basis names"
         )

@@ -2,8 +2,8 @@
 
 And a reset's removal of every passkey past a keeping that holds the account,
 and a Remove and a reset each past the other.  The owner's lock serialises an
-account's requests, and ``scripts/reset_mfa.py`` takes every account's (ruling
-plan#3823), but a companion whose owner is gone has none to take, so the
+account's requests, and ``scripts/reset_mfa.py`` takes every account's
+(ruling#3823), but a companion whose owner is gone has none to take, so the
 decisions that must not race take row locks of their own (the service's module
 docstring).  Each case holds the
 first act's row mid-transaction, on a connection of its own or, where the
@@ -14,7 +14,7 @@ no lock would not wait at its read, and would decide on the row as it stood
 before the first committed.
 
 The last case is the converse: a dead add another transaction holds is
-skipped by the clean-up of an add begun, never waited on (ruling plan#3578),
+skipped by the clean-up of an add begun, never waited on (ruling#3578),
 which a lock timeout grades.
 """
 
@@ -75,7 +75,7 @@ def test_a_keeping_counts_what_the_accounts_lock_holder_wrote(app, bare_user, mo
     """A writer holds the account and has written the tenth; the keeping waits, then is refused.
 
     No add of the account can be that writer while this one is in flight (a
-    newer add replaces it, ruling plan#3543), so the holder writes the tenth
+    newer add replaces it, ruling#3543), so the holder writes the tenth
     by SQL: the keeping's count is ordered after whatever holds the account.
     """
     clock = Clock(monkeypatch)
@@ -185,7 +185,7 @@ def test_a_reset_while_a_remove_holds_the_account_waits_then_removes_the_rest(
     update of the account's row that the commit writes.  The reset is the one
     reset act (``mfa_service.reset_two_factor``), run with no owner's lock, as
     it meets a companion whose owner is gone (``scripts/reset_mfa.py`` takes
-    every account's, ruling plan#3823), so only the row locks order the two.  A
+    every account's, ruling#3823), so only the row locks order the two.  A
     Remove that deleted its passkey before it
     locked the account would deadlock here: the reset would lock the account
     and wait on that passkey, and the Remove's commit would wait on the
@@ -423,7 +423,7 @@ def test_an_add_begun_skips_a_dead_add_another_transaction_holds(
     """Another account's dead add, its row held mid-transaction, is left for a later add.
 
     The holder stands for a completion of that add in flight, which reads its
-    row ``FOR UPDATE`` (ruling plan#3578's clean-up skips such a row rather
+    row ``FOR UPDATE`` (ruling#3578's clean-up skips such a row rather
     than waiting on it, so two adds' clean-ups never wait on each other).
     The add begun meanwhile runs under a two-second lock timeout: were the
     clean-up to wait on the held row, it would meet the timeout and raise.

@@ -46,10 +46,6 @@ from app.services.transfer_legs import (
     TransferLeg,
     planned_transfer_legs,
 )
-from app.utils.amount_relationships import (
-    transfer_pricing_load_options,
-    valuation_load_options,
-)
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -340,8 +336,11 @@ def reconciled_through(account_id: int) -> ReconciledThrough:
     The boundary every "is this already inside the balance the user declared"
     question is asked through
     (:meth:`~app.services.cash_ledger.ReconciledThrough.covers`), for the
-    callers that do NOT already hold a walk: the posting self-heal's skip
-    predicate, the entry list's reconciled indicator, and the reconcile panel.
+    callers that do NOT already hold a walk: in ``app/``, the dashboard's pulse
+    (``dashboard_service._pulse``) alone.  The posting self-heal's skip
+    predicate read it too until task#3133 deleted the self-heal, and
+    the entry list's indicator and the reconcile panel named here call it no
+    longer.
     One indexed lookup (``idx_anchor_history_account`` leads on
     ``account_id``), no rows materialised, no anchor resolution.
 
@@ -401,7 +400,7 @@ def planned_cash_rows(
     un-dated half of the ONE movement stream the settled twin reads the dated
     half of).  It is worth its own figure and lands no earlier than the day it
     happened; the Projected envelope it sits under reserves only its UNSPENT
-    budget (:func:`~._amounts._entry_checking_impact`), so the two never
+    budget (:func:`~._carry.unspent_budget`), so the two never
     hold the same dollars back twice.  Through ``X-bi-3e`` a Projected
     envelope's reservation carried its un-dated purchases inside one
     ``max`` and a CLOSED envelope's row leg booked them on the close day;
@@ -414,7 +413,7 @@ def planned_cash_rows(
     the transfer service wrote beside each parent were that parent's
     projection onto its two accounts, and until this step this loader was
     kind-blind on ``transfer_id``: it loaded the shadow on this account and
-    the valuation walked it to the parent (amount rule 5).  The row half of
+    the valuation walked it to the parent (the TRANSFER amount rule).  The row half of
     the plan then EXCLUDED shadows, until plan step ``balance:X-bi-6-4d-2``
     deleted them (ruling **R-BAL166**); no transaction row names a transfer
     since.  The leg half is
@@ -462,27 +461,32 @@ def planned_cash_rows(
 
     The eligibility gate is the shared
     :func:`~app.utils.balance_predicates.balance_contributing_clause`
-    (``is_deleted = FALSE AND status_id NOT IN (Credit, Cancelled)``) composed
+    (``is_deleted = FALSE AND status_id NOT IN (Cancelled)``) composed
     with :func:`~app.utils.balance_predicates.is_projected_clause` -- the SQL form
     of the very ``is_projected`` predicate
-    :func:`~app.services.cash_ledger.sum_projected` re-applies when it values
-    these rows, so the loader and the reduction cannot disagree about which rows
-    are in the plan.  The status pair is redundant by construction (Projected is
-    neither Credit nor Cancelled) and composed anyway, so this loader and its
-    settled twin state "which rows exist at all" through one shared clause rather
-    than two hand-written filters.
+    :func:`~app.services.cash_ledger.planned_deltas` re-applies when it values
+    these rows, so the loader and the door cannot disagree about which rows
+    are in the plan.  The status gate is redundant by construction (Projected
+    is not Cancelled) and composed anyway, so this loader and
+    its settled twin state "which rows exist at all" through one shared clause
+    rather than two hand-written filters.
+
+    **It applies no loader option** (task#4541, ruling#4568):
+    the fold prices the whole plan through
+    :func:`~app.services.cash_ledger.planned_deltas`, which loads what it
+    reads itself, and no reader of the fold's plan reads a row's pay period
+    (the calendar files each row by its ``pay_period_id`` column).  So the
+    pricing options it applied to both halves, and the period option beside
+    them, were a second home of the door's load and a load nothing read.
 
     Args:
         account_id: The account whose plan to load.
         scenario_id: The budget scenario the rows live in.
 
     Returns:
-        Every still-Projected contributing row of the account's OWN, with
-        ``entries`` populated, followed by one
-        :class:`~app.services.transfer_legs.TransferLeg` per live
-        still-projected transfer the account is on, its parent's pricing
-        relationships populated,
-        followed by one
+        Every still-Projected contributing row of the account's OWN, followed
+        by one :class:`~app.services.transfer_legs.TransferLeg` per live
+        still-projected transfer the account is on, followed by one
         :class:`~app.services.cash_ledger._events.InFlightMovement` per
         un-dated purchase on the account.  Unordered: the fold groups them by
         day.
@@ -492,9 +496,7 @@ def planned_cash_rows(
             account_id, scenario_id, is_projected_clause(Transaction),
         )
     )
-    rows.extend(planned_transfer_legs(
-        account_id, scenario_id, options=transfer_pricing_load_options(),
-    ))
+    rows.extend(planned_transfer_legs(account_id, scenario_id, options=()))
     rows.extend(in_flight_movements(account_id, scenario_id))
     return rows
 
@@ -512,24 +514,27 @@ def _unwindowed_contributing_rows(
     row at all -- it is every dated MOVEMENT on the account, loaded with its
     parent in one statement (``_movement_scope._movements_of``, ruling
     **R-BAL80**)
-    -- so the four-relationship parent chain this loader's options carry no
-    longer costs a fold anything on the settled side (ledger row
-    **BAL-501**, closed here).  What partitions the contributing set now is
+    -- so the four-relationship parent chain this loader's options then
+    carried no longer cost a fold anything on the settled side (ledger row
+    **BAL-501**, closed there).  What partitions the contributing set now is
     the movement's DAY: dated movements are the actual, un-dated ones are in
     flight, and this load is the plan's still-Projected rows beside them.
 
     Kept where it is rather than folded into its one caller: the account /
-    scenario scope, the contributing gate, and ``selectinload(entries)`` are
-    individually load-bearing -- a missing ``selectinload(entries)`` is the
-    seam that shipped two different balances for one row in CRIT-01 / F-009
-    -- and stating them once beside the narrowing parameter keeps "which rows
+    scenario scope and the contributing gate are individually load-bearing,
+    and stating them once beside the narrowing parameter keeps "which rows
     exist at all" a single clause rather than a filter written per caller.
+    ``selectinload(entries)`` was a third, a missing one being the seam that
+    shipped two different balances for one row in CRIT-01 / F-009; the
+    reservation's input is the plan door's own load since
+    task#4541 (:data:`~._input_graph.PROJECTION`), so no
+    caller can forget it.
     PRIVATE, and out of the W9909 registry for the same reason as before:
     an implementation detail of the loader, not a leaf surface.
 
     **``joinedload(pay_period)`` was a THIRD option here and pay-calendar plan
     step C4-a-1 deleted it, which is worth a paragraph because of what kept it
-    alive.**  It was the fold's -- ``_cash_fold._cash_plan`` read
+    alive.**  It was the fold's -- ``_cash_plan._cash_plan`` read
     ``txn.pay_period`` for its attribution clamp until that step moved the clamp
     onto the owner's derived calendar.  Once that reader left, the load had no
     consumer of its own at all: what it still did was warm SQLAlchemy's identity
@@ -550,8 +555,8 @@ def _unwindowed_contributing_rows(
     of two, and is rejected: the Projected half is roughly two years of forward
     projection, so a post-filter would eager-load entries for the whole horizon to
     keep the ~130 settled rows the walk wants -- and the settled half has a
-    consumer (the walk, and at plan step X-d the posting writer) that never wants
-    the plan at all.
+    consumer (the walk, and from plan step X-d until task#3133 the
+    posting writer) that never wants the plan at all.
 
     Args:
         account_id: The account whose rows to load.
@@ -563,18 +568,11 @@ def _unwindowed_contributing_rows(
             the plan), never a status literal written at the call site.
 
     Returns:
-        ``list[Transaction]`` -- the matching rows, unordered, with ``entries``
-        populated.
+        ``list[Transaction]`` -- the matching rows, unordered, with no
+        relationship loaded.
     """
     return (
         db.session.query(Transaction)
-        # What a CONTRIBUTION pass reads, stated by the valuation rather than
-        # copied here (plan step X-au-g-2c-2): the pricing set a still-Projected
-        # row is resolved through, plus its entries for the unspent-budget
-        # reservation.  It is the valuation's own statement of what a
-        # contribution pass MAY read, and narrowing it per caller is the
-        # copied-clause shape this loader exists to avoid.
-        .options(*valuation_load_options())
         .filter(
             Transaction.account_id == account_id,
             Transaction.scenario_id == scenario_id,

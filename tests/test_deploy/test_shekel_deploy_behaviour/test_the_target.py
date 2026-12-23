@@ -4,11 +4,13 @@ the repository the script names, and the one signing identity cosign is handed.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.test_deploy._repository import image_address, signing_identity
 
 from ._helpers import (
-    _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _NO_MIGRATIONS, _ISSUER, _PAYLOAD,
-    _install_cosign, _verifies,
+    _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _flat, _NO_MIGRATIONS, _ISSUER, _PAYLOAD,
+    _install_cosign, _verifies, _refused_before_the_pre_flight,
 )
 
 
@@ -21,7 +23,7 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
     could die writing the rest, and ``set -e`` then ended the run with no
     message of the script's own; a failed inspect, or an answer holding no
     digest, ended it the same way, so the refusal written for the second
-    case never ran.  Since plan#4384 point 5 the digest taken is the one listed
+    case never ran.  Since ruling#4384 point 5 the digest taken is the one listed
     for the address the target is pulled from, not the first listed: an image
     held at two addresses lists both, the old one among them after a move.
     """
@@ -116,19 +118,20 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
 
 
 class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
-    """The one signing identity ``cosign verify`` is handed (card L5; ruling D12, plan#4384
+    """The one signing identity ``cosign verify`` is handed (card L5; ruling D12, ruling#4384
     point 1).
 
-    Every other test here passes ``--no-verify`` or stops before the verify, so these alone
-    drive the verify call.  cosign compares ``--certificate-identity`` with the WHOLE of the
-    certificate's SAN, so the identity handed is the whole claim, and these assert the call's
+    Every other test here runs a stub that accepts every signature, or stops before the verify,
+    so these alone read what the verify call is handed.  cosign compares
+    ``--certificate-identity`` with the WHOLE of the certificate's SAN, so the identity handed is
+    the whole claim, and these assert the call's
     every argument: no ``--certificate-identity-regexp``, which cosign searches for anywhere in
     the SAN and whose unanchored form once accepted a build of any ref, can ride beside it.
     Real cosign, through the script and through copies of it whose identity was changed on its
     one line, refused the image production ran, signed by the repository's earlier home, for
     another repository, for that home at another ref or at a ref its own begins with, and for
-    that home in another case, and accepted it for the identity it carries (plan#4393,
-    2026-12-14, its record on plan#4352); here a stub cosign records what it is handed.
+    that home in another case, and accepted it for the identity it carries (task#4393,
+    2026-12-14, its record on step#4352); here a stub cosign records what it is handed.
     """
 
     def test_cosign_is_handed_main_s_build_of_the_named_repository_exactly(self, stack):
@@ -148,17 +151,17 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         assert _PAYLOAD not in result.stdout + result.stderr, _said(result, calls)
 
     def test_no_variable_moves_the_identity(self, stack):
-        """``SHEKEL_IMAGE_REPO`` moves where the target is pulled from, as the throwaway-stack
-        rehearsal needs, and no variable moves whose signature is accepted: neither the
-        script's own names for the repository and the identity nor the ``SHEKEL_`` names its
-        overrides take."""
+        """The settings file's ``SHEKEL_IMAGE_REPO`` moves where the target is pulled from, as
+        the throwaway-stack rehearsal needs, and no variable moves whose signature is accepted:
+        neither the script's own names for the repository and the identity nor the ``SHEKEL_``
+        names an override would take, in the environment it is started with."""
         log = _install_cosign(stack)
         elsewhere = "registry.example:5000/rehearsal/shekel"
         someone_else = "someone-else/Shekel"
         result = stack.run(
             args=["--dry-run", _NEW_DIGEST],
+            settings={"SHEKEL_IMAGE_REPO": elsewhere},
             environment={
-                "SHEKEL_IMAGE_REPO": elsewhere,
                 "REPOSITORY": someone_else,
                 "SHEKEL_REPOSITORY": someone_else,
                 "COSIGN_IDENTITY": (
@@ -182,11 +185,28 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
             f"{elsewhere}@{_NEW_DIGEST}",
         ]], _said(result, calls)
 
+    @pytest.mark.parametrize("key", ["SHEKEL_REPOSITORY", "SHEKEL_COSIGN_IDENTITY"])
+    def test_the_settings_file_cannot_name_the_identity(self, stack, key):
+        """A settings line for the repository or the identity, which the script reads from no
+        setting, is refused before cosign, docker and the pin, naming its key."""
+        log = _install_cosign(stack)
+        result = stack.run(
+            args=["--dry-run", _NEW_DIGEST], settings={key: "someone-else/Shekel"},
+            **_NO_MIGRATIONS,
+        )
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert f"sets {key}, which {stack.script} reads no default for" in _flat(
+            result.stderr), _said(result, calls)
+        assert _verifies(log) == [], _said(result, calls)
+        assert calls == [], _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+
     def test_a_refused_signature_ends_the_run_saying_why(self, stack):
         """cosign's refusal ends the run before the pre-flight, the dump, the pin and any
         container, and the refusal repeats what cosign said, which names the identity the
         signature does carry: after a move, the release's dry run is that identity's first
-        read (plan#4384 point 6).  The reason's wording here is the test's own."""
+        read (ruling#4384 point 6).  The reason's wording here is the test's own."""
         reason = (
             "Error: no matching signatures: none of the expected identities matched "
             "what was in the certificate, got subjects [https://github.com/someone-else/"
@@ -199,8 +219,4 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         assert len(_verifies(log)) == 1, _said(result, calls)
         assert f"cosign verify FAILED for {_NEW}" in result.stderr, _said(result, calls)
         assert reason in result.stderr, _said(result, calls)
-        assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
-        assert not [
-            call for call in calls if call.startswith(("run ", "exec ", "compose"))
-        ], _said(result, calls)
+        _refused_before_the_pre_flight(stack, result)

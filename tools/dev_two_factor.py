@@ -7,7 +7,7 @@ The dev database is a copy of production.  The owner's two-factor secret there
 ``TOTP_ENCRYPTION_KEY``, which dev does not hold, so the dev app cannot decrypt
 it and ``/mfa/verify`` refuses every code.  Sessions once deleted the copy's
 two-factor row and signed in with the password alone; once every account must
-use two-factor (plan#3452), an account without it reaches only setup.  So the
+use two-factor (step#3452), an account without it reaches only setup.  So the
 copy's account gets a key of dev's own instead: one this module writes under
 the dev app's ``TOTP_ENCRYPTION_KEY``, and whose current code the dev-app tools
 type at ``/mfa/verify``, each through this module's one sign-in
@@ -21,7 +21,7 @@ print(pyotp.random_base32())"``.
 **Production's two-factor is never touched.**  The writer refuses any database
 it does not reach on this host's loopback (:func:`refuse_unless_loopback`), and
 production's database publishes no port to the host: it is reached only on its
-own docker network (``/opt/docker/shekel/docker-compose.yml``), while the dev
+own docker network (``/etc/shekel/docker-compose.yml``), while the dev
 database binds ``127.0.0.1`` (``docker-compose.dev.yml``).  ``tools/`` is also
 outside the production image (``.dockerignore``), so the writer cannot run
 there.

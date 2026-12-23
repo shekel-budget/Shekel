@@ -2,7 +2,7 @@
 Shekel Budget App -- Auth route package: session security.
 
 The authenticated-session security surface: the Security page itself
-(``/security``, every user's own, ruling plan#3435), password change,
+(``/security``, every user's own, ruling#3435), password change,
 bulk session invalidation, forgetting one trusted device, step-up
 re-authentication (``/reauth``), and the security-event banner
 acknowledgement.  Each route registers
@@ -57,15 +57,15 @@ logger = logging.getLogger(__name__)
 
 @auth_bp.route("/security", methods=["GET"])
 def security() -> str:
-    """Display the signed-in user's Security page (ruling plan#3435).
+    """Display the signed-in user's Security page (ruling#3435).
 
-    Each user's own sign-in: password, two-factor, passkeys (plan#2538),
+    Each user's own sign-in: password, two-factor, passkeys (step#2538),
     trusted devices and sessions.  No owner gate: every route the page posts
     to acts on the signed-in user alone, and a companion manages her own
-    here, her password included (ruling plan#3437).  It lived in Settings,
+    here, her password included (ruling#3437).  It lived in Settings,
     which is the household's and the owner's alone, until that ruling.  Its
     user has two-factor on: the login gate holds one without it at setup
-    (plan#3452), so the page has no state for an account without it.
+    (step#3452), so the page has no state for an account without it.
 
     Returns:
         The rendered page.
@@ -103,14 +103,14 @@ def change_password():
             device=_known_device(current_user),
         )
         # Every other session ends after a password change, and every
-        # trust, by the one act (ruling plan#3927); this browser stays
+        # trust, by the one act (ruling#3927); this browser stays
         # signed in under a new token, so a copy of its cookie is refused
-        # too (ruling plan#4010).  The act commits the new password with it,
+        # too (ruling#4010).  The act commits the new password with it,
         # so the password never changes without them.  The user just typed
         # their current password, so this counts as a step-up re-auth and
         # the five-minute fresh-login window restarts here.  It is not a
-        # sign-in, so the session's thirty days run on from its own (ruling
-        # plan#3069).
+        # sign-in, so the session's thirty days run on from its own
+        # (ruling#3069).
         #
         # The same ``now`` is also written to the security-event
         # columns (audit F-091 / C-16) so the "was this you?" banner
@@ -145,10 +145,10 @@ def change_password():
 def invalidate_sessions():
     """Sign the current user out of every browser but this one, and end every trust.
 
-    The one act (ruling plan#3927, :func:`~app.utils.session_helpers.end_every_other_sign_in`)
+    The one act (ruling#3927, :func:`~app.utils.session_helpers.end_every_other_sign_in`)
     deletes every other sign-in's record, so each of those sessions is refused
     at its next request, and this browser's sign-in goes on under a new token,
-    so a copy of its cookie is refused too (ruling plan#4010).
+    so a copy of its cookie is refused too (ruling#4010).
     ``_fresh_login_at`` is deliberately left untouched: the user
     pressed a "log everyone else out" button without re-typing a
     password, so the step-up re-auth window must NOT silently
@@ -167,7 +167,7 @@ def invalidate_sessions():
 
 @auth_bp.route("/trusted-devices/<int:device_id>/forget", methods=["POST"])
 def forget_trusted_device(device_id):
-    """Forget one of the signed-in user's trusted devices (ruling plan#2406).
+    """Forget one of the signed-in user's trusted devices (ruling#2406).
 
     The next sign-in on that browser asks for the two-factor code again.  A
     device of another user and an id no device holds are one 404: the act,
@@ -193,8 +193,8 @@ def _render_reauth_form(safe_next: str | None) -> str:
     Its Cancel link goes where a sign-in lands this user (``_landing_page``):
     the owner's dashboard, or a companion's own page, who reaches this form
     from "Regenerate Backup Codes" on her Security page and whom the
-    dashboard answers 404 (plan#2407).  It offers the passkey beside the
-    password and code for an account holding one (ruling plan#3541), asked
+    dashboard answers 404 (step#2407).  It offers the passkey beside the
+    password and code for an account holding one (ruling#3541), asked
     afresh at each render, so a passkey removed in another tab is no longer
     offered.
 
@@ -224,7 +224,7 @@ def reauth():
     redirects to the validated ``next`` URL.
 
     For an account holding a passkey the page offers it too, beside the
-    password and code, which stay (ruling plan#3541): its answer posts to
+    password and code, which stay (ruling#3541): its answer posts to
     ``/reauth/passkey`` (:func:`~app.routes.auth.passkeys.passkey_re_confirm`),
     and both doors finish through the one completion of a re-confirm,
     :func:`~app.routes.auth._helpers._complete_re_confirm`.
@@ -235,11 +235,11 @@ def reauth():
         ``auth_service.check_signed_in_password`` -- the same bcrypt path
         used at primary login, refused while the lock refuses this browser,
         and a wrong one counts toward the lock.  Whose attempt it is follows
-        sign-in's one rule (plan#2772, ruling plan#3034): a known browser
+        sign-in's one rule (step#2772, ruling#3034): a known browser
         passes the account's lock and counts on its own record, a stranger
         meets it and counts on the account.
       * A TOTP code is always required, checked against the two-factor row
-        the login gate read (ruling plan#3826): the gate holds an account
+        the login gate read (ruling#3826): the gate holds an account
         without two-factor at setup, so every account here has it, and this
         view asks nothing again.  A wrong, replayed or empty code counts
         toward the lock.  The
@@ -262,18 +262,18 @@ def reauth():
     Each POST whose form the schema accepts spends a try
     (:func:`~app.routes.auth._helpers._spend_a_try`) before its password is
     checked, five in fifteen minutes per counter: a known browser's own, else
-    the account's, which every other browser signed in to it shares (ruling
-    plan#3071).  So someone holding a stolen session who spends the account's
+    the account's, which every other browser signed in to it shares
+    (ruling#3071).  So someone holding a stolen session who spends the account's
     tries cannot keep the owner's browser from re-confirming, and from what
     sits behind it.  The try is spent before the lock is asked, so a stranger
     the lock refuses spends one; a form the schema rejects spends none.
 
-    Success clears the count the guesses went to (ruling plan#3007): every
+    Success clears the count the guesses went to (ruling#3007): every
     check this account faces has passed.  A stranger's re-confirm clears the
     account's count and lock if the record still holds what the read of the
     lock found, so a stranger's guess judged during these checks stands, and
     gets no cookie: it has no record.  A known browser's renews its record, a
-    new cookie and its own count cleared (ruling plan#3070), and leaves the
+    new cookie and its own count cleared (ruling#3070), and leaves the
     strangers' count and lock alone.  What the completion does, and why the
     record is read again for the renewal, is
     :func:`~app.routes.auth._helpers._complete_re_confirm`'s to say.
@@ -286,7 +286,7 @@ def reauth():
     sign-in lands them, to re-issue their action, as does direct navigation
     to /reauth: the one landing rule (``_landing_page``), so an owner lands
     on the dashboard and a companion on her own page, never on the owner's
-    dashboard, which answers her 404 (plan#2407).  An owner's relative
+    dashboard, which answers her 404 (step#2407).  An owner's relative
     ``next`` is honoured; a companion always lands on her own page, as at
     sign-in.
     """
@@ -313,14 +313,14 @@ def reauth():
 
     device = _known_device(current_user)
     # A password is about to be checked: spend one of this browser's tries,
-    # its own when it is known (ruling plan#3071).  Past the limit this
+    # its own when it is known (ruling#3071).  Past the limit this
     # raises, and the 429 handler answers before anything is checked.
     _spend_a_try(current_user, device)
     try:
         # What the strangers' record held when the lock was read: a stranger's
         # success clears it only if it still holds that, since a stranger's
-        # guess judged during these checks takes no owner lock (ruling
-        # plan#3110).
+        # guess judged during these checks takes no owner lock
+        # (ruling#3110).
         checked = auth_service.check_signed_in_password(
             current_user, reauth_data["password"], "Invalid password.",
             device=device,
@@ -335,7 +335,7 @@ def reauth():
         return _render_reauth_form(safe_next)
 
     # The code is always asked, and checked against the two-factor row the
-    # login gate read (ruling plan#3826): the gate holds an account without
+    # login gate read (ruling#3826): the gate holds an account without
     # two-factor at setup, so every account here has it on.
     accepted, key_failure = _totp_accepted_or_key_failure(
         current_user.mfa_config, reauth_data["totp_code"], current_user.id,
@@ -421,7 +421,7 @@ def dismiss_security_event():
     # Either failure mode, and a request with no Referer, falls back to where
     # a sign-in lands this user (``_landing_page``): the owner's dashboard,
     # or a companion's own page, since the banner shows to her too and the
-    # dashboard answers her 404 (plan#2407).
+    # dashboard answers her 404 (step#2407).
     home = _landing_page(current_user, None)
     referer = request.headers.get("Referer", "")
     parsed = urlparse(referer)

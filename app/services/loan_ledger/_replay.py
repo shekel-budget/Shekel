@@ -27,15 +27,19 @@ one each time: put the rule at the tier every walk can reach.
 
 ```text
 balance := seed
-standing := (interest 0.00, escrow 0.00, extra 0.00)
+standing := (interest 0.00, escrow 0.00)
 
 CHARGE   (a period began)  on or before the loan's first tracking start,
                                             clear standing first (R-R117)
                            balance <= 0  -> nothing accrues, nothing impounds
                            otherwise     -> standing += (accrue(balance, rate),
-                                                         escrow, extra_per_period)
-PAYMENT  (cash arrived)    allocate cash + standing.extra against standing,
-                           advance the balance, and clear standing
+                                                         escrow)
+PAYMENT  (cash arrived)    allocate cash against standing, advance the
+                           balance, and clear standing; a CLOSING payment's
+                           cash is balance + standing.interest +
+                           standing.escrow, so the loan closes at 0.00
+PROJECTION (cash planned)  balance <= 0  -> the walk ends (REC-539)
+                           otherwise     -> a PAYMENT
 RESET    (an assertion)    record the balance just before, overwrite it, and
                            clear standing (R-R72 part (2)) -- save the loan's
                            first balance when that balance is a tracking
@@ -55,7 +59,7 @@ accrual period arrives with nothing standing and pays pure principal.
 **A RESET clears whatever charges stand before it** (ruling **R-R72** part (2),
 applied at plan step **recurrence:R16-c-1**): "the balance on this date is X"
 supersedes every earlier month, interest owed included, so the standing
-interest, escrow and hypothetical extra are zeroed with the balance overwritten.
+interest and escrow are zeroed with the balance overwritten.
 The arm was UNREACHABLE until plan step **recurrence:R16-c-2**, when every
 contractual installment from origination began to be charged
 (:func:`.._charges.contract_charges`): a month nobody paid now leaves its
@@ -109,14 +113,14 @@ leave $24,500.00.
 **One stream, PAST and FUTURE** (plan step **recurrence:R16-c-1**, rulings
 **R-R90** and **R-R72**).  The stream carries the loan's recorded FACTS -- its
 assertions and its settled payments -- and, after them, its PROJECTION: the
-payments it has not yet made (:attr:`LoanEventStream.projections`).  Since plan
+payments it has not yet made (:attr:`._stream.LoanEventStream.projections`).  Since plan
 step **recurrence:R16-c-2** it carries ONE list of charges, the contract's
 installments from origination through its LAST event
-(:func:`with_contract_charges`, ruling **R-R100**); until then the plan raised
+(:func:`._stream.with_contract_charges`, ruling **R-R100**); until then the plan raised
 a second list of its own against its projections.  **A projected payment is
 never placed before a recorded fact.**  Its walk key is ``max(on_date,
 boundary)`` where the boundary is the day after the loan's latest recorded
-payment or assertion (:func:`projection_boundary`); payments pushed to the
+payment or assertion (:func:`._stream.projection_boundary`); payments pushed to the
 boundary keep their order among themselves by their OWN date, and no event's
 ``on_date`` is rewritten.  A charge is never pushed: an installment dated
 before the boundary is part of the facts' own calendar, so a month skipped
@@ -129,61 +133,113 @@ the facts ALONE, whether or not a projection follows them.  That is what lets
 the posted ledger (which replays the facts and nothing else) and a screen
 (which replays the facts and then the plan) agree to the cent on every
 recorded payment: the fact prefix of both replays is the same list in the same
-order.  The hypothetical ``extra_per_period`` joins the cash at the charges on
-or after the boundary only -- "an extra $100 a month" is money the owner has
-not paid yet, so it never reprices a recorded month.
+order.
+
+**A what-if is a stream whose projections pay more, not a rule of the walk.**
+"An extra $100 a month" joins the bills it reaches before the stream is
+replayed (:mod:`._dated_money`), so it never reprices a recorded month.  *The
+replay took it as ``extra_per_period``, added at each charge on or after the
+boundary, until task#4955: a charge cannot say whether the bill that
+pays it is due yet (ruling#4952).*
+
+**A CLOSING payment pays what closes the loan, resolved as it walks** (plan
+step recurrence:R16-f).  The contract's last installment is not its level
+payment: $3,000.00 at 5% over three months pays $1,008.34 twice and leaves
+$1,004.17, whose last month's interest is $4.18, so the third installment is
+$1,008.35, where a third $1,008.34 would leave $0.01 owing.  Which figure
+closes the loan depends on everything walked before it (an extra, a missed
+month, a true-up), so its cash is not a figure the caller can state: the
+event says it closes (:attr:`._stream.ClosingCash.WHAT_CLOSES_THE_LOAN`), and the
+replay pays the running balance and every charge standing, arrears included.
+The contractual projection's own walk stated this rule for
+itself (``amortization_engine._projection._apply_contractual_payment``'s
+``is_last_month``) until a later task of that step deleted the walk.
+
+**Nothing is projected on a loan that owes nothing** (plan step
+recurrence:R16-f, finding **REC-539**).  A plan names its payments without
+knowing where they clear the loan: a recurring payment's occurrences run years
+past its contract, and the contract's own run to the term's last installment
+whatever was paid early.  Every recorded fact walks before any projection
+(:func:`._stream.projection_boundary`), so when a projection meets a loan
+owing nothing no fact is left to walk, no balance can rise again, and the
+walk ends: the last projection walked is the one that paid the loan off
+(:attr:`PaymentOutcome.is_projected_payoff`), and a loan its facts had
+already closed walks none.  A FACT is never dropped: a settled payment made
+after the loan closed moved real cash, which its outcome refunds.  Until that
+step the replay walked every projection it was handed, each one past the
+payoff a refund in full into a zero balance, and each reader of the plan
+stated for itself where to stop.
 
 Pure: plain data in, plain values out.  No I/O, no clock, no Flask.  All money is
 :class:`~decimal.Decimal`.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
-from app.services.rate_period_engine import RatePeriod, period_for_date
+from app.services.rate_period_engine import RatePeriod, period_billing
 from app.utils.money import (
     PaymentCashSplit,
     apply_payment_cash,
     installment_interest,
 )
 
-from ._charges import AccrualCharge, LoanCalendar, contract_charges
+from ._charges import AccrualCharge
+from ._stream import (
+    LoanCashEvent,
+    LoanEventStream,
+    LoanResetEvent,
+    projection_boundary,
+)
 
 _ZERO_MONEY = Decimal("0.00")
-_ONE_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
 class _Due:
     """What stands against the loan until cash clears it.
 
-    The rule's ``standing`` triple (see the module docstring); in
+    The rule's ``standing`` pair (see the module docstring); in
     :func:`replay_loan_events` the name ``standing`` is the CHARGE the
-    triple stands under, and this value is ``due``.
+    pair stands under, and this value is ``due``.
 
     Attributes:
         interest: The interest charged and not yet cleared.
         escrow: The escrow impounded and not yet cleared.
-        extra: The hypothetical ``extra_per_period`` joined so far, which the
-            next payment's cash carries (never a real charge).
     """
 
     interest: Decimal
     escrow: Decimal
-    extra: Decimal
 
     def plus(self, other: "_Due") -> "_Due":
         """Return this standing with *other* added to it, part by part."""
         return _Due(
             self.interest + other.interest,
             self.escrow + other.escrow,
-            self.extra + other.extra,
         )
 
 
-_NOTHING_DUE = _Due(_ZERO_MONEY, _ZERO_MONEY, _ZERO_MONEY)
+_NOTHING_DUE = _Due(_ZERO_MONEY, _ZERO_MONEY)
+
+
+def _is_closed(balance: Decimal) -> bool:
+    """Return whether a loan at *balance* owes nothing.
+
+    The replay's ONE test of a closed loan: such a loan is charged nothing
+    (:func:`_accrued`), is projected no payment (:func:`replay_loan_events`),
+    and the projection that left it so is its payoff
+    (:attr:`PaymentOutcome.is_projected_payoff`).
+
+    Args:
+        balance: The running balance owed.
+
+    Returns:
+        ``True`` at or below ``0.00``.
+    """
+    return balance <= _ZERO_MONEY
+
 
 # The kind order applied WITHIN one date, and the whole of what this module
 # decides about ordering.  A CHARGE lands before the payments that clear it,
@@ -202,189 +258,11 @@ _KIND_ORDER = {
 
 
 @dataclass(frozen=True)
-class LoanCashEvent:
-    """Cash arriving against a loan, at its due date in contract time.
-
-    One payment as the replay sees it: WHEN it lands in contract time, HOW MUCH
-    cash it moved, and an opaque *source* echoed back on its outcome so the
-    caller can rejoin it to the record it came from.  The replay reads no other
-    property, which is what lets a settled transfer shadow, a projected shadow at
-    its live price and a synthesized contractual installment all replay alike.
-
-    Attributes:
-        on_date: The payment's due date in CONTRACT time, never the day the
-            cash settled (ruling R-A).  It orders the event against the
-            charges; the charge a payment walked on this date clears is the
-            installment whose interval the date falls in (ruling R-R89), which
-            is this date itself only for a payment due on the contractual day.
-        cash: The cash this payment moved.  Never negative: the caller reads a
-            record's own figure, and the allocation surfaces an underpayment as
-            NEGATIVE principal rather than as negative cash (plan D5).
-        source: The caller's record, carried through untouched.  The settled
-            transfer's :class:`~app.services.transfer_legs.TransferLeg` for a
-            recorded payment, a ``PlannedPayment`` for a projected one.
-        visible_on: The day this cash COUNTS from in a balance read -- the ONE
-            clock (:mod:`._visible`): a recorded payment's SETTLED day, a
-            projection's effective day (``max(due, as_of + 1d)``, ruling D1).
-            The replay never reads it; it is computed once by the stream's
-            builder and carried onto the outcome so the two consumers that
-            re-key the walk by visibility (:func:`.._walk.dated_deltas`, the
-            confirmed view) read one statement of it rather than each
-            deriving their own from the source.
-    """
-
-    on_date: date
-    cash: Decimal
-    source: object
-    visible_on: date
-
-
-@dataclass(frozen=True)
-class LoanResetEvent:
-    """An asserted balance that OVERWRITES the running balance at its date.
-
-    A loan's opening and every user true-up: an authoritative statement of what
-    is owed, which the replay applies as a reset rather than as a payment (see
-    :func:`.._walk.walk_loan_ledger` for why resetting at EVERY assertion, not
-    only the latest, is what keeps a from-origination sum of postings equal to
-    the resolver's balance).
-
-    Attributes:
-        on_date: The date the assertion is made ABOUT.
-        balance: The balance owed the assertion states.
-        source: The caller's record, carried through untouched (a
-            :class:`~app.services.loan_loaders.LoanAnchorFact` for the settled
-            walk).
-        is_opening: ``True`` for the loan's ORIGINATION assertion -- the
-            balance it opens at, synthesized from the immutable params -- and
-            ``False`` for every later assertion (a true-up, a tracking start).
-            The replay reads it in one place, to find the loan's first balance
-            AFTER its opening (:func:`_first_tracking_start`); the flag is
-            otherwise for the readers that must name the opening: the pass's
-            visibility bound keeps it whatever its date, and the target-date
-            search bounds its doubling by it for a loan not yet originated.
-        is_tracking_start: ``True`` for a ``tracking_start`` assertion -- the
-            balance stated at setup or with the dashboard's tracking-start
-            door (:attr:`~app.services.loan_loaders.LoanAnchorFact
-            .is_tracking_start`, which the stream's builder copies) -- and
-            ``False`` for the opening and every true-up.  Read beside
-            ``is_opening`` in :func:`_first_tracking_start`: when the loan's
-            first balance after its opening is a tracking start, the months
-            before it are cleared month by month (ruling **R-R117**).
-            **Both kinds are keyword-only and REQUIRED**, so a constructor
-            that forgot one raises instead of silently switching R-R117 off:
-            a start read as a true-up is never the first tracking start, and
-            an opening read as a later balance becomes the "first balance"
-            itself.
-    """
-
-    on_date: date
-    balance: Decimal
-    source: object
-    is_opening: bool = field(kw_only=True)
-    is_tracking_start: bool = field(kw_only=True)
-
-
-@dataclass(frozen=True)
-class LoanEventStream:
-    """The three kinds of fact a loan replay folds, each PRE-ORDERED by its caller.
-
-    Three lists rather than one merged list, because the merge is exactly what
-    the two walks were each stating for themselves.  :func:`replay_loan_events`
-    owns the order BETWEEN kinds (charge, then payment, then reset, ascending by
-    date) and adds **no tie-break WITHIN a kind** -- it sorts stably, so each
-    list's own order survives.
-
-    That division is plan step X-an-b's, applied to a third caller: the loader is
-    the one home of its own chronology, and a second statement of it here would
-    be both duplication and, as X-an-b measured, an INCOMPLETE one.  So the
-    settled walk hands payments in ``(pay_period.start_date, id)`` order and
-    anchors in ``(anchor_date, created_at, event_id)`` order, and the forward fold
-    hands payments in ``(due_date, effective_date)`` order; all three orders are
-    preserved without this module knowing any of them.
-
-    Attributes:
-        charges: The loan's :class:`~._charges.AccrualCharge` list, ascending
-            by ``on_date``: every contractual installment from origination
-            through the stream's last event, for a production stream
-            (:func:`with_contract_charges`, ruling **R-R100**); a hand-built
-            stream states its own.
-        payments: The RECORDED cash events -- settled payments -- in the
-            caller's own within-date order.
-        resets: The asserted balances, in the caller's own within-date order.
-        projections: The cash events that have NOT happened -- the forward
-            plan's projected rows and estimated occurrences -- in the caller's
-            own order.  Walked after every recorded fact (see the module
-            docstring); empty for the posted ledger's replay, which books
-            facts and nothing else.
-        calendar: The loan's :class:`~._charges.LoanCalendar` the charges were
-            built from (:func:`with_contract_charges`), or ``None`` for a
-            hand-built stream that states its charges itself.  Its rate
-            periods are read for a payment NO charge stands over -- one dated
-            before the loan's first installment, ruling R-C's early extra --
-            so its outcome still names the period governing it.  **The stream
-            carries the calendar it was charged on** (plan step
-            recurrence:R16-c-2, rule 14), so the read pass's forward plan
-            reads the loan's contract terms off its facts walk rather than
-            building them a second time (:func:`app.services.balance_at._plan
-            .loan_plan`), and a screen's timeline is charged on the same
-            calendar object as the facts it extends.
-    """
-
-    charges: Sequence[AccrualCharge]
-    payments: Sequence[LoanCashEvent]
-    resets: Sequence[LoanResetEvent] = field(default_factory=tuple)
-    projections: Sequence[LoanCashEvent] = field(default_factory=tuple)
-    calendar: LoanCalendar | None = None
-
-
-def with_contract_charges(
-    stream: LoanEventStream, calendar: LoanCalendar,
-) -> LoanEventStream:
-    """Return *stream* charged every contractual installment through its LAST event.
-
-    **The ONE composer of a production stream's charges** (ruling **R-R100**,
-    plan step recurrence:R16-c-2).  The posted ledger's stream (its recorded
-    facts) and a screen's (the same facts, then the forward plan's payments)
-    both reach their charges here, so the two cannot be charged on two
-    calendars: every installment from the loan's first
-    (:func:`.._charges.contract_charges`) through the latest date any of the
-    stream's events -- a payment, an assertion or a projection -- is due on.
-    That reach is the whole of what a replay needs: a charge after the last
-    payment is cleared by nothing and moves no outcome, so charging further is
-    arithmetic nobody reads, and charging less would leave a late payment's
-    own installment uncharged, so that month's interest would never be
-    charged at all.
-
-    Args:
-        stream: The loan's events; its own ``charges`` and ``calendar`` are
-            replaced.
-        calendar: The loan's :class:`~._charges.LoanCalendar`.
-
-    Returns:
-        A copy of *stream* carrying *calendar* and its charges; no charge at
-        all when the stream holds no event.
-    """
-    last = max(
-        (
-            event.on_date
-            for event in (*stream.payments, *stream.resets, *stream.projections)
-        ),
-        default=None,
-    )
-    return replace(
-        stream,
-        charges=() if last is None else contract_charges(calendar, last),
-        calendar=calendar,
-    )
-
-
-@dataclass(frozen=True)
 class PaymentOutcome:
     """What one payment's cash did: the event, the charge it faced, and the split.
 
     Attributes:
-        event: The :class:`LoanCashEvent` this outcome answers -- carrying the
+        event: The :class:`._stream.LoanCashEvent` this outcome answers -- carrying the
             caller's own ``source`` record back to it.
         charge: The :class:`~._charges.AccrualCharge` standing over this payment
             -- the most recent one the walk applied.  For a payment walked on
@@ -418,11 +296,11 @@ class PaymentOutcome:
             charge the displayed rate is provably the rate its interest accrued
             at (plan step X-au-g-2c-3b-2); one clearing arrears across a rate
             change displays its latest charge's -- or,
-            for a payment no charge stands over, the period the loan's calendar
-            puts its installment in (:func:`~app.services.rate_period_engine
-            .period_for_date` over the stream's ``periods``).
+            for a payment no charge stands over, the period a payment due
+            that day bills (:func:`~app.services.rate_period_engine
+            .period_billing` over the stream's ``periods``).
         is_projected: ``True`` for an event from
-            :attr:`LoanEventStream.projections` -- a payment that has not
+            :attr:`._stream.LoanEventStream.projections` -- a payment that has not
             happened -- ``False`` for a recorded one.  The kind travels as a
             flag set by the replay from the list the event came from, never
             recovered from the ``source``'s type.
@@ -436,17 +314,18 @@ class PaymentOutcome:
 
     # The parts every reader wants, read THROUGH the two values that hold them.
     # Delegation, not a copy: each name below has exactly one home, and the
-    # flat spelling is the one idiom (the posting writer, the confirmed view,
-    # the tax reader and the loan page all read ``outcome.principal``).
+    # flat spelling is the one idiom (the confirmed view, the tax reader and
+    # the loan page all read ``outcome.principal``, and the worked-out ledger
+    # each non-principal component).
 
     @property
     def source(self) -> object:
-        """The record this payment was read off (:attr:`LoanCashEvent.source`)."""
+        """The record this payment was read off (:attr:`._stream.LoanCashEvent.source`)."""
         return self.event.source
 
     @property
     def due_date(self) -> date:
-        """The payment's own due date (:attr:`LoanCashEvent.on_date`), its walk-order key.
+        """The payment's own due date (:attr:`._stream.LoanCashEvent.on_date`), its walk-order key.
 
         The installment it PAYS -- the one the loan page names it by -- is the
         installment this date falls in
@@ -458,12 +337,24 @@ class PaymentOutcome:
 
     @property
     def visible_on(self) -> date:
-        """The day this cash counts from (:attr:`LoanCashEvent.visible_on`)."""
+        """The day this cash counts from (:attr:`._stream.LoanCashEvent.visible_on`)."""
         return self.event.visible_on
 
     @property
     def cash(self) -> Decimal:
-        """The cash this payment moved (:attr:`LoanCashEvent.cash`)."""
+        """The cash this payment moved.
+
+        A stated payment's own figure (:attr:`._stream.LoanCashEvent.cash`).  A CLOSING
+        payment states none (:class:`._stream.ClosingCash`): the replay resolved it as
+        it walked, so its cash is what its allocation divided, the four parts
+        of :attr:`split` -- the balance it closed, the interest and escrow
+        standing, and an ``excess`` that is ``0.00`` by construction.
+        """
+        if self.event.closes:
+            return (
+                self.split.interest + self.split.escrow
+                + self.split.principal + self.split.excess
+            )
         return self.event.cash
 
     @property
@@ -492,6 +383,19 @@ class PaymentOutcome:
         return self.split.balance_after
 
     @property
+    def is_projected_payoff(self) -> bool:
+        """Whether this payment, not made yet, is the one that pays the loan off.
+
+        The projection that leaves the loan owing nothing.  The replay walks
+        no projection after it (:func:`replay_loan_events`), so a walk holds
+        at most one and nothing follows it.  A RECORDED payment that closed
+        the loan is not one, whatever its balance: what it did is the past's,
+        a later assertion can reopen the loan, and the day a loan last closed
+        is the seam's fold to say (``balance_at.loan_closing_date``).
+        """
+        return self.is_projected and _is_closed(self.balance_after)
+
+    @property
     def charge_date(self) -> date | None:
         """The standing charge's date -- the accrual period's identity -- or ``None``."""
         return None if self.charge is None else self.charge.on_date
@@ -502,7 +406,7 @@ class ResetOutcome:
     """One asserted balance and the running balance it displaced.
 
     Attributes:
-        event: The :class:`LoanResetEvent` this outcome answers.
+        event: The :class:`._stream.LoanResetEvent` this outcome answers.
         balance_before: The running balance JUST BEFORE the reset -- the value a
             correction is booked against, so that the ledger's implied owed moves
             from it to the asserted balance and the two legs sum to zero.
@@ -520,10 +424,13 @@ class LoanReplay:
     so a caller reading either one reads the loan's own sequence.
 
     Attributes:
-        payments: One :class:`PaymentOutcome` per :class:`LoanCashEvent`, the
+        payments: One :class:`PaymentOutcome` per :class:`._stream.LoanCashEvent`, the
             recorded payments and then the projections -- ONE list, in the order
-            the replay applied them; ``is_projected`` tells them apart.
-        resets: One :class:`ResetOutcome` per :class:`LoanResetEvent` (empty when
+            the replay applied them; ``is_projected`` tells them apart.  Every
+            recorded payment is here; the projections end with the one that
+            pays the loan off (:attr:`PaymentOutcome.is_projected_payoff`),
+            and a loan its recorded facts closed has none.
+        resets: One :class:`ResetOutcome` per :class:`._stream.LoanResetEvent` (empty when
             the stream asserts nothing).
     """
 
@@ -531,65 +438,14 @@ class LoanReplay:
     resets: list[ResetOutcome]
 
 
-def latest_recorded_on(stream: LoanEventStream) -> date | None:
-    """Return the date of *stream*'s latest RECORDED fact, or ``None`` when it records none.
-
-    The loan record's LAST EVENT: its last settled payment or its last
-    assertion, in contract time -- a payment's own due date
-    (:attr:`LoanCashEvent.on_date`), an assertion's own date.  Charges and
-    projections are not records of anything having happened, so neither moves
-    it.  Two readers ask it, and this is its one statement: the day after it
-    is where projections may walk (:func:`projection_boundary`), and the
-    installment after it is where the contract's remaining installments begin
-    (the confirmed view's ``last_recorded_on``,
-    :func:`app.services.balance_at.confirmed_view`; ruling plan#3382).
-
-    Args:
-        stream: The loan's :class:`LoanEventStream`.
-
-    Returns:
-        The latest recorded ``on_date``, or ``None`` for a stream with no
-        recorded fact.
-    """
-    return max(
-        (event.on_date for event in (*stream.payments, *stream.resets)),
-        default=None,
-    )
-
-
-def projection_boundary(stream: LoanEventStream) -> date | None:
-    """Return the first day on which *stream*'s projections may be walked.
-
-    The day after the loan's latest RECORDED fact
-    (:func:`latest_recorded_on`), or ``None`` when the stream records
-    nothing.  A projection whose own date is earlier is keyed here
-    instead (:func:`_ordered`), so no projection is ever replayed ahead of a
-    fact, and the ``extra_per_period`` what-if accrues only at charges on or
-    after it (:func:`replay_loan_events`).  Charges do not move it: a charge is
-    the calendar, not a record of anything having happened.
-
-    Public so a test can state the day it expects a projection to land on;
-    the seam composes a stream and never re-dates an event against it.
-
-    Args:
-        stream: The loan's :class:`LoanEventStream`.
-
-    Returns:
-        The boundary ``date``, or ``None`` for a stream with no recorded fact.
-    """
-    latest = latest_recorded_on(stream)
-    return None if latest is None else latest + _ONE_DAY
-
-
-def _ordered(
-    stream: LoanEventStream, boundary: date | None,
-) -> list[tuple[int, object]]:
+def _ordered(stream: LoanEventStream) -> list[tuple[int, object]]:
     """Return *stream*'s lists merged into ONE walk order.
 
     Every event is keyed ``(walk_date, on_date, kind rank)``: a charge's or a
     recorded event's walk date is its own date; a projection's is
-    ``max(on_date, boundary)``, so no projected payment precedes a recorded
-    fact.  The second key keeps the projections pushed to the boundary in
+    ``max(on_date, boundary)``, the boundary being the stream's
+    :func:`._stream.projection_boundary`, so no projected payment precedes a
+    recorded fact.  The second key keeps the projections pushed to the boundary in
     CONTRACT order among themselves -- April's catch-up before May's --
     exactly as they would have walked had nothing pushed them, and ahead of an
     installment falling on the boundary day itself; for every other event it
@@ -598,14 +454,12 @@ def _ordered(
     (plan step recurrence:R16-c-2).  The rank orders one date: charge ->
     payment -> reset (see :data:`_CHARGE`), a projection ranking as a
     payment.  The sort is STABLE, so each input list's own within-date order
-    survives untouched -- the contract :class:`LoanEventStream` states -- and
+    survives untouched -- the contract :class:`._stream.LoanEventStream` states -- and
     a projection listed after the recorded payments walks after them at an
     equal key.
 
     Args:
         stream: The caller's pre-ordered event lists.
-        boundary: The stream's :func:`projection_boundary`, computed once by
-            the replay.
 
     Returns:
         ``[(kind, event), ...]`` in walk order, the kind travelling as the
@@ -613,6 +467,7 @@ def _ordered(
         fold, so an event class that gained a sibling field could not silently
         change arms.
     """
+    boundary = projection_boundary(stream)
 
     def _pushed(on_date: date) -> date:
         """The walk date of a projection dated *on_date*."""
@@ -766,12 +621,7 @@ def _cash_before_the_next_charge(
     return False
 
 
-def _accrued(
-    charge: AccrualCharge,
-    balance: Decimal,
-    extra_per_period: Decimal,
-    boundary: date | None,
-) -> _Due:
+def _accrued(charge: AccrualCharge, balance: Decimal) -> _Due:
     """Return what *charge* adds to what stands, accrued on *balance*.
 
     **The ONE accrual of an installment in the replay**: the CHARGE arm adds
@@ -779,20 +629,16 @@ def _accrued(
     standing installment with it on the balance it states (ruling
     **R-R118**), so one installment cannot be accrued two ways.  A CLOSED
     loan (``balance <= 0``) accrues nothing and impounds nothing (see
-    :func:`replay_loan_events` for why that skip is kept); the hypothetical
-    *extra_per_period* joins at a charge on or after the projection
-    *boundary* only.
+    :func:`replay_loan_events` for why that skip is kept).
 
     Args:
         charge: The installment.
         balance: The balance its interest accrues on.
-        extra_per_period: The what-if extra (``0.00`` for every real read).
-        boundary: The stream's :func:`projection_boundary`.
 
     Returns:
         The :class:`_Due` the installment adds.
     """
-    if balance <= _ZERO_MONEY:
+    if _is_closed(balance):
         return _NOTHING_DUE
     return _Due(
         interest=installment_interest(
@@ -800,19 +646,10 @@ def _accrued(
             charge.on_date, charge.period.convention,
         ),
         escrow=charge.escrow,
-        extra=(
-            extra_per_period
-            if boundary is None or charge.on_date >= boundary
-            else _ZERO_MONEY
-        ),
     )
 
 
-def replay_loan_events(
-    seed: Decimal,
-    stream: LoanEventStream,
-    extra_per_period: Decimal = _ZERO_MONEY,
-) -> LoanReplay:
+def replay_loan_events(seed: Decimal, stream: LoanEventStream) -> LoanReplay:
     """Replay *stream* from *seed* into every payment's split and every reset's jump.
 
     **The ONE loan replay in the application** (see the module docstring for the
@@ -824,9 +661,16 @@ def replay_loan_events(
     :func:`~app.utils.money.installment_interest`, the ONE accrual).
 
     A CLOSED loan (``balance <= 0``) accrues nothing and impounds nothing
-    (:func:`_accrued`), so its charge adds nothing to what stands; a payment
-    that follows is a refund in full, which the allocator's own closed-loan
-    arm answers.
+    (:func:`_accrued`), so its charge adds nothing to what stands; a RECORDED
+    payment that follows is a refund in full, which the allocator's own
+    closed-loan arm answers.  A PROJECTED one is never walked: the walk ends at
+    the first projection that meets a closed loan (finding **REC-539**; the
+    module docstring says why nothing is left to walk by then).
+
+    A CLOSING payment (:class:`._stream.ClosingCash`) is allocated ``balance +
+    standing interest + standing escrow``, so its principal is the whole
+    balance, its excess ``0.00`` and the loan closes at ``0.00``.  It is a
+    projection, so on a loan already closed it is not walked.
 
     **That skip is a TRANSCRIPTION of the fold it replaced, and no current test
     distinguishes it** -- an adversarial review deleted the skip and all 101
@@ -835,12 +679,9 @@ def replay_loan_events(
     only at exactly ``0.00`` (principal caps at the balance), the interest
     on a zero balance is ``0.00`` anyway, and whatever escrow the arm would
     accumulate is discarded by the allocator's own closed-loan arm at the next
-    payment, or cleared by the next balance statement first.  It is kept
-    because it is not unobservable in PRINCIPLE: without it,
-    ``extra_per_period`` would join a
-    closed loan's refund, so a what-if search would report an ``excess`` inflated
-    by money the owner never pays.  No reader consumes ``excess`` on the forward
-    path today, which is the whole of why no test can see it.
+    payment, or cleared by the next balance statement first.  It is kept as
+    the rule's own statement, that a closed loan is charged nothing, rather
+    than left to follow from three other facts.
 
     Args:
         seed: The balance the replay starts from.  ``0.00`` for every
@@ -848,18 +689,7 @@ def replay_loan_events(
             assertion -- the ONE seed since plan step recurrence:R16-c-1, when
             the forward fold stopped starting from a balance a separate fold
             had resolved and joined this replay behind the recorded facts.
-        stream: The loan's :class:`LoanEventStream`.
-        extra_per_period: A HYPOTHETICAL extra added to the cash once per ACCRUAL
-            PERIOD, for the target-date search (``_plan_fold.required_extra``).
-            ``0.00`` -- the default, and what every real read passes -- replays
-            the stream as it stands.  Per PERIOD rather than per PAYMENT since
-            plan step R16-a: added per record, "an extra $100 a month" was $2,600
-            a year for a definition paying every fortnight.  Accrues at the
-            charges on or after the :func:`projection_boundary` only: it is
-            money not yet paid, so it never reprices a recorded month -- and a
-            month skipped behind a later settled payment is a RECORDED month
-            since plan step recurrence:R16-c-2 (its charge walks with the
-            facts), so an overdue catch-up carries no hypothetical extra.
+        stream: The loan's :class:`._stream.LoanEventStream`.
 
     Returns:
         The :class:`LoanReplay`.
@@ -869,11 +699,15 @@ def replay_loan_events(
     standing: AccrualCharge | None = None
     payments: list[PaymentOutcome] = []
     resets: list[ResetOutcome] = []
-    boundary = projection_boundary(stream)
     first_start = _first_tracking_start(stream.resets)
     for kind, event, recharges in _flag_recharging_starts(
-        _ordered(stream, boundary), first_start,
+        _ordered(stream), first_start,
     ):
+        if kind == _PROJECTION and _is_closed(balance):
+            # Every recorded fact has walked (``projection_boundary``), so
+            # what is left is charges a closed loan does not accrue and
+            # payments nobody will make.
+            break
         if kind == _CHARGE:
             # Recorded BEFORE the closed-loan test, so a payment always carries
             # its own accrual period's charge -- what governs its rate is a fact
@@ -889,10 +723,14 @@ def replay_loan_events(
                 # day walks between that day's charge and the start, and it
                 # pays that month alone.
                 due = _NOTHING_DUE
-            due = due.plus(_accrued(event, balance, extra_per_period, boundary))
+            due = due.plus(_accrued(event, balance))
         elif kind in (_PAYMENT, _PROJECTION):
             split = apply_payment_cash(
-                event.cash + due.extra, balance, due.interest, due.escrow,
+                # A closing payment pays the balance and every charge
+                # standing, arrears included (see the module docstring).
+                balance + due.interest + due.escrow
+                if event.closes else event.cash,
+                balance, due.interest, due.escrow,
             )
             balance = split.balance_after
             due = _NOTHING_DUE
@@ -901,7 +739,7 @@ def replay_loan_events(
                 charge=standing,
                 split=split,
                 period=(
-                    period_for_date(
+                    period_billing(
                         () if stream.calendar is None
                         else stream.calendar.periods,
                         event.on_date,
@@ -921,8 +759,5 @@ def replay_loan_events(
             # loan's first tracking start when the standing installment's
             # own payment walks after it: that installment is charged again
             # on the balance the start states (ruling R-R118).
-            due = (
-                _accrued(standing, balance, extra_per_period, boundary)
-                if recharges else _NOTHING_DUE
-            )
+            due = _accrued(standing, balance) if recharges else _NOTHING_DUE
     return LoanReplay(payments=payments, resets=resets)

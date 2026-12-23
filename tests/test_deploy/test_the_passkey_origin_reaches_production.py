@@ -1,4 +1,4 @@
-"""The passkey origin reaches the production app by the deploy's own files (plan#3488).
+"""The passkey origin reaches the production app by the deploy's own files (task#3488).
 
 ``ProdConfig`` refuses to start without ``PASSKEY_ORIGIN``, or with one no
 browser writes (``tests/test_config/test_production_config.py``), so the files
@@ -10,29 +10,20 @@ result ``docker compose`` builds of the two is graded in
 """
 from __future__ import annotations
 
-import yaml
-
 from app.utils.passkey_origin import relying_party_id
-from tests.test_deploy._compose import REPO_ROOT, service
-
-PROD_COMPOSE_OVERRIDE = REPO_ROOT / "deploy" / "docker-compose.prod.yml"
-
-
-def _override_app_environment() -> dict[str, object]:
-    """Return the app service's ``environment`` in the shared-mode override, as parsed."""
-    with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-        return yaml.safe_load(fh)["services"]["app"]["environment"]
+from tests.test_deploy._compose import PROD_COMPOSE_OVERRIDE, load_compose, service
 
 
 def test_the_override_names_production_s_own_origin():
     """The override names ``https://shekel.saltyreformed.com``, in a form the boot accepts.
 
     Production keeps that one name on the home network and through the
-    Cloudflare tunnel (plan#2538's facts), so one passkey serves both.
+    Cloudflare tunnel (step#2538's facts), so one passkey serves both.
     Written out here, so a moved name fails a test rather than passing on
     its own value, and checked by the boot's own statement of an origin.
     """
-    origin = _override_app_environment()["PASSKEY_ORIGIN"]
+    app = load_compose(PROD_COMPOSE_OVERRIDE)["services"]["app"]
+    origin = app["environment"]["PASSKEY_ORIGIN"]
     assert origin == "https://shekel.saltyreformed.com"
     assert relying_party_id(origin) == "shekel.saltyreformed.com"
 

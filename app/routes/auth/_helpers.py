@@ -12,7 +12,7 @@ lives here rather than in either route module; a typo on any one key
 would silently break the flow, which is why the key names are
 centralised at all.  :func:`_browser_standing` (and :func:`_known_device`)
 is the one read, per request, of what the browser's cookie is worth to its
-checks (plan#2772); a finished sign-in or re-confirm reads the record once
+checks (step#2772); a finished sign-in or re-confirm reads the record once
 more to renew it, and :func:`_browser_standing` says why the two can disagree
 only harmlessly.  :func:`_users_knowing_this_browser` is the one question
 ``/login`` asks of every cookie the browser sent, before the account is found,
@@ -20,12 +20,12 @@ and :func:`_spend_a_try` the one spending of a door's tries from it, at the
 code form and at re-confirm.
 :func:`_complete_sign_in` is the ONE completion of a sign-in, whichever proof
 finished it: a password with no second factor, a password and a code, a
-password on a trusted device (plan#2173), or a passkey (plan#2538, in
+password on a trusted device (step#2173), or a passkey (step#2538, in
 :mod:`~app.routes.auth.passkeys`), so the four cannot drift on what a
-signed-in session carries, what the browser holds afterwards (plan#2772) or
+signed-in session carries, what the browser holds afterwards (step#2772) or
 where it lands.  :func:`_complete_re_confirm` is the ONE completion of a
 re-confirm in the same way, whichever proof finished it: ``/reauth``'s
-password (and code), or a passkey (plan#2538).
+password (and code), or a passkey (step#2538).
 :func:`_verify_totp_with_replay_logging` (and its
 backup-code sibling :func:`_consume_backup_code`) is shared by
 ``/mfa/verify`` and the step-up ``/reauth`` so both enforce one
@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 # How long a pending setup key stays promotable after the latest load of
 # /mfa/setup that showed it: each such load, in the sign-in that made the
-# key, moves its expiry to this from now (ruling plan#3523), and /mfa/confirm
+# key, moves its expiry to this from now (ruling#3523), and /mfa/confirm
 # refuses it once that has passed.  Bounds the server-side window in which an
 # unconfirmed TOTP secret remains promotable to an active credential.  Long
 # enough to accommodate users who fumble with an authenticator app and short
@@ -106,8 +106,8 @@ _MFA_PENDING_KEYS = (
     _MFA_PENDING_AT_KEY,
 )
 
-# Session-cookie key naming the browser that made a pending setup key (ruling
-# plan#3523): ``/mfa/setup`` stores a fingerprint of the key's ciphertext here
+# Session-cookie key naming the browser that made a pending setup key
+# (ruling#3523): ``/mfa/setup`` stores a fingerprint of the key's ciphertext here
 # when it makes the key, and shows the key again only to a session holding it.
 # A fingerprint, never the key or the ciphertext, because the cookie is signed
 # but not encrypted (audit finding F-031 / commit C-05).  Every finished
@@ -146,9 +146,9 @@ def _browser_standing(user) -> BrowserStanding | None:
     ``/mfa/verify`` right after it takes it, and the signed-in doors
     (``/reauth``, ``/change-password``), whose request took
     it at its boundary.  So everything the checks turn on judges the browser
-    at one moment (plan#2772): the lock, the count and what a success clears,
+    at one moment (step#2772): the lock, the count and what a success clears,
     at ``/login`` the trusted skip of the code, and at ``/mfa/verify`` and
-    ``/reauth`` whose tries are spent (plan#3025, ruling plan#3071).
+    ``/reauth`` whose tries are spent (task#3025, ruling#3071).
 
     A finished sign-in or re-confirm reads the record once more, to renew it
     (:func:`~app.services.known_device_service.record_sign_in`,
@@ -163,7 +163,7 @@ def _browser_standing(user) -> BrowserStanding | None:
     it did not: only the renewal at a finished sign-in or re-confirm sets a
     record's token or moves its last sign-in, and it always sets a new token.
     When the record has gone, a sign-in gets a new row, as any browser that
-    finishes one does (ruling plan#2994), and a re-confirm renews nothing.
+    finishes one does (ruling#2994), and a re-confirm renews nothing.
     Neither clears the account's count in the record's place, since what a
     known browser's checks saw of it is nothing.
 
@@ -172,7 +172,7 @@ def _browser_standing(user) -> BrowserStanding | None:
     token no record holds, another user's token and a browser past its thirty
     days all answer ``None``.  So does a signed-in browser whose record has
     gone: being signed in is not being known, by one rule for every door
-    (ruling plan#3034).
+    (ruling#3034).
 
     Args:
         user: The :class:`~app.models.user.User` signing in or signed in,
@@ -191,11 +191,11 @@ def _users_knowing_this_browser() -> frozenset[int]:
 
     ``/login``'s first question, which decides whether to take the owner's
     lock before the password check: a browser known to the account typed
-    checks under it, a stranger with none held (ruling plan#3110).  So a
+    checks under it, a stranger with none held (ruling#3110).  So a
     made-up cookie never makes a stranger take the lock.  It asks of every
     device cookie the browser sent (:func:`~app.utils.device_cookie.device_tokens`)
     and never of the email, so a real email and an email no account has cost
-    the same work given the same cookies (ruling plan#3130).  It loads no
+    the same work given the same cookies (ruling#3130).  It loads no
     record (:func:`~app.services.known_device_service.known_to`), and the
     answer decides nothing else: under the lock :func:`_browser_standing`
     reads the browser again, and a record its own guesses deleted meanwhile
@@ -228,12 +228,12 @@ def _known_device(user) -> KnownDevice | None:
 
 #: How many sign-ins one internet address may try at a sign-in door in its
 #: window: ``/login``'s password form, and the passkey sign-in, which is
-#: limited as that form is (ruling plan#3469).  Each door counts its own.
+#: limited as that form is (ruling#3469).  Each door counts its own.
 _SIGN_IN_TRIES_PER_ADDRESS = "5 per 15 minutes"
 
 #: How many passwords, codes or passkeys one counter lets a door check in its
-#: window: the code form's and re-confirm's (rulings plan#3023, plan#3071).
-#: Re-confirm has two doors, its password and, since plan#2538, its passkey,
+#: window: the code form's and re-confirm's (ruling#3023, ruling#3071).
+#: Re-confirm has two doors, its password and, since step#2538, its passkey,
 #: and each counts its own five, as :func:`_count_a_try` scopes every door's
 #: counters by its endpoint; a passkey cannot be guessed, so its five add no
 #: guesses at the password.
@@ -299,12 +299,12 @@ def _spend_a_try(user: User, device: KnownDevice | None) -> None:
     The code form and re-confirm each check at most :data:`_TRIES` from one
     counter.  A known browser spends its own, so someone who spends the
     account's cannot refuse the owner's browser there: a guesser with the
-    password but not the phone at the code form (ruling plan#3023), or
-    someone holding a stolen session at re-confirm (ruling plan#3071).  Every
+    password but not the phone at the code form (ruling#3023), or
+    someone holding a stolen session at re-confirm (ruling#3071).  Every
     other browser spends the account's, which they all share, so moving
     between addresses or browsers buys no more guesses.  The rule is
     :func:`~app.rate_limits.whose_attempt`, the one the app's
-    default limits on a signed-in page count by too (ruling plan#3108).
+    default limits on a signed-in page count by too (ruling#3108).
 
     The counter comes from *device*, the record
     :func:`~app.services.known_device_service.find_browser` verified under the
@@ -334,22 +334,22 @@ def _complete_sign_in(
 
     The one completion of a sign-in, called once the proof is in: the
     ``/login`` password with no second factor, ``/mfa/verify``'s code, the
-    ``/login`` password on a trusted device (plan#2173), or a passkey
-    (plan#2538), which asks no code and is never trusted.  It clears any
+    ``/login`` password on a trusted device (step#2173), or a passkey
+    (step#2538), which asks no code and is never trusted.  It clears any
     pending code state (a completed sign-in leaves none behind) and any setup
     key's fingerprint (a pending setup key is shown again only in the sign-in
-    that made it, ruling plan#3523), clears the
-    account's wrong-guess count now that every check has passed (ruling
-    plan#3007) if the record still holds what the checks saw, *checked*,
-    records the browser (plan#2772,
-    ruling plan#2994) so a password alone never makes one known on an account
+    that made it, ruling#3523), clears the
+    account's wrong-guess count now that every check has passed
+    (ruling#3007) if the record still holds what the checks saw, *checked*,
+    records the browser (step#2772,
+    ruling#2994) so a password alone never makes one known on an account
     with a code, records the sign-in on the server from the same instant
-    (ruling plan#3925), replacing the record this browser's previous session
+    (ruling#3925), replacing the record this browser's previous session
     named, so a sign-out can end it and it ends when the browser stops being
-    known (ruling plan#3069), calls ``login_user``, stamps the sign-in's token
+    known (ruling#3069), calls ``login_user``, stamps the sign-in's token
     and every lifecycle key from that instant, so the idle and fresh-login
     checks start where the session did (commit C-10), and the record, which
-    holds its user, lets no other user's id be loaded on it (plan#2173), and
+    holds its user, lets no other user's id be loaded on it (step#2173), and
     chooses the landing page.  What differs per proof stays with its caller:
     the log event, and a backup code's sign-out of every other session, which
     runs before this.
@@ -357,9 +357,9 @@ def _complete_sign_in(
     A known browser's sign-in writes nothing to the account's count or lock,
     so it refills no stranger's guesses; the browser's own count clears in its
     record.  A stranger's finished sign-in does clear the account's count and
-    lock, every check it faced having passed (ruling plan#3007).  A stranger's
-    wrong guess judged after this sign-in's checks takes no owner lock (ruling
-    plan#3110), so the clear leaves a record that has counted one since
+    lock, every check it faced having passed (ruling#3007).  A stranger's
+    wrong guess judged after this sign-in's checks takes no owner lock
+    (ruling#3110), so the clear leaves a record that has counted one since
     (:func:`auth_service.clear_failed_attempts`).
 
     Both records are committed before their tokens ride the response, so a
@@ -376,7 +376,7 @@ def _complete_sign_in(
             (:func:`~app.services.auth_service.read_the_lock`).  ``None`` for
             a known browser, whose sign-in leaves the strangers' record alone,
             for a stranger whose checks found no record, and for a passkey,
-            which neither asks nor clears that record (ruling plan#3469): a
+            which neither asks nor clears that record (ruling#3469): a
             known proof refills no stranger's guesses.  Keyword-only
             with no default, so no caller can forget it.
         trust: Whether the user typed a code and asked to trust this browser.
@@ -388,11 +388,11 @@ def _complete_sign_in(
     """
     _clear_mfa_pending_state()
     # A pending setup key is shown again only in the sign-in that made it
-    # (ruling plan#3523): this one, whoever's, starts with no fingerprint.
+    # (ruling#3523): this one, whoever's, starts with no fingerprint.
     flask_session.pop(_MFA_SETUP_FINGERPRINT_KEY, None)
     auth_service.clear_failed_attempts(checked)
     # One instant for both records and the session's stamps: a session ends
-    # KNOWN_LIFETIME after its sign-in's record (ruling plan#3069), and one
+    # KNOWN_LIFETIME after its sign-in's record (ruling#3069), and one
     # read a moment after the browser's would outlive the browser's standing.
     now = datetime.now(timezone.utc)
     token = known_device_service.record_sign_in(
@@ -418,21 +418,21 @@ def _complete_re_confirm(
 
     The one completion of a re-confirm, called once its proof is in:
     ``/reauth``'s password (and code, where the account has one), or a passkey
-    (plan#2538), so the two cannot drift on what a re-confirmed session
+    (step#2538), so the two cannot drift on what a re-confirmed session
     carries or what the browser holds afterwards.  A known browser's record
     is renewed whichever proof it was
     (:func:`~app.services.known_device_service.record_re_confirm`): a new
     cookie and its own count cleared, so a stolen copy of the old cookie stops
-    working here, as at a sign-in (ruling plan#3070).  A stranger's browser
+    working here, as at a sign-in (ruling#3070).  A stranger's browser
     gets no cookie, having no record; its password clears the account's count
-    and lock if the record still holds what the checks saw, *checked* (ruling
-    plan#3007), and its passkey clears nothing (ruling plan#3469).
+    and lock if the record still holds what the checks saw, *checked*
+    (ruling#3007), and its passkey clears nothing (ruling#3469).
     Everything the re-confirm wrote (the renewal, a passkey's last use) is
     committed before the session is stamped and before the cookie rides the
     response.  Then ``_fresh_login_at`` restarts and the request is activity
     (:func:`~app.utils.session_helpers.stamp_reauth_session`); the session's
     sign-in stamp and the record's thirty days do not move, because a
-    re-confirm is not a sign-in (ruling plan#3069).  It lands where a sign-in
+    re-confirm is not a sign-in (ruling#3069).  It lands where a sign-in
     lands the user (:func:`_landing_page`): an owner on the safe ``next`` or
     the dashboard, and a companion on her own page always, never on the
     owner's dashboard, which answers her 404.
@@ -456,7 +456,7 @@ def _complete_re_confirm(
         checked: What the strangers' record of the account's email held when
             a stranger's password was checked.  ``None`` for a known browser,
             for a stranger whose checks found no record, and for a passkey,
-            which neither asks nor clears that record (ruling plan#3469): a
+            which neither asks nor clears that record (ruling#3469): a
             known proof refills no stranger's guesses.  Keyword-only with no
             default, so no caller can forget it.
         **logged: What the success event names beyond the user, a passkey's

@@ -176,7 +176,7 @@ class TestMobilePlanTab:
                 period.period_id: balance_at.GridColumn(
                     balance=balance,
                     income=Decimal("0"), expense=Decimal("0"),
-                    net=Decimal("0"), elsewhere=Decimal("0.00"),
+                    net=Decimal("0"),
                     period_timing=Decimal("0.00"),
                     book_vs_bank=Decimal("0.00"),
                     contribution=Decimal("0.00"), accrual=Decimal("0.00"),
@@ -196,7 +196,7 @@ class TestMobilePlanTab:
                 plan_matched_by_row_period={},
                 plan_columns=plan_columns,
                 plan_row_flags=balance_at.GridRowFlags(
-                    elsewhere=False, period_timing=False, book_vs_bank=False,
+                    period_timing=False, book_vs_bank=False,
                     contribution=False, accrual=False,
                 ),
                 low_balance_threshold=500,
@@ -324,7 +324,6 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("1200.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,
@@ -356,7 +355,6 @@ class TestMobilePlanTab:
                         income=Decimal("0"),
                         expense=Decimal("1200"),
                         net=Decimal("-1200"),
-                        elsewhere=Decimal("0.00"),
                         period_timing=Decimal("0.00"),
                         book_vs_bank=Decimal("0.00"),
                         contribution=Decimal("0.00"),
@@ -364,7 +362,7 @@ class TestMobilePlanTab:
                     ),
                 },
                 plan_row_flags=balance_at.GridRowFlags(
-                    elsewhere=False, period_timing=False, book_vs_bank=False,
+                    period_timing=False, book_vs_bank=False,
                     contribution=False, accrual=False,
                 ),
                 low_balance_threshold=500,
@@ -403,7 +401,6 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("2500.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,
@@ -432,7 +429,6 @@ class TestMobilePlanTab:
                         income=Decimal("2500"),
                         expense=Decimal("0"),
                         net=Decimal("2500"),
-                        elsewhere=Decimal("0.00"),
                         period_timing=Decimal("0.00"),
                         book_vs_bank=Decimal("0.00"),
                         contribution=Decimal("0.00"),
@@ -440,7 +436,7 @@ class TestMobilePlanTab:
                     ),
                 },
                 plan_row_flags=balance_at.GridRowFlags(
-                    elsewhere=False, period_timing=False, book_vs_bank=False,
+                    period_timing=False, book_vs_bank=False,
                     contribution=False, accrual=False,
                 ),
                 low_balance_threshold=500,
@@ -480,14 +476,12 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("100.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             txn_b = SimpleNamespace(
                 id=11, name="Groceries", settled_amount=None,
                 estimated_amount=Decimal("25.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,
@@ -519,7 +513,6 @@ class TestMobilePlanTab:
                         income=Decimal("0"),
                         expense=Decimal("125"),
                         net=Decimal("-125"),
-                        elsewhere=Decimal("0.00"),
                         period_timing=Decimal("0.00"),
                         book_vs_bank=Decimal("0.00"),
                         contribution=Decimal("0.00"),
@@ -527,7 +520,7 @@ class TestMobilePlanTab:
                     ),
                 },
                 plan_row_flags=balance_at.GridRowFlags(
-                    elsewhere=False, period_timing=False, book_vs_bank=False,
+                    period_timing=False, book_vs_bank=False,
                     contribution=False, accrual=False,
                 ),
                 low_balance_threshold=500,

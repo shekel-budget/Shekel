@@ -6,27 +6,24 @@ buttons name the bank line before you press, using the same data the button
 acts on, as the popovers do"*), **R-CC127** (the press sends back what its
 page named) and **R-CC132** (developer 2026-10-04, "Refuse, shown first": *"On
 the companion page a matched purchase has no X"*).  Two controls on an
-envelope's purchase list take a movement off the books and can leave a bank
-line unexplained: the X, which deletes the purchase -- and, on the envelope's
-last card purchase, the CC payback with it -- and the edit form's CC un-tick,
-which deletes that payback alone
-(``entry_credit_workflow.sync_entry_payback``).  The list names what each
-would free before the press, from this read.
+envelope's purchase list take a purchase out of its matches and can leave a
+bank line unexplained: the X, which deletes the purchase, and the edit form's
+CC tick, which moves it onto or off a card
+(``movement_account.re_point_movement``, task#3142).  Both free exactly the
+purchase's own matches, and the list names them before the press, from this
+read.  Until step#1034 the X on an envelope's last card purchase and the CC
+un-tick of an old flagged line also deleted its CC payback, whose matches
+they freed too.
 
 **The package's third leaf, and the only one that READS the matches.**
 :mod:`._doors` writes and :mod:`._sums`' reductions read no table; this asks
-the statement matches and the live paybacks, ONCE per screen however many
-purchase lists the screen draws (the grid draws every envelope's, through
+the statement matches ONCE per screen however many purchase lists the screen
+draws (the grid draws every envelope's, through
 :func:`~app.services.entry_service._sums.build_entry_lists_dict`), by
 :func:`app.services.match_withdrawal.pending_for_each`.
 
-**The same derivation the press makes.**  Each removal is the movements the
-door hands the removal act -- the purchase, and the payback's movements where
-the payback goes -- with the rows the press deletes, and whether the payback
-goes is :func:`app.services.entry_credit_workflow.payback_deleted_by`, the
-read twin of the sync's own delete arm, over the live payback
-:func:`app.services.credit_workflow.active_paybacks` names exactly as the
-sync's :func:`~app.services.credit_workflow.get_active_payback` does.
+**The same derivation the press makes.**  Each removal is the one movement
+the door hands the removal act or the move: the purchase itself.
 
 Architecture:
   - No Flask imports.
@@ -36,41 +33,23 @@ Architecture:
 from dataclasses import dataclass
 
 from app.models.transaction import Transaction
-from app.services import credit_workflow, entry_credit_workflow, match_withdrawal
+from app.services import match_withdrawal
+from app.services.entry_service._refusals import closed_purchases_refusal
 from app.services.match_withdrawal import MatchWithdrawal
 
 
 @dataclass(frozen=True)
-class PurchaseRemoval:
-    """What the purchase list's two removing controls would withdraw for one purchase.
-
-    Attributes:
-        own: What taking the purchase ALONE out of its matches frees.  A
-            companion's list withholds the X where this frees a line (ruling
-            **R-CC132**): the line is the purchase's own, so the list can say
-            so before the press.
-        delete: What the X frees -- the purchase's own matches and, where it
-            is the envelope's last card purchase, its payback's, which the
-            same press deletes.  ONE read over both removals, so a match
-            naming the purchase and the payback together is counted once,
-            as the press withdraws it once.  The owner's X names these lines
-            (ruling **R-CC80**) and sends them back (ruling **R-CC127**).
-        uncredit: What un-ticking CC frees -- the payback's matches alone;
-            all zeroes when the un-tick deletes no payback.
-    """
-
-    own: MatchWithdrawal
-    delete: MatchWithdrawal
-    uncredit: MatchWithdrawal
-
-
-@dataclass(frozen=True)
 class PurchaseControls:
-    """What one purchase list's removing controls may say, and to whom.
+    """What one purchase list's controls may do and say, and to whom.
 
     Attributes:
         removals: :func:`purchase_removals` over at least the list's
             purchases -- the screen's one read, shared by every list on it.
+            The owner's X and CC tick name each purchase's lines (ruling
+            **R-CC80**) and send them back (ruling **R-CC127**); a
+            companion's list withholds the X where they free a line (ruling
+            **R-CC132**): the line is the purchase's own, so the list can say
+            so before the press.
         owner_viewing: Whether the person the list is drawn for owns the row
             (rulings **R-CC130** / **R-CC132**): only the owner may be shown
             the owner's bank lines, so only the owner's X and CC un-tick name
@@ -79,10 +58,17 @@ class PurchaseControls:
             route, never from a posted field: the phone card's ``can_edit``
             comes back from the browser, and a crafted one must not draw the
             owner's statement for a companion.
+        closed: Why the row takes no purchase change, or ``None`` where it
+            takes one
+            (:func:`~app.services.entry_service._refusals.closed_purchases_refusal`,
+            the doors' own answer): the list prints it where the add form
+            would stand, so the screen offers exactly what the doors admit
+            (**ruling#4901**).
     """
 
-    removals: "dict[int, PurchaseRemoval]"
+    removals: "dict[int, MatchWithdrawal]"
     owner_viewing: bool
+    closed: "str | None"
 
 
 def purchase_controls(
@@ -109,6 +95,7 @@ def purchase_controls(
     return {
         row.id: PurchaseControls(
             removals=removals, owner_viewing=row.user_id == viewer_id,
+            closed=closed_purchases_refusal(row),
         )
         for row in rows
     }
@@ -116,8 +103,13 @@ def purchase_controls(
 
 def purchase_removals(
     rows: "list[Transaction]",
-) -> "dict[int, PurchaseRemoval]":
-    """Return what removing each purchase of *rows* would withdraw, in ONE read.
+) -> "dict[int, MatchWithdrawal]":
+    """Return what taking each purchase of *rows* out of its matches would withdraw, in ONE read.
+
+    What the X frees by deleting a purchase and the CC tick by moving it
+    (``movement_account.re_point_movement``): the purchase's own matches,
+    each purchase answered alone, as its press would be
+    (:func:`~app.services.match_withdrawal.pending_for_each`).
 
     Args:
         rows: The rows a screen draws, ``purchases`` accessible.  Every row,
@@ -127,42 +119,9 @@ def purchase_removals(
             answered like any others.
 
     Returns:
-        ``{purchase id: PurchaseRemoval}`` for every purchase of every row
+        ``{purchase id: MatchWithdrawal}`` for every purchase of every row
         in *rows*.
     """
-    rows = list(rows)
-    paybacks = credit_workflow.active_paybacks([row.id for row in rows])
-    removals, leaving, doomed_ids = {}, {}, set()
-    purchase_ids = []
-    for row in rows:
-        for entry in row.purchases:
-            purchase_ids.append(entry.id)
-            removals[(entry.id, "own")] = [entry]
-            doomed = entry_credit_workflow.payback_deleted_by(
-                row, {entry.id}, paybacks.get(row.id),
-            )
-            if doomed is None:
-                continue
-            doomed_ids.add(entry.id)
-            removals[(entry.id, "delete")] = [entry, *doomed.entries]
-            removals[(entry.id, "uncredit")] = list(doomed.entries)
-            leaving[(entry.id, "delete")] = [doomed]
-            leaving[(entry.id, "uncredit")] = [doomed]
-    pending = match_withdrawal.pending_for_each(removals, leaving)
-    nothing = MatchWithdrawal(matches=0, lines=(), kept_rows=0)
-    return {
-        entry_id: PurchaseRemoval(
-            own=pending[(entry_id, "own")],
-            # A press that deletes no payback removes the purchase alone, so
-            # its X frees exactly the purchase's own matches.
-            delete=(
-                pending[(entry_id, "delete")] if entry_id in doomed_ids
-                else pending[(entry_id, "own")]
-            ),
-            uncredit=(
-                pending[(entry_id, "uncredit")] if entry_id in doomed_ids
-                else nothing
-            ),
-        )
-        for entry_id in purchase_ids
-    }
+    return match_withdrawal.pending_for_each(
+        {entry.id: [entry] for row in rows for entry in row.purchases},
+    )

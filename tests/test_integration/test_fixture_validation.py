@@ -32,6 +32,7 @@ from tests._test_helpers import (
     make_expense_template,
     make_transfer_template,
     one_off_row_of,
+    priced_alone,
 )
 from tests._seed_owner_fixtures import SEED_USER_BOOTSTRAP_START
 from tests._trusted_devices import device_cookie_name
@@ -263,8 +264,8 @@ class TestSeedFullUserData:
         data = seed_full_user_data
         assert isinstance(newest_price(data["template"]), Decimal)
         assert isinstance(
-            cash_ledger.resolve_transaction_amount(
-                data["transaction"],
+            priced_alone(
+                cash_ledger.amounts_by_key, data["transaction"],
                 cash_ledger.derived_amount_basis(data["user"].id, data["scenario"].id),
             ),
             Decimal,
@@ -342,11 +343,11 @@ class TestSeedFullSecondUserData:
         b = seed_full_second_user_data
 
         assert newest_price(a["template"]) != newest_price(b["template"])
-        assert cash_ledger.resolve_transaction_amount(
-            a["transaction"],
+        assert priced_alone(
+            cash_ledger.amounts_by_key, a["transaction"],
             cash_ledger.derived_amount_basis(a["user"].id, a["scenario"].id),
-        ) != cash_ledger.resolve_transaction_amount(
-            b["transaction"],
+        ) != priced_alone(
+            cash_ledger.amounts_by_key, b["transaction"],
             cash_ledger.derived_amount_basis(b["user"].id, b["scenario"].id),
         )
         assert a["savings_goal"].target_amount != b["savings_goal"].target_amount
@@ -425,8 +426,8 @@ class TestGenerateRowOf:
         """Derived, dated, answering an occurrence, Projected, not overridden.
 
         Every column here is one the engine sets and a hand-built fixture used
-        to get wrong or leave empty: undated (the state the CHECK plan step
-        balance:X-bv-2 binds refuses), and the pre-X-au-e shape of an OWN
+        to get wrong or leave empty: undated (the state ``due_date``'s NOT
+        NULL refuses), and the pre-X-au-e shape of an OWN
         figure with ``is_override=False``.
         """
         with app.app_context():
@@ -454,8 +455,8 @@ class TestGenerateRowOf:
                 db.session, seed_user, amount="1234.56",
             )
             row = generate_row_of(template, seed_periods[0])
-            assert cash_ledger.resolve_transaction_amount(
-                row,
+            assert priced_alone(
+                cash_ledger.amounts_by_key, row,
                 cash_ledger.derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -617,8 +618,8 @@ class TestOneOffRowOf:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
             )
             assert row.category_id is None
-            assert cash_ledger.resolve_transaction_amount(
-                row,
+            assert priced_alone(
+                cash_ledger.amounts_by_key, row,
                 cash_ledger.derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -711,7 +712,7 @@ class TestGenerateTransferOf:
         ``TransferRows.shadows``, empty on every transfer, went with that
         attribute at the step's second leaf (the module docstring of
         ``app/services/transfer_service/_validation.py``, which keeps the
-        wrapper's history since finding plan#2043 deleted it).  Measured
+        wrapper's history since finding#2043 deleted it).  Measured
         2026-10-18, before that deletion: the loop declaring ``TEMPLATE`` in
         its place failed no test the unmutated suite passed, over the whole
         suite (the coordinator's ruling, **R-BAL207**).
@@ -749,8 +750,8 @@ class TestGenerateTransferOf:
                 db.session, seed_user, savings, amount="321.09",
             )
             xfer = generate_transfer_of(template, seed_periods[0])
-            assert cash_ledger.resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                cash_ledger.amounts_by_key, xfer,
                 cash_ledger.derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),

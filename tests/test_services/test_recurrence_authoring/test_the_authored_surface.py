@@ -218,15 +218,17 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         plan step R7c-a found the wider claim false.**  It says the write door
         ASSIGNS every derived column from the resolver and that the read door
         round-trips them -- so a door that forgot one, or a read that lost a
-        field, fails here.  It does **not** grade ``first_occurrence``: both
-        sides of the comparison call it, so it is a producer checked against
-        itself, which ``docs/plans/verification.md`` standard 2 rules out.
-        The independent oracle for that function is the occurrence WALK, in
-        ``test_recurrence_occurrence.TestTheFirstOccurrenceIsTheWalksFirstYield``.
+        field, fails here.  It does **not** grade the first occurrence itself:
+        both sides of the comparison read ``starts_on`` off ``resolve``, so it
+        is a producer checked against itself, which
+        ``docs/plans/verification.md`` standard 2 rules out.  The independent
+        oracle for that date is the occurrence WALK, in
+        :class:`TestTheFirstOccurrenceIsTheWalksFirstYield`
+        (``test_recurrence_occurrence/test_the_bounds_and_the_first_occurrence.py``).
 
         Asserted per cadence rather than once because the door's branch set is
         per unit -- a pay-period rule's ``starts_on`` is a PAYDAY and a
-        calendar rule's is the anchor date.
+        calendar rule's is the date it states.
 
         Args:
             seed_user: The owner fixture.

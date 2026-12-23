@@ -66,6 +66,7 @@ from datetime import date
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 
+from ._accounts import PassAccounts
 from ._bars import MerchantAnswers
 from ._rules import RuleAnswer, RuleView, account_merchants
 from ._section import MerchantSummary, merchant_summary, offered_answers
@@ -81,7 +82,7 @@ from ._section import MerchantSummary, merchant_summary, offered_answers
 #: bound.  A row here states a name, a phrase and two figures and costs no
 #: derivation at all, so this bounds the PAGE: 200 rows is past any account
 #: today (62 on the developer's own) and still refuses to draw the 20,000
-#: ``_secu_csv.MAX_LINES`` admits in one import.
+#: ``_payload.MAX_LINES`` admits in one import.
 #:
 #: **The ceiling is on the RENDER and not on the derivation**, and saying so is
 #: the honest half: reading the answers and the activity is one indexed query
@@ -90,7 +91,7 @@ from ._section import MerchantSummary, merchant_summary, offered_answers
 #:
 #: **It is a DEFAULT and not a refusal**, which this note said the opposite of
 #: until an adversarial review measured it (2026-08-31).  It read "still
-#: refuses to draw the 20,000 ``_secu_csv.MAX_LINES`` admits in one import" --
+#: refuses to draw the 20,000 ``_payload.MAX_LINES`` admits in one import" --
 #: and it refuses nothing: the footer renders a link that lifts it, and
 #: ``?all=1`` drew all 260 rows of a staged account.  What the ceiling gives is
 #: a bounded page BY DEFAULT and an owner who has to ask for the whole one.
@@ -366,10 +367,7 @@ def merchant_activity(account_id: int) -> "dict[int, MerchantActivity]":
         )
         .filter(
             BankStatementLine.account_id == account_id,
-            # Pylint: ``no-member`` -- a false positive on a hybrid: pylint
-            # infers the getter function, where at class level this is the
-            # sealed ``column_property``'s own expression (R-BI16).
-            BankStatementLine.merchant_id.isnot(None),  # pylint: disable=no-member
+            BankStatementLine.merchant_id.isnot(None),
         )
         .group_by(BankStatementLine.merchant_id)
         .all()
@@ -634,16 +632,14 @@ def merchant_directory(
     :mod:`._candidates`, :mod:`._offers` or the matcher, and a statement census
     of one render found no pay-calendar read belonging to it.
 
-    **SIX reads, not three**, and this said three until an adversarial review
-    counted them (2026-08-31): ``rules_for``, ``offerable_templates`` and
-    ``active_category_names`` inside :meth:`~._rules.RuleView.build` (eight when
-    a stored answer names something no longer offerable),
-    ``account_payment_merchants`` inside
-    :meth:`~._bars.CreationBars.build`, then :func:`merchant_activity` and
-    :func:`~._rules.account_merchants`.  The old sentence enumerated the three
-    it found interesting and read as a total.
+    **Its reads are those of the values it is built from**, and no total is
+    stated here because one has been wrong twice: which accounts the spending
+    is budgeted on (:meth:`~._accounts.PassAccounts.of`), the answers and what
+    they can name (:meth:`~._rules.RuleView.build`), the bars
+    (:meth:`~._bars.CreationBars.build`), then :func:`merchant_activity` and
+    :func:`~._rules.account_merchants`.
 
-    **One of the six is dead work on a closed render and is kept
+    **The bars are dead work on a closed render and are kept
     deliberately.**  ``CreationBars`` is read only by
     :attr:`~._section.MerchantSummary.pays_an_account`, which the page renders
     only inside the OPEN row -- so on a plain list nothing displays it.
@@ -676,7 +672,7 @@ def merchant_directory(
     # ``MerchantAnswers.build`` calls ``RuleView.build`` itself -- so the value
     # introduced to stop a consumer holding the two from different instants
     # re-created that hazard at one of the four sites it was meant to fix.
-    answers = MerchantAnswers.build(owner_id, account_id)
+    answers = MerchantAnswers.build(PassAccounts.of(owner_id, account_id))
     view, bars = answers.view, answers.bars
     activity = merchant_activity(account_id)
     entries = tuple(

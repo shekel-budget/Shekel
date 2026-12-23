@@ -17,10 +17,11 @@ module makes about itself:
    of its keys (2026-09-22 and 2026-11-13), so it is not the implementation
    grading itself.
 
-A further class holds ``ci.yml`` to the wiring the claims depend on: each shard
-job is handed ITS OWN index (a constant would run one sixth of the suite six
-times, every job green), the container tests still run there, and no workflow
-brings back a second cluster configuration (ruling ``bank_import:R-BI40``).
+A further class holds ``ci.yml`` and the calendar sweep to the wiring the claims
+depend on: each shard job is handed ITS OWN index (a constant would run one sixth
+of the suite six times, every job green), every index of its count (ruling#5708),
+the container tests still run in ``ci.yml``, and no workflow brings back a second
+cluster configuration (ruling ``bank_import:R-BI40``).
 
 The live suite's own partition was proven on the hosted runner: a prototype of
 this module ran six shards of 15,166 items, exactly the runner's collection of
@@ -30,7 +31,9 @@ six shards ran 15,236 items there, exactly the local collection of this tree
 this file is what keeps the mechanism honest after it.
 """
 
+import argparse
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -38,7 +41,9 @@ import yaml
 
 from tests._shard import SHARD_ENV, apply_shard, parse_shard, shard_of
 
-_WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+_REPO = Path(__file__).resolve().parents[2]
+_SUITE = _REPO / "tests"
+_WORKFLOWS = _REPO / ".github" / "workflows"
 
 
 class _Item:
@@ -195,8 +200,36 @@ def _workflow(name):
     return yaml.safe_load((_WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
+def _run_bare(line):
+    """What follows ``pytest`` in a shell ``line`` that invokes it, or None for one that does not."""
+    found = re.search(r"(?:^|[\s;&|(])(?:python3? -m )?pytest\b(.*)", line)
+    return found and found[1]
+
+
+def _spares_the_suite(arguments):
+    """Whether pytest, given ``arguments``, runs nothing of the app's suite (ruling#5170).
+
+    It must name what it runs, since ``pytest.ini`` answers a bare run with the
+    suite, and name it before any option, whose value could be taken for it.
+    Each path named must exist and neither lie in ``tests/`` nor hold it, so what
+    this cannot read as one is refused: a glob, a node id, a variable, or a
+    second command on the line.
+    """
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("paths", nargs="*")
+    for option in "ckmnopW":  # pytest's short options that take a value, which is no path
+        parser.add_argument(f"-{option}", action="append")
+    words = shlex.split(arguments)
+    named = parser.parse_known_intermixed_args(words)[0].paths
+    paths = [(_REPO / path).resolve() for path in named]
+    return bool(named) and words[0] == named[0] and all(
+        path.exists() and not path.is_relative_to(_SUITE) and not _SUITE.is_relative_to(path)
+        for path in paths
+    )
+
+
 class TestCIHandsEveryShardItsOwnShare:
-    """The wiring in ``ci.yml`` the partition claims depend on."""
+    """The wiring in ``ci.yml`` and ``calendar-sweep.yml`` the partition claims depend on."""
 
     def test_each_shard_job_is_given_its_own_index_of_the_total(self):
         """``SHEKEL_TEST_SHARD`` is the job's index of the matrix's size.
@@ -213,6 +246,26 @@ class TestCIHandsEveryShardItsOwnShare:
         }
         assert job["strategy"]["fail-fast"] is False
         assert len(job["strategy"]["matrix"]["shard"]) == 6
+
+    def test_each_date_of_the_sweep_runs_every_shard_once(self):
+        """Each sweep job runs its own shard of its date, and each date every shard.
+
+        The sweep runs each date as shards (ruling#5708), in a matrix of dates and
+        shards whose ``strategy.job-index`` counts every job, so its suite step
+        names its shard from the matrix, of the count after the slash.  A list
+        shorter than that count leaves a share of every date unrun, each job
+        green; a constant runs one share at every index.  ``fail-fast`` is off so
+        one red date or shard cannot cancel the rest.
+        """
+        job = _workflow("calendar-sweep.yml")["jobs"]["sweep"]
+        suite = [step for step in job["steps"]
+                 if step.get("run", "").startswith("./scripts/test.sh ")]
+        assert len(suite) == 1
+        index, slash, total = suite[0]["env"][SHARD_ENV].partition("/")
+        assert (index, slash) == ("${{ matrix.shard }}", "/")
+        assert job["strategy"]["matrix"]["shard"] == list(range(int(total)))
+        assert SHARD_ENV not in job.get("env", {})
+        assert job["strategy"]["fail-fast"] is False
 
     def test_the_container_tests_run_in_ci(self):
         """``-m ""`` overrides the wrapper's local ``not docker`` default.
@@ -235,17 +288,49 @@ class TestCIHandsEveryShardItsOwnShare:
         A ``services:`` block is a second cluster configuration -- ci.yml's ran
         with ``lock_timeout`` off, the sweep's with durability on -- and ruling
         R-BI40 retired both.  So no line may invoke pytest itself on the app
-        suite -- only the ``tools/`` packages, which take no database, are run
-        bare -- and some step must run the suite through the wrapper.
+        suite (:func:`_spares_the_suite`), and some step must run the suite
+        through the wrapper.
         """
         through_wrapper = 0
         for name, job in _workflow(workflow)["jobs"].items():
             assert "services" not in job, f"{workflow}: job {name!r} brings its own cluster"
             for step in job["steps"]:
-                for line in step.get("run", "").splitlines():
-                    if re.search(r"(^|[\s;&|(])(python3? -m )?pytest\b", line):
-                        assert "tools/" in line, (
-                            f"{workflow}: {step['name']!r} runs {line.strip()!r}"
-                        )
+                for line in step.get("run", "").replace("\\\n", " ").splitlines():
+                    bare = _run_bare(line)
+                    assert bare is None or _spares_the_suite(bare), (
+                        f"{workflow}: {step['name']!r} runs {line.strip()!r}"
+                    )
                     through_wrapper += line.lstrip().startswith("./scripts/test.sh ")
         assert through_wrapper, f"{workflow} never runs the suite through scripts/test.sh"
+
+    @pytest.mark.parametrize("line", [
+        "pytest tools/quill -c /dev/null -q",
+        'pytest tools/rehearsal -c /dev/null -q -m "not cluster"',
+        "python -m pytest forge/updates -c /dev/null",
+        "pytest tools/quill forge/ci-inputs --tb=short",
+    ])
+    def test_a_line_that_names_only_what_lies_outside_the_suite_may_run(self, line):
+        """Any folder but the suite's own, with no list of them to keep."""
+        assert _spares_the_suite(_run_bare(line))
+
+    @pytest.mark.parametrize("line", [
+        "pytest",
+        "pytest -c /dev/null -q",
+        "pytest -k tools",
+        "pytest --confcutdir tools",
+        "pytest .",
+        "pytest tests/",
+        "pytest ./tests/test_arch",
+        "pytest tools/../tests",
+        "python -m pytest tests/test_forge",
+        "pytest tools/quill tests/ -q",
+        "pytest tests/ --ignore=tools/quill",
+        "pytest forge/ci-inputs tests/test_models",
+        "pytest tools/quill tests/test_config.py::test_a",
+        "pytest tools/quill tests/test_*.py",
+        "pytest tools/quill && pytest tests/",
+        'pytest "${GITHUB_WORKSPACE}/tests"',
+    ])
+    def test_a_line_that_could_run_the_suite_is_refused(self, line):
+        """The suite named, held in what is named, or run because nothing is named."""
+        assert not _spares_the_suite(_run_bare(line))

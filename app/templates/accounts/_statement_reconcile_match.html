@@ -18,9 +18,14 @@
     a day this pane shows at all (developer, 2026-09-16): accepting writes
     the bank's day over it, which the sentence above the rows already says.
 
-    Every branch here is on a fact the row STATES -- `not_shown_alone`,
-    the facts list -- and never on the kind of a date or the kind of a row,
-    which are the service's to decide. -#}
+    `days.moves` IS THE OTHER DAY A MATCH WRITES (finding#4861): a purchase
+    dated after the bank posted this line has its own date moved back, and the
+    row says from which day to which before anything is pressed.
+
+    Every branch here is on a fact the row STATES -- the facts list, `moves`
+    -- and never on the kind of a date or the kind of a row, which are the
+    service's to decide.  A badge saying the bank never shows a row alone
+    went with its last subject, the CC payback (step#1034, task#5717). -#}
 {% set days = opened.days_of(row) %}
 <div class="rec-row-pick">
   <input class="form-check-input" type="checkbox"
@@ -30,17 +35,15 @@
   <label class="rec-row-label"
          for="{{ prefix }}-{{ opened.line.line_id }}-{{ row.kind.value }}-{{ row.row_id }}">
     <span class="rec-row-name">{{ row.label }}</span>
-    {% set caveat = row.not_shown_alone %}
-    {% if caveat %}
-    <span class="badge text-bg-secondary fw-normal"
-          title="{{ caveat.sentence }}">{{ caveat.label }}</span>
-    {% endif %}
     <span class="rec-row-days">
       {% for fact in days.facts %}
       <span class="rec-row-day">{{ fact.label }}
         <span class="font-mono">{{ fact.text }}</span></span>
       {% endfor %}
       <span class="rec-row-gap">{{ days.gap }}</span>
+      {% if days.moves %}
+      <span class="d-block text-body">{{ days.moves }}</span>
+      {% endif %}
     </span>
   </label>
   <span class="rec-row-figure font-mono">{{ money(row.cash_amount) }}</span>
@@ -77,8 +80,8 @@
 
    WHAT A PROPOSAL FOUND IS IN HERE, as of plan step bank_import:X-gj-1b.
    A tier's own rows arrive TICKED (R-HS) and are disjoint from the candidates
-   by construction -- the pass withholds every row a proposal claims from
-   `unmatched_rows`.  They were rendered by the CARD MACRO until that step, a
+   by construction -- a line is never offered the rows its own proposal names
+   (HeldRows.offered_to).  They were rendered by the CARD MACRO until that step, a
    sibling of this element, which put them OUTSIDE the wrapper whose change
    event re-prices: unticking one changed the submission and re-priced
    nothing, so the panel went on stating a difference that was no longer true
@@ -123,6 +126,9 @@
    which is separate from `opened.totals.refusal`, the DOOR's). #}
 
 <div class="rec-match" id="rec-match-{{ opened.line.line_id }}">
+  {# THE BANK LINE IS NOT CARRIED HERE.  Its token states the day the CARD'S
+     HEADER prints, and this fragment does not redraw the header, so the card
+     carries it (`line_card`, task#5055). #}
 
   {# THE TRIGGER IS ON THIS WRAPPER AND NOT ON THE FRAGMENT, and that is a fix
      rather than a layout choice.  It sat on the outer element with
@@ -163,8 +169,8 @@
        below, and a change event bubbles to ancestors only.  On the card they
        were a SIBLING of this element and reached no trigger at all.
 
-       ALWAYS RENDERED, including mid-search.  The pass withholds every row a
-       proposal claims from `unmatched_rows`, so these are disjoint from the
+       ALWAYS RENDERED, including mid-search.  A line is never offered the
+       rows its own proposal names, so these are disjoint from the
        candidates below AND unreachable by the search -- and a fragment that
        dropped them while the owner typed would silently take them out of the
        form, changing the act without saying so. #}

@@ -24,16 +24,17 @@ them or the column chose otherwise:** every filing status present in each year
 and each state, and FICA in every year; a ladder's rungs ordered by position
 and climbing from zero without a gap to one open top (a child deduction table
 likewise, when a state has one); a bracket ladder's rates rising rung by rung,
-and a refundable child credit cap at most the credit (finding plan#3208); no
+and a refundable child credit cap at most the credit (finding#3208); no
 empty bracket (its table allowed an upper bound EQUAL to the lower one); a
 state code of two capital letters; a state's standard deduction always stated
 (``$0.00`` where it has none; the column allowed ``NULL``); a state's tax type
 agreeing with its rate -- a flat-rate state states one, a state with no income
 tax none -- and never a type the app has no formula for (plan step
-salary:X-at-3); a figure with more decimal places than its column refused
-where the column silently rounded it, because a transcription that disagrees
-with its scale is a slip to fix, not a figure to reinterpret; a law that
-cannot change once it loads, because every mapping
+salary:X-at-3); a flat-rate state's withholding figures always stated, and a
+state with no income tax stating none (step#2682); a figure with more decimal
+places than its column refused where the column silently rounded it, because a
+transcription that disagrees with its scale is a slip to fix, not a figure to
+reinterpret; a law that cannot change once it loads, because every mapping
 in it is a read-only view; no year skipped between two the law carries
 (ruling salary:R-SAL86); and every state listed from the law's first year
 (ruling salary:R-SAL129).
@@ -47,7 +48,7 @@ calculator prices the law without knowing where it came from.  The federal
 figures reach it as one filing status's slice
 (:class:`app.services.tax_config_service.FederalTaxRules`): that status's
 :class:`FederalRules` with the year's :class:`FederalCredits` beside them,
-because the law states the credits once for every filer (ruling plan#3340).
+because the law states the credits once for every filer (ruling#3340).
 """
 
 from collections.abc import Mapping, Sequence
@@ -127,12 +128,12 @@ class FederalRules:
 
     What the law states PER FILING STATUS: the tax RETURN's standard
     deduction and bracket ladder.  The per-child credits the law states once
-    for every filer are the year's (:class:`FederalCredits`, ruling
-    plan#3340), and :class:`app.services.tax_config_service.FederalTaxRules`
+    for every filer are the year's (:class:`FederalCredits`,
+    ruling#3340), and :class:`app.services.tax_config_service.FederalTaxRules`
     sets them beside one status's rules for the calculator.
 
     **A paycheck withholds on the year's withholding documents, which can
-    print other figures than the return's** (ruling plan#3213, plan step
+    print other figures than the return's** (ruling#3213, plan step
     salary:X-at-7).  The employer withholds on IRS Publication 15-T and the
     employee's Form W-4, both printed before the year starts.  P.L. 119-21
     (signed 2025-07-04) raised 2025's standard deduction and child credit, and
@@ -152,7 +153,7 @@ class FederalRules:
     status: Pub 15-T has no married-filing-separately table and withholds on
     the single filer's ladder, whose 35% rung runs past the return's 37%
     threshold for married filing separately, and the formula withholds on
-    the return's ladder (finding plan#3243, step plan#3241).
+    the return's ladder (finding#3243, step#3241).
     """
 
     standard_deduction: Decimal
@@ -183,7 +184,7 @@ class FederalCredits:
     The child tax credit and the refundable part of it per qualifying child
     (IRC sec. 24(a) and (h)), and the credit per other dependent (sec.
     24(h)(4)): the law states each once for every filing status, so a year
-    states each once (ruling plan#3340).  Until plan step plan#3206 every
+    states each once (ruling#3340).  Until step#3206 every
     filing status stated its own copy -- four a year -- and nothing refused
     copies that disagreed.
 
@@ -191,11 +192,11 @@ class FederalCredits:
     Step 3 claims where it DIFFERS from the return's, and ``None`` where the
     W-4 prints the return's (:class:`FederalRules` says why a year can state
     one).  The W-4 states it once for everyone too, so it lives here with the
-    others (ruling plan#3342).
+    others (ruling#3342).
 
     The refundable cap is a part of the child credit, so a cap above the
     credit is a transcription slip and is refused; a cap equal to it, a credit
-    wholly refundable, loads (finding plan#3208).
+    wholly refundable, loads (finding#3208).
     """
 
     child_credit_amount: Decimal
@@ -269,6 +270,63 @@ class ChildDeductionTier:
 
 
 @dataclass(frozen=True)
+class StateWithholding:
+    """What an employer withholds a flat-rate state's income tax on, beside its return's figures.
+
+    **A paycheck withholds on the state's withholding instructions, not on its
+    return** (ruling#5239, step#2682), as a federal paycheck withholds on Pub
+    15-T and the W-4 (ruling#3213, :class:`FederalRules`).  Until step#2682
+    the law held only the return's figures, and the paycheck priced the year's
+    tax spread over its paychecks: $80.57 on a made-up married filer's
+    $3,000.00 biweekly in 2026 where the employer takes $103 with no
+    allowances, and $87 with four.
+
+    Each figure the return has too is stated as how it DIFFERS, so neither
+    has two homes: the rate as what withholding adds to the state's flat rate
+    (:attr:`StateYearLaw.withholding_rate` adds the two), and the standard
+    deduction only for a filing status whose withholding figure is not the
+    return's (:meth:`StateYearLaw.withholding_deduction` answers for every
+    status).  A status stated at the return's own figure is refused, as a
+    federal one is.
+
+    Attributes:
+        rate_addition: What withholding adds to the state's flat rate, a
+            fraction: ``0.001`` for "3.99% plus 0.1%".
+        standard_deduction: The yearly deduction withholding takes, for each
+            filing status where it differs from the return's.
+        allowance: The yearly pay each allowance on the employee's
+            certificate takes out of withholding.
+        no_certificate_status: The filing status an employer withholds under,
+            with no allowances, when the employee gave it no certificate.
+    """
+
+    rate_addition: Decimal
+    standard_deduction: Mapping[FilingStatusEnum, Decimal]
+    allowance: Decimal
+    no_certificate_status: FilingStatusEnum
+
+    def __post_init__(self):
+        """Refuse a malformed figure or a status that is not one."""
+        _freeze(self, "standard_deduction")
+        _require_rate(self.rate_addition, "state withholding rate_addition")
+        for status, deduction in self.standard_deduction.items():
+            if not isinstance(status, FilingStatusEnum):
+                raise ValueError(
+                    f"a state withholding standard deduction is a filing status's, "
+                    f"not {status!r}'s"
+                )
+            _require_amount(
+                deduction, f"{status.value} state withholding standard deduction",
+            )
+        _require_amount(self.allowance, "state withholding allowance")
+        if not isinstance(self.no_certificate_status, FilingStatusEnum):
+            raise ValueError(
+                "the status withheld under with no certificate is a "
+                f"FilingStatusEnum, not {self.no_certificate_status!r}"
+            )
+
+
+@dataclass(frozen=True)
 class StateYearLaw:
     """One state's income-tax law for one tax year.
 
@@ -287,15 +345,22 @@ class StateYearLaw:
     an untaxed state carrying deductions would be a second spelling of the
     same ``$0.00``.  A ``BRACKET`` state is refused: no formula in the app
     prices a state's bracket ladder
-    (:func:`app.services.tax_calculator.calculate_state_tax`), so it would
+    (:func:`app.services.tax_calculator.calculate_annual_state_liability`,
+    :func:`~app.services.tax_calculator.calculate_state_withholding`), so it would
     price ``$0.00`` without a word -- finding **SAL-575**'s defect by another
     door.
+
+    **The rate and the deductions are the tax RETURN's**; ``withholding``
+    (:class:`StateWithholding`) is what an employer withholds on.  A ``FLAT``
+    state states it, or its paychecks would have no figures to price on; a
+    ``NONE`` state states none, because nothing is withheld for it.
     """
 
     tax_type: TaxTypeEnum
     flat_rate: Decimal | None
     standard_deduction: Mapping[FilingStatusEnum, Decimal]
     child_deduction_tiers: Mapping[FilingStatusEnum, tuple[ChildDeductionTier, ...]]
+    withholding: StateWithholding | None = None
 
     def __post_init__(self):
         """Refuse a state year that leaves a filing status out or states a malformed figure."""
@@ -331,6 +396,35 @@ class StateYearLaw:
                 _require_climb([(tier.agi_min, tier.agi_max) for tier in tiers], what)
         if self.tax_type is TaxTypeEnum.NONE:
             _require_nothing_to_deduct(self)
+        _require_state_withholding(self)
+
+    @property
+    def withholding_rate(self) -> Decimal | None:
+        """Return the rate an employer withholds at: the flat rate plus what withholding adds.
+
+        Returns:
+            The rate as a fraction, or ``None`` for a state with no income tax.
+        """
+        if self.withholding is None:
+            return None
+        return self.flat_rate + self.withholding.rate_addition
+
+    def withholding_deduction(self, status: FilingStatusEnum) -> Decimal:
+        """Return the yearly standard deduction an employer withholds *status* on.
+
+        The ONE reader of "only where it differs": the status's own
+        withholding figure where the state states one, else the return's.
+
+        Args:
+            status: The filing status on the employee's certificate.
+
+        Returns:
+            The deduction; the return's ``$0.00`` for a state with no income tax.
+        """
+        returns = self.standard_deduction[status]
+        if self.withholding is None:
+            return returns
+        return self.withholding.standard_deduction.get(status, returns)
 
 
 @dataclass(frozen=True)
@@ -341,7 +435,7 @@ class TaxYearLaw:
     transcribed from, so a reader checking a figure knows where to look and a
     reader adding next year knows what to look for.  The federal rules cover
     every filing status, the per-child credits are stated once for all of them
-    (ruling plan#3340), and FICA is always present, or the year does not load;
+    (ruling#3340), and FICA is always present, or the year does not load;
     a state appears only where the app supports it, and a state the app
     supports is one the law lists (:attr:`TaxLaw.supported_states`).
     """
@@ -499,14 +593,14 @@ class TaxLaw:
 def name_states(state_codes: Sequence[str]) -> str:
     """Name *state_codes* for a sentence: ``"NC"``, ``"NC and SC"``, ``"NC, SC and VA"``.
 
-    The one wording of a list of state codes in a sentence (ruling plan#3202,
+    The one wording of a list of state codes in a sentence (ruling#3202,
     the developer 2026-11-10): the refusals' -- the law's own, the profile
     doors' and the engine's (:class:`app.exceptions.UnsupportedStateError`)
     -- and the tax-law banner's (``templates/_tax_law_notice.html``, through
     the template filter of the same name).  ``"no state"`` when empty.  The
     weekly tax-law email lists phrases, not codes ("NC on 2026's and SC on
-    2026's", ``scripts/check_tax_law.py``), in wording of its own that ruling
-    plan#3198 keeps.
+    2026's", ``scripts/check_tax_law.py``), in wording of its own that
+    ruling#3198 keeps.
 
     Args:
         state_codes: Two-letter state codes, in the order to name them.
@@ -607,8 +701,9 @@ def _require_withholding_figure(
 ) -> None:
     """Raise unless *value* is ``None`` or an amount other than the return's figure.
 
-    A withholding figure is stated only where the year's withholding documents
-    part from the return (ruling plan#3213; :class:`FederalRules`), so one
+    A withholding figure, federal or a state's, is stated only where the
+    withholding documents part from the return (ruling#3213;
+    :class:`FederalRules`, :class:`StateWithholding`), so one
     equal to *returns* is a second spelling of the return's figure and is
     refused, as a flat 0% state is refused beside the one spelling of no
     income tax (:class:`StateYearLaw`).
@@ -706,7 +801,7 @@ def _require_rising_rates(brackets: tuple[Bracket, ...]) -> None:
     under it is therefore a transcription slip -- a row copied from the one
     below and its rate left unchanged, or two rates swapped -- and it would
     price without a word, since every rung still taxes the income it covers
-    (finding plan#3208).  A rung EQUAL to the one below is refused with the
+    (finding#3208).  A rung EQUAL to the one below is refused with the
     rest: it is one rung written as two.
 
     Args:
@@ -751,6 +846,42 @@ def _require_nothing_to_deduct(state: StateYearLaw) -> None:
                 f"a state with no income tax has no child deduction, not tiers "
                 f"for {status.value}"
             )
+
+
+def _require_state_withholding(state: StateYearLaw) -> None:
+    """Raise unless a state states the withholding figures its tax type calls for.
+
+    A flat-rate state states them (:class:`StateWithholding`), each deduction
+    one its return does not share (:func:`_require_withholding_figure`) and
+    its rate and addition together still a fraction.  A state with no income
+    tax states none: nothing is withheld for it, so a figure there would
+    price nothing.
+
+    Args:
+        state: A :class:`StateYearLaw`, its other checks already passed.
+
+    Raises:
+        ValueError: The figures are missing, stated where nothing is withheld,
+            not a :class:`StateWithholding`, or malformed beside the return's.
+    """
+    if state.tax_type is TaxTypeEnum.NONE:
+        if state.withholding is not None:
+            raise ValueError(
+                "a state with no income tax withholds nothing, so it states no "
+                "withholding figures"
+            )
+        return
+    if not isinstance(state.withholding, StateWithholding):
+        raise ValueError(
+            "a flat-rate state states its withholding figures as a "
+            f"StateWithholding, not {state.withholding!r}"
+        )
+    for status, deduction in state.withholding.standard_deduction.items():
+        _require_withholding_figure(
+            deduction, state.standard_deduction[status],
+            f"{status.value} state withholding standard deduction",
+        )
+    _require_rate(state.withholding_rate, "state withholding rate")
 
 
 def _freeze(law, *names: str) -> None:

@@ -1,5 +1,5 @@
-"""A rollback by hand (plan#4384 point 3): ``shekel-deploy --rollback <full reference>`` does what
-the automatic rollback does.  It runs the copy the machine holds, refusing before anything is
+"""A rollback by hand (ruling#4384 point 3): ``shekel-deploy --rollback <full reference>`` does
+what the automatic rollback does.  It runs the copy the machine holds, refusing before anything is
 touched a reference the daemon does not hold, pulls nothing and checks no signature, and keeps
 the stamp pre-flight, the dump, the rewrite, the health wait and the automatic rollback of a
 failure.  The two refusals that send a rollback back through the script print it whole.
@@ -18,7 +18,6 @@ import shlex
 import pytest
 
 from ._helpers import (
-    _DEPLOY_SCRIPT,
     _OLD,
     _OLD_DIGEST,
     _NEW,
@@ -118,6 +117,22 @@ class TestARollbackByHandRunsTheLocalCopy:
         assert not [call for call in calls if call.startswith("compose")], (
             _said(result, calls))
 
+    def test_the_pre_flight_refuses_an_image_the_compose_files_cannot_run(self, stack):
+        """The previous image predates the migrate service: refused before the dump and the pin,
+        where its ``up`` would have replaced the app and brought nothing up."""
+        _pinned_at_the_failed_target(stack)
+        result = stack.run(
+            rollback=_OLD, new_layout_rc="1", health="healthy", **_NO_MIGRATIONS,
+        )
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert "the TARGET image cannot run under the compose files in place" in (
+            _flat(result.stderr)), _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+        assert not [call for call in calls if call.startswith("compose")], (
+            _said(result, calls))
+
     def test_a_failure_rolls_back_to_the_pin_it_replaced(self, stack):
         """The previous image unhealthy too: the automatic rollback re-pins the pin the run
         found, from the machine as well."""
@@ -188,7 +203,7 @@ def _printed_rollback(output: str) -> list[str]:
         output: What the refusing run printed.
 
     Returns:
-        The command's words: the script, ``--rollback`` and the reference.
+        The command's words: ``sudo``, the command, ``--rollback`` and the reference.
     """
     lines = [
         line.removeprefix("[shekel-deploy]").strip()
@@ -200,7 +215,8 @@ def _printed_rollback(output: str) -> list[str]:
 
 #: Each refusal that sends the rollback back through the script, as the run that meets it.
 _SENT_BACK = pytest.mark.parametrize("failure", [
-    {"stop_rc": "1", "health": "unhealthy", **_STEP_3_ROLLED_BACK},
+    {"compose_rc": "1", "migrate_running": "true", "migrate_stop_rc": "1",
+     **_STEP_3_ROLLED_BACK},
     {"stamp_reread_rc": "1", "health": "unhealthy", **_MIGRATION_BEARING},
 ], ids=["unstoppable", "stamp-unread"])
 
@@ -219,11 +235,11 @@ class TestTheRefusalsPrintARollbackThatRuns:
         assert refused.returncode == 1, _said(refused, stack.invocations)
         assert stack.pin == _NEW, _said(refused, stack.invocations)
         printed = _printed_rollback(refused.stdout)
-        assert printed == [str(_DEPLOY_SCRIPT), "--rollback", _OLD], (
+        assert printed == ["sudo", "shekel-deploy", "--rollback", _OLD], (
             _said(refused, stack.invocations))
         stack.log.write_text("", encoding="utf-8")
         result = stack.run(
-            rollback=printed[2], args=printed[1:], health="healthy",
+            rollback=printed[3], args=printed[2:], health="healthy",
             old_migrations="0001_a.py\n0002_b.py\n0003_c.py\n",
             new_migrations="0001_a.py\n", stamped="0001",
         )
@@ -234,9 +250,18 @@ class TestTheRefusalsPrintARollbackThatRuns:
         assert "compose-saw-dump" in calls, _said(result, calls)
 
     @_SENT_BACK
+    def test_the_emergency_commands_refusal_names_the_emergency_command(self, stack, failure):
+        """Met by a run of the emergency command, the way back is that command's, since the
+        version before it need not be in the record."""
+        refused = stack.run(script=stack.unchecked, recorded=[], **failure)
+        assert refused.returncode == 1, _said(refused, stack.invocations)
+        assert _printed_rollback(refused.stdout) == [
+            "sudo", "shekel-deploy-unchecked", "--rollback", _OLD], (
+                _said(refused, stack.invocations))
+
+    @_SENT_BACK
     def test_the_alert_names_the_same_command(self, stack, failure):
-        """The ntfy alert, which reaches the operator first, carries the command whole, as the
-        installed ``shekel-deploy``."""
+        """The ntfy alert, which reaches the operator first, carries the command whole."""
         token = stack.root / "token"
         token.write_text("t\n", encoding="utf-8")
         alerts = stack.root / "curl.log"
@@ -247,12 +272,11 @@ class TestTheRefusalsPrintARollbackThatRuns:
             encoding="utf-8",
         )
         curl.chmod(0o755)
-        result = stack.run(environment={"SHEKEL_NTFY_TOKEN_FILE": str(token)}, **failure)
+        result = stack.run(settings={"SHEKEL_NTFY_TOKEN_FILE": str(token)}, **failure)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         sent = [line.split("\t") for line in alerts.read_text(encoding="utf-8").splitlines()]
         bodies = [words[words.index("-d") + 1] for words in sent]
         assert len(bodies) == 1, f"{bodies}\n{_said(result, calls)}"
-        assert f"run: shekel-deploy --rollback {_OLD}. Dump: " in bodies[0], (
+        assert f"run: sudo shekel-deploy --rollback {_OLD}. Dump: " in bodies[0], (
             f"{bodies}\n{_said(result, calls)}")
-

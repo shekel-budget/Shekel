@@ -34,7 +34,7 @@
 #   4. Run it as a service container from the host compose stack,
 #      attached to a bridge it shares only with the reverse proxy and
 #      the metrics collector (shared mode: edge-tunnel, with nginx and
-#      Alloy, ruling plan#3942; see deploy/README.md).
+#      Alloy, ruling#3942; see deploy/README.md).
 #
 #   A bare-host install (cloudflared binary + service manager) also
 #   works with this same file; adjust the config path accordingly.
@@ -75,11 +75,13 @@ credentials-file: /root/.cloudflared/<TUNNEL_ID>.json
 # and connection state -- operational data that should not leak
 # laterally to any sibling container.
 #
-# Pinning to 127.0.0.1 keeps the endpoint reachable only from inside
-# the cloudflared container itself, where the operator's
-# ``docker exec cloudflared wget -qO- http://127.0.0.1:2000/metrics``
-# still works for ad-hoc inspection but no other container can
-# probe it.  Audit finding F-128, Commit C-37.
+# Pinning to 127.0.0.1 keeps the endpoint reachable only from
+# cloudflared's own network namespace, so no other container can
+# probe it.  On the host network (bundled mode) the host reads it at
+# http://127.0.0.1:2000/metrics; the cloudflared image has no shell
+# or download tool to read it from inside.  Shared mode serves it to
+# Alloy alone: docs/runbook/6_cloudflare.md 6.4b says how, and checks
+# it.  Audit finding F-128, Commit C-37.
 metrics: 127.0.0.1:2000
 
 # ── Ingress Rules ────────────────────────────────────────────────
@@ -94,8 +96,6 @@ metrics: 127.0.0.1:2000
 #   - client_max_body_size (request size cap)
 #   - timeouts (slowloris defenses)
 #   - set_real_ip_from / real_ip_header (CF-Connecting-IP)
-#   - the four defense-in-depth security headers (X-Frame-Options,
-#     X-Content-Type-Options, Referrer-Policy, Permissions-Policy)
 #   - per-request access logs in JSON
 #
 # Routing cloudflared straight to ``http://shekel-prod-app:8000``
@@ -114,8 +114,8 @@ ingress:
   # Shared mode (operator's homelab):
   #   cloudflared runs as a Docker container on the
   #   ``edge-tunnel`` bridge, which it shares with the shared
-  #   /opt/docker/nginx container and Alloy alone (ruling
-  #   plan#3942).  Each rule targets nginx's TLS listener by its
+  #   /opt/docker/nginx container and Alloy alone
+  #   (ruling#3942).  Each rule targets nginx's TLS listener by its
   #   service name and names the vhost, so cloudflared verifies
   #   nginx's certificate and no hop is cleartext.
   #   Example shared-mode rule:

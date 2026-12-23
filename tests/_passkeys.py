@@ -1,4 +1,4 @@
-"""A software authenticator for the passkey tests (plan#2538).
+"""A software authenticator for the passkey tests (step#2538).
 
 It does what a phone does in a passkey ceremony, from ``cryptography`` alone:
 a key of any algorithm the options offer (:data:`OFFERED`; an EC P-256 key,
@@ -424,8 +424,8 @@ class SoftwareAuthenticator:
 T0 = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
 
 #: When :func:`add` adds a passkey unless told otherwise: a minute before
-#: :data:`T0`.  A kept passkey has signed in once, at its add (ruling
-#: plan#3525), and a challenge issued at or before a passkey's last use is
+#: :data:`T0`.  A kept passkey has signed in once, at its add
+#: (ruling#3525), and a challenge issued at or before a passkey's last use is
 #: refused, so a ceremony a case begins at T0 must be issued after the add.
 ADDED_AT = T0 - timedelta(minutes=1)
 
@@ -496,8 +496,8 @@ def add_committed(user):
 
     For a route test, which runs on the real clock: a minute ago, by the
     service's clock frozen for the add alone, so a ceremony the case runs now
-    is issued after the passkey's last use (the add's own sign-in, ruling
-    plan#3525).
+    is issued after the passkey's last use (the add's own sign-in,
+    ruling#3525).
 
     Returns:
         The passkey's id and the authenticator holding its key.

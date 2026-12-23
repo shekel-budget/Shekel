@@ -1,6 +1,6 @@
 """Adding a passkey: its options, every refusal of its registration, the dead adds it deletes.
 
-The registration's completion keeps nothing (ruling plan#3525): it ends by
+The registration's completion keeps nothing (ruling#3525): it ends by
 asking the device to sign in with the new passkey, and only that sign-in
 keeps it, which ``test_keeping`` grades.  Each refusal here is asked at the
 completion, so the device is never asked to sign in with a passkey Shekel
@@ -134,7 +134,7 @@ class TestTheOptions:
         """The route hands one to the browser and keeps the other in its session.
 
         The state names the ceremony and the add's row, and nothing of what
-        the row holds (ruling plan#3543): the challenge and its moment are
+        the row holds (ruling#3543): the challenge and its moment are
         the row's, and the passkey made is empty until the registration.
         """
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -236,7 +236,7 @@ class TestTheChallenge:
 
 
 class TestTheAddInFlight:
-    """Ruling plan#3543: one row per account, replaced by a newer add, its registration answered once."""
+    """ruling#3543: one row per account, replaced by a newer add, its registration answered once."""
 
     def test_a_newer_add_replaces_the_older_under_a_new_id(self, user, clock):
         """Two adds begun: one row, the newer's, and the older's state completes nothing."""
@@ -265,7 +265,7 @@ class TestTheAddInFlight:
         assert add_row(user) is None
 
     def test_another_accounts_expired_add_is_left_as_it_was(self, user, second_user, clock):
-        """Refused as expired, plan#3533's order, but not deleted: it is not this account's."""
+        """Refused as expired, task#3533's order, but not deleted: it is not this account's."""
         other = second_user["user"]
         options, state = passkey_service.registration_options(other, origin=ORIGIN)
         clock.at(T0 + timedelta(minutes=5))
@@ -275,7 +275,7 @@ class TestTheAddInFlight:
 
 
 class TestTheCleanUp:
-    """Ruling plan#3578: every add begun deletes every account's dead add, in the same write."""
+    """ruling#3578: every add begun deletes every account's dead add, in the same write."""
 
     def test_another_accounts_dead_add_is_deleted_by_an_add_begun(
         self, user, second_user, clock,
@@ -439,7 +439,7 @@ class TestTheKey:
         """The largest key fido2 offers and the longest id WebAuthn allows: no size bound.
 
         2,602 bytes of key and 1,023 of id, which the session's cookie could
-        not have carried (ruling plan#3543's question measured 3,872 to 5,164
+        not have carried (ruling#3543's question measured 3,872 to 5,164
         bytes of cookie for such a key); the state the route keeps is the
         ceremony's name and the add's id.
         """
@@ -581,13 +581,13 @@ class TestTheFlagsAndSize:
 
 
 class TestTheEleventh:
-    """Ruling plan#3472: up to ten, asked again when the registration completes."""
+    """ruling#3472: up to ten, asked again when the registration completes."""
 
     def test_an_eleventh_completed_after_its_options_is_refused(self, user, clock):
         """Options made at nine; a tenth written meanwhile; the eleventh's registration refuses.
 
         No add of the account can keep a tenth while this one is in flight (a
-        newer add replaces it, ruling plan#3543), so the tenth is written
+        newer add replaces it, ruling#3543), so the tenth is written
         directly (:func:`written_directly`): the count at the registration
         binds whatever wrote it.
         """

@@ -14,7 +14,9 @@ from decimal import Decimal
 
 from app.enums import AcctTypeEnum
 from app.models.ref import AccountType
-from app.services import account_service
+from app.services import account_service, balance_at
+from app.services.balance_at import BalanceContext
+from app.utils.dates import display_today
 
 from tests._test_helpers import (
     create_loan_account,
@@ -38,11 +40,10 @@ def _create_debt_account(user, db_session, account_type, name, principal,
     debt-strategy balance by $5,000.
 
     Routes through :func:`tests._test_helpers.create_loan_account` (the ONE
-    shared loan builder), so the loan's genesis posting ledger is opened in
-    the same transaction as its ``LoanParams`` -- exactly what
-    ``loan.create_params`` does in production.  The hand-rolled block this
-    replaced never opened one, so every debt here silently exercised the
-    no-ledger fallback that production never takes.
+    shared loan builder), which writes the loan as ``loan.create_params``
+    does in production.  *The hand-rolled block this replaced never opened
+    the stored ledger's genesis postings, which the factory did until
+    task#3132, so every debt here exercised a no-ledger fallback.*
 
     Args:
         user: The owning :class:`~app.models.user.User`.
@@ -106,6 +107,23 @@ def _create_student_loan(user, db_session, name="Test Student Loan"):
         Decimal("30000.00"), Decimal("0.04500"), 120,
         date(2024, 1, 1), 1,
     )
+
+
+def _comparison_row(html: str, label: str) -> dict[str, str]:
+    """One metric's cells of the comparison table, by column heading."""
+    table = html[html.index("<thead>"):html.index("</tbody>")]
+    headings = [
+        re.sub(r"<[^>]+>|\s+", " ", cell).strip()
+        for cell in re.findall(r"<th[^>]*>(.*?)</th>", table, re.S)
+    ]
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S):
+        cells = [
+            " ".join(re.sub(r"<[^>]+>", " ", cell).split())
+            for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S)
+        ]
+        if cells and cells[0] == label:
+            return dict(zip(headings, cells, strict=False))
+    raise AssertionError(f"no {label!r} row in the comparison table")
 
 
 # ── Dashboard GET Tests ──────────────────────────────────────────────
@@ -227,7 +245,7 @@ class TestDebtStrategyCalculate:
         html = resp.data.decode()
 
         # Comparison table present with expected column headers.
-        assert "No Extra" in html
+        assert "As Billed" in html
         assert "Avalanche" in html
         assert "Snowball" in html
         assert "Interest Saved" in html
@@ -268,8 +286,10 @@ class TestDebtStrategyCalculate:
         assert "Custom" in html
 
     def test_calculate_zero_extra(self, auth_client, seed_user, db, seed_periods_today):
-        """POST with extra=0 returns results.  All strategies show
-        equivalent baseline metrics.
+        """POST with extra=0 returns results.
+
+        The strategies still save against As Billed here: each passes a
+        paid-off loan's payments on (ruling#4932).
         """
         user = seed_user["user"]
         _create_auto_loan(user, db.session)
@@ -282,6 +302,81 @@ class TestDebtStrategyCalculate:
         assert resp.status_code == 200
         html = resp.data.decode()
         assert "Debt-Free Date" in html
+        saved = _comparison_row(html, "Interest Saved")
+        assert saved["As Billed"] == "--"
+        assert saved["Avalanche"] not in ("", "--", "$0.00")
+        assert saved["Snowball"] not in ("", "--", "$0.00")
+
+    def test_as_billed_is_the_loan_pages_contract(
+        self, auth_client, seed_user, db, seed_periods_today,
+    ):
+        """The reference column is each loan's contract, as the loan pages state it.
+
+        ruling#4932: its interest is the sum of what
+        ``balance_at.loan_contract_installments`` -- the loan page's own
+        reading -- charges both loans, and its debt-free date the later of
+        their last installments, whatever extra is asked for.
+        """
+        loans = [
+            _create_auto_loan(seed_user["user"], db.session),
+            _create_mortgage(seed_user["user"], db.session),
+        ]
+        ctx = BalanceContext.build(seed_user["user"].id)
+        installments = [
+            outcome for loan in loans
+            for outcome in balance_at.loan_contract_installments(loan, ctx)
+        ]
+        interest = sum(outcome.interest for outcome in installments)
+        last = max(outcome.visible_on for outcome in installments)
+
+        resp = auth_client.post("/debt-strategy/calculate", data={
+            "extra_monthly": "750", "strategy": "avalanche",
+        })
+        html = resp.data.decode()
+
+        assert _comparison_row(html, "Total Interest")["As Billed"] == (
+            f"${interest:,.2f}"
+        )
+        assert _comparison_row(html, "Debt-Free Date")["As Billed"] == (
+            last.strftime("%b %Y")
+        )
+
+    def test_a_loan_past_its_term_is_named_and_left_out(
+        self, auth_client, seed_user, db, seed_periods_today,
+    ):
+        """A loan still owing after its last scheduled payment is named on the page.
+
+        Twelve months from three years back, with $900.00 stated as still
+        owed last month: its contract bills nothing more, so there is no
+        payment to project.  The page says so, and the other loan still runs.
+        """
+        user = seed_user["user"]
+        made = display_today() - timedelta(days=3 * 365)
+        spent = create_loan_account(
+            {"user": user}, db.session, name="Spent Loan",
+            principal=Decimal("5000.00"), rate=Decimal("0.05000"), term=12,
+            origination_date=made, payment_day=1,
+            account_type=AcctTypeEnum.PERSONAL_LOAN,
+        )
+        insert_trueup_event(
+            loan_params_for(db.session, spent.id), Decimal("900.00"),
+            display_today() - timedelta(days=30),
+        )
+        db.session.commit()
+        note = "Spent Loan is past its last scheduled payment"
+
+        alone = auth_client.get("/debt-strategy").data.decode()
+        assert note in alone
+        assert "No Active Debt Accounts" in alone
+
+        auto = _create_auto_loan(user, db.session)
+        assert note in auth_client.get("/debt-strategy").data.decode()
+        resp = auth_client.post("/debt-strategy/calculate", data={
+            "extra_monthly": "200", "strategy": "avalanche",
+        })
+        assert resp.status_code == 200
+        chart = _extract_chart_data(resp.data.decode())
+        assert [ds["label"] for ds in chart["datasets"]] == [auto.name]
 
     def test_calculate_requires_login(self, client):
         """POST without authentication redirects to login."""

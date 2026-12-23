@@ -1,6 +1,6 @@
 """``auth.users.trusts_ended_at`` is the account's sign-out time, renamed for its one job.
 
-Plan#2171, task plan#3931, rulings **plan#3927** and **plan#3952** (migration
+step#2171, task#3931, **ruling#3927** and **ruling#3952** (migration
 ``dc6a49d5f720``).  Every sign-out everywhere ends sessions by deleting their
 sign-in records, so the column keeps one job, ending trusted devices, and its
 name says so.  A rename and nothing else: the type, the nullability and every

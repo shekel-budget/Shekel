@@ -4,12 +4,12 @@
 #   - Push to main → tags as "latest"
 #   - Mondays at 08:23 UTC → main's newest commit rebuilt, tagged "latest"
 #     (metadata-action reads a schedule as the default branch's)
-#   - No git tag (ruling plan#3741): shekel-deploy accepts only an image
+#   - No git tag (ruling#3741): shekel-deploy accepts only an image
 #     signed by this file at refs/heads/main, so a tag's build was an image
 #     nothing deploys, and metadata-action's ``latest=auto`` flavor tagged
 #     it "latest" too.
 #
-# THE WEEKLY REBUILD (ruling plan#3724).  Each build takes Debian's newest
+# THE WEEKLY REBUILD (ruling#3724).  Each build takes Debian's newest
 # OpenSSL, libpq and Postgres client (the Dockerfile's apt-get lines, with no
 # layer cache: .github/actions/build-image), so a week with no release would
 # otherwise leave a Debian fix out of the image production can deploy.  The
@@ -38,7 +38,7 @@
 #   - Image is pinned downstream by its full reference, address and
 #     digest, through deploy/docker-compose.prod.yml (the workflow
 #     summary below prints it as the SHEKEL_IMAGE line shekel-deploy
-#     writes in /opt/docker/shekel/.env).
+#     writes in /etc/shekel/.env).
 #   - Image is signed with Cosign keyless OIDC after every successful
 #     push.  The signature is uploaded to GHCR alongside the image, and
 #     the same summary prints the ``cosign verify`` that checks it as
@@ -174,7 +174,7 @@ jobs:
           exit 1
 
       # SECOND, still before any checkout or login: refuse a run whose commit
-      # is no longer main's tip (ruling plan#3724).  "latest" is what
+      # is no longer main's tip (ruling#3724).  "latest" is what
       # ``shekel-deploy`` deploys when handed no digest, so it must never
       # name an older commit than main's, and every run pushes it: a push to
       # main and the schedule (the header's Triggers).  The concurrency group
@@ -218,13 +218,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Cosign
-        # The installer's pinned commit is cosign's one home (ruling
-        # plan#2442): given no ``cosign-release``, it installs its own
+        # The installer's pinned commit is cosign's one home
+        # (ruling#2442): given no ``cosign-release``, it installs its own
         # default cosign, the binary it checks against the sha256 the
         # action holds at that commit (read 2026-10-31), so an update of
         # this line moves cosign with it and nothing else names a version
         # to fall behind.  The same cosign runs the ``sign`` step below.
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Extract metadata (tags, labels)
         id: meta
@@ -243,7 +243,7 @@ jobs:
         # image bytes it attests to).
         #
         # The build is .github/actions/build-image's, the one recipe ci.yml's
-        # ``image`` job builds by too (ruling plan#2752); its header says what
+        # ``image`` job builds by too (ruling#2752); its header says what
         # the two share and why.
         id: build
         uses: $/.github/actions/build-image
@@ -277,7 +277,7 @@ jobs:
 
       - name: Emit image digest for downstream pinning
         # Print the image's full reference, the SHEKEL_IMAGE line
-        # shekel-deploy writes in /opt/docker/shekel/.env (ruling D11),
+        # shekel-deploy writes in /etc/shekel/.env (ruling D11),
         # and the cosign command that checks it as shekel-deploy does,
         # built by the deploy script's rules from the repository this
         # runs in: the address, the name in the lowercase GHCR names a
@@ -299,7 +299,7 @@ jobs:
           {
               echo "## Image digest"
               echo ""
-              echo "The image's full reference, as \`shekel-deploy\` pins it in \`/opt/docker/shekel/.env\`:"
+              echo "The image's full reference, as \`shekel-deploy\` pins it in \`/etc/shekel/.env\`:"
               echo ""
               echo "\`\`\`"
               echo "SHEKEL_IMAGE=${reference}"
@@ -315,22 +315,22 @@ jobs:
               echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # A failed weekly rebuild, told to the plan tracker (rulings plan#3724,
-  # plan#3742, plan#4318, plan#4319): the update alert (tools/update/alert.py,
+  # A failed weekly rebuild, told to the plan tracker (ruling#3724,
+  # ruling#3742, ruling#4318, ruling#4319): the update alert (tools/update/alert.py,
   # which updates.yml's alert runs too) as the teller ``image-build``, whose
   # card, linking the run and naming each job's result, is its one record,
   # and which files nothing while the card an earlier failure filed is open.
   # Only a scheduled run's, as a release watches its own build, and only when
   # the build failed: the tax-law job's refusal skips the build and tells
   # nothing, as the in-app banner, tax-law.yml's weekly email and ci.yml's
-  # refusal of every pull request report a missing tax law already (ruling
-  # plan#3742).  So the tax-law job failing on an outside fault, its
+  # refusal of every pull request report a missing tax law already
+  # (ruling#3742).  So the tax-law job failing on an outside fault, its
   # install's, tells nothing either.  Two failed builds tell one that is no
   # fault in the image: a scheduled run overtaken by a push to main while it
   # waited, which its tip step refuses, and a re-run by hand after December 1
   # that the build's own tax-law step refuses.  A build cancelled, by hand or
   # at GitHub's own 360 minutes (the build carries no time limit of its own,
-  # plan#2361's to rule), tells nothing: ``failure()`` is true only when a
+  # step#2361's to rule), tells nothing: ``failure()`` is true only when a
   # job it needs failed.  It installs nothing, so an install's failure
   # cannot stop it: main's own code on the runner's Python with the standard
   # library alone.  It publishes nothing, so it needs no tax-law check of its
@@ -338,7 +338,7 @@ jobs:
   # plan tracker's door's three secrets (updates.yml's THE PLAN TRACKER):
   # Cloudflare Access's service token, and the alerts' key, a secret of the
   # environment ``update``, which it names for that key alone and which
-  # GitHub hands only to a job of a run on main (ruling plan#2472).
+  # GitHub hands only to a job of a run on main (ruling#2472).
   alert:
     needs: [tax-law, build-and-push]
     if: failure() && github.event_name == 'schedule' && needs.build-and-push.result == 'failure'

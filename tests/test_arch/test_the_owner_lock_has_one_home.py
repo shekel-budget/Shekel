@@ -32,15 +32,16 @@ the repository root's own (``gunicorn.conf.py``, ``run.py``):
 * Each name that takes the lock, or reaches a function that does, is
   referenced only by its homes (:data:`_HOMES`): the one statement of the lock
   (``take_owner_write_lock``) by ``app/db_transaction.py`` and
-  ``app/services/user_write_lock.py``; the every-owner form by the three
-  deploy reconciles' modules and the two-factor reset script
-  (``scripts/reset_mfa.py``, ruling plan#3823); the lock's KEY
+  ``app/services/user_write_lock.py``; the every-owner form by the two-factor
+  reset script (``scripts/reset_mfa.py``, ruling#3823), and by the
+  deploy's three ledger reconciles until task#3077 deleted them;
+  the lock's KEY
   (``_USER_WRITE_LOCK_NAMESPACE``)
   by ``user_write_lock.py`` alone, so no module can take the same lock under
   its own statement; ``bind_request_actor`` (where a request's owner becomes
   known) by the logging hook that signs the request in;
   ``bind_sign_in_owner`` by the three sign-in routes (the password, the
-  code and the passkey; the passkey's added by ruling plan#3584); the two private
+  code and the passkey; the passkey's added by ruling#3584); the two private
   functions that do the locking by ``db_transaction`` itself; and the two
   ``g`` keys that arm the listener for an owner -- ``_OWNER_KEY`` and
   ``_PENDING_OWNER_KEY`` reached as ``db_transaction``'s attributes or
@@ -59,11 +60,9 @@ the repository root's own (``gunicorn.conf.py``, ``run.py``):
   as "inside a home".  And inside EVERY home, the functions allowed to
   reference each locking name are pinned by name
   (:data:`_PINNED_CALLERS`): ``db_transaction``'s listener and locker, the
-  every-owner form alone calling the statement, and each deploy reconcile
-  and the reset script's ``reset_mfa`` alone calling the every-owner form
-  -- so a new request-path function in
-  ``posting_service`` that takes every owner's lock (the deadlock that form
-  exists to prevent, taken by two requests) fails too.
+  every-owner form alone calling the statement, and the reset script's
+  ``reset_mfa`` alone calling the every-owner form -- so a second function
+  in a home taking every owner's lock fails too.
 
 **What it does not see, stated rather than implied**: a lock reached through
 ``getattr``, or a statement assembled from pieces at run time, which nothing
@@ -125,12 +124,11 @@ _STATEMENT_PATTERN = re.compile(r"\bpg_(?:try_)?advisory", re.IGNORECASE)
 _HOMES: dict[str, frozenset[str]] = {
     _PRIMITIVE: frozenset({_DB_TRANSACTION, _USER_WRITE_LOCK}),
     _EVERY_OWNER: frozenset({
-        "app/services/posting_service.py",
-        "app/services/account_posting_service/_sync.py",
-        "app/services/loan_posting_service/_sync.py",
         # A reset of an account's two-factor, before it reads anything
-        # (ruling plan#3823): a signed-in save holds its owner's lock while
-        # the login gate's read of the two-factor row stands.
+        # (ruling#3823): a signed-in save holds its owner's lock while
+        # the login gate's read of the two-factor row stands.  The deploy's
+        # three ledger reconciles were its homes too, until
+        # task#3077 deleted them.
         "scripts/reset_mfa.py",
     }),
     _NAMESPACE: frozenset({_USER_WRITE_LOCK}),
@@ -161,9 +159,8 @@ _USER_WRITE_LOCK_BINDINGS = frozenset({_NAMESPACE, _PRIMITIVE, _EVERY_OWNER})
 #: ``db_transaction`` the listener's COMMAND arm and the open-transaction lock
 #: take the statement, the before-request hook and the sign-in door call the
 #: open-transaction lock, and only the boundary registers the hook; in
-#: ``user_write_lock`` only the every-owner form calls the statement; in each
-#: deploy reconcile's module only that reconcile calls the every-owner form,
-#: and in the reset script only ``reset_mfa``.
+#: ``user_write_lock`` only the every-owner form calls the statement, and in
+#: the reset script only ``reset_mfa`` calls the every-owner form.
 _PINNED_CALLERS: dict[str, dict[str, frozenset[str]]] = {
     _DB_TRANSACTION: {
         _PRIMITIVE: frozenset({"_bind_transaction_mode", _LOCK_OPEN}),
@@ -171,15 +168,6 @@ _PINNED_CALLERS: dict[str, dict[str, frozenset[str]]] = {
         _REQUEST_HOOK: frozenset({"register_transaction_boundary"}),
     },
     _USER_WRITE_LOCK: {_PRIMITIVE: frozenset({_EVERY_OWNER})},
-    "app/services/posting_service.py": {
-        _EVERY_OWNER: frozenset({"resync_all_cash_postings"}),
-    },
-    "app/services/account_posting_service/_sync.py": {
-        _EVERY_OWNER: frozenset({"backfill_all_account_anchor_postings"}),
-    },
-    "app/services/loan_posting_service/_sync.py": {
-        _EVERY_OWNER: frozenset({"backfill_all_loan_postings"}),
-    },
     "scripts/reset_mfa.py": {_EVERY_OWNER: frozenset({"reset_mfa"})},
 }
 
@@ -424,9 +412,8 @@ class TestTheOwnerLockHasOneHome:
         assert not violations, (
             "The owner's write lock is taken where a writing transaction "
             "BEGINS (app/db_transaction.py), at a sign-in, and at the start "
-            "of the three deploy reconciles and of the two-factor reset "
-            "script, and nowhere else (rulings R-CC106, R-CC115, R-CC121, "
-            "plan#3823).  An acquisition deeper in a "
+            "of the two-factor reset script, and nowhere else (rulings "
+            "R-CC106, R-CC115, R-CC121, ruling#3823).  An acquisition deeper in a "
             "transaction can only repeat a lock already held -- or, off a "
             "request, be the only one, which is a writer that must take it "
             "at its own start instead.  Sites:\n" + "\n".join(violations)
@@ -497,7 +484,10 @@ class TestTheOwnerLockHasOneHome:
         statement in ``user_write_lock``, a second caller of the
         open-transaction locker in ``db_transaction``, and a new
         request-path function in ``posting_service`` taking every owner's
-        lock.
+        lock.  The fourth's home went at task#3077 with the
+        deploy's ledger reconciles, so it is measured in the every-owner
+        form's one home left, the reset script: a second function there
+        taking every owner's lock.
         """
         real = _home_sources()
         assert _surface_violations(real) == []
@@ -536,15 +526,15 @@ class TestTheOwnerLockHasOneHome:
             f"{sorted({_REQUEST_HOOK, _SIGN_IN_OWNER, 'lock_again'})}, "
             f"not {sorted({_REQUEST_HOOK, _SIGN_IN_OWNER})}",
         ]
-        posting = "app/services/posting_service.py"
+        reset = "scripts/reset_mfa.py"
         every_owner = (
-            "\n\ndef resync_one_owner(owner_id):\n"
+            "\n\ndef reset_one_more(email):\n"
             "    lock_every_user_writes()\n"
         )
-        assert mutated(posting, every_owner) == [
-            f"{posting}: {_EVERY_OWNER} is referenced from "
-            f"{sorted({'resync_all_cash_postings', 'resync_one_owner'})}, "
-            f"not ['resync_all_cash_postings']",
+        assert mutated(reset, every_owner) == [
+            f"{reset}: {_EVERY_OWNER} is referenced from "
+            f"{sorted({'reset_mfa', 'reset_one_more'})}, "
+            f"not ['reset_mfa']",
         ]
 
     def test_prose_is_not_a_reference(self, tmp_path: Path) -> None:

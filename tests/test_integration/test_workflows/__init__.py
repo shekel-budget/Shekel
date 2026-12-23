@@ -5,7 +5,7 @@ Tests multi-step workflows that span services and routes:
   - Salary profile → income transactions in grid
   - Template + recurrence → transactions in correct periods
   - Transfer template → balance calculator includes effects
-  - Credit workflow → payback in next period → balance unaffected
+  - Credit press → the card's payoff row in the next period → balance unaffected
   - Anchor balance change → downstream balances recalculate
   - Carry forward → projected items moved to target period
 """

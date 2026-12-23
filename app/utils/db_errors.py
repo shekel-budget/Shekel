@@ -26,14 +26,10 @@ absent" under one driver and also "a trigger refused the write" under
 the next.  The five-character SQLSTATE is the server's own answer and
 does not move with the driver.
 
-The helper is the load-bearing piece of the C-19 idempotency
-backstop: when ``credit_workflow.mark_as_credit`` or
-``entry_credit_workflow.sync_entry_payback`` is bypassed by a future
-caller and a duplicate CC Payback insert reaches PostgreSQL, the
-partial unique index ``uq_transactions_credit_payback_unique``
-rejects it, the route layer recognises the constraint name through
-this helper, and the user sees idempotent success instead of an HTTP
-500.
+A route that answers one unique constraint's violation in words --
+a duplicate it can explain, where any other refusal is a 400 or a
+500 -- recognises the constraint by name through
+:func:`is_unique_violation`.
 """
 
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -68,7 +64,7 @@ def is_unique_violation(exc: IntegrityError, constraint_name: str) -> bool:
             underlying driver exception is read from ``exc.orig``;
             if absent, the helper conservatively returns ``False``.
         constraint_name: The expected constraint or index name (e.g.
-            ``"uq_transactions_credit_payback_unique"``).  Compared
+            ``"uq_transfers_adhoc_dedupe"``).  Compared
             for exact equality.
 
     Returns:
@@ -119,8 +115,8 @@ def is_schema_behind_code(exc: DBAPIError) -> bool:
     The one test the two bootstrap tolerances apply
     (``app._seed_ref_tables`` and ``app.ref_cache._state._load_rows``),
     which can run before a pending migration has created a table or
-    added a column the models already name -- the development entrypoint
-    builds the app before it migrates, and so does ``flask db upgrade``.
+    added a column the models already name -- ``flask db upgrade`` builds
+    the app before it migrates.
     A table or column the schema does not have yet is the quirk they
     exist to absorb; every OTHER refusal -- a malformed query, an absent
     privilege, a trigger's ``RAISE`` -- is a real failure that must

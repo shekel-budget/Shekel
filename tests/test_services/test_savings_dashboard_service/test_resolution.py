@@ -12,7 +12,6 @@ import pytest
 from app.exceptions import BaselineMissingError
 
 from app import ref_cache
-from app.services.cash_flow_set import CashFlowSet
 from app.enums import CompoundingFrequencyEnum
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
@@ -56,7 +55,7 @@ class TestCanonicalProducerRouting:
 
           - Real checking anchor 614.29 on the current pay period.
           - One Projected envelope expense ``estimated_amount = 500.00``
-            on the same period (so ``sum_projected`` applies).
+            on the same period (so the entries-aware reservation applies).
           - Three CLEARED debit entries 20.00 + 15.71 + 10.00 = 45.71.
             No credit entries, no uncleared debits.
 
@@ -106,7 +105,6 @@ class TestCanonicalProducerRouting:
                     user_id=seed_user["user"].id,
                     amount=amt,
                     is_settled=True,
-                    is_credit=False,
                 )
             db.session.commit()
 
@@ -121,7 +119,7 @@ class TestCanonicalProducerRouting:
             # point of the test is that the two surfaces read ONE producer --
             # and this account is PLAIN, where they agree by construction.
             grid_current_balance = balance_at.grid_balance_view(
-                CashFlowSet.single(seed_user["account"]),
+                seed_user["account"],
                 BalanceContext.build(seed_user["user"].id),
             ).columns[current_period.id].balance
 
@@ -222,7 +220,6 @@ class TestCanonicalProducerRouting:
                     user_id=seed_user["user"].id,
                     amount=amt,
                     is_settled=True,
-                    is_credit=False,
                 )
             db.session.commit()
 
@@ -410,7 +407,7 @@ class TestTypeDriftedLoanParamsRow:
     payoff flag on a debt line that never retires.
 
     They do NOT disagree, and this test is the evidence the follow-up said did not
-    exist.  ``_data._load_loan_params_and_escrow`` builds ``loan_params_map`` from
+    exist.  ``_data._loan_params_and_escrow`` builds ``loan_params_map`` from
     the accounts whose TYPE carries ``has_amortization`` -- the SAME flag
     ``classify_account`` branches on -- so a drifted account never enters the map,
     never gets ``loan_params`` in its projection dict, and is therefore skipped by

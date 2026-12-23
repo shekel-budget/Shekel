@@ -2,17 +2,17 @@
 Shekel Budget App -- Every password and code guess counts toward the one lock.
 
 The doors: the code form at sign-in, ``/reauth`` and ``/change-password``
-(``/mfa/disable`` was one until no account could turn two-factor off, ruling
-plan#3604).  Each counts a wrong answer on the record of the account's
-email (ruling plan#3110) through the one function that also trips the lock,
+(``/mfa/disable`` was one until no account could turn two-factor off,
+ruling#3604).  Each counts a wrong answer on the record of the account's
+email (ruling#3110) through the one function that also trips the lock,
 each refuses even a right answer while locked, and only a finished sign-in or
-re-confirm clears the count (ruling plan#3007).  The code form also has a
+re-confirm clears the count (ruling#3007).  The code form also has a
 limit of its own by the pending account, so moving between addresses buys no
 more guesses.
 
 Every test here is a stranger's, whose guesses count on the account.  A
 browser that finished a sign-in is known instead, and counts on its own record
-(plan#2772), so the signed-in doors' tests guess from a signed-in stranger: a
+(step#2772), so the signed-in doors' tests guess from a signed-in stranger: a
 browser whose record has gone (``stranger_client``).  The known browser's side
 is ``tests/test_adversarial/test_known_browser_sign_in.py``.
 
@@ -62,7 +62,7 @@ _NEVER_A_CODE = "xxxxxx"
 def _secret_and_one_backup_code(user_id: int) -> str:
     """Give *user_id*'s two-factor the one backup code :data:`_BACKUP_CODE`; return its secret.
 
-    The account is a shared one, made with two-factor (plan#3600).
+    The account is a shared one, made with two-factor (task#3600).
 
     Args:
         user_id: The account.
@@ -350,9 +350,9 @@ def _stranger_client(auth_client, seed_user):
     """Return a signed-in browser that is a stranger: its record has gone.
 
     A signed-in browser stays known only while its record lives, which cannot
-    age out while the session lives (ruling plan#3069); one whose record ten
+    age out while the session lives (ruling#3069); one whose record ten
     wrong guesses on its cookie deleted, its own or a copy's, is a stranger
-    at every door (ruling plan#3034) and counts on the account.
+    at every door (ruling#3034) and counts on the account.
 
     Args:
         auth_client: The signed-in test client.
@@ -592,7 +592,7 @@ class TestOneCountAcrossEveryDoor:
             user_id = seed_user["user"].id
             _set_lock_state(user_id, locked_for=timedelta(minutes=10))
 
-            # The Security page, /security since ruling plan#3435.
+            # The Security page, /security since ruling#3435.
             response = stranger_client.get("/security")
 
             assert response.status_code == 200

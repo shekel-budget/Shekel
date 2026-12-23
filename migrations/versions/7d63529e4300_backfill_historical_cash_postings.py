@@ -90,10 +90,9 @@ Commit-4 builder (``posting_service.sync_transaction_postings``):
     so the fallback is load-bearing.  Mirrors
     ``posting_service._transaction_entry_date``.
 
-**Self-contained dependency policy.**  Unlike the Step-2 migration (which
-imported ``app.posting_infrastructure`` for the trigger SQL), this migration
-imports nothing from ``app``: both passes are raw SQL against the catalogue,
-and there is no trigger work.  The six ``ref`` ids are resolved once by unique
+**Self-contained dependency policy.**  This migration imports nothing from
+``app``: both passes are raw SQL against the catalogue, and there is no trigger
+work.  The six ``ref`` ids are resolved once by unique
 name (``ref.transaction_types`` / ``ref.ledger_account_classes`` /
 ``ref.posting_kinds`` / ``ref.posting_sources``) -- the documented migration
 exception to the IDs-for-logic rule (mirroring ``db239773c2fd``), guarded by

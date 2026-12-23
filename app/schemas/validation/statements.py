@@ -31,8 +31,10 @@ from app.schemas.validation._helpers import (
 from app.services.statement_import import supported_sources
 from app.services.statement_match import (
     NEW_ENVELOPE,
+    LoanMonthAnswer,
     PlaceIn,
     ReviewedDifference,
+    ReviewedLine,
     ReviewedRow,
     parse_place_token,
 )
@@ -102,7 +104,7 @@ class StatementUploadSchema(BaseSchema):
 #: replaces the one this paragraph used to quote.*
 #:
 #: **A bound that fires is REFUSED and said, never silently truncated.**  An
-#: import may carry ``_secu_csv.MAX_LINES`` = 20,000 lines, so an account can
+#: import may carry ``_payload.MAX_LINES`` = 20,000 lines, so an account can
 #: in principle offer more acts than this; the owner is told to apply the pass
 #: in two rather than having half of what they ticked dropped without a word.
 MAX_BATCH_ITEMS: int = 500
@@ -240,6 +242,50 @@ class ReviewedRowField(fields.Field):
             raise self.make_error("invalid") from exc
 
 
+class ReviewedLineField(fields.Field):
+    """One bank line a match names, AS THE SCREEN SHOWED IT.
+
+    :class:`ReviewedRowField`'s twin for the line side of a match (plan step
+    ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**), and on its
+    terms: the format is the service's, read through the service's own
+    reader (:meth:`~app.services.statement_match.ReviewedLine.from_token`),
+    so the template that writes the token and this field that reads it
+    cannot be two spellings of one format.  The line id inside it goes
+    through :func:`~app.utils.digit_strings.parse_row_id` and the day through
+    one anchored ``YYYY-MM-DD`` pattern before ``date.fromisoformat`` sees
+    it, so a spelling that library also reads (``20260610``) is refused as a
+    body this app never rendered.
+
+    What arrives is a value object, for :class:`ReviewedRowField`'s reason:
+    the door's parameter type is
+    :class:`~app.services.statement_match.ReviewedLine`.
+    """
+
+    default_error_messages = {
+        "invalid": "That is not a bank line this page could have shown you.",
+    }
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        """Return the reviewed line *value* names.
+
+        Args:
+            value: The submitted token.
+            attr: The field name being loaded (marshmallow's contract).
+            data: The whole payload being loaded (marshmallow's contract).
+            **kwargs: Marshmallow's contract, unused.
+
+        Returns:
+            The :class:`~app.services.statement_match.ReviewedLine`.
+
+        Raises:
+            ValidationError: When *value* is not a token this app emitted.
+        """
+        try:
+            return ReviewedLine.from_token(value)
+        except ValueError as exc:
+            raise self.make_error("invalid") from exc
+
+
 class ReviewedDifferenceField(fields.Field):
     """What a match's consent control submitted: the difference it was
     reviewed against, and the member it lands on, AS THE SCREEN SHOWED THEM.
@@ -312,13 +358,19 @@ class StatementMatchSchema(BaseSchema):
     line AND at least one row" is a relation between two fields rather than a
     fact about either.
 
-    **``line_ids`` members are :class:`~app.schemas.validation._helpers.RowId`,
-    not ``fields.Integer``** (plan step X-ae, finding **N-141**): ``Integer``
-    reads ``'١٢'``, ``' 12 '``, ``'+12'``, ``'1_0'``, ``'007'``, ``'-5'`` and
-    ``'0'`` as ids -- two of which name no row at all.  The completeness gate
-    in ``tests/test_schemas`` is what caught the first draft of this schema
-    declaring them the lax way, and :class:`ReviewedRowField` reaches the same
-    reader for the two counters inside its token.
+    **``lines`` REPLACED ``line_ids`` at plan step ``bank_import:X-f6b-2``**
+    (ruling **bank_import:R-BI14**, finding **N-338**), on ``rows``' own
+    terms one side over: a line and the day the screen showed the bank
+    saying it was made are one fact, so they travel as one
+    :class:`ReviewedLineField` token and the ids are derived from it.  The
+    id inside the token goes through the same
+    :func:`~app.utils.digit_strings.parse_row_id` every id on this screen
+    does (plan step X-ae, finding **N-141**: ``Integer`` reads ``'١٢'``,
+    ``' 12 '``, ``'+12'``, ``'1_0'``, ``'007'``, ``'-5'`` and ``'0'`` as ids
+    -- two of which name no row at all), and the day through one anchored
+    pattern before ``date.fromisoformat`` sees it.  The completeness gate in
+    ``tests/test_schemas`` asserts both directly, as it does for
+    :class:`ReviewedRowField`'s two counters.
 
     **It is NESTED inside :class:`StatementBatchSchema` since plan step
     X-f6a-3c-2**, because one submission now carries many of these: the
@@ -397,7 +449,7 @@ class StatementMatchSchema(BaseSchema):
     #: any of these.*
     #: Both lists, and the note above governs the pair: neither carries a
     #: ceiling, for one reason, so they are spelled the same way.
-    line_ids = fields.List(RowId(), required=False, load_default=list)
+    lines = fields.List(ReviewedLineField(), required=False, load_default=list)
     rows = fields.List(ReviewedRowField(), required=False, load_default=list)
     #: What this match's CONSENT control submitted: the DIFFERENCE it states
     #: it was REVIEWED against, and the member it lands on, as ONE value
@@ -495,13 +547,16 @@ class StatementSkipReleaseSchema(BaseSchema):
     )
 
 
-class AgreementDaySchema(BaseSchema):
-    """The one day the books-vs-bank drill-down is asked about.
+class StatementDaySchema(BaseSchema):
+    """The one day a page of the bank's record is asked about.
 
-    A GET fragment's only argument, declared as a schema rather than parsed
-    inline so the day it reads is a ``fields.Date`` under the project's one set
-    of rules -- and so a second reader of this URL cannot invent a second
-    spelling of what a day is.
+    Read by both pages that are about one day: the books-vs-bank drill-down
+    and the page of one day's recorded lines (step#1241), through
+    ``routes.accounts._asked_day``.  Declared as a schema rather than parsed
+    inline so the day it reads is a ``fields.Date`` under the project's one
+    set of rules -- and so a second reader of the argument cannot invent a
+    second spelling of what a day is.  It was ``AgreementDaySchema`` while
+    the drill-down was its only reader.
     """
 
     day = fields.Date(required=True)
@@ -527,14 +582,31 @@ class StatementImportDeleteSchema(BaseSchema):
     )
 
 
+class StatementLineRemoveSchema(BaseSchema):
+    """Validate the id of the recorded bank line being removed (step#1241).
+
+    Its own schema for the reason :class:`StatementImportDeleteSchema` is:
+    removing one line and deleting one import are different acts on
+    different objects, and one schema carrying both ids would have each
+    optional and refuse a submission naming neither.
+
+    **The id is a :class:`~app.schemas.validation._helpers.RowId`**, for the
+    delete schema's reason: it names a ROW.
+    """
+
+    line_id = RowId(
+        required=True,
+        error_messages={"required": "Which bank line do you want to remove?"},
+    )
+
+
 class StatementPurchaseSchema(BaseSchema):
     """Validate ONE bank line becoming a purchase (plan step X-f6a-3b).
 
     **One line and one destination, and no figure at all.**  The amount and
     both days come from the recorded LINE inside the same transaction
     (:mod:`app.services.statement_match._create`), so a stale page cannot
-    commit a number the bank did not state -- the same reason
-    :class:`StatementMatchSchema` beside it carries ids only.
+    commit a number the bank did not state.
 
     **The destination is ONE field naming one of two arms**
     (:class:`PurchaseDestination`), which is plan step X-f6a-3c-2's correction.
@@ -583,24 +655,26 @@ class StatementPurchaseSchema(BaseSchema):
         validate=validate.Length(min=1, max=200),
     )
     category_id = RowId(required=False, load_default=None)
+    #: The line as the card showed it, and the rows the owner was shown and
+    #: answered are not it, as :class:`StatementMatchSchema` carries ``lines``
+    #: and ``rows``.  **Neither is required, and the door judges what is
+    #: missing**: refused here, one card's unticked box would refuse every other
+    #: act in the pass.  An absent one loads as absent, and the creation's own
+    #: default says what that means.
+    reviewed_line = ReviewedLineField(required=False)
+    separate_from = fields.List(ReviewedRowField(), required=False)
 
 
 class StatementIncomeSchema(BaseSchema):
     """Validate ONE bank line becoming an income row (ruling **bank_import:R-GW**).
 
-    **One line id and nothing else, and the emptiness is the design.**  Its
-    sibling :class:`StatementPurchaseSchema` needs a destination because a
+    **One line id and what the owner was shown, and no destination.**  Its
+    sibling :class:`StatementPurchaseSchema` needs one because a
     purchase is filed against a container the owner chooses between; an income
     row is filed against nothing, so there is no arm to name and no name or
     category to state.  The figure and the day come from the recorded LINE
     inside the same transaction (:mod:`app.services.statement_match._income`),
     so a stale page cannot commit a number the bank did not state.
-
-    **A one-field schema still earns its place** rather than the list holding
-    bare ids: it is what refuses a forged ``line_id`` -- a negative, a
-    thousand-digit string, a word -- through the same :class:`RowId` every
-    other id on this pass is graded by, and it is the shape a second fact
-    about a deposit would be added to.
 
     **Which lines may be recorded this way is the DOOR's question, not this
     schema's**: that the line is on this account, that nothing already claims
@@ -614,6 +688,79 @@ class StatementIncomeSchema(BaseSchema):
         required=True,
         error_messages={"required": "Which statement line are you recording?"},
     )
+    #: What the owner was shown, on :class:`StatementPurchaseSchema`'s terms.
+    reviewed_line = ReviewedLineField(required=False)
+    separate_from = fields.List(ReviewedRowField(), required=False)
+
+
+class LoanMonthField(fields.Field):
+    """Which month a payment into a loan pays, as the Transfer pane submitted it.
+
+    ruling#5265, task#5274 of step#5047.  **The format is the service's, read
+    through the service's own reader**
+    (:meth:`~app.services.statement_match.LoanMonthAnswer.from_token`), for
+    :class:`ReviewedRowField`'s reason: the pane writes the token and this
+    reads it, so the two cannot be two spellings of one format.
+    """
+
+    default_error_messages = {
+        "invalid": "That is not a month this page could have shown you.",
+    }
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        """Return the answer *value* names.
+
+        Args:
+            value: The submitted token.
+            attr: The field name being loaded (marshmallow's contract).
+            data: The whole payload being loaded (marshmallow's contract).
+            **kwargs: Marshmallow's contract, unused.
+
+        Returns:
+            The :class:`~app.services.statement_match.LoanMonthAnswer`.
+
+        Raises:
+            ValidationError: When *value* is not a token this app emitted.
+        """
+        try:
+            return LoanMonthAnswer.from_token(value)
+        except ValueError as exc:
+            raise self.make_error("invalid") from exc
+
+
+class StatementTransferSchema(BaseSchema):
+    """Validate ONE bank line becoming the transfer the books lack (step#5047).
+
+    **The line and the account at the other end, and no figure or day**: the
+    amount, the day and the direction come from the recorded LINE inside the
+    same transaction (:mod:`app.services.statement_match._transfer`), so a
+    stale page cannot commit a number the bank did not state.
+
+    **Which account may be the other end is the DOOR's question, not this
+    schema's**: that it is the owner's, live, not the line's own and not a
+    card or loan the money would leave are facts about the database, and a
+    nested error here would refuse the ENTIRE pass -- the failure mode
+    :class:`StatementPurchaseSchema` records having cost 124 proposals and 90
+    creations once.  A card OK'd on TRANSFER with no account picked never
+    reaches here: its reader reports it as a card with no act chosen.
+    """
+
+    line_id = RowId(
+        required=True,
+        error_messages={"required": "Which statement line are you recording?"},
+    )
+    other_account_id = RowId(
+        required=True,
+        error_messages={
+            "required": "Which of your accounts did this money move to or from?",
+        },
+    )
+    #: The rows the owner was shown and answered are not this line, on
+    #: :class:`StatementPurchaseSchema`'s terms: absent loads as absent.
+    separate_from = fields.List(ReviewedRowField(), required=False)
+    #: Which month a payment into a loan pays, or absent where none was
+    #: asked: the door says whether the account needed one.
+    loan_month = LoanMonthField(required=False)
 
 
 class StatementSkipSchema(BaseSchema):
@@ -622,13 +769,13 @@ class StatementSkipSchema(BaseSchema):
     Ruling **bank_import:R-JG**, plan step ``bank_import:X-gj-4b``.
 
     **One line id and nothing else, and the emptiness goes further than its
-    sibling's.**  :class:`StatementIncomeSchema` has one field because an
+    sibling's.**  :class:`StatementIncomeSchema` names no destination because an
     income row is filed against no container; a SKIP is filed against nothing
     at all -- no container, no row, no figure and no reason, because the
     decision IS *explained by nothing*.  There is no second fact about a skip
     for this schema to grow.
 
-    **A one-field schema still earns its place**, for its sibling's reason: it
+    **A one-field schema still earns its place**: it
     is what refuses a forged ``line_id`` -- a negative, a thousand-digit
     string, a word -- through the same :class:`RowId` every other id on this
     pass is graded by, before any of it reaches a door.
@@ -707,6 +854,14 @@ class StatementBatchSchema(Schema):
         fields.Nested(StatementSkipSchema), required=False,
         load_default=list,
     )
+    #: The lines the owner said are money moving between two of their own
+    #: accounts, each to be made the transfer the books lack (step#5047).
+    #: **Its own list** for ``incomes``' reason: it reaches a different door,
+    #: which writes a transfer touching two accounts.
+    transfers = fields.List(
+        fields.Nested(StatementTransferSchema), required=False,
+        load_default=list,
+    )
 
     @validates_schema
     def validate_pass_is_not_too_large(self, data, **kwargs):
@@ -727,13 +882,14 @@ class StatementBatchSchema(Schema):
             len(data.get("matches", ()))
             + len(data.get("creations", ()))
             # **Every kind of act, and the sum is why this arm is stated over
-            # a list rather than per field**: four lists each carrying
-            # their own ceiling would admit FOUR TIMES what the bound says.
+            # a list rather than per field**: five lists each carrying
+            # their own ceiling would admit FIVE TIMES what the bound says.
             # *This comment said "a third list" until plan step
             # ``bank_import:X-gj-4b`` added the fourth*, which is a claim about
             # the lines below it rather than a turn of phrase.
             + len(data.get("incomes", ()))
             + len(data.get("skips", ()))
+            + len(data.get("transfers", ()))
         )
         if total > MAX_BATCH_ITEMS:
             raise ValidationError(

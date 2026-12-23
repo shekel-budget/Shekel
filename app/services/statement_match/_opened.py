@@ -18,14 +18,15 @@ The scripted pane opens on the line's own pay period and the
 SEARCH reaches the rest, which is what keeps a 27-card page off finding
 **N-374**; the scriptless render has no search at all, so a period-bounded list
 is a bound the owner cannot widen -- which is the cap **N-374** refused.  The
-measurement that decides it is :mod:`._panel`'s own (2026-08-30): all 9 of the
-9 card payments on the developer's Checking have payback rows their own period
-does NOT hold, so the class **R-KA** exists to give an act back is exactly the
-class a period-bounded list cannot serve.  The cost is bounded, and it is a
-RANGE rather than a figure: rendering this pane's own candidate-row loop body
-2026-09-05 gives **570 bytes** for a row with a 30-character label and no
-``not_shown_alone`` badge, and about **760** for one carrying that badge, whose
-sentence varies.  So 67 unexplained rows on ONE card is roughly **40 KB**,
+measurement that decided it is :mod:`._panel`'s own (2026-08-30): all 9 of the
+9 card payments on the developer's Checking had rows to match that their own
+period did NOT hold (CC Payback rows, until step#1034), so the class **R-KA**
+exists to give an act back was exactly the
+class a period-bounded list could not serve.  The cost is bounded: rendering
+this pane's own candidate-row loop body
+2026-09-05 gave **570 bytes** for a row with a 30-character label (about
+**760** for a CC Payback's, whose badge went with it).
+So 67 unexplained rows on ONE card is roughly **40 KB**,
 against the 143,298 bytes **R-KA** rejected for every card's period rows -- and
 paid only on a request that exists because the owner asked for that card.
 *Plan step ``bank_import:X-gz`` put the row's labelled dates and a gap
@@ -43,8 +44,8 @@ a per-row rate at all.  Adversarial review 2026-09-05.*
 **EVERY TICKED ROW THE PASS STILL OFFERS IS RENDERED, whatever list this
 render is otherwise showing**, and that is not a courtesy: a checkbox that is
 not in the document is not submitted.  Without it, ticking a search result and
-then searching again takes the first pick silently out of the act -- so a card
-payment could not be grouped against two paybacks found by two searches, which
+then searching again takes the first pick silently out of the act -- so a line
+could not be grouped against two rows found by two searches, which
 is the very act this module exists to make reachable.  The same hole is what
 would make :attr:`MatchReach.EVERY_ROW` unsafe on a browser that DOES have
 scripting: it would render all 67, and the first re-price would swap in the
@@ -109,7 +110,7 @@ from typing import TYPE_CHECKING
 from ._dating import row_days
 from ._panel import MatchCandidates
 from ._preview import preview_hand_build
-from ._submission import MatchSubmission, as_reviewed
+from ._submission import MatchSubmission, as_reviewed, as_reviewed_line
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._dating import RowDays
@@ -150,8 +151,9 @@ class OpenedMatch:
         line: The :class:`~._offers.BankLine` the card is about.
         proposal: The :class:`~._offers.MatchProposal` a tier offers for it, or
             ``None``.  Its rows render TICKED (**R-HS**) and are disjoint from
-            :attr:`rows` by construction -- the pass withholds every row a
-            proposal claims from ``unmatched_rows`` -- so no row renders twice.
+            :attr:`rows` by construction -- a line's own proposal's rows are
+            never offered to it (:meth:`~._already_held.HeldRows.offered_to`)
+            -- so no row renders twice.
         rows: The candidate rows this render offers, in the pass's own order.
             Every list this module can choose is a subsequence of
             :attr:`~._panel.MatchCandidates.every` in that one order, so the
@@ -280,7 +282,7 @@ def proposed_submission(subject: "CardSubject") -> MatchSubmission:
     """
     proposal = subject.proposal
     return MatchSubmission(
-        line_ids=frozenset({subject.line.line_id}),
+        lines=frozenset({as_reviewed_line(subject.line)}),
         rows=frozenset(
             () if proposal is None
             else (as_reviewed(row) for row in proposal.rows)
@@ -319,6 +321,9 @@ class OpenedAsk:
             ``None``**: a body whose every box for this card is unticked
             submits no ``rows-<line>`` field, and that is the owner's answer
             -- nothing ticked -- rather than an absence to fall back from.
+            The page reads its rows and its consent, and prices them against
+            the line as its own header prints it, never as the form states it
+            (:func:`~._reconcile._opened_pane`, task#5106).
             **The route decides which it is, because only the route knows
             what its form carries**; a reader inferring "no form" from the
             absence of a field would read an owner who unticked everything as
@@ -380,7 +385,7 @@ def opened_match(
     Returns:
         The :class:`OpenedMatch`.
     """
-    candidates = MatchCandidates.of(scope, review)
+    candidates = MatchCandidates.of(scope, review, ask.subject.line)
     # *A ``_still_ticked`` normalisation stood here until plan step
     # ``bank_import:X-gp``*, dropping a consent whose member the owner had just
     # unticked before the preview priced the body.  The preview reads no
@@ -393,13 +398,13 @@ def opened_match(
     elif ask.reach is MatchReach.EVERY_ROW:
         offered = candidates.every
     else:
-        offered = candidates.for_line(ask.subject.line)
+        offered = candidates.in_period
     shown = {(row.kind, row.row_id) for row in offered}
     return OpenedMatch(
         line=ask.subject.line,
         proposal=ask.subject.proposal,
         # **The offer UNION the owner's own picks**, walked over ``every`` so
-        # one order serves both halves: ``for_line`` and ``matching`` are each
+        # one order serves both halves: ``in_period`` and ``matching`` are each
         # a subsequence of it, so nothing is reordered by being widened.  The
         # picks are asked of the submission's own ``subjects``, the one
         # producer of which rows it names.
@@ -454,7 +459,8 @@ def refused_match(subject: "CardSubject") -> OpenedMatch:
         # **Nothing named and nothing consented to**, because the body that
         # named them was refused whole: the pane draws no box checked.
         submitted=MatchSubmission(
-            line_ids=frozenset({subject.line.line_id}), rows=frozenset(),
+            lines=frozenset({as_reviewed_line(subject.line)}),
+            rows=frozenset(),
         ),
         query="",
         re_fetches=True,

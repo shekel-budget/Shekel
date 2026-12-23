@@ -183,7 +183,7 @@ EVT_REAUTH_FAILED = _register(
 EVT_REAUTH_SUCCESS = _register(
     "reauth_success", AUTH,
     "Step-up re-authentication succeeded; fresh-login window restarted.  "
-    "passkey_id names the passkey when one re-confirmed (plan#2538).",
+    "passkey_id names the passkey when one re-confirmed (step#2538).",
 )
 EVT_MFA_LOGIN_SUCCESS = _register(
     "mfa_login_success", AUTH,
@@ -191,7 +191,7 @@ EVT_MFA_LOGIN_SUCCESS = _register(
 )
 EVT_PASSKEY_SIGN_IN = _register(
     "passkey_sign_in", AUTH,
-    "User signed in with a passkey at /login/passkey (plan#2538); passkey_id "
+    "User signed in with a passkey at /login/passkey (step#2538); passkey_id "
     "names which.",
 )
 EVT_PASSKEY_SIGN_IN_FAILED = _register(
@@ -202,8 +202,8 @@ EVT_PASSKEY_SIGN_IN_FAILED = _register(
 )
 EVT_PASSKEY_ADDED = _register(
     "passkey_added", AUTH,
-    "User added a passkey on their Security page, once it signed in (plan#2538, "
-    "ruling plan#3525); passkey_id names which.",
+    "User added a passkey on their Security page, once it signed in (step#2538, "
+    "ruling#3525); passkey_id names which.",
 )
 EVT_PASSKEY_ADD_REFUSED = _register(
     "passkey_add_refused", AUTH,
@@ -263,7 +263,7 @@ EVT_ACCOUNT_LOCKED = _register(
 EVT_KNOWN_DEVICE_DELETED = _register(
     "known_device_deleted", AUTH,
     "Threshold-many consecutive wrong guesses from a known browser deleted "
-    "its record, so it is a stranger again (ruling plan#2996).",
+    "its record, so it is a stranger again (ruling#2996).",
 )
 
 
@@ -373,35 +373,15 @@ EVT_TRANSFER_RESTORE_REFUSED_ARCHIVED_ACCOUNT = _register(
 )
 
 
-# ── Business events: credit (legacy per-transaction) workflow ──────
+# ── Business events: credit (a whole row put on a card) ────────────
 
 EVT_CREDIT_MARKED = _register(
     "credit_marked", BUSINESS,
-    "Transaction marked Credit; payback expense generated in next period.",
+    "Transaction put on a credit card (Paid, its movement on the card).",
 )
 EVT_CREDIT_UNMARKED = _register(
     "credit_unmarked", BUSINESS,
-    "Credit-marked transaction reverted to Projected; payback deleted.",
-)
-EVT_PAYBACK_DELETED_WITH_SOURCE = _register(
-    "payback_deleted_with_source", BUSINESS,
-    "Live CC Payback deleted because its source transaction was deleted.",
-)
-
-
-# ── Business events: per-entry credit workflow ─────────────────────
-
-EVT_ENTRY_PAYBACK_CREATED = _register(
-    "entry_payback_created", BUSINESS,
-    "Aggregated CC Payback created from credit entries on a transaction.",
-)
-EVT_ENTRY_PAYBACK_UPDATED = _register(
-    "entry_payback_updated", BUSINESS,
-    "Aggregated CC Payback amount adjusted as credit entries changed.",
-)
-EVT_ENTRY_PAYBACK_DELETED = _register(
-    "entry_payback_deleted", BUSINESS,
-    "Aggregated CC Payback removed when its credit entries went to zero.",
+    "Credit undone: a row's payment taken off the card onto its own account.",
 )
 
 
@@ -535,8 +515,9 @@ EVT_STATEMENT_MATCH_RELEASED = _register(
     "An owner undid a match; the bank lines it explained are unexplained "
     "again.  It MOVES MONEY where the act had CREATED a row -- a group's "
     "recorded difference states nothing once the grouping is released, so "
-    "the release removes it and reverses its postings (plan step "
-    "bank_import:X-f6d-4).  ``removed_count`` is how many such rows went.",
+    "the release removes it and its money leaves the books with it (plan "
+    "step bank_import:X-f6d-4).  ``removed_count`` is how many such rows "
+    "went.",
 )
 
 EVT_STATEMENT_MATCH_WITHDRAWN = _register(
@@ -549,8 +530,8 @@ EVT_STATEMENT_MATCH_WITHDRAWN = _register(
     "credit_card:CC-5-4a-1, credit_card:CC-5-4a-3).  The SIBLING of "
     "statement_match_released and not the same act: a release is the owner "
     "undoing a decision, and this is the decision losing its subject.  It "
-    "moves NO money of its own -- a removal's act reverses the movement's "
-    "legs itself, and a moved movement keeps its money -- and rows the "
+    "moves NO money of its own -- a removal's act takes the movement off "
+    "the books itself, and a moved movement keeps its money -- and rows the "
     "withdrawn acts had CREATED are LEFT standing, which kept_row_count "
     "reports.  transaction_ids names the "
     "rows involved, transfer_ids the transfers whose payments left (since "
@@ -606,6 +587,20 @@ EVT_STATEMENT_IMPORT_DELETED = _register(
     "on those lines and was released with them.",
 )
 
+EVT_STATEMENT_LINE_REMOVED = _register(
+    "statement_line_removed", BUSINESS,
+    "An owner removed ONE recorded bank line on its own (step#1241), the "
+    "repair a reworded line owes: every import that showed it lost its "
+    "sighting and still stands, the match naming it was released whole, and "
+    "every placed balance worked out over its day was withdrawn.  It MOVES "
+    "MONEY where the review had CREATED a row from that match (ruling R-GG): "
+    "rows_removed and cash_removed say how many and how much.  A settle day "
+    "the match wrote is the app's own record and stays.  Its own event beside "
+    "statement_import_deleted because the two acts destroy different things: "
+    "one line every import had shown, against one import and only the lines "
+    "no other import showed.",
+)
+
 EVT_STATEMENT_LINE_RECORDED = _register(
     "statement_line_recorded", BUSINESS,
     "A bank line the app had no row for became a purchase against a budget "
@@ -621,6 +616,16 @@ EVT_STATEMENT_INCOME_RECORDED = _register(
     "DIRECTIONS of movement into different shapes -- a purchase against a "
     "container that reserves for it, and a top-level row that reserves "
     "nothing -- so one event covering both would name neither.",
+)
+
+EVT_STATEMENT_TRANSFER_MADE = _register(
+    "statement_transfer_made", BUSINESS,
+    "A bank line of money moving between two of the owner's own accounts, "
+    "which no transfer in the app explained, became a one-time transfer "
+    "settled on the bank's day and matched to the line (step#5047).  It "
+    "MOVES MONEY on BOTH accounts: the line's side takes the bank's day and "
+    "the other side borrows it, so its own event beside the purchase and "
+    "income ones, which each move one account.",
 )
 
 EVT_STATEMENT_RESIDUAL_RECORDED = _register(
@@ -670,6 +675,18 @@ EVT_MERCHANT_RULE_STATED = _register(
     "are the only record of what was said before.",
 )
 
+EVT_STATEMENT_DOOR_REFUSED = _register(
+    "statement_door_refused", BUSINESS,
+    "A statement door refused the request with a designed refusal -- the "
+    "sentence the owner read -- and wrote nothing (finding#1464: a "
+    "refusal used to reach the screen and no log line, so an operator reading "
+    "the log after the fact had no trail of it).  Logged at WARNING by the "
+    "two statement door helpers when a refusal stops the whole request, "
+    "carrying the refusal's class and never its sentence.  Not this event: a "
+    "form its schema refuses, an item a pass refused in its own savepoint, a "
+    "merchant-rule form's refusal, or a database error, which is the "
+    "handled-error path with its traceback.",
+)
 
 # ── Performance events (request lifecycle) ─────────────────────────
 

@@ -13,9 +13,10 @@ from the record, the amount model answers from the plan, and a row is in
 exactly one of the two states.  *The plan half used to be named here too, and
 NOTHING of it survives.  It was an ``owned_amount`` accessor reading the
 ``estimated_amount`` column, which plan step X-bu deleted as a second spelling
-of what :func:`~app.services.cash_ledger.resolve_transaction_amount` answers --
-the two parted on a row whose plan a cutover had declared DERIVED (finding
-BAL-462).  Its leaf, ``own_figure``, outlived it by one step, because
+of what the amount model's resolver
+(:func:`~app.services.cash_ledger._amount_source._resolve_transaction_amount`)
+answers -- the two parted on a row whose plan a cutover had declared DERIVED
+(finding BAL-462).  Its leaf, ``own_figure``, outlived it by one step, because
 :func:`settled_contribution` below -- then named ``owned_contribution`` --
 spelled the same column read at its
 fall-through; plan step X-bx deleted that spelling too and moved the leaf into
@@ -56,7 +57,7 @@ service to price a row.  What that package names now are loan TERM primitives
 loan READING stack is free to import it, and plan step X-au-g-2c SPENT that
 freedom: ``loan_payment_service.get_payment_history`` priced its feed through
 ``cash_ledger.contributions_by_key`` from then, not through the accessor below,
-until plan task plan#3388 deleted that feed.
+until task#3388 deleted that feed.
 
 **So this module's split is no longer FORCED, and saying so is the point of
 keeping the history.  What survives is the SEAM; its ADDRESS is now
@@ -75,7 +76,7 @@ here is not an answer to it.  There is still exactly ONE definition of each
 rule, which is the claim :mod:`app.services.cash_ledger._amounts` exists to
 make; it simply lives in a file both tiers can reach.
 
-**Every rule here is a question about a PARENT** (ruling **plan#1983**,
+**Every rule here is a question about a PARENT** (**ruling#1983**,
 "price the parent, draw the side"): a plan row, or a transfer.  A page draws
 the SIDES a transfer has on its two accounts and values each by its parent
 (:func:`~app.services.transfer_legs.parent_of`), so both legs of one transfer
@@ -110,25 +111,24 @@ from app.utils.balance_predicates import (
 
 
 def purchases_total(entries) -> Decimal:
-    """Return the sum of a row's purchases -- ALL of them, debit and credit.
+    """Return the sum of a row's purchases -- ALL of them, wherever their money moved.
 
     The figure an envelope's close BOOKS (``transaction_service.
     settle_from_entries``), and the one statement of it; since plan step
     ``balance:X-bi-4b-1`` :func:`settled_figure` below is the same reduction
     over the row's whole family, so the two cannot part on a row that holds
-    purchases alone.  Both kinds of entry count: the credit portion leaves
-    the account through its CC Payback sibling rather than through this row:
-    the fold and the ledger read it as a movement that moves nothing
-    (:func:`~app.services.cash_ledger.movement_cash_leg`) and the reconcile
-    panel subtracts it (:func:`~app.services.cash_ledger.off_statement_sum`),
-    so removing it here would take it out twice.
+    purchases alone.  A purchase on another account than the row's (a card
+    swipe in a checking envelope) counts too: the fold and the ledger read it
+    on its own account, never the row's, and the reconcile panel subtracts it
+    (:func:`~app.services.cash_ledger.off_statement_sum`), so removing it
+    here would take it out twice.
 
     **It lives HERE rather than in ``entry_service``, where it was
     ``compute_actual_from_entries``** (plan step X-au-c3).  Two reasons, and the
     first is mechanical: :func:`settled_figure` below needs it, this module sits
-    under both the cash and loan tiers, and ``entry_service`` reaches down
-    through ``posting_service`` into ``cash_ledger`` -- so importing it here
-    would close a cycle.  The second is that the old name referred to
+    under both the cash and loan tiers, and ``entry_service`` reached down
+    through ``posting_service`` into ``cash_ledger`` at that step -- so
+    importing it here would have closed a cycle.  The second is that the old name referred to
     ``actual_amount``, a column this step removed; a helper named for a column
     that no longer exists is a citation a reader cannot follow.
 
@@ -150,7 +150,7 @@ def _recorded_figure(parent: PlanParent) -> "Decimal | None":
     """Return what a SETTLED *parent* records as having moved, read off its own table.
 
     **The recorded-figure fact, and its ONE branch on the parent's table**
-    (ruling **plan#1983**).  A plan row's record is its entries and the
+    (**ruling#1983**).  A plan row's record is its entries and the
     figure is their sum (:func:`settled_figure` says why); a transfer stores
     its figure once, on itself
     (:attr:`~app.models.transfer.Transfer.settled_figure`, rulings
@@ -193,8 +193,9 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     holds no entry and records ``$0.00`` (ruling **R-BAL82**: a movement of
     nothing is not one, so a ``$0.00`` close is a close with no entries).  One
     kind-blind reduction, the same one :func:`purchases_total` performs for
-    the close that books it and ``posting_reads.settled_figure_clause``
-    performs in SQL, over the same rows the fold books one by one on their
+    the close that books it (and ``posting_reads.settled_figure_clause``
+    performed in SQL until task#3133 deleted it), over the same
+    rows the fold books one by one on their
     own days (``cash_ledger._events.settled_cash_facts`` reads the movements
     and nothing of the row, ruling **R-BAL80**; a card purchase is a row of
     the record that moves no cash of its own, :func:`purchases_total` says
@@ -225,16 +226,12 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             :func:`~app.services.transfer_legs.parent_of`).  ``status_id`` is
             read first, so a parent that has not settled costs one frozenset
             membership test; a row's ``entries`` relationship is read for
-            every SETTLED row.  Callers that value
-            many rows eager-load it through
-            :func:`app.utils.amount_relationships.settlement_load_options`
-            (alone for a settled-only reader -- the loan ledger's walk and
-            confirmed history, the asset and investment contribution passes
-            -- or inside ``valuation_load_options`` for a pass that prices
-            too: the fold's loader, the grid's, the companion's); the
-            reconcile panel, the matcher, ``spending_analysis`` and
-            ``savings_dashboard_service._metrics`` spell the same
-            ``selectinload(Transaction.entries)``.
+            every SETTLED row.  Callers that value many rows eager-load it
+            with ``selectinload(Transaction.entries)`` -- the grid, the
+            dashboard's bills, the companion, the reconcile panel, the
+            matcher and ``spending_analysis`` -- and the amount model's set
+            doors load it for a settled row they value
+            (``cash_ledger._input_graph.VALUATION``).
 
     Returns:
         The recorded figure (:func:`_recorded_figure`) -- for a row the sum of
@@ -252,8 +249,8 @@ def settled_amounts_by_key(
     """Return ``{cell_key(item): what its parent RECORDED as having moved}``.
 
     The batch every SCREEN reads to show a settled item's figure (plan step
-    X-au-c3), keyed by the side and valued by its parent (ruling
-    **plan#1983**): a row by its id and its own record, a transfer leg by its
+    X-au-c3), keyed by the side and valued by its parent
+    (**ruling#1983**): a row by its id and its own record, a transfer leg by its
     ``(transfer id, account id)`` and its transfer's one figure, so the
     ``settled`` map a page publishes holds both shapes and both legs of one
     transfer read the same figure.  ``settled_amounts_by_id`` and its leg
@@ -305,7 +302,7 @@ def fixed_contribution(parent: PlanParent) -> "Decimal | None":
     consulted at all, so every valuation built on it -- the batch, the one-row
     form, and the cheap accessor -- cannot come to disagree about them:
 
-      * a row that does not contribute -- soft-deleted, Credit or Cancelled --
+      * a row that does not contribute -- soft-deleted or Cancelled --
         is worth ``0``, whatever prices it; and
       * a row whose money has MOVED is worth what it recorded
         (:func:`settled_figure`), because a record of what left the account is a
@@ -340,7 +337,7 @@ def fixed_contribution(parent: PlanParent) -> "Decimal | None":
     is worth ``0`` even if it settled first and was cancelled after, because
     ``excludes_from_balance`` is a statement about whether the row counts at all.
 
-    **A leg is worth what its parent is** (ruling **plan#1983**): a caller
+    **A leg is worth what its parent is** (**ruling#1983**): a caller
     holding a transfer leg asks its
     :func:`~app.services.transfer_legs.parent_of`, so an excluded transfer is
     worth ``0`` and a settled one its stored figure on both legs alike.
@@ -364,8 +361,10 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     """Return what a parent that has SETTLED contributes, refusing one that has not.
 
     The cheap accessor for a reader whose rows have ALL settled -- the loan
-    replay, the loan posting sync and its confirmed history, the settled-spend
-    metric and the spending report.  **All six load their rows with
+    replay and its confirmed history, and the spending report (and the loan
+    posting sync, until task#3133 deleted it, and the Savings page's
+    average expenses, until task#4940 read what each moved on
+    checking).  **Each loads its rows with
     ``status_id.in_(settled_status_ids())`` in SQL**, so building an amount
     basis for them would run the paycheck engine to re-derive a figure the
     row already recorded.  A seventh, ``cash_ledger.settled_cash_leg`` -- the
@@ -387,8 +386,9 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     rather than a docstring asserts, and nowhere does it reach a user as a
     500.
 
-    **It is :func:`~app.services.cash_ledger.contribution_of`'s PARTIAL twin,
-    and the two share every line but the last** (plan step X-bx).  Both gate an
+    **It is :func:`~app.services.cash_ledger._amounts._contribution_of`'s
+    PARTIAL twin, and the two share every line but the last** (plan step
+    X-bx).  Both gate an
     excluded row to ``0`` and answer a settled row from its SETTLEMENT, through
     the one :func:`fixed_contribution` below.  Where a row has NOT settled, that
     one resolves the row's plan and this REFUSES -- so the two can never
@@ -397,8 +397,9 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     **The refusal is the step, and what it replaced was a SECOND SPELLING of
     the plan** (finding **BAL-465**).  This fell through to
     ``own_figure(txn.estimated_amount, ...)``: the plan column read by hand,
-    where ``cash_ledger.resolve_transaction_amount`` is the one producer of a
-    row's plan.  That is the defect ``CLAUDE.md`` rule 14 names, and the one
+    where ``cash_ledger._amount_source._resolve_transaction_amount`` is the
+    one producer of a row's plan.  That is the defect ``CLAUDE.md`` rule 14
+    names, and the one
     plan step X-bu deleted from the BUDGET side (``owned_amount``, finding
     **BAL-462**); it was unexposed here only because :func:`fixed_contribution`
     answers a settled row first, which is a head start and not a guarantee.
@@ -453,7 +454,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     invisibly, because nobody re-checks a premise.  Neither draft could be wrong
     now: the refusal states the precondition instead of a docstring asserting it.
 
-    **A leg has SETTLED when its parent has** (ruling **plan#1983**): the
+    **A leg has SETTLED when its parent has** (**ruling#1983**): the
     loan and contribution readers read the settled half of
     :func:`app.services.loan_loaders.income_legs`, the Spending report
     narrows to settled transfers in SQL and the savings metric to DATED
@@ -470,7 +471,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
             ``lazy="joined"``), then the settlement record.
 
     Returns:
-        ``0`` for a parent that contributes nothing -- soft-deleted, Credit or
+        ``0`` for a parent that contributes nothing -- soft-deleted or
         Cancelled -- else the figure it RECORDED as having moved (a
         transfer's ``0.00`` for a close of nothing, ruling **R-BAL365**).
 
@@ -486,7 +487,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
             "parent's money DID. There is deliberately no fall back to its "
             "PLAN: a plan is a forecast, and answering one here would report "
             "money as having moved when it has not. A caller that means the "
-            "plan asks the amount model (cash_ledger.contribution_of), which "
+            "plan asks the amount model (cash_ledger.contributions_by_key), which "
             "resolves it. Reaching this means a settled-only reader was handed "
             "a row or transfer outside its scope."
         )

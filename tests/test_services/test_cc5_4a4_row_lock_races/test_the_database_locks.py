@@ -42,6 +42,7 @@ from ._helpers import (
     _mark_credit,
     _save_an_actual,
 )
+from tests._cards import add_card
 
 
 #: The database arrival arm's refusal, as it words it.
@@ -155,7 +156,11 @@ def _race_statements(
 
 
 def _posted_groceries(seed_user):
-    """Groceries ($300.00) holding a DATED $40.00 KROGER purchase, so its postings exist; returns its id."""
+    """Groceries ($300.00) holding a DATED $40.00 KROGER purchase; returns its id.
+
+    Dated so its stored postings existed for the delete to reverse inside the
+    measured statements, until task#3097 deleted that reversal.
+    """
     _template, row_id = _groceries(seed_user)
     day = seed_user["bootstrap_period"].start_date + timedelta(days=1)
     entry_service.create_entry(
@@ -271,7 +276,7 @@ class TestTheDatabaseLocksTheTransfer:
         )
         _db.session.commit()
         xfer = create_transfer(
-            seed_user, _db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("500.00"),
         )
         _db.session.commit()
@@ -522,8 +527,13 @@ class TestTheOwnersLockComesFirst:
             )
 
     def test_mark_credit(self, app, db, seed_user, seed_periods):
-        """Mark Credit on an $80.00 Dinner locks the owner before it reads the row."""
+        """Mark Credit on an $80.00 Dinner locks the owner before it reads the row.
+
+        The press puts the row on the owner's card since task#2929,
+        so the fixture adds one.
+        """
         with app.app_context():
+            add_card(seed_user)
             row_id = _dinner(seed_user, seed_periods)
             (client,) = signed_in_clients(app, 1)
             self._assert_the_owners_lock_first(

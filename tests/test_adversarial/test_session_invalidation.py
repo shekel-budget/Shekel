@@ -10,13 +10,13 @@ C-08 of the 2026-04-15 security remediation plan:
   * F-003 (CWE-613): backup-code consumption does not invalidate
     other sessions.  Closed in the backup-code branch of
     :func:`mfa_verify`, which runs the one sign-out-everywhere act
-    (``sign_in_service.sign_out_everywhere``, ruling plan#3927) before
+    (``sign_in_service.sign_out_everywhere``, ruling#3927) before
     the sign-in it finishes.
 
   * F-032 (CWE-613): MFA disable does not invalidate other sessions.
     Closed by a call at the end of ``mfa_disable_confirm``, then made
     unreachable: no account can turn
-    two-factor off (ruling plan#3604), so its tests went with the route.
+    two-factor off (ruling#3604), so its tests went with the route.
     The one reset act ends every session itself
     (``mfa_service.reset_two_factor``; ``tests/test_scripts/test_reset_mfa.py``).
 
@@ -51,7 +51,7 @@ _KNOWN_BACKUP_CODES = ["aaaaaaaa", "bbbbbbbb", "cccccccc"]
 def _its_two_factor(user_id, codes=None):
     """Give a shared account's two-factor known backup codes; return its secret and them.
 
-    The account is made with two-factor (plan#3600), so its secret is its
+    The account is made with two-factor (task#3600), so its secret is its
     row's.  Mirrors the helper in
     ``tests/test_routes/test_auth/test_mfa_login.py::TestMfaLogin._its_two_factor``
     but free-standing (this file does not subclass ``TestMfaLogin``).
@@ -617,7 +617,7 @@ class TestBackupCodeInvalidatesOtherSessions:
 
 class TestExistingInvariantsPreserved:
     """C-08 must not regress the password-change and explicit-logout
-    paths, which run the same one act (ruling plan#3927).
+    paths, which run the same one act (ruling#3927).
 
     These tests are belt-and-braces: each pins that its door still ends
     every trust, by the time the act writes on the account.

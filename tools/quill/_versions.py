@@ -1,4 +1,4 @@
-"""The versions a change moves in the files that pin them (ruling plan#2351, which narrows
+"""The versions a change moves in the files that pin them (ruling#2351, which narrows
 ``balance:R-BAL362``): a change that moves nothing but pinned versions lands with no card, as
 CI's write rule reads it (``tools/quill/landing.py``, rule 9), and anything else, a major
 version included, still needs one.  Three readers judge by the one walk here
@@ -6,11 +6,12 @@ version included, still needs one.  Three readers judge by the one walk here
 (:func:`unversioned`), and the daily update queue, over every file a pull request moves
 (:func:`unversioned_between`), both through :func:`_reasons`, its run over each file a
 change moves; the queue puts a pull request in the merge queue only when the walk finds no
-reason (ruling plan#2449), and mentions the developer once for each thing one waits for a
-card on (:class:`Reason`; rulings plan#2450, plan#2467).  The third is the Monday lock
+reason (ruling#2449), and mentions the developer once for each thing one waits for a
+card on (:class:`Reason`; ruling#2450, ruling#2467).  The third is the Monday lock
 refresh, over the lock alone (:func:`lock_unversioned`): it judges the week's lock by it
 before any pull request carries it, and each package it moves alone with
-``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card.
+``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card or
+uv refuses to install it (step#4406).
 
 **A version-only change moves only version data in each file it changes** (:func:`moves`),
 and only in the files that pin versions (:func:`pins_versions`):
@@ -22,7 +23,7 @@ and only in the files that pin versions (:func:`pins_versions`):
   A package added or removed is no version moved, and neither is an edit to
   ``pyproject.toml``, which the image holds and which pins nothing, so a new package,
   direct or indirect, or a new range needs a card.  **What a package needs stays as it
-  was** (ruling plan#2490): each package it declares it needs, and each its extras need,
+  was** (ruling#2490): each package it declares it needs, and each its extras need,
   with that entry's extras and marker.  A move that changed it could bring a package the
   lock holds for one install set (the dev tools) into another (production, the image's
   build, the landing job) with no card, or take one out, and no install set is named here
@@ -41,32 +42,39 @@ and only in the files that pin versions (:func:`pins_versions`):
   installs.  A package with a wheel keeps one, and one with none (psycopg-c, which the
   image compiles against its own libpq) gains none (:func:`_judge`).
 - a ``FROM`` line of the ``Dockerfile`` and an ``image:`` line of a compose file
-  (``docker-compose*.yml``), each pinning an image by tag and digest
+  (``docker-compose*.yml`` at the root, and ``forge/updates/docker-compose.yml``, below), each
+  pinning an image by tag and digest
   (``name:<version><variant>@sha256:<digest>``): only the tag's version and the digest
   move, the image's name, the tag's variant (``-alpine``) and the rest of the line as they
-  were.  A tag may spell its version after a ``v`` (``anchore/grype:v0.121.2-nonroot``, the
-  daily scan's, ruling plan#3704), which is part of the line and no part of the version, as
-  a ``uses:`` line's release is read: the major is read from the digits, and a move that
-  adds or drops the ``v`` moves more than the version.  **An image's version is read from
-  its tag alone** (ruling plan#2474): Docker pulls
-  a digest only from the image's own repository, so no other repository's image can stand
-  in, and which digests a tag named before cannot be read, so whether a digest is its tag's
-  is not asked.
+  were.  A tag may spell its version after a ``v`` (``anchore/grype:v0.121.2-nonroot``, say,
+  as the daily scan's does, ruling#3704), which is part of the line and no part of the
+  version, as a ``uses:`` line's release is read: the major is read from the digits, and a
+  move that adds or drops the ``v`` moves more than the version.  **An image's version is
+  read from its tag alone** (ruling#2474): Docker pulls a digest only from the image's
+  own repository, so no other repository's image can stand in, and which digests a tag named
+  before cannot be read, so whether a digest is its tag's is not asked.
 - a ``uses:`` line of a workflow or of one of this repository's own actions (the files
   Dependabot's ``github-actions`` entry moves), pinning an action by commit with its
   release beside it (``owner/repo@<sha> # v<version>``): only the commit and the release
-  move, **and the commit is the release's** (ruling plan#2474, :func:`_vouched`): the one
+  move, **and the commit is the release's** (ruling#2474, :func:`_vouched`): the one
   the action's own repository tags ``v<version>``, read from GitHub (:func:`_tagged`).
   GitHub runs the commit, never the label beside it, and runs a commit that only a fork of
   the repository holds under the original's name, so a label alone vouches for nothing.  A
   commit moved under an unchanged release is refused before any read: one release has one
   commit, so either the release's tag was moved after the fact or one of the two pins was
   never its commit.  What the repository tags now is read as the release, a tag it moves or
-  creates itself included: Dependabot's seven-day cooldown is what holds a new one back.
+  creates itself included, and nothing here holds a new one back: Dependabot's seven-day
+  cooldown does for what it proposes, and what Renovate proposes on Gitea waits no set time
+  (ruling#4998).
   GitHub unread is no judgment at all: the read's :class:`~tools.ci.gitcmd.GitError` is
   raised, which the landing check reports as a change it could not judge and the daily
   queue as a pull request it failed on, each failing closed, never as a change needing a
   card.
+
+**Of what ``forge/`` pins, one file alone moves with no card**: the compose file that runs
+Renovate (step#4379), whose service starts from ``dev``'s tip, so a move landed is a move
+installed.  The rest (Gitea, its database, the CI machines' downloads) is installed by hand, so a
+session takes each.
 
 Every other line of those files is as it was, byte for byte: each file is read as git holds
 it, refused when its bytes decode to no text (:func:`_text`, which every file this module
@@ -80,7 +88,7 @@ major, as ``pyproject.toml``'s ranges hold each direct package (``uv add --bound
 form); a calendar version (``2026.5``) crosses one each year.  Every package is judged,
 indirect ones included: ``uv lock --upgrade`` moves an indirect package across a major
 without any ``pyproject.toml`` edit (pillow ``12.3.0`` to ``13.0.0`` through
-``qrcode[pil]``, measured 2026-10-30 at plan#2325).  A version this module cannot read moves
+``qrcode[pil]``, measured 2026-10-30 at task#2325).  A version this module cannot read moves
 no version it can vouch for, so it is refused.
 
 **What one side pins** (:func:`pinned`, read by :func:`versions_moved`) asks nothing of what a
@@ -98,19 +106,20 @@ repository's own) pins none this module reads.
 **What a release would move** (:func:`versions_moved`, each :class:`Moved`) is what each side
 pins, compared over the files that differ.  The release tool's listing of a release's versions
 reads production's and, apart, the rest of each tree (``tools/release/_changes.py``), and
-:func:`versions_waiting`, the question the daily job's mention of a release
-(``tools/update/due.py``) and the session-start hook's line (:func:`due_line`) both ask of
-``dev`` against ``main`` (rulings plan#2829, plan#2876, plan#4305), reads the whole tree:
+:func:`versions_waiting`, the question the daily job's notice of a release
+(``tools/update/due.py`` on GitHub, ``tools/update/release_told.py`` beside Gitea) and the
+session-start hook's line (:func:`due_line`) each ask of ``dev`` against ``main``
+(ruling#2829, ruling#2876, ruling#4305), reads the whole tree:
 ``main`` runs its own copy of every workflow, so a version only they pin still waits for a
 release.  A pinning file one side holds no copy of pins every version against none there,
-so while ``main`` holds no lock (until the first release of plan#1183) every locked package
+so while ``main`` holds no lock (until the first release of step#1183) every locked package
 reads as waiting: true, as a release would bring them all, and never a list anyone is shown,
 since the job reaches ``main`` in that same release and :func:`due_line` prints only how
 many.
 
 **What a lock change does to versions alone** (:func:`lock_moves`) is :func:`lock_change`'s
 reading with no judgment: the Monday refresh's reading of each lock it makes from an edited
-``pyproject.toml`` (a new major prepared as a change of its own, ruling plan#2450), whose
+``pyproject.toml`` (a new major prepared as a change of its own, ruling#2450), whose
 own entry in the lock moves with the edit and which needs a card anyway.  Both build each
 :class:`Move` by the one reading of a major.
 """
@@ -137,7 +146,7 @@ _FILE_MODES = ("100644", "100755")
 #: part after.
 _RELEASE = re.compile(r"(?:(?P<epoch>[0-9]+)!)?(?P<release>[0-9]+(?:\.[0-9]+)*)")
 #: An image pinned by tag and digest, the tag a version and a variant: what it pins, the
-#: version, the variant and the digest.  A ``v`` before the version (ruling plan#3704) stands
+#: version, the variant and the digest.  A ``v`` before the version (ruling#3704) stands
 #: outside every group, so it is part of the line's frame (:func:`_frame`) and no part of
 #: the version :func:`_major` reads.
 _IMAGE = (r"(?P<what>[^\s@]+):v?(?P<version>[0-9]+(?:\.[0-9]+)*)(?P<variant>[A-Za-z0-9_.-]*)"
@@ -224,19 +233,25 @@ _USES = _Pins(re.compile(r"\s*(?:-\s+)?uses:\s*(?P<what>[^\s@]+)@(?P<exact>[0-9a
                          r"\s+#\s+v(?P<version>[0-9]+(?:\.[0-9]+)*)\s*"),
               "its action's commit and release")
 #: Where the repository of each action a ``uses:`` line pins is read (:func:`_tagged`):
-#: GitHub, whose git server lists a public repository's tags with no credential.
+#: GitHub, whose git server lists a public repository's tags with no credential.  On a sealed
+#: machine of Gitea's CI this host's copies answer for it, which hold a release's tag only when
+#: it names the commit pinned beside it (``forge/ci-inputs/README.md``): one that names another
+#: is refused there as a release that is not tagged.
 _GITHUB = "https://github.com"
 #: What a read of :data:`_GITHUB` runs with beside its environment: git's terminal prompt off,
 #: so a repository GitHub answers for with a request for credentials (one it does not hold)
 #: is a refusal rather than a wait on a terminal no one watches.
 _NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0"}
+#: An image a compose file runs: its ``image:`` line.
+_SERVICE = _Pins(re.compile(rf"\s*image:\s*{_IMAGE}(?:\s.*)?"),
+                 "the version in its image's tag and its digest")
 #: How each file that pins versions a line each pins them: the rule of the first pattern its
 #: path matches whole (``PurePath.full_match``, whose ``*`` crosses no ``/``).
 _LINES = (
     (DOCKERFILE, _Pins(re.compile(rf"\s*(?i:FROM)\s+(?:--\S+\s+)*{_IMAGE}(?:\s.*)?"),
                        "the version in its image's tag and its digest")),
-    ("docker-compose*.yml", _Pins(re.compile(rf"\s*image:\s*{_IMAGE}(?:\s.*)?"),
-                                  "the version in its image's tag and its digest")),
+    ("docker-compose*.yml", _SERVICE),
+    ("forge/updates/docker-compose.yml", _SERVICE),
     (".github/workflows/*.yml", _USES),
     (".github/actions/*/action.yml", _USES),
 )
@@ -386,7 +401,7 @@ def _lines(root: Path, path: str, rule: _Pins, old: str, new: str) -> tuple[Move
 
 def _vouched(root: Path, where: str, old_pin: re.Match[str], new_pin: re.Match[str]) -> None:
     """Refuse a ``uses:`` line's move from ``old_pin`` to ``new_pin``, ``where`` naming its
-    file, line and action, unless its commit is its release's (ruling plan#2474): a commit
+    file, line and action, unless its commit is its release's (ruling#2474): a commit
     moved under an unchanged release is refused unread, and any other move's commit must be
     the one the action's repository tags with the line's release (:func:`_tagged`).
 
@@ -921,7 +936,7 @@ def versions_waiting(root: Path) -> tuple[Moved, ...]:
     """Each version a release of ``dev`` into ``main`` would move, in every file of the tree
     that pins versions, as this clone's remote-tracking references hold the two
     (:func:`~tools.ci.gitcmd.tracking`; it fetches nothing): none when no release is due for a
-    version (rulings plan#2829, plan#2876).
+    version (ruling#2829, ruling#2876).
 
     Raises:
         NotVersions: as :func:`versions_moved` raises it.
@@ -936,10 +951,10 @@ _DUE_UNKNOWN = "RELEASE DUE UNKNOWN"
 
 
 def due_line(root: Path, unfetched: str | None = None) -> str | None:
-    """The line a session is told while a release is due for a version (ruling plan#2829,
+    """The line a session is told while a release is due for a version (ruling#2829,
     option D), by :func:`versions_waiting` over the references as last fetched; None while
     none is.  The session-start hook prints it, after its fetch
-    (:mod:`tools.quill.release_due`, ruling plan#4305), and the old ``quill next`` after its
+    (:mod:`tools.quill.release_due`, ruling#4305), and the old ``quill next`` after its
     read of git.  It says how many and lists none of them, and what it says is for a session
     to pass on to the developer, never a step to take: a release starts only on his word.  A
     branch, or a pin, that cannot be read is said so too, never raised, so it stops none of

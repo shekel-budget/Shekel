@@ -95,7 +95,7 @@ class SecurityEventKind(str, enum.Enum):
     PASSWORD_CHANGED = "password_changed"
     MFA_ENABLED = "mfa_enabled"
     #: Written by ``/mfa/disable`` until no account could turn two-factor
-    #: off (ruling plan#3604); nothing writes it now.  It stays so a row
+    #: off (ruling#3604); nothing writes it now.  It stays so a row
     #: that recorded it before still shows its banner, and
     #: ``ck_users_security_event_kind`` still names it.
     MFA_DISABLED = "mfa_disabled"
@@ -151,7 +151,7 @@ KIND_DISPLAY: dict[str, dict[str, str]] = {
             "log out all other sessions."
         ),
     },
-    # A passkey signs in on its own (ruling plan#3465), so one added by
+    # A passkey signs in on its own (ruling#3465), so one added by
     # someone else is a way into the account: the copy says to remove it.
     SecurityEventKind.PASSKEY_ADDED.value: {
         "title": "A passkey was added to your account.",
@@ -163,7 +163,7 @@ KIND_DISPLAY: dict[str, dict[str, str]] = {
     # Whoever removed it was signed in to the account, or was the budget's
     # owner removing a companion's on Settings > Companions, most likely for
     # a phone she lost, which a new password answers too.  The password and
-    # code still sign it in beside any passkey (ruling plan#3541), so the
+    # code still sign it in beside any passkey (ruling#3541), so the
     # copy points at the password.
     SecurityEventKind.PASSKEY_REMOVED.value: {
         "title": "A passkey was removed from your account.",

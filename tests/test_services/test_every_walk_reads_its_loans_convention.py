@@ -1,19 +1,23 @@
 """Every loan walk reads its loan's interest convention, through the one producer.
 
-Plan step **recurrence:R16-d**, its third piece (finding **D52**; ruling
-plan#3345).  The convention enters ONCE, where the stored id is read back as
+Plan step **recurrence:R16-d**, its third piece (finding **D52**;
+ruling#3345).  The convention enters ONCE, where the stored id is read back as
 its member (:func:`app.services.loan_resolver.accrual_convention`), and rides
-the values every walk already holds: the rate periods, the projection's terms,
-the replay's charges, and the payoff strategy's debts.
+the values every walk already holds: the rate periods and the replay's
+charges.  *It rode the contract's forward projection's terms
+(``amortization_engine.PeriodTerms``) and the payoff strategy's debts too,
+until plan step recurrence:R16-f deleted both walks: the contract and the
+strategies are the one replay since, which charges under the periods'
+convention, graded below as the replay.*
 
 **Why a sentinel.**  The list has one member, so a walk that ignored the loan
 and named ``MONTHLY_1_12`` itself would pass any test that only compared
 members.  Each test here replaces the one reading with a SENTINEL that passes
 every type check (a ``MagicMock`` specced on the enum) and asserts the
 sentinel is what arrives, so a member hardcoded anywhere between the reading
-and the producer fails: each of the reading's three callers -- the resolver's
-terms, the balance seam's terms (the payoff strategy's page) and the refinance
-calculator's hypothetical loan -- is driven here.
+and the producer fails: each of the reading's two callers -- the stored
+loan's rate periods and the refinance calculator's hypothetical loan -- is
+driven here, and so is the payoff strategy's page, over a stored loan's.
 
 **Where it arrives is the one interest producer**
 (:func:`app.utils.money.installment_interest`), spied on in every module that
@@ -35,13 +39,8 @@ import pytest
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
-from app.services import debt_strategy_service, loan_resolver
-from app.services.amortization_engine import (
-    PeriodTerms,
-    ProjectionInputs,
-    RateChangeRecord,
-    project_forward,
-)
+from app.services import loan_resolver
+from app.services.amortization_engine import RateChangeRecord
 from app.services.installment_calendar import installment_dates
 from app.services.loan_ledger import (
     LoanCalendar,
@@ -49,6 +48,7 @@ from app.services.loan_ledger import (
     LoanEventStream,
     LoanResetEvent,
     replay_loan_events,
+    resolve_periods,
     with_contract_charges,
 )
 from app.services.loan_ledger._charges import contract_charges
@@ -65,17 +65,18 @@ _PRINCIPAL = Decimal("100000.00")
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 #: Every module that calls the one interest producer, by the walk it is: the
-#: posted ledger's replay, the contractual schedule (its walk between two rate
-#: periods), the forward projection, and the payoff strategy.
-#: :class:`TestTheSpiesSeeEveryCaller` holds this to the modules that hold the
-#: producer, by identity, so a fifth module cannot bind it under any name
-#: unspied.  *The schedule's replay rows (``rate_period_engine.replay_schedule``)
-#: charged through it too until plan step recurrence:R16-e deleted that walk.*
+#: one replay (the posted ledger, the plan's timeline, the contract line, the
+#: payoff strategies over it and the balance a rate period's payment is derived
+#: from).  :class:`TestTheSpiesSeeEveryCaller` holds this to the modules that
+#: hold the producer, by identity, so a second module cannot bind it under any
+#: name unspied.  *The schedule's replay rows (``rate_period_engine.replay_schedule``)
+#: charged through it too until plan step recurrence:R16-e deleted that walk, and
+#: the contract's forward projection (``amortization_engine._projection``), the
+#: walk between two rate periods (``rate_period_engine._amortize_forward``) and
+#: the payoff strategy's own loop (``debt_strategy_service._accrue_interest``)
+#: until plan step recurrence:R16-f deleted those.*
 _WALKS = {
     "replay": "app.services.loan_ledger._replay",
-    "schedule": "app.services.rate_period_engine",
-    "projection": "app.services.amortization_engine._projection",
-    "strategy": "app.services.debt_strategy_service",
 }
 
 
@@ -157,6 +158,19 @@ def _producer_calls(monkeypatch, sentinel_convention):
     return calls
 
 
+def _balances_charged(
+    auth_client, producer_calls: dict[str, list[_Call]], extra: str,
+) -> set[Decimal]:
+    """The balances the replay charged while the strategy page ran with *extra* a month."""
+    before = len(producer_calls["replay"])
+    resp = auth_client.post("/debt-strategy/calculate", data={
+        "extra_monthly": extra, "strategy": "avalanche",
+    })
+    assert resp.status_code == 200
+    assert b"Van" in resp.data
+    return {call.balance for call in producer_calls["replay"][before:]}
+
+
 def _windows(calls: list[_Call]) -> list[tuple[date, date]]:
     """The windows a walk handed the producer, in order."""
     return [(call.start, call.end) for call in calls]
@@ -192,41 +206,15 @@ class TestTheConventionEntersOnce:
         with pytest.raises(KeyError, match=refusal):
             loan_resolver.accrual_convention(params)
         with pytest.raises(KeyError, match=refusal):
-            loan_resolver.resolve_periods(params, _origination_rate())
+            resolve_periods(params, _origination_rate())
 
     def test_every_rate_period_carries_what_the_reading_answered(
         self, sentinel_convention,
     ):
         """The loan's periods carry the reading's answer, not a member of their own."""
-        periods = loan_resolver.resolve_periods(_params(), _origination_rate())
+        periods = resolve_periods(_params(), _origination_rate())
         assert periods
         assert all(period.convention is sentinel_convention for period in periods)
-
-    def test_the_projections_terms_carry_it_too(self, sentinel_convention):
-        """``engine_terms`` maps each period's convention onto its ``PeriodTerms``."""
-        terms = loan_resolver.engine_terms(_params(), _origination_rate())
-        assert terms
-        assert all(entry.convention is sentinel_convention for entry in terms)
-
-    @pytest.mark.parametrize(
-        "not_a_member", [1, None, "monthly_1_12"],
-        ids=["a-stored-id", "none", "the-members-name"],
-    )
-    def test_projection_terms_refuse_a_value_that_is_not_a_member(
-        self, not_a_member,
-    ):
-        """The stored id, ``None`` and the name string are refused where terms are built.
-
-        Not at the first row the projection charges: the three values a
-        caller could hand over by mistake fail at construction.
-        """
-        with pytest.raises(TypeError, match="convention must be an"):
-            PeriodTerms(
-                start_date=date(2026, 1, 1),
-                annual_rate=Decimal("0.06"),
-                monthly_pi=Decimal("1500.00"),
-                convention=not_a_member,
-            )
 
 
 class TestEachChargeCarriesItsWindow:
@@ -240,9 +228,11 @@ class TestEachChargeCarriesItsWindow:
         loan crosses two Februaries (2027's 28th; 2028's leap 29th).
         """
         origination = date(2026, 12, 31)
+        note = _params()
         calendar = LoanCalendar(
             origination_date=origination,
             payment_day=payment_day,
+            term_months=note.term_months,
             periods=[rate_period(Decimal("0.06"), start_date=origination)],
             escrow_lines=[],
         )
@@ -258,9 +248,11 @@ class TestEachChargeCarriesItsWindow:
         Not on the origination date: one calendar month, the window
         ``MONTHLY_1_12`` charges for (see ``accrual_window``).
         """
+        note = _params()
         calendar = LoanCalendar(
             origination_date=_ORIGINATION,
             payment_day=1,
+            term_months=note.term_months,
             periods=[rate_period(Decimal("0.06"), start_date=_ORIGINATION)],
             escrow_lines=[],
         )
@@ -285,10 +277,12 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         and Apr 1 (the first installment falls the month after origination),
         each opening on the due day before it: the windows abut.
         """
+        params = _params()
         calendar = LoanCalendar(
-            origination_date=_ORIGINATION,
-            payment_day=1,
-            periods=loan_resolver.resolve_periods(_params(), _origination_rate()),
+            origination_date=params.origination_date,
+            payment_day=params.payment_day,
+            term_months=params.term_months,
+            periods=resolve_periods(params, _origination_rate()),
             escrow_lines=[],
         )
         stream = with_contract_charges(
@@ -325,60 +319,30 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
     def test_the_walk_between_two_periods_charges_under_it(
         self, producer_calls, sentinel_convention,
     ):
-        """``rate_period_engine._amortize_forward``: the months from one period to the next.
+        """``loan_ledger._periods``: the installments from one period to the next.
 
-        A rate change Apr 15 starts a second period, so the first is walked
-        forward its three months, Jan 15 to Apr 15, to find the balance the
-        second's payment amortizes; each month's window opens on the start's
-        day.
+        A rate change Apr 15 starts a second period, so the first's three
+        installments, due Feb 1, Mar 1 and Apr 1, are replayed to find the
+        balance the second's payment amortizes, each over its own window.
+        The months were counted from the period's start, Jan 15 to Feb 15 and
+        on, until plan step recurrence:R16-f (ruling#3984) made the walk
+        the loan's one replay.
         """
-        loan_resolver.resolve_periods(_params(), [
+        resolve_periods(_params(), [
             *_origination_rate(),
             RateChangeRecord(
                 effective_date=date(2026, 4, 15), interest_rate=Decimal("0.07"),
             ),
         ])
 
-        assert _windows(producer_calls["schedule"]) == [
-            (date(2026, 1, 15), date(2026, 2, 15)),
-            (date(2026, 2, 15), date(2026, 3, 15)),
-            (date(2026, 3, 15), date(2026, 4, 15)),
-        ]
-        assert all(
-            call.convention is sentinel_convention
-            for call in producer_calls["schedule"]
-        )
-
-    def test_the_projection_charges_each_row_under_it(
-        self, producer_calls, sentinel_convention,
-    ):
-        """``amortization_engine._projection``: each row's installment window.
-
-        Three rows from Feb 1.  The first row's window opens Jan 1, the due
-        day before it, never on the projection's own starting day: a window
-        inside one month would charge nothing.
-        """
-        rows = project_forward(ProjectionInputs(
-            starting_balance=_PRINCIPAL,
-            starting_date=date(2026, 2, 1),
-            remaining_months=3,
-            payment_day=1,
-            terms_schedule=loan_resolver.engine_terms(
-                _params(), _origination_rate(),
-            ),
-        ))
-
-        assert [row.payment_date for row in rows] == [
-            date(2026, 2, 1), date(2026, 3, 1), date(2026, 4, 1),
-        ]
-        assert _windows(producer_calls["projection"]) == [
+        assert _windows(producer_calls["replay"]) == [
             (date(2026, 1, 1), date(2026, 2, 1)),
             (date(2026, 2, 1), date(2026, 3, 1)),
             (date(2026, 3, 1), date(2026, 4, 1)),
         ]
         assert all(
             call.convention is sentinel_convention
-            for call in producer_calls["projection"]
+            for call in producer_calls["replay"]
         )
 
     def test_the_payoff_strategy_charges_a_stored_loan_under_it(
@@ -388,10 +352,13 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         """``debt_strategy_service``: a stored loan's convention reaches the payoff projection.
 
         Through the page itself, so the path the convention travels is the
-        production one: the loan row, the balance seam's terms, the page's
-        :class:`~app.services.debt_strategy_service.DebtAccount`, the
-        simulation.  Every call the page made, the strategy's and the
-        balance read's alike, carried the sentinel.
+        production one: the loan row, its rate periods, its contract line and
+        the strategies' replays of it.  Every call the page made, the
+        strategies' and the balance read's alike, carried the sentinel.  The
+        strategies charged in a loop of their own, under a convention the
+        page handed them, until plan step recurrence:R16-f; their calls are
+        the replay's now, and are told apart by what only they hold: the
+        balance the extra $200 leaves after the first bill still to come.
         """
         create_loan_account(
             seed_user, db.session, name="Van", principal=Decimal("25000.00"),
@@ -400,14 +367,14 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         )
         db.session.commit()
 
-        resp = auth_client.post("/debt-strategy/calculate", data={
-            "extra_monthly": "200", "strategy": "avalanche",
-        })
+        without_the_extra = _balances_charged(
+            auth_client, producer_calls, extra="0",
+        )
+        with_the_extra = _balances_charged(
+            auth_client, producer_calls, extra="200",
+        )
 
-        assert resp.status_code == 200
-        assert b"Van" in resp.data
-        assert producer_calls["strategy"]
-        assert producer_calls["replay"]
+        assert with_the_extra - without_the_extra
         assert all(
             call.convention is sentinel_convention
             for calls in producer_calls.values() for call in calls
@@ -420,13 +387,19 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         """The refinance calculator: the hypothetical loan keeps the refinanced loan's convention.
 
         The form asks for a new rate and term, never a new accrual rule, so
-        the new loan's projection charges under what the stored loan reads
+        the new loan's contract charges under what the stored loan reads
         back as.  Refinanced into $123,456.78 over 120 months at 5%: by hand
         r = 0.05 / 12 and the level payment is 123,456.78 x r / (1 - (1 +
         r)^-120) = $1,309.45, which the page shows, and the new loan's first
-        row is the one projection call opening on that principal (the $25,000
+        charge is the one replay call opening on that principal (the $25,000
         loan's own walks never hold it).  Every call the page made, the
-        current loan's and the new loan's alike, carried the sentinel.
+        current loan's and the new loan's alike, carried the sentinel.  The
+        new loan was the engine's projection until plan step
+        recurrence:R16-f made it the one replay over its opening
+        (``balance_at.loan_refinance_installments``), so its first charge is
+        the replay's call now, where it was the projection's; the same step
+        deleted the projection, and with it this test's check that the page
+        made no projection call.
         """
         account = create_loan_account(
             seed_user, db.session, name="Van", principal=Decimal("25000.00"),
@@ -443,45 +416,12 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         assert resp.status_code == 200
         assert b"$1,309.45" in resp.data
         assert [
-            call.balance for call in producer_calls["projection"]
+            call.balance for call in producer_calls["replay"]
             if call.balance == Decimal("123456.78")
         ] == [Decimal("123456.78")]
         assert all(
             call.convention is sentinel_convention
             for calls in producer_calls.values() for call in calls
-        )
-
-    def test_the_payoff_strategy_charges_each_simulated_month(
-        self, producer_calls, sentinel_convention,
-    ):
-        """``debt_strategy_service._accrue_interest``: month ``m`` ends ``m`` months in.
-
-        Started Jan 31, 2026, so the windows re-clamp from the meant day: the
-        month to Feb 28, then the month to Mar 31.  A debt carrying the
-        sentinel hands it over unchanged.
-        """
-        debt_strategy_service.calculate_strategy(
-            debt_strategy_service.StrategyRequest(
-                debts=[debt_strategy_service.DebtAccount(
-                    account_id=1, name="Van", current_principal=Decimal("1000.00"),
-                    interest_rate=Decimal("0.06"),
-                    minimum_payment=Decimal("100.00"),
-                    convention=sentinel_convention,
-                )],
-                extra_monthly=Decimal("0.00"),
-                strategy=debt_strategy_service.STRATEGY_AVALANCHE,
-                start_date=date(2026, 1, 31),
-                max_horizon_months=2,
-            ),
-        )
-
-        assert _windows(producer_calls["strategy"]) == [
-            (date(2026, 1, 31), date(2026, 2, 28)),
-            (date(2026, 2, 28), date(2026, 3, 31)),
-        ]
-        assert all(
-            call.convention is sentinel_convention
-            for call in producer_calls["strategy"]
         )
 
 
@@ -509,7 +449,7 @@ class TestTheSpiesSeeEveryCaller:
         it, however a module came to hold one: imported by name, renamed,
         relatively, or from a module that re-exports it.  Identity rather than
         names, so savings' own ``accrued_interest`` (``interest_projection``),
-        a different function until plan#3356 folds it in, is not counted.  A
+        a different function until step#3356 folds it in, is not counted.  A
         module holding ``app.utils.money`` itself could call the producer as
         an attribute unseen, so the one module holding it is its package, to
         which the import system binds it.

@@ -31,7 +31,7 @@ Four steps, in order:
    migration that cannot run inside the deploy's transaction fails the
    next template rebuild), refuses any table, column, constraint or index
    the chain builds differently from the models
-   (:func:`scripts.schema_parity.refuse_schema_drift`, finding plan#1858;
+   (:func:`scripts.schema_parity.refuse_schema_drift`, finding#1858;
    its module says what it does not compare),
    applies the audit infrastructure idempotently (so the LATEST
    in-code trigger definitions win over any migration-frozen state),
@@ -55,7 +55,7 @@ Four steps, in order:
 4. **Close** the template to connections (``ALTER DATABASE ...
    ALLOW_CONNECTIONS false``), so no one can connect to it and write
    to what every clone copies; ``CREATE DATABASE ... TEMPLATE`` still
-   copies it (ruling plan#3870).  Last, because the verify connects.
+   copies it (ruling#3870).  Last, because the verify connects.
 
 Environment variables (read at module load before app import):
 
@@ -70,7 +70,7 @@ Environment variables (read at module load before app import):
 * ``DATABASE_URL_APP``: Overridden to the empty string (= unset, per
   the config resolver's documented contract) -- the script needs DDL
   privileges (the owner role, ``DATABASE_URL``), not the
-  least-privilege app role.  Matches ``scripts/init_database.py``.
+  least-privilege app role.  Matches ``scripts/audit_cleanup.py``.
 
 Usage::
 
@@ -157,7 +157,7 @@ os.environ.setdefault("SECRET_KEY", _DEFAULT_SECRET_KEY)
 # into an absent key, defeating the override; an existing-but-empty
 # key survives dotenv and the config resolver documents
 # empty-as-unset (falls through to DATABASE_URL).  See the matching
-# block in scripts/init_database.py.  The assignment is
+# block in scripts/audit_cleanup.py.  The assignment is
 # process-local; the parent shell's env is untouched.
 os.environ["DATABASE_URL_APP"] = ""
 
@@ -178,6 +178,7 @@ from app.audit_infrastructure import (
     EXPECTED_TRIGGER_COUNT,
     apply_audit_infrastructure,
 )
+from app.card_payment_infrastructure import apply_card_payment_infrastructure
 from app.level_infrastructure import apply_level_infrastructure
 from app.migration_runner import upgrade_to_head
 from app.sighting_infrastructure import apply_sighting_infrastructure
@@ -193,10 +194,6 @@ from app.side_band_infrastructure import (
 )
 from app.extensions import db
 from app.opening_infrastructure import ALL_ARMS, apply_opening_infrastructure
-from app.posting_infrastructure import (
-    apply_ledger_append_only_privileges,
-    apply_posting_infrastructure,
-)
 from app.ref_seeds import seed_reference_data
 from scripts.schema_parity import refuse_schema_drift
 
@@ -325,8 +322,8 @@ def _populate_template(app) -> None:
        instead of at a release.  Then
        :func:`scripts.schema_parity.refuse_schema_drift` builds the
        models beside the migrated schemas and refuses the template when
-       the two disagree on any table, column, constraint or index (finding
-       plan#1858): ``scripts/init_database.py`` builds a fresh database
+       the two disagree on any table, column, constraint or index
+       (finding#1858): ``scripts/init_database.py`` builds a fresh database
        from the models, so a difference is a schema a fresh install holds
        and production does not.  It runs BEFORE step 3 so it compares the
        chain with the models and nothing else; the infrastructure the
@@ -344,58 +341,46 @@ def _populate_template(app) -> None:
        migration-frozen state.  Pulls in any trigger that was added
        to :data:`AUDITED_TABLES` after the rebuild migration was
        authored.
-    4. ``apply_posting_infrastructure``: idempotent re-application of
-       the balanced-journal constraint trigger (created by the
-       Commit-3 migration in step 2) so the latest in-code trigger
-       definition wins over any migration-frozen state -- the same
-       robustness contract step 3 gives the audit trigger.  This is
-       the test-suite caller for the posting infrastructure: the
-       per-test ``db`` fixture clones this template, so the trigger
-       enforced here is the one every test runs against.
-    5. ``apply_opening_infrastructure``: idempotent re-application of
+    4. ``apply_opening_infrastructure``: idempotent re-application of
        the account-books boundary constraint (plan step X-f3c-2b,
        created by migration ``d3b6f1c8a274`` in step 2) -- the same
-       latest-definition-wins contract steps 3-4 give the audit and
-       balanced-journal triggers.  This is the test-suite caller: the
+       latest-definition-wins contract step 3 gives the audit
+       triggers.  This is the test-suite caller: the
        per-test ``db`` fixture clones this template, so a fixture that
        dates a movement inside its account's opening equity aborts at
        COMMIT here exactly as production would.
-    6. ``apply_append_only_infrastructure``: the append-only refusal on
+    5. ``apply_append_only_infrastructure``: the append-only refusal on
        the account-history tables (plan step X-f3c-2c), re-applied under
        the same contract.
-    7. ``apply_level_infrastructure``: a bank level lies inside its
+    6. ``apply_level_infrastructure``: a bank level lies inside its
        statement's file (plan step balance:X-bj-1), the same contract.
-    8. ``apply_sighting_infrastructure``: a bank line goes with its last
+    7. ``apply_sighting_infrastructure``: a bank line goes with its last
        sighting (plan step bank_import:X-f6b-1), the same contract.
-    9. ``apply_pay_stub_infrastructure``: a transcribed pay stub is never
+    8. ``apply_pay_stub_infrastructure``: a transcribed pay stub is never
        deleted and never moved (plan step salary:S11-a), and
        ``apply_pay_entry_infrastructure``: a salary profile holds at least
-       one pay entry (task plan#3167), the same contract.
-    10. ``apply_deleted_row_infrastructure``: a deleted row takes no money
-        (plan step credit_card:CC-5-4a-4), and
-        ``apply_side_band_infrastructure``: a transfer side's record is dated
-        exactly while its transfer is settled (plan step
-        balance:X-bi-6-4d-2), the same contract.  Steps 4-10 are each a rule
-        a FIXTURE can trip -- steps 4-7, 9 and 10 refuse a write, step 8
-        deletes the line its last sighting leaves behind -- so the suite runs
-        against the rules the app has.
-    11. ``apply_ledger_append_only_privileges``: idempotent
-        re-application of the ledger append-only posture (review
-        M1/R4) on the cluster-scoped ``shekel_app`` role, which the
-        bake creates before this build runs
-        (``scripts/build_test_db_image.py``'s ``_APP_ROLE``); a no-op
-        on a cluster without it.
-    12. ``seed_reference_data``: populates ``ref.account_types`` (the
+       one pay entry (task#3167), the same contract.
+    9. ``apply_deleted_row_infrastructure``: a deleted row takes no money
+       (plan step credit_card:CC-5-4a-4), and
+       ``apply_side_band_infrastructure``: a transfer side's record is dated
+       exactly while its transfer is settled (plan step
+       balance:X-bi-6-4d-2), and ``apply_card_payment_infrastructure``: a
+       card payment's card is a credit card (plan step credit_card:CC-6),
+       the same contract.  Steps 4-9 are each a rule
+       a FIXTURE can trip -- steps 4-6, 8 and 9 refuse a write, step 7
+       deletes the line its last sighting leaves behind -- so the suite runs
+       against the rules the app has.
+    10. ``seed_reference_data``: populates ``ref.account_types`` (the
         :data:`_EXPECTED_ACCOUNT_TYPE_COUNT` built-in rows) and the other
         ref tables.  The INSERTs on ``ref.account_types`` fire the audit
         trigger attached in step 2/3 and write one row each into
         ``system.audit_log``.
-    13. ``TRUNCATE system.audit_log``: clear those seed-time audit rows
+    11. ``TRUNCATE system.audit_log``: clear those seed-time audit rows
         so the template ships with a zeroed log and every per-test clone
         of it starts from a clean slate (the world builder in
         ``tests/_seeded_start_states.py`` truncates after its own seed for the
         same reason).
-    14. :func:`_start_each_table_in_an_id_range_of_its_own`: every non-ref
+    12. :func:`_start_each_table_in_an_id_range_of_its_own`: every non-ref
         table's ids start in a range of their own, so no two kinds of id
         coincide in a clone (ruling ``balance:R-BAL356``).
 
@@ -405,9 +390,8 @@ def _populate_template(app) -> None:
     :func:`scripts.build_test_db_image.template_checks`: in the baked image,
     and on a first boot by
     ``tests/test_scripts/test_init_database_one_transaction.py``.  The
-    posting (step 4) and opening (step 5) triggers are counted by neither:
-    their modules export no constant naming their triggers (finding
-    BAL-542).
+    opening triggers (step 4) are counted by neither: their module exports no
+    constant naming them (finding BAL-542).
 
     Args:
         app: Flask application built by ``create_app('testing')``.
@@ -434,18 +418,12 @@ def _populate_template(app) -> None:
         )
         db.session.commit()
 
-        apply_posting_infrastructure(
-            lambda statement: db.session.execute(db.text(statement))
-        )
-        db.session.commit()
-
         # The account-books boundary (plan step X-f3c-2b): idempotent
-        # re-application, same contract as the two above.  Like the
-        # balanced-journal trigger (and unlike the audit trigger, which
-        # refuses nothing) it is a rule a FIXTURE can trip: a test that
-        # settles a row on or before its account's opening day is building a
-        # state production cannot hold, and this is what makes the suite say
-        # so.
+        # re-application, same contract as the one above.  Unlike the audit
+        # trigger, which refuses nothing, it is a rule a FIXTURE can trip: a
+        # test that settles a row on or before its account's opening day is
+        # building a state production cannot hold, and this is what makes the
+        # suite say so.
         # ``ALL_ARMS``: this builds a database at HEAD, which is the one
         # caller shape that wants whatever arms the module currently has.  A
         # MIGRATION names its arms literally instead -- see that constant.
@@ -490,7 +468,7 @@ def _populate_template(app) -> None:
         )
         db.session.commit()
 
-        # A salary profile holds at least one pay entry (task plan#3167,
+        # A salary profile holds at least one pay entry (task#3167,
         # ruling R-SAL68): idempotent re-application, same contract, and a
         # refusal a FIXTURE can trip -- one that commits a profile with no
         # entry is building a state production cannot hold.
@@ -517,11 +495,10 @@ def _populate_template(app) -> None:
         )
         db.session.commit()
 
-        # Ledger append-only posture (review M1/R4): idempotent
-        # re-application for the same latest-definition-wins contract as
-        # steps 3-4, on the shekel_app role the bake created before this
-        # build ran (scripts/build_test_db_image.py's _APP_ROLE).
-        apply_ledger_append_only_privileges(
+        # A card payment's card is a credit card (plan step
+        # credit_card:CC-6): the same contract, and a refusal a FIXTURE can
+        # trip -- one that writes a payment's settings onto a non-card.
+        apply_card_payment_infrastructure(
             lambda statement: db.session.execute(db.text(statement))
         )
         db.session.commit()
@@ -602,7 +579,7 @@ def _verify_template_state() -> None:
 def _close_template_to_connections() -> None:
     """Switch connections to the template off, so no one can write to a seed.
 
-    Ruling plan#3870: every test's database is a copy of this one, so a
+    ruling#3870: every test's database is a copy of this one, so a
     connection that wrote to it would change every later test's start
     state.  PostgreSQL then refuses every connection to it, a superuser's
     included, and ``CREATE DATABASE ... TEMPLATE`` still copies it

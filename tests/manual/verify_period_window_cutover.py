@@ -59,9 +59,9 @@ database can express a disagreement at all.
     diff before.json after.json
 
 ``VALKEY_PASSWORD``: ``create_app("production")`` refuses to build without the
-rate-limit store's password from plan#2634 on, and a tree before it reads none; this
+rate-limit store's password from task#2634 on, and a tree before it reads none; this
 harness reaches no store, so any value serves both sides.  ``PASSKEY_ORIGIN`` likewise
-from plan#3488 on, which must be an origin as a browser writes one; this harness runs no
+from task#3488 on, which must be an origin as a browser writes one; this harness runs no
 passkey ceremony, so any such origin serves both sides.
 
 For the HEAD side use ``git worktree add`` -- never ``git checkout``, which
@@ -286,7 +286,9 @@ def _spending_figures(user_id):
         f"{w.window_type}:{w.year}:{w.month}:{w.period_id}": _guard(
             f"spending {w}",
             lambda w=w: _plain(
-                spending_report_service.compute_spending_report(user_id, w, user_settings=None),
+                spending_report_service.compute_spending_report(
+                    BalanceContext.build(user_id), w, user_settings=None,
+                ),
             ),
         )
         for w in windows

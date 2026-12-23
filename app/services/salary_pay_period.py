@@ -1,6 +1,6 @@
 """Shekel Budget App -- a job's pay periods, as its form asks and shows them.
 
-Plan step **salary plan#3048** (task plan#3099), ruling **plan#3096**: a job
+Plan step **salary step#3048** (task#3099), **ruling#3096**: a job
 learns its pay periods from one stub's Pay Date and Period End.  The owner
 copies the two dates off the stub of any paycheck the app holds; the job
 keeps one fact, ``salary.salary_profiles.period_end_days_before_payday``, how
@@ -61,7 +61,7 @@ def days_before_payday(
     :data:`~app.models.salary_profile.PERIOD_END_DAYS_BEFORE_PAYDAY_MAX` days
     before it, which is a mistyped year.
 
-    **The Period End MAY be after the Pay Date** (task plan#3124): a payday
+    **The Period End MAY be after the Pay Date** (task#3124): a payday
     convention that paid the payday EARLY, by more days than the job's gap,
     paid it before its period ended, and its stub prints exactly that.  The
     edit form shows such a payday back as that pair whenever it is the

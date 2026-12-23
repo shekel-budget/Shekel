@@ -9,7 +9,8 @@ Implements the full state machine from §4.8:
   - Respects is_override and is_deleted flags.
   - Returns conflicts (overridden, deleted, and -- since plan step R10-a --
     retained) for the route layer to present to the user as prompts.
-  - Never touches done/received/credit transactions.
+  - Never touches a Paid, Received or Cancelled transaction
+    (``Status.is_immutable``).
 
 **Which periods a rule fires in is no longer decided here.**  This module used
 to carry five ``_match_*`` helpers that scanned candidate periods and asked
@@ -97,7 +98,6 @@ from app.services.recurrence_engine._pass import (
     PassReporting,
     RegenerationPreview,
     create_for_unclaimed_occurrences,
-    derived_by_occurrence,
     preview_regeneration,
     regenerate_definition,
 )
@@ -116,7 +116,6 @@ __all__ = [
     "PlannedOccurrence",
     "RegenerationPreview",
     "create_for_unclaimed_occurrences",
-    "derived_by_occurrence",
     "generate_for_template",
     "log_use_resolved",
     "occurrences_in_period",

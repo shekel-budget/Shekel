@@ -1,6 +1,6 @@
 """Each sign-in has a record on the server: auth.sign_ins
 
-Plan#2171, ruling **plan#3925**.  A session cookie is signed, but the server
+step#2171, **ruling#3925**.  A session cookie is signed, but the server
 kept nothing of it, so signing out edited only the cookie the browser sent back
 and a copy taken earlier kept working.  Each finished sign-in now writes a row
 here, the session cookie carries the row's token, ``load_user`` refuses a
@@ -18,7 +18,7 @@ row.
   ``ck_sign_ins_token_hash_sha256_hex`` refuses anything that is not 64 hex
   digits, so a writer that stored the raw token is refused here.
 * ``signed_in_at`` -- the sign-in's instant, the one its browser's record was
-  renewed at (ruling plan#3069).  The only time column, and never updated.  A
+  renewed at (ruling#3069).  The only time column, and never updated.  A
   row is live while this is less than thirty days ago, derived at read time.
 * **No ended-at column, no revoked flag and no expiry** (CLAUDE.md rule 14): a
   sign-in ends by its row being deleted, or by its age.
@@ -29,7 +29,7 @@ a DELETE, and the audit row is what records that it happened.  The rows carry
 the hash, which is no more use there than here without the token.
 
 **Production.**  Every session open at the release carries no token, so each
-browser signs in once then, as at ruling plan#3069's release.
+browser signs in once then, as at ruling#3069's release.
 
 **The downgrade drops the table, and what that costs is stated rather than
 guarded**: every session signed in on the upgraded code carries only a token

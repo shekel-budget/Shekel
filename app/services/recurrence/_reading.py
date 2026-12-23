@@ -98,10 +98,10 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._nominal_day import is_offerable_nominal_day
 from app.services.recurrence._resolution import (
-    RecurrenceSpec,
     ResolvedRecurrence,
     resolve,
 )
+from app.services.recurrence._spec import RecurrenceSpec
 
 @dataclass(frozen=True)
 class RuleReading:

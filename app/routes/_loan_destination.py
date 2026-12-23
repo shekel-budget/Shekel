@@ -130,7 +130,7 @@ projecting a payment against it, exactly as deleting the rule does -- and the
 moved row would carry the old loan's cached payoff (ruling **R-R56**) into a
 column its new destination reads as the owner's word.  For a settings-carrying
 payment the amount model prices the definition off the loan it pays into
-(``cash_ledger._amount_source._loan_payment_cash``: a DERIVE-mode payment is
+(``cash_ledger._rule_answers._loan_payment_cash``: a DERIVE-mode payment is
 P&I plus escrow, which a savings destination cannot answer), so the moved row
 would refuse on every read of its cash.  An adversarial review of this step
 found the second half missing from the first cut, which asked the identity
@@ -158,7 +158,7 @@ transfer service's own (ruling **R-C**,
 before origination is ERASED by the fold while the cash side still debits
 it), asked here of the date the owner typed so the door refuses with a
 sentence.  Generation never reaches the service's refusal for a configured
-loan: the loan's books open on its origination (ruling plan#3954), and the
+loan: the loan's books open on its origination (ruling#3954), and the
 walk drops every occurrence whose row would land on or before them (ruling
 **R-PC85**).
 A payment due after origination but before the first contractual installment
@@ -403,10 +403,10 @@ def _refuse_start_before_origination(
     actually dates can fall earlier than this date (an every-paycheck rule
     normalises its start onto a payday, which is the row's date and not this
     one), and that row's floor is the books': a configured loan's books open
-    on its origination (ruling plan#3954) and the walk drops every occurrence
+    on its origination (ruling#3954) and the walk drops every occurrence
     whose row would land on or before them (ruling **R-PC85**).  So a start
     typed the day after origination, whose paycheck opens before it, saves
-    from the next paycheck (ruling plan#4233) and generation never meets the
+    from the next paycheck (ruling#4233) and generation never meets the
     service's refusal.
 
     Args:

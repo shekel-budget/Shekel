@@ -41,7 +41,11 @@ subjects**: :mod:`._seam` (the mechanics -- ``apply_status_change`` and the two
 form-submission readings), :mod:`._record` (WHAT a settle records: the
 ``Settlement`` value and the reads over it), and :mod:`._refusals` (the
 invariants stated as guards); :mod:`._covering` writes a row's covering
-movement and, since plan step ``balance:X-bi-6-4d-2``, :mod:`._side` a
+movement (:mod:`._covering_reads`, since task#3055, holds what
+readers ask of it; the read twin of its match withdrawals,
+``pending_payment_withdrawals``, sits beside the writes instead, since it asks
+the session and those readers are pure) and, since plan step
+``balance:X-bi-6-4d-2``, :mod:`._side` a
 transfer side's record (the Transfer arm).  The split is the one ``transfer_service`` and
 ``cash_ledger`` already made at the same 1000-line ceiling, and by the same
 rule: BY RESPONSIBILITY, not by line count.  **The public surface is this module
@@ -62,15 +66,14 @@ Architecture:
     ``transfer_legs``), the books grade (``planned_rows_books``), the figure
     and press values (``stated_figure``, ``match_press``), the match
     withdrawal (``match_withdrawal``) and the one act that takes a movement
-    off the books (``movement_removal``, which reaches the ledger writer and
+    off the books (``movement_removal``, which reaches
     ``match_withdrawal``) -- never on the higher-level services
-    that call it (``transaction_service``,
-    ``credit_workflow``, ``transfer_service``, the route layer, and the loan /
-    paycheck settle paths).  Living below its callers is what keeps it free of
-    the ``transaction_service <- entry_service <- entry_credit_workflow <-
-    credit_workflow`` import cycle: were the seam in ``transaction_service``
-    (which imports ``entry_service``), ``credit_workflow`` could not import it
-    without closing that cycle.
+    that call it (``transaction_service``, ``transfer_service``, the route
+    layer, and the loan / paycheck settle paths).  Living below its callers is
+    what keeps it free of an import cycle: were the seam in
+    ``transaction_service``, a service that ``transaction_service`` imports
+    could not import it without closing one (``credit_workflow`` was such a
+    service until step#1034 deleted it).
   - **It also owns the DOOR-SIDE reading of a submitted settle day**
     (:func:`settle_day_for_status`, plan step X-f1c / ruling R-EG), which is
     form-submission policy rather than a primitive.  It lives here anyway, and
@@ -99,11 +102,15 @@ Architecture:
 
 from app.services.status_seam._record import (
     Settlement,
+    booked_tender_id,
+    card_paid_on,
     correction_record,
     covering_movement_of,
     honoured_correction,
     honoured_figure,
     recorded_settlement,
+    revert_moves_payment_home,
+    settled_on_a_card,
     tender_account_id_of,
 )
 from app.services.status_seam._refusals import (
@@ -118,11 +125,15 @@ from app.services.status_seam._refusals import (
     reject_tender_without_settled_status,
 )
 from app.services.status_seam._covering import (
+    pending_payment_withdrawal,
+    pending_payment_withdrawals,
+    record_clearing,
+)
+from app.services.status_seam._covering_reads import (
     covered_cash_leg,
     covering_clause,
     holds_no_purchase_clause,
     payment_recorded_elsewhere_clause,
-    record_clearing,
 )
 from app.services.status_seam._side import (
     free_moving_side_record,
@@ -146,6 +157,8 @@ __all__ = [
     "covering_clause",
     "holds_no_purchase_clause",
     "payment_recorded_elsewhere_clause",
+    "pending_payment_withdrawal",
+    "pending_payment_withdrawals",
     "record_clearing",
     "free_moving_side_record",
     "land_moved_side_record",
@@ -154,11 +167,15 @@ __all__ = [
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
+    "booked_tender_id",
+    "card_paid_on",
     "correction_record",
     "covering_movement_of",
     "honoured_correction",
     "honoured_figure",
     "recorded_settlement",
+    "revert_moves_payment_home",
+    "settled_on_a_card",
     "tender_account_id_of",
     "deleted_row_payment_refusal",
     "reject_figure_without_settled_status",

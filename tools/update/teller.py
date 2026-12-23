@@ -1,19 +1,23 @@
-"""What Shekel's tellers send the plan tracker's ``alert`` command (card plan#4280; the contract,
+"""What Shekel's tellers send the plan tracker's ``alert`` command (card step#4280; the contract,
 its comment 1572; the command's rules, the one home of them, the tracker's ``server/alerts.py``):
 a thing a session must take up, filed as a card once, or put on the card open for where it was
 told, the plan deciding which.
 
 - **The weekly update's workflows** send through the tracker's ``/ci/alert`` (:func:`told`), by
-  the door's client (:mod:`tools.ci.plan_door`, ruling plan#4321): the daily queue
+  the door's client (:mod:`tools.ci.plan_door`, ruling#4321): the daily queue
   (:mod:`tools.update.queue`) and the alert of a failed run (:mod:`tools.update.alert`), each
   under its teller's name, the writer the plan records (:data:`UPDATE`, :data:`IMAGE_BUILD`).
+- **A tool on this computer** sends through the installed ``quill alert``
+  (:mod:`tools.update.host_teller`): the scheduled checks' alert among them, as the teller of
+  each check (:data:`CALENDAR_SWEEP`, :data:`TAX_LAW`), and the daily workflow audit
+  (:data:`WORKFLOW_AUDIT`).
 - **Each teller's words** are Markdown the plan shows as they are, its own lines after them, so
   a teller closes every construct it opens: what it quotes from elsewhere goes in a code block
   fenced past every run of backticks it holds (:func:`block`).  A card's title is cut to what
   the plan takes (:func:`capped`).
 
 Standard library alone, and :mod:`tools.ci`'s, so the alert, which runs with no installed
-package (``python3 -S``, plan#2481), imports it.
+package (``python3 -S``, task#2481), imports it.
 """
 from __future__ import annotations
 
@@ -29,21 +33,39 @@ UPDATE = "update"
 #: The teller of the weekly image build (``.github/workflows/docker-publish.yml``): its
 #: alert's writer.
 IMAGE_BUILD = "image-build"
+#: The tellers of the weekly calendar sweep and the tax-law watch
+#: (``.github/workflows/calendar-sweep.yml``, ``tax-law.yml``), whose failed scheduled runs on
+#: the Gitea on this computer :mod:`tools.update.scheduled_alert` tells (ruling#5416).
+CALENDAR_SWEEP = "calendar-sweep"
+TAX_LAW = "tax-law"
+#: The teller of the daily workflow audit on this computer (:mod:`tools.update.workflow_audit`,
+#: ruling#5134): what zizmor's online checks find, and its failure
+#: (:mod:`tools.update.host_alert`).
+WORKFLOW_AUDIT = "workflow-audit"
 #: The most characters a card's title holds: the plan's cap (the tracker's
 #: ``server/check.py``, ``TITLE_CAP``, R-BAL180), which refuses a longer title rather than
 #: cutting it, so each teller cuts its own (:func:`capped`).
 TITLE_CAP = 100
 #: What marks a title cut short.
 _CUT = "..."
-#: The one mark of every failure a teller tells (ruling plan#4319), so a failure while the card
+#: The one mark of every failure a teller tells (ruling#4319), so a failure while the card
 #: an earlier one filed is open files nothing: the update's and the image build's
-#: (:mod:`tools.update.alert`) and the image scan's (:mod:`tools.update.scan_alerts`).
+#: (:mod:`tools.update.alert`), the update's on this computer (:mod:`tools.update.host_alert`)
+#: and the image scan's (:mod:`tools.update.scan_alerts`), each by :func:`failure`.
 FAILED_MARK = "failed"
 
 
 class Untaken(RuntimeError):
     """The plan took nothing of what a teller told: it refused it, the door answered nothing
     the teller reads, or the door could not be asked (:func:`told`); its message says which."""
+
+
+def failure(place: str, title: str, body: str) -> dict[str, object]:
+    """The ``failed`` alert of a teller's failure told at ``place``, under its one mark
+    :data:`FAILED_MARK` (ruling#4319): the card it files titled ``title``, its text
+    ``body``."""
+    return {"kind": "failed", "place": place, "marks": [FAILED_MARK], "title": title,
+            "body": body}
 
 
 def capped(head: str, title: str) -> str:

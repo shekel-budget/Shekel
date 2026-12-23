@@ -16,13 +16,13 @@ from app.models.mixins import (
 
 
 #: How many days a pay period may end before the payday payroll scheduled for
-#: it (``period_end_days_before_payday``, ruling plan#3096).  ZERO is a period
+#: it (``period_end_days_before_payday``, ruling#3096).  ZERO is a period
 #: that ends on its scheduled payday; below zero would be a period scheduled to
 #: be paid before it ends, which one gap cannot state for every paycheck (a
 #: month-anchored period paid on the 25th), so the job's form refuses a Period
 #: End after the payday its paycheck was scheduled for.  Not after the day it was PAID: a
 #: payday convention that pays early, by more days than the gap, pays before
-#: the period ends, and that stub is the job's to copy (task plan#3124).  A
+#: the period ends, and that stub is the job's to copy (task#3124).  A
 #: YEAR is the top: no payroll pays a period that ended over a year before,
 #: and the bound turns a mistyped year on a stub's date into a refusal rather
 #: than a stored fact.  ``ck_salary_profiles_period_end_days_range`` is built
@@ -106,6 +106,26 @@ class SalaryProfile(
             name="ck_salary_profiles_nonneg_extra_withholding",
         ),
         db.CheckConstraint(
+            "state_withholding_allowances >= 0",
+            name="ck_salary_profiles_nonneg_state_withholding_allowances",
+        ),
+        # NC-4 line 2 asks for whole dollars (ruling#5240), so a cent is a
+        # figure the certificate cannot state.
+        db.CheckConstraint(
+            "state_extra_withholding >= 0 AND "
+            "state_extra_withholding = trunc(state_extra_withholding)",
+            name="ck_salary_profiles_state_extra_withholding_whole_dollars",
+        ),
+        # Line 2 is the NC-4's, so an amount needs line 1 answered
+        # (task#5325): a blank line 1 is no NC-4 on file (ruling#5241).  A
+        # backstop: both doors refuse the pair first, in words
+        # (``app.schemas.validation.state_certificate_refusal``).
+        db.CheckConstraint(
+            "state_withholding_allowances IS NOT NULL "
+            "OR state_extra_withholding = 0",
+            name="ck_salary_profiles_state_extra_withholding_needs_allowances",
+        ),
+        db.CheckConstraint(
             "version_id > 0",
             name="ck_salary_profiles_version_id_positive",
         ),
@@ -166,6 +186,21 @@ class SalaryProfile(
         db.Numeric(12, 2), nullable=False, default=0,
         server_default=db.text("0"),
     )  # W-4 Step 4(c): extra withholding per period
+    # The state withholding certificate's two entries, North Carolina's Form
+    # NC-4 (step#2682), which an employer withholds the state's tax on under
+    # NC-30 (ruling#5239).  NULLABLE because NULL is an answer of its own
+    # (ruling#5241): the owner has given the employer no NC-4, which NC-30
+    # withholds as single with no allowances
+    # (:attr:`app.tax_law.StateWithholding.no_certificate_status`), and which
+    # a head of household's 0 allowances is not.  No backfill: a profile is
+    # blank until its owner answers.
+    state_withholding_allowances = db.Column(db.Integer)  # NC-4 line 1
+    # NC-4 line 2, in whole dollars each paycheck (ruling#5240); 0 when the
+    # owner asks for none, and always 0 where line 1 is blank (task#5325).
+    state_extra_withholding = db.Column(
+        db.Numeric(12, 2), nullable=False, default=0,
+        server_default=db.text("0"),
+    )
     # What this job's pay stub PRINTS as its gross (plan step salary:S11-c-2b,
     # ruling R-SAL102, "A yes/no on each job"): false -- base pay plus the
     # taxable earnings, the developer's employer and where every job starts --
@@ -184,7 +219,7 @@ class SalaryProfile(
     )
     # How many days each of this job's pay periods ends before the payday
     # payroll SCHEDULED for it, the grid day before any holiday moved it
-    # (plan#3048, ruling plan#3096).  The owner never types it: the form asks
+    # (step#3048, ruling#3096).  The owner never types it: the form asks
     # one stub's Pay Date and Period End and turns them into this through the
     # calendar's match of a paid day to its planned one
     # (``salary_pay_period.days_before_payday``).  Read by the one producer of
@@ -209,7 +244,7 @@ class SalaryProfile(
         backref=db.backref("salary_profiles", lazy="select"),
     )
     filing_status = db.relationship("FilingStatus", lazy="joined")
-    # By start date, then by id (task plan#3128): two raises of different
+    # By start date, then by id (task#3128): two raises of different
     # types may start on one day, and the order they load in is the order the
     # walk compounds them in and the banner names them in
     # (``salary_raises.applications_between`` keeps input order within a
@@ -233,7 +268,7 @@ class SalaryProfile(
     # The profile's payroll LINES -- every deduction, and from plan step
     # salary:R18-b every earning line too (ruling R-SAL38); which side a row
     # is on is its ``paycheck_line_kind_id``.  ``deductions`` until R18-a.
-    # By sort order, then by id (task plan#3148): no door sets a line's sort
+    # By sort order, then by id (task#3148): no door sets a line's sort
     # order, so every line holds 0 and the id, the order they were added in,
     # is what orders them.  By sort order alone, the salary page's lines
     # section, the pay stub form and its report listed them, and the

@@ -1,4 +1,4 @@
-"""A browser's name, read from its User-Agent (plan#2173, ruling plan#2406).
+"""A browser's name, read from its User-Agent (step#2173, ruling#2406).
 
 Settings > Security names each trusted device by its browser.  Every case is
 a real header of its browser's current shape, and the ones that matter are
@@ -7,7 +7,7 @@ Internet carry ``Chrome/``, every Chromium browser carries ``Safari/``, and an
 Android phone carries ``Linux``.  Each of those would read as the ancestor if
 the module's tables were out of order.
 
-A new passkey's suggested name is the system alone (plan#2538), read by the
+A new passkey's suggested name is the system alone (step#2538), read by the
 same table, so an iPhone's header suggests ``iPhone`` and not ``Mac``.
 """
 

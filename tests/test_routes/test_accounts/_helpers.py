@@ -9,15 +9,20 @@ from sqlalchemy import text
 
 from app.extensions import db
 from tests._test_helpers import (
+    create_account_of_type,
     figure_source_columns,
     generate_row_of,
     make_expense_template,
     open_owner_calendar,
     settle_day_columns,
 )
+from app.models.account import Account
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.models.user import User, UserSettings
 from app.models.ref import AccountType
 from app.services.auth_service import hash_password
+from app.services import transfer_service
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
@@ -112,10 +117,12 @@ class _TestTheReconcileRouteMembers:
         Args:
             seed_user: seed_user fixture dict.
             seed_periods_today: list of PayPeriods.
-            entries: list of ``(amount, purchased_on, is_credit, settled_on)``
-                tuples.  ``settled_on`` is the day the bank was seen to take
-                the purchase, or ``None`` for one not yet seen -- the fourth
-                element was a ``is_cleared`` bool until plan step S1-c.
+            entries: list of ``(amount, purchased_on, on_card, settled_on)``
+                tuples.  ``on_card`` puts the purchase ON a card added for
+                the row (the old CC flag stood for it until step#1034's
+                task#5586).  ``settled_on`` is the day the bank was seen to
+                take the purchase, or ``None`` for one not yet seen -- the
+                fourth element was a ``is_cleared`` bool until plan step S1-c.
             account: the Account the template and transaction belong
                 to.  Defaults to the seed_user's primary checking
                 account; pass a second account to exercise the
@@ -131,22 +138,27 @@ class _TestTheReconcileRouteMembers:
             balance:X-cf-4).
         """
         from app.models.transaction_entry import TransactionEntry
+        from tests._cards import add_card
 
         template = make_expense_template(
             db.session, seed_user, amount="500.00", name=name,
             category_key="Groceries", is_envelope=True, account=account,
         )
         txn = generate_row_of(template, seed_periods_today[0])
+        card = (
+            add_card(seed_user) if any(entry[2] for entry in entries) else None
+        )
 
-        for amount, purchased_on, is_credit, settled_on in entries:
+        for amount, purchased_on, on_card, settled_on in entries:
             db.session.add(TransactionEntry(
                 **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+                transaction_id=txn.id,
+                account_id=card.id if on_card else txn.account_id,
+                owner_id=txn.user_id,
                 user_id=seed_user["user"].id,
                 amount=Decimal(amount),
                 description="Test purchase",
                 purchased_on=purchased_on,
-                is_credit=is_credit,
                 **settle_day_columns(settled_on),
             ))
         db.session.commit()
@@ -262,7 +274,6 @@ def _add_cleared_debit_entry(db_session, *, txn, user_id, amount):
         amount=amount,
         description="Cleared purchase",
         purchased_on=_CLEARED_PURCHASE_DAY,
-        is_credit=False,
         **settle_day_columns(_CLEARED_PURCHASE_DAY),
     ))
     db_session.flush()
@@ -376,3 +387,82 @@ def _login_as(app, email, password):
     return sign_in_from_a_trusted_browser(
         app.test_client(), email, password, OWNERS_PAGE,
     )
+
+
+def _flashes(auth_client):
+    """Return, and consume, the flash messages left by unfollowed redirects."""
+    with auth_client.session_transaction() as sess:
+        return [message for _category, message in sess.pop("_flashes", [])]
+
+
+def _add_card(auth_client, seed_user, owed="500.00"):
+    """Add a card named Visa through the create door; return it and its payment."""
+    card_type = db.session.query(AccountType).filter_by(
+        name="Credit Card", user_id=None,
+    ).one()
+    auth_client.post("/accounts", data={
+        "name": "Visa", "account_type_id": card_type.id, "anchor_balance": owed,
+    })
+    card = db.session.query(Account).filter_by(
+        user_id=seed_user["user"].id, name="Visa",
+    ).one()
+    payment = db.session.query(TransferTemplate).filter_by(
+        to_account_id=card.id,
+    ).one()
+    _flashes(auth_client)  # the create door's own, consumed
+    return card, payment
+
+
+def _live_rows(template_id):
+    """The ids of the template's transfers that are not soft-deleted, in date order."""
+    return [
+        row.id for row in db.session.query(Transfer).filter_by(
+            transfer_template_id=template_id, is_deleted=False,
+        ).order_by(Transfer.due_date)
+    ]
+
+
+def _reload(model, row_id):
+    """The row as the request left it."""
+    db.session.expire_all()
+    return db.session.get(model, row_id)
+
+
+def _retype_into_a_card(auth_client, seed_user):
+    """Re-type a Savings account owing $500.00 into a card named Visa; return it and its payment.
+
+    The re-type makes the card's payment (task#2933) with its first row
+    dated this paycheck, pricing $500.00, which a card the create door adds
+    does not have.  The door's flash is consumed.
+    """
+    savings = create_account_of_type(
+        seed_user, db.session, "Savings", "Rainy Day",
+        anchor_balance=Decimal("-500.00"),
+    )
+    db.session.commit()
+    card_type = db.session.query(AccountType).filter_by(
+        name="Credit Card", user_id=None,
+    ).one()
+    auth_client.post(f"/accounts/{savings.id}", data={
+        "account_type_id": card_type.id, "name": "Visa",
+    })
+    _flashes(auth_client)
+    payment = db.session.query(TransferTemplate).filter_by(
+        to_account_id=savings.id,
+    ).one()
+    return savings, payment
+
+
+def _archive_by_hand(payment):
+    """Archive a card's payment alone, as the Recurring page did before task#3757.
+
+    No door does it since that task, which archives a card's payment only
+    with its card; data written before it can hold an active card whose
+    payment is archived.  Written as that page's archive wrote it: each live
+    row soft-deleted through the transfer service (none holds a payment
+    here), then the definition's flag.  Committed.
+    """
+    for row_id in _live_rows(payment.id):
+        transfer_service.delete_transfer(row_id, payment.user_id, soft=True)
+    payment.is_active = False
+    db.session.commit()

@@ -118,13 +118,13 @@ def base_regular_net(pairs: list[PeriodPair], idx: int) -> Decimal:
     the degenerate case where no regular period at that pay exists, fall
     back to the period's own net.
 
-    **The third paycheck is keyed on its PAY RATE since task plan#3123**,
+    **The third paycheck is keyed on its PAY RATE since task#3123**,
     the pay in force on the last day it pays for at its own rhythm
     (:func:`_pay_rate`).  It was keyed on its BASE until then, which is the
     rate for every paycheck paid wholly at one pay, so those match as they
     did.  A paycheck
     whose pay period straddles a raise is paid a blend no other paycheck is
-    (ruling **plan#3089**), so as a third paycheck it found no regular one
+    (**ruling#3089**), so as a third paycheck it found no regular one
     and fell back to its own net: a delta of $0.00 and a spike on the
     regular line.  Made-up: biweekly Thursdays, a gap of six, $2,000.00 and
     5% from Wednesday 2027-07-14; 07-29, July's third payday, pays
@@ -134,7 +134,7 @@ def base_regular_net(pairs: list[PeriodPair], idx: int) -> Decimal:
     regular paycheck at the pay in force.  **A regular paycheck matches only
     where its BASE is that rate**, what it pays rather than its own rate, so
     a straddling one, whose rate can be the new pay while its base is still
-    the old (a raise landing on its period's last weekend, task plan#3122),
+    the old (a raise landing on its period's last weekend, task#3122),
     is passed over.
 
     **Per paycheck at the paycheck's rhythm, never the yearly figure alone**
@@ -169,14 +169,14 @@ def next_raise_after(pairs: list[PeriodPair], today: date) -> dict[str, object] 
     """Return the first paycheck after ``today`` that carries a banner.
 
     Reads the calculator's banner as it is: the engine badges a raise on the
-    one paycheck it first reaches (ruling **plan#3092**,
+    one paycheck it first reaches (**ruling#3092**,
     :meth:`~app.services.payroll_basis.PayrollBasis.banner_on`), so the next
     banner is the next change to the pay.  **The chip names it in its own
-    direction** (ruling **R-SAL85**, task plan#3168): a banner holding a cut
+    direction** (ruling **R-SAL85**, task#3168): a banner holding a cut
     is "Next pay cut", amber with a down arrow, and any raise beside it keeps
     its green; the chip read none of it before that task, so a recorded cut
-    showed as a green "Next raise".  Until task
-    plan#3111 this kept only the first of a run of equal labels, because the
+    showed as a green "Next raise".  Until
+    task#3111 this kept only the first of a run of equal labels, because the
     engine badged every paycheck of a raise's month; that collapse was a
     second spelling of "the first paycheck", and it hid a paycheck whose
     label matched the one before it.  With a July 1 raise and biweekly
@@ -272,17 +272,25 @@ def build_chips(
 ) -> dict[str, object]:
     """Build the hero chip-row data for the focused period.
 
+    **The Gross chip states what is taxed and never paid beside it**
+    (step#2638, **ruling#5262**: "Gross stays $3,631.70, with '+ $4.14
+    taxed, not paid' beside it so you can match it to the stub"):
+    ``not_paid`` is the focused paycheck's
+    :attr:`~app.services.paycheck_calculator.Earnings.total_not_paid`, and
+    ``gross`` stays the money paid, as ``take_home_rate_pct`` reads it.
+
     Args:
         pairs: The full ordered ``(period, breakdown)`` list.
         focused_breakdown: The breakdown for the focused period.
         today: The reference date (drives the "next" lookups).
 
     Returns:
-        A dict with keys ``gross`` (Decimal), ``annual_salary`` (Decimal),
-        ``take_home_rate_pct`` (Decimal | None), ``next_raise`` (dict |
-        None: ``banner`` + ``period_start``), and ``third_paycheck`` (dict |
-        None: ``period_start`` + ``delta``).  Each "next" value is ``None``
-        when the projection carries no such future event.
+        A dict with keys ``gross`` (Decimal), ``not_paid`` (Decimal,
+        ``$0.00`` for a paycheck with no such line), ``annual_salary``
+        (Decimal), ``take_home_rate_pct`` (Decimal | None), ``next_raise``
+        (dict | None: ``banner`` + ``period_start``), and ``third_paycheck``
+        (dict | None: ``period_start`` + ``delta``).  Each "next" value is
+        ``None`` when the projection carries no such future event.
     """
     third = next_third_after(pairs, today)
     third_chip = None
@@ -293,6 +301,7 @@ def build_chips(
         }
     return {
         "gross": focused_breakdown.earnings.gross_biweekly,
+        "not_paid": focused_breakdown.earnings.total_not_paid,
         "annual_salary": focused_breakdown.earnings.annual_salary,
         "take_home_rate_pct": focused_breakdown.earnings.take_home_rate_pct,
         "next_raise": next_raise_after(pairs, today),
@@ -318,6 +327,14 @@ def build_composition(breakdown: PaycheckBreakdown) -> dict[str, object]:
     line every added key is ``$0.00`` / equals ``net``, and the card renders
     exactly as before.
 
+    **An amount taxed and never paid is outside the spine too, and stated
+    beside the gross** (step#2638, **ruling#5262**).  A "Taxed, not paid to
+    you" line joins neither the gross nor the deposit, so no segment holds
+    it: its whole effect is the tax charged on it, already inside the taxes
+    segment.  The footer's taxable figure starts from the TAXED gross, so
+    without ``not_paid_total`` beside the gross the line would not add up
+    (gross + not paid - pre-tax = taxable).
+
     **The card names what priced the paycheck's taxes** (plan step
     salary:S11-c-2c, ruling **R-SAL100**, its words **R-SAL121**):
     ``tax_stub_payday`` is the payday
@@ -340,8 +357,8 @@ def build_composition(breakdown: PaycheckBreakdown) -> dict[str, object]:
 
     Returns:
         A dict with the gross/base/taxable/net/pre_tax_total/taxes_total/
-        post_tax_total/taxable_earnings_total/after_tax_total/kept_from_gross
-        Decimals, the ``pct_net`` (of ``kept_from_gross``) / ``pct_pre_tax``
+        post_tax_total/taxable_earnings_total/not_paid_total/after_tax_total/
+        kept_from_gross Decimals, the ``pct_net`` (of ``kept_from_gross``) / ``pct_pre_tax``
         / ``pct_taxes`` / ``pct_post_tax`` one-decimal percentages of gross,
         ``tax_stub_payday`` (a :class:`~datetime.date` or ``None``) and
         ``tax_rules`` (a :class:`~app.services.tax_config_service.TaxLawBasis`).
@@ -357,6 +374,7 @@ def build_composition(breakdown: PaycheckBreakdown) -> dict[str, object]:
         "gross": gross,
         "base": breakdown.earnings.base_biweekly,
         "taxable_earnings_total": breakdown.earnings.total_taxable,
+        "not_paid_total": breakdown.earnings.total_not_paid,
         "taxable": breakdown.earnings.taxable_income,
         "net": net,
         "kept_from_gross": kept_from_gross,
@@ -377,8 +395,9 @@ def build_line_rows(breakdown: PaycheckBreakdown) -> list[dict[str, object]]:
     """Build the proportional payroll-line bar-list for the focused period.
 
     Every line of every kind, grouped in WATERFALL order -- taxable
-    earnings, the two pre-tax kinds, post-tax deductions, after-tax earnings
-    (plan step salary:R18-b, ruling **R-SAL38**; ``build_deduction_rows``
+    earnings, the amounts taxed but not paid to you (step#2638), the two
+    pre-tax kinds, post-tax deductions, after-tax earnings (plan step
+    salary:R18-b, ruling **R-SAL38**; ``build_deduction_rows``
     over the two deduction groups until then) -- each group sorted by amount
     DESCENDING (largest-first per group; equal amounts keep the calculator's
     stable order).  ``bar_pct`` is scaled so the largest single line across
@@ -482,8 +501,8 @@ def build_chart_series(pairs: list[PeriodPair], today: date) -> dict[str, object
     events are emitted in ``raises`` with each banner's words
     (:attr:`~app.services.pay_banner.PayBanner.text`), one for each
     windowed paycheck the calculator badged: it badges a raise on the
-    paycheck the raise first reaches and nowhere else (ruling
-    **plan#3092**), so one label per raise is the engine's answer and not
+    paycheck the raise first reaches and nowhere else
+    (**ruling#3092**), so one label per raise is the engine's answer and not
     this function's.  A mark is the words alone, a cut's carrying its minus,
     so the chart reads no direction of its own.
 

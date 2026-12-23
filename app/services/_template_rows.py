@@ -2,7 +2,7 @@
 Shekel Budget App -- Which table holds a recurring definition's rows.
 
 **The one table from a definition's KIND to the rows it generates** (plan step
-``pay_calendar:C9``, task plan#3939): a transaction template's rows are
+``pay_calendar:C9``, task#3939): a transaction template's rows are
 ``budget.transactions`` keyed by ``template_id``, and a transfer template's are
 ``budget.transfers`` keyed by ``transfer_template_id``.  Every reader that asks
 which occurrences a definition's rows already answer -- both recurrence engines'
@@ -18,9 +18,10 @@ seam spelled the transfer half a third time; the seam's walk now takes a
 transaction template too, and it cannot import either engine, because both
 import ``app.services.balance_at`` (the transfer engine at module level, the
 transaction engine through ``_conflicts``).  ``_recurrence_common`` is the
-module both engines and the seam already share, and it stands at pylint's
-1,000-line ceiling, so the table is a module of its own beside it rather than a
-classmethod on the selector that would have pushed it over.
+module both engines and the seam already share, and it stood at pylint's
+1,000-line ceiling when this table was written, so the table is a module of its
+own beside it rather than a classmethod on the selector that would have pushed
+it over.
 
 Pure lookup: no query, no write, no Flask.
 """

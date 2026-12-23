@@ -26,26 +26,27 @@ from app.services.statement_match import (
     CreatableLine,
     MerchantSection,
     NewEnvelope,
+    Placement,
+    PlacementKind,
     PurchaseCreation,
     PurchaseDestination,
     ReviewBounds,
     ReviewSet,
     RowKind,
     RuleVerdict,
+    TransferEnds,
 )
-from app.services.statement_match._already_held import (  # pylint: disable=protected-access
-    ArrivalsAlreadyHeld,
+# Pylint: ``shekel-private-module-import`` -- a test of a service's INTERNALS
+# reaches for them by name, the convention this package's test modules keep.
+# pylint: disable=shekel-private-module-import
+from app.services.statement_match._already_held import (
+    AlreadyHeld,
+    EnvelopeHome,
+    HeldRows,
 )
-from app.services.statement_match._filing import (  # pylint: disable=protected-access
-    _rule_filings,
-)
-from app.services.statement_match._placement import (  # pylint: disable=protected-access
-    Placement,
-    PlacementKind,
-)
-from app.services.statement_match._verdict import (  # pylint: disable=protected-access
-    ruled,
-)
+from app.services.statement_match._filing import _rule_filings
+from app.services.statement_match._verdict import ruled
+from tests.test_services.test_statement_match._builders import nothing_said
 
 DAY = date(2026, 8, 17)
 ENVELOPE_ID = 4821
@@ -102,9 +103,9 @@ def _records_in(transaction_id=ENVELOPE_ID):
 def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
     """Return one app row a proposal may name."""
     return CandidateRow(
-        kind=kind, row_id=row_id, label="Groceries",
+        kind=kind, row_id=row_id, name="Groceries",
         cash_amount=Decimal("-10.89"), settled_on=DAY, is_settled=False,
-        states_own_figure=False, version_id=1, parent_id=parent_id,
+        version_id=1, parent_id=parent_id,
     )
 
 
@@ -123,21 +124,51 @@ def _bounds(**pass_facts):
         before_calendar_last_day=None,
         crowded_days=pass_facts.get("crowded_days", ()),
         unpriceable_count=pass_facts.get("unpriceable_count", 0),
+        unpriceable_elsewhere_count=pass_facts.get(
+            "unpriceable_elsewhere_count", 0,
+        ),
     )
 
 
 def _held(total):
-    """Return the double-count fact for a period holding *total* of income.
+    """Return the double-count fact for a refund the books may hold as *total*.
 
     **The REAL value object, not a stub with a ``total`` on it.**  The sentence
-    the pass writes is composed by :meth:`ArrivalsAlreadyHeld.
-    why_it_could_double_count` since plan step ``bank_import:X-gj-2b``, so a
-    ``SimpleNamespace`` here would be a second implementation of the one thing
-    both doors are supposed to share -- and it would pass while that method was
-    deleted.  ``rows`` is empty because nothing in this module reads it; what
-    the sentence states is the TOTAL.
+    the pass writes is composed by :attr:`AlreadyHeld.
+    why_it_could_double_count`, so a ``SimpleNamespace`` here would be a second
+    implementation of the one thing both doors are supposed to share -- and it
+    would pass while that method was deleted.
     """
-    return ArrivalsAlreadyHeld(rows=(), total=Decimal(total))
+    row = replace(
+        _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID),
+        cash_amount=Decimal(total),
+    )
+    return AlreadyHeld(
+        line=replace(_line(), amount=Decimal("20.00")),
+        account_name="Checking",
+        home=EnvelopeHome(envelopes={9: "Groceries"}),
+        named_for_merchant=(row,), inside_destination=(),
+        suggested_elsewhere=(), on_other_accounts=(),
+    )
+
+
+def _spending_held(*, named=(), inside=(), destination="Groceries"):
+    """Return the OUTFLOW double-count fact (ruling **bank_import:R-BI19**).
+
+    The real value object, for the reason :func:`_held` gives: its clause is
+    what the pass writes, and a stand-in would pass while the composer was
+    deleted.  The rows are the cases' own, so a case can say WHICH shape
+    found them.
+    """
+    return AlreadyHeld(
+        line=_line(),
+        account_name="Checking",
+        home=EnvelopeHome(
+            envelopes={} if destination is None else {9: destination},
+        ),
+        named_for_merchant=tuple(named), inside_destination=tuple(inside),
+        suggested_elsewhere=(), on_other_accounts=(),
+    )
 
 
 def _lines(creatable, **pass_facts):
@@ -315,7 +346,7 @@ class TestAProposalOverTheRuleSDestination:
         ``gross - off_statement_sum`` -- so filing into the envelope leaves its
         leg unchanged to the cent and no dollar is counted twice, in either
         order.  What it costs is the MATCH: the envelope now holds a purchase,
-        so the candidate scan never offers it again (``settle_price``
+        so the candidate scan never offers it again (``settle_prices``
         prices it ``0``, ``transaction_candidate`` returns ``None``; ruling
         **R-BAL81**) and ``resolve_rows`` refuses any later act naming that
         envelope as a whole as no longer available, and the line the proposal
@@ -422,15 +453,24 @@ def _review(creatable):
     """
     return ReviewSet(
         # **No default on the dataclass, so every construction states it**
-        # (plan step ``bank_import:X-gj-4b``): an empty set means *nothing is
+        # (plan step ``bank_import:X-gj-4b``): empty bars mean *nothing is
         # barred*, and that is the value that reads as safe.  This helper
         # exercises no SKIP and no card-payment merchant, so empty is honest.
-        account_payments=frozenset(),
-        proposals=(), unmatched=(), unmatched_rows=(),
-        creatable=creatable, parked=(), answered_never=(),
+        answers=nothing_said(),
+        proposals=(), unmatched=(),
+        held_rows=HeldRows(
+            rows=(), on_other_accounts=(), account_name="Checking",
+        ),
+        creatable=creatable, parked=(), add_shut=(),
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),
         bounds=_bounds(),
+        # No account a transfer may name (task#5274): this helper exercises
+        # no TRANSFER, so a pass with no other account is honest.
+        transfer_ends=TransferEnds(
+            out_of_here=None, sources=(), destinations=(),
+            day_refusals={},
+        ),
     )
 
 
@@ -553,7 +593,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
             "Your rules will not record this one by themselves:",
         )
         assert gap in item.warning
-        # **It names the ACT and not a position** -- ``_LOOK_FIRST`` read
+        # **It names the ACT and not a position** -- the sentence read
         # "Check the match form BELOW" until plan step ``bank_import:X-gf-3b``
         # moved that form to a surface of its own (ruling
         # **bank_import:R-HC**), at which point a sentence composed in the
@@ -645,7 +685,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
 class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
     """The double-count guard, asked of the PURCHASE pipeline too.
 
-    Plan step ``bank_import:X-gj-2b``.  ``arrivals_already_held`` guards an
+    Plan step ``bank_import:X-gj-2b``.  The double-count test guards an
     auto-filed DEPOSIT against recording money the books already hold.  Ruling
     **R-II** routes a container-answered merchant credit into the PURCHASE
     pipeline instead -- and this function, which rules that pipeline, asked
@@ -654,10 +694,9 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
     change routed past it.
 
     **The two guards' fail sets are not nested**, which is why neither
-    substitutes for the other: ``search_gap`` reaches ACROSS periods by
-    ``DAY_WINDOW`` and fires only where some tier admitted a candidate and
-    declined it, while this tests the row's OWN span. A line can pass either
-    and fail the other.
+    substitutes for the other: ``search_gap`` fires only where some tier
+    admitted a candidate and declined it, while this names a row at any
+    figure. A line can pass either and fail the other.
     """
 
     def test_a_refund_whose_period_HOLDS_unexplained_income_is_withheld(self):
@@ -765,3 +804,108 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         assert "makes that match impossible to accept" not in (
             line.verdict.withheld
         )
+
+
+class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
+    """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.
+
+    The twin of the refund class above for money going OUT: a purchase the
+    owner logged by hand at another amount is a row the near tier's figure bound never admits and never reports, so
+    ``search_gap`` cannot see it, the proposed-destination test does not look
+    for it, and until this step a standing rule filed the swipe a second
+    time.  The arm is the same one the refund
+    takes; what these cases grade is that an OUTFLOW's fact reaches it, that
+    the clause names WHERE to look, and that the fact rides on the line for
+    the card whether or not a rule reaches it.
+    """
+
+    def test_a_hand_logged_row_NAMED_for_the_merchant_withholds(self):
+        """`$50.00` logged for a `$54.12` swipe: the clause says *named for*."""
+        row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
+        held = _spending_held(named=(row,))
+
+        [line] = _lines(
+            (_creatable(_records_in()),), already_held={7: held},
+        )
+
+        assert line.verdict.withheld == (
+            "your records already hold $10.89 leaving that no bank line "
+            "explains, named for Food Lion, so recording it automatically "
+            "could count the same money twice"
+        )
+        assert line.warning == (
+            "Your rules will not record this one by themselves: "
+            f"{line.verdict.withheld}.  Match it against those rows before "
+            "recording it as something new."
+        )
+        assert line.already_held is held
+
+    def test_a_row_INSIDE_the_rule_s_envelope_withholds_whatever_it_is_called(
+        self,
+    ):
+        """A ``weekly shop`` entry in Groceries: the clause says *inside*."""
+        row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
+        held = _spending_held(inside=(row,))
+
+        [line] = _lines(
+            (_creatable(_records_in()),), already_held={7: held},
+        )
+
+        assert line.verdict.withheld == (
+            "your records already hold $10.89 leaving that no bank line "
+            "explains, inside Groceries, so recording it automatically "
+            "could count the same money twice"
+        )
+
+    def test_a_row_found_BOTH_ways_is_named_once_and_the_clause_says_both(
+        self,
+    ):
+        """One row, two shapes: the total counts it once."""
+        row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
+        held = _spending_held(named=(row,), inside=(row,))
+
+        assert held.rows == (row,)
+        assert held.total == Decimal("-10.89")
+        assert "named for Food Lion or inside Groceries" in (
+            held.why_it_could_double_count
+        )
+
+    def test_a_line_NO_rule_reaches_still_carries_the_fact_for_the_card(self):
+        """The screen's positive signal is owed to a bill nobody ruled on.
+
+        Finding **N-381** measured it missing on exactly this line: nothing
+        withholds (there is no automatic act to withhold) and no warning is
+        composed (the rows ARE the signal), but the fact rides on the line so
+        the card names them.
+        """
+        row = _row(row_id=ENVELOPE_ID)
+        held = _spending_held(named=(row,), destination=None)
+
+        [line] = _lines((_creatable(None),), already_held={7: held})
+
+        assert line.verdict is None
+        assert line.warning is None
+        assert line.already_held is held
+
+    def test_the_GAP_is_still_reported_first(self):
+        """A pass that never finished looking says so before the double count."""
+        row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
+
+        [line] = _lines(
+            (_creatable(_records_in()),),
+            declined_lines={7: "one of your own rows is close enough"},
+            already_held={7: _spending_held(named=(row,))},
+        )
+
+        assert line.verdict.withheld == "one of your own rows is close enough"
+        assert line.already_held is not None, (
+            "the fact still rides on the line: the card names the rows "
+            "whichever sentence the door gave"
+        )
+
+    def test_a_line_with_NOTHING_held_still_files(self):
+        """The control: an empty map withholds no outflow."""
+        [line] = _lines((_creatable(_records_in()),), already_held={})
+
+        assert line.verdict.withheld is None
+        assert line.already_held is None

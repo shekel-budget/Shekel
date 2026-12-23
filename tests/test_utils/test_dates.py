@@ -21,6 +21,7 @@ from app.utils.dates import (
     add_months,
     clamped_day,
     day_label,
+    day_pair_labels,
     display_today,
     grid_month_after,
     grid_month_on_or_after,
@@ -190,19 +191,11 @@ class TestMonthsBetween:
         """An ``end`` earlier than ``start`` yields a negative count."""
         assert months_between(date(2026, 6, 1), date(2026, 1, 1)) == -5
 
-    def test_inclusive_plus_one_composes(self):
-        """The payoff site's inclusive ``+ 1`` rides on top of the helper."""
-        # amortization payoff uses months_between(...) + 1.
-        base = months_between(date(2026, 1, 1), date(2026, 4, 1))
-        assert base == 3
-        assert base + 1 == 4
-
-    def test_zero_floor_composes(self):
-        """The remaining-months floor (max(0, ...)) rides on the helper."""
-        # calculate_remaining_months clamps term - elapsed at 0.
-        elapsed = months_between(date(2020, 1, 1), date(2026, 1, 1))  # 72
-        assert elapsed == 72
-        assert max(0, 60 - elapsed) == 0  # past-term loan: no months left
+    # *Two tests pinned the helper's composition at two sites -- the payoff
+    # search's inclusive ``+ 1`` and the remaining-months floor -- until plan
+    # step recurrence:R16-f deleted both sites
+    # (``amortization_engine.required_extra_for_projection``,
+    # ``calculate_remaining_months``) with the raw target-date search.*
 
 
 class TestDisplayTimezone:
@@ -415,8 +408,9 @@ class TestPayPeriodLabel:
 
     The surviving reader is
     :attr:`~app.services.pay_calendar.DerivedPeriod.label`, which calls this
-    same function -- ``tests/test_services/test_pay_calendar_value.py`` grades
-    that it does.
+    same function --
+    ``tests/test_services/test_pay_calendar_value/test_one_periods_span.py``
+    grades that it does.
     """
 
     def test_a_period_inside_one_month(self):
@@ -490,3 +484,25 @@ class TestDayLabel:
         assert pay_period_label(first, last) == (
             f"{day_label(first)} - {day_label(last)}"
         )
+
+
+class TestDayPairLabels:
+    """Two days in the narrow register, whose year rule has one home."""
+
+    def test_two_days_of_one_year_carry_no_year(self):
+        """The later first, because a pair is not always a span."""
+        assert day_pair_labels(
+            date(2026, 7, 23), date(2026, 7, 20),
+        ) == ("07/23", "07/20")
+
+    def test_two_days_of_different_years_carry_both(self):
+        """A purchase dated 01/02 that a match moves to 12/30."""
+        assert day_pair_labels(
+            date(2027, 1, 2), date(2026, 12, 30),
+        ) == ("01/02/27", "12/30/26")
+
+    def test_the_same_day_in_two_years_is_two_labels(self):
+        """Without the years the pair would read as no change at all."""
+        assert day_pair_labels(
+            date(2027, 7, 20), date(2026, 7, 20),
+        ) == ("07/20/27", "07/20/26")

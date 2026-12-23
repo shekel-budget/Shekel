@@ -1,4 +1,4 @@
-"""The database refuses a salary profile with no pay entry (task plan#3167, ruling R-SAL68).
+"""The database refuses a salary profile with no pay entry (task#3167, ruling R-SAL68).
 
 Every paycheck is priced from the profile's pay list, so a profile holds at
 least one entry.  The doors keep that in words; :mod:`app.pay_entry_infrastructure`

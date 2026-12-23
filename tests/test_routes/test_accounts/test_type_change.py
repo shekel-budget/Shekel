@@ -16,10 +16,8 @@ from app.services.ledger_report_service import (
     compute_balance_sheet,
     compute_income_statement,
 )
-from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
-from tests._ledger_parity import assert_ledger_parity
-from tests._ledger_reads import account_net
+from tests._ledger_reads import account_net, route_pass
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -40,7 +38,7 @@ def _income_lines(seed_user):
     """Return the income statement's lines as ``{label: amount}``, for the true-up's year."""
     owner_id = seed_user["user"].id
     report = compute_income_statement(
-        owner_id, calendar_for(owner_id),
+        route_pass(owner_id),
         StatementWindow("year", year=(display_today() - timedelta(days=1)).year),
     )
     return {line.label: line.amount for line in report.income.lines}
@@ -64,7 +62,7 @@ def _trued_up_account(seed_user, type_name, name, amounts):
 def _mistaken_card(seed_user):
     """Return a card set up as a HYSA: -$500.00 recorded, then -$530.00, $70.00 spent.
 
-    Ruling plan#2785's example on a type that earns interest (ruling plan#2880), so
+    ruling#2785's example on a type that earns interest (ruling#2880), so
     its history is an opening, a true-up and a settled purchase: it reads
     ``-530.00 - 70.00 = -600.00``.
     """
@@ -72,7 +70,7 @@ def _mistaken_card(seed_user):
         seed_user, "HYSA", "Mistaken Card", ("-500.00", "-530.00"),
     )
     create_settled_cash_transaction(
-        seed_user, db.session, seed_user["bootstrap_period"], Decimal("70.00"),
+        seed_user, seed_user["bootstrap_period"], Decimal("70.00"),
         account=account, category=seed_user["categories"]["Groceries"],
         settled_on=display_today(),
     )
@@ -87,7 +85,7 @@ def _assert_it_reads_as_interest_bearing(seed_user):
     purchase, ``-30.00 - 70.00 = -100.00``, and equity
     ``1,000.00 - 500.00 - 100.00 = 400.00``.
     """
-    before = compute_balance_sheet(seed_user["user"].id, display_today())
+    before = compute_balance_sheet(route_pass(seed_user["user"].id), display_today())
     assert _sheet_line(before.assets, "Mistaken Card") == Decimal("-600.00")
     assert before.assets.total == Decimal("400.00")
     assert _income_lines(seed_user) == {
@@ -103,11 +101,11 @@ def _assert_it_moved_to_liabilities(seed_user, equity_before):
 
     Assets rise from ``400.00`` to the seeded Checking's ``1,000.00``, and Liabilities
     from nothing to ``600.00``, so ``1,000.00 = 600.00 + 400.00`` still holds with the
-    same equity.  Re-read under a type that earns no interest (ruling plan#2880), the
+    same equity.  Re-read under a type that earns no interest (ruling#2880), the
     true-up leaves the income statement for the opening,
     ``-500.00 - 30.00 = -530.00``, and Retained Earnings holds the purchase alone.
     """
-    after = compute_balance_sheet(seed_user["user"].id, display_today())
+    after = compute_balance_sheet(route_pass(seed_user["user"].id), display_today())
     assert [line.label for line in after.assets.lines] == ["Checking"]
     assert after.assets.total == Decimal("1000.00")
     assert _sheet_line(after.liabilities, "Mistaken Card") == Decimal("600.00")
@@ -116,7 +114,6 @@ def _assert_it_moved_to_liabilities(seed_user, equity_before):
     assert _sheet_line(after.equity, "Retained Earnings") == Decimal("-70.00")
     assert after.equity.total == equity_before
     assert after.tie_out.in_balance is True
-    assert_ledger_parity(db.session, seed_user["scenario"].id)
 
 
 def _assert_the_true_up_reads(seed_user, opening, interest):
@@ -124,7 +121,7 @@ def _assert_the_true_up_reads(seed_user, opening, interest):
 
     The seeded Checking earns nothing, so Retained Earnings is that interest alone.
     """
-    sheet = compute_balance_sheet(seed_user["user"].id, display_today())
+    sheet = compute_balance_sheet(route_pass(seed_user["user"].id), display_today())
     assert _sheet_line(sheet.equity, "Rainy -- Opening") == Decimal(opening)
     assert _income_lines(seed_user) == (
         {} if interest is None
@@ -149,7 +146,7 @@ def _type_edit_form(account_type, **changed):
 
 
 class TestTypeChangeBoundaryGuard:
-    """What an account's history refuses of a type change (ruling plan#2785).
+    """What an account's history refuses of a type change (ruling#2785).
 
     Across a loan type and a non-loan type, re-typing an account or editing a
     custom type in place is refused while the account holds a line of the
@@ -157,11 +154,10 @@ class TestTypeChangeBoundaryGuard:
     from, so the crossing would drop its lines.  Across an asset type and a
     liability type nothing is refused, history or not: a line is classed by its
     account's current type, as it is labeled by its current name.  Either crossing
-    on an account holding no line passes.  An allowed crossing re-classes the
-    stored linked row and re-syncs the corrections.
+    on an account holding no line passes.
 
     Any allowed change of an account's kind re-reads its past true-ups under the
-    new type, past income included (ruling plan#2880): a re-type means "it was
+    new type, past income included (ruling#2880): a re-type means "it was
     always this type".
     """
 
@@ -171,16 +167,9 @@ class TestTypeChangeBoundaryGuard:
         """Re-typing the mistaken HYSA to Credit Card moves it, equity unchanged.
 
         It read ``-600.00`` under Assets and reads ``600.00`` owed under Liabilities
-        on every past balance sheet (ruling plan#2785), its true-up moves from
-        interest to its opening on every past statement (ruling plan#2880), and the
-        stored linked row follows its class.
+        on every past balance sheet (ruling#2785), its true-up moves from
+        interest to its opening on every past statement (ruling#2880).
         """
-        # Pylint: ``import-outside-toplevel`` -- localized to the one test
-        # that needs these helpers, matching the file's convention.
-        # pylint: disable=import-outside-toplevel
-        from app.enums import LedgerAccountClassEnum
-        from tests._stored_ledger import linked_ledger_account
-
         with app.app_context():
             account = _mistaken_card(seed_user)
             account_id = account.id
@@ -201,11 +190,6 @@ class TestTypeChangeBoundaryGuard:
             assert b"updated" in response.data
             db.session.expire_all()
             assert db.session.get(Account, account_id).account_type_id == cc_type.id
-            assert linked_ledger_account(
-                db.session, account_id,
-            ).class_id == ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.LIABILITY,
-            )
             _assert_it_moved_to_liabilities(seed_user, equity_before)
 
     def test_type_edit_with_history_across_class_boundary_is_allowed(
@@ -217,12 +201,6 @@ class TestTypeChangeBoundaryGuard:
         ``account_type_id`` changes, only the type it is on, whose "Interest" tick
         goes with the Asset category that allows it.
         """
-        # Pylint: ``import-outside-toplevel`` -- localized to the one test
-        # that needs these helpers, matching the file's convention.
-        # pylint: disable=import-outside-toplevel
-        from app.enums import LedgerAccountClassEnum
-        from tests._stored_ledger import linked_ledger_account
-
         with app.app_context():
             custom_type = AccountType(
                 name="side_pocket",
@@ -233,7 +211,6 @@ class TestTypeChangeBoundaryGuard:
             db.session.add(custom_type)
             db.session.commit()
             account = _mistaken_card(seed_user)
-            account_id = account.id
             account.account_type_id = custom_type.id
             db.session.commit()
             equity_before = _assert_it_reads_as_interest_bearing(seed_user)
@@ -253,17 +230,12 @@ class TestTypeChangeBoundaryGuard:
             assert response.status_code == 200
             assert b"updated" in response.data
             db.session.expire_all()
-            assert linked_ledger_account(
-                db.session, account_id,
-            ).class_id == ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.LIABILITY,
-            )
             _assert_it_moved_to_liabilities(seed_user, equity_before)
 
     @pytest.mark.parametrize(
         "case",
         [
-            # Ruling plan#2880's example: ``1,040.00 - 1,000.00 = 40.00`` of interest
+            # ruling#2880's example: ``1,040.00 - 1,000.00 = 40.00`` of interest
             # becomes opening, ``1,000.00 + 40.00 = 1,040.00``.
             pytest.param(
                 ("HYSA", ("1000.00", "1040.00"), "Credit Card",
@@ -308,16 +280,18 @@ class TestTypeChangeBoundaryGuard:
             assert b"updated" in response.data
             db.session.expire_all()
             assert _assert_the_true_up_reads(seed_user, *reads_after) == equity_before
-            assert_ledger_parity(db.session, seed_user["scenario"].id)
 
     def test_type_edit_unticking_interest_re_reads_past_true_ups(
         self, app, auth_client, seed_user,
     ):
         """Unticking "Interest" on a custom type moves a past true-up at once.
 
-        No crossing, so nothing re-syncs the stored ledger: it holds the old reading
-        until the account's next balance (finding plan#2883), and parity is
-        deliberately not asserted here.  Nothing reads the store.
+        The worked-out ledger reads the account's kind as it stands, so the edit
+        re-reads its past true-up with nothing re-synced.  *Until
+        task#3076 the edit re-synced the stored ledger only across a loan or an
+        asset-and-liability crossing, so the store held the old reading here
+        until the account's next balance (finding#2883); no door writes the
+        store now.*
         """
         with app.app_context():
             custom_type = AccountType(
@@ -372,6 +346,47 @@ class TestTypeChangeBoundaryGuard:
             assert response.status_code == 200
             assert b"between a loan type and a non-loan type" in response.data
             assert db.session.get(Account, checking.id).account_type_id == old_type_id
+
+    @pytest.mark.parametrize(
+        "back_after", [0, 1], ids=["on-one-day", "on-two-days"],
+    )
+    def test_retype_after_cancelling_true_ups_to_a_loan_type_refused(
+        self, app, auth_client, seed_user, back_after,
+    ):
+        """A $0.00 Savings trued up to $500.00 and back to $0.00 holds history either way.
+
+        The two true-ups book ``+500.00`` and ``-500.00``, so the account reads
+        ``$0.00``, and the re-type to Mortgage would drop their lines.  Made on
+        one day they count as they do made on two (ruling#4779): each books
+        its own lines, where one day's were merged to none.
+        """
+        with app.app_context():
+            account = _trued_up_account(
+                seed_user, "Savings", "Twice Trued Savings", ("0.00", "500.00"),
+            )
+            anchor_service.apply_anchor_true_up(
+                account=account, new_balance=Decimal("0.00"),
+                observed_on=display_today() - timedelta(days=1 - back_after),
+            )
+            account_id, old_type_id = account.id, account.account_type_id
+            assert account_net(
+                db.session, account_id, seed_user["scenario"].id,
+            ) == Decimal("0.00")
+            mortgage_type = (
+                db.session.query(AccountType)
+                .filter_by(name="Mortgage", user_id=None)
+                .one()
+            )
+
+            response = auth_client.post(
+                f"/accounts/{account_id}",
+                data={"account_type_id": str(mortgage_type.id)},
+                follow_redirects=True,
+            )
+
+            assert response.status_code == 200
+            assert b"between a loan type and a non-loan type" in response.data
+            assert db.session.get(Account, account_id).account_type_id == old_type_id
 
     def test_retype_of_a_loan_holding_its_opening_refused(
         self, app, auth_client, seed_user,
@@ -433,63 +448,6 @@ class TestTypeChangeBoundaryGuard:
             assert response.status_code == 200
             assert b"updated" in response.data
             assert db.session.get(Account, account_id).account_type_id == mortgage_type.id
-
-    def test_retype_unposted_account_reclasses_linked_row(
-        self, app, auth_client, seed_user,
-    ):
-        """A $0-anchor account re-types across the boundary and re-classes.
-
-        A zero opening books nothing, so the ledger is empty and the
-        crossing is allowed; the route re-snapshots the empty linked row's
-        class to the new category's (Asset -> Liability) so future postings
-        land in the right balance-sheet section.
-        """
-        # Pylint: ``import-outside-toplevel`` -- localized to the one test
-        # that needs these helpers, matching the file's convention.
-        # pylint: disable=import-outside-toplevel
-        from app.enums import LedgerAccountClassEnum
-        from tests._stored_ledger import linked_ledger_account
-
-        with app.app_context():
-            savings_type = (
-                db.session.query(AccountType)
-                .filter_by(name="Savings", user_id=None)
-                .one()
-            )
-            cc_type = (
-                db.session.query(AccountType)
-                .filter_by(name="Credit Card", user_id=None)
-                .one()
-            )
-            account = account_service.create_account(
-                account_service.AccountSpec(
-                    user_id=seed_user["user"].id,
-                    account_type_id=savings_type.id,
-                    name="Reclass Target",
-                    anchor_balance=Decimal("0.00"),
-                ),
-            )
-            db.session.commit()
-            linked = linked_ledger_account(db.session, account.id)
-            assert linked.class_id == ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.ASSET,
-            )
-
-            response = auth_client.post(
-                f"/accounts/{account.id}",
-                data={"account_type_id": str(cc_type.id)},
-                follow_redirects=True,
-            )
-
-            assert response.status_code == 200
-            assert b"updated" in response.data
-            # Re-fetch: the request's session lifecycle detached the objects.
-            reloaded = db.session.get(Account, account.id)
-            assert reloaded.account_type_id == cc_type.id
-            relinked = linked_ledger_account(db.session, account.id)
-            assert relinked.class_id == ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.LIABILITY,
-            )
 
     def test_type_edit_amortization_flip_refused_holding_a_line(
         self, app, auth_client, seed_user,
@@ -617,56 +575,6 @@ class TestTypeChangeBoundaryGuard:
             db.session.refresh(custom_type)
             assert custom_type.has_amortization is True
 
-    def test_type_edit_category_flip_reclasses_unposted_accounts(
-        self, app, auth_client, seed_user,
-    ):
-        """A category flip on a type whose accounts are unposted re-classes them.
-
-        The type's only account has a $0 anchor (empty ledger), so the
-        Asset -> Liability category flip is allowed and the account's empty
-        linked row re-snapshots to the Liability class.
-        """
-        # Pylint: ``import-outside-toplevel`` -- localized to the one test
-        # that needs these helpers, matching the file's convention.
-        # pylint: disable=import-outside-toplevel
-        from app.enums import LedgerAccountClassEnum
-        from tests._stored_ledger import linked_ledger_account
-
-        with app.app_context():
-            custom_type = AccountType(
-                name="side_pocket",
-                category_id=ref_cache.acct_category_id(AcctCategoryEnum.ASSET),
-                user_id=seed_user["user"].id,
-            )
-            db.session.add(custom_type)
-            db.session.commit()
-            account = account_service.create_account(
-                account_service.AccountSpec(
-                    user_id=seed_user["user"].id,
-                    account_type_id=custom_type.id,
-                    name="Unposted Pocket",
-                    anchor_balance=Decimal("0.00"),
-                ),
-            )
-            db.session.commit()
-
-            response = auth_client.post(
-                f"/accounts/types/{custom_type.id}",
-                data={
-                    "category_id": str(ref_cache.acct_category_id(
-                        AcctCategoryEnum.LIABILITY,
-                    )),
-                },
-                follow_redirects=True,
-            )
-
-            assert response.status_code == 200
-            assert b"updated" in response.data
-            linked = linked_ledger_account(db.session, account.id)
-            assert linked.class_id == ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.LIABILITY,
-            )
-
     def test_update_account_anchor_edit_books_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
@@ -722,4 +630,3 @@ class TestTypeChangeBoundaryGuard:
             ) == assertions_before
             # ...and the edit this door DOES own still landed.
             assert db.session.get(Account, checking_id).name == "Renamed Checking"
-            assert_ledger_parity(db.session, scenario_id)

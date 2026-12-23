@@ -25,6 +25,7 @@ from app.models.investment_params import InvestmentParams
 from app.models.loan_params import LoanParams
 from app.services.balance_at import LoanFigures
 from app.services.balance_at import BalanceContext
+from app.services.card_figures import CardNextPayment, CreditUsed
 from app.services.liability_sign import owed, shown_figure
 from app.services.pay_calendar import DerivedPeriod
 from app.enums import AcctCategoryEnum
@@ -256,6 +257,58 @@ class _LoanAccountResult:
 
 
 @dataclass(frozen=True)
+class CardDetail:
+    """A credit card's figures under what it owes on its tile: credit used and its next payment.
+
+    The card-only half of an :class:`AccountProjection` (ruling#5672,
+    step#1035), as :class:`LoanDetail` is a loan's: existing AT ALL means "this
+    account is a credit card" (:func:`app.services.account_projection.is_revolving`),
+    so the tile asks that once, here, and draws the card's caption in place of
+    the horizon every other cash account's shows.
+
+    Both figures are the card's own page's, from the producers it reads
+    (:mod:`app.services.card_figures`), off the same read pass and the same
+    tile reading, so the tile and the page state one percent, one figure left
+    and one next payment.
+
+    Attributes:
+        credit_used: What the tile's figure uses of the credit limit in force
+            on the day that figure is as of
+            (:func:`app.services.card_figures.credit_used`); ``None`` for a
+            dormant card and for terms that state no limit, whose tile draws no
+            meter.
+        next_payment: The card's next payment
+            (:func:`app.services.card_figures.next_payment`), the Recurring
+            page's row at its figure; ``None`` for a card no payment names and
+            for one with no row dated from the pass's day on, whose tile draws
+            no payment line.
+    """
+
+    credit_used: CreditUsed | None
+    next_payment: CardNextPayment | None
+
+
+@dataclass(frozen=True)
+class _CardAccountResult:
+    """One card's tile balance and its :class:`CardDetail`, from one tile reading.
+
+    What ``_compute_card_account`` returns.  Credit used is asked of the tile's
+    figure AND the day that figure is as of
+    (:class:`~._tile.TileReading`), so the reading is taken once, there, and
+    its figure rides here to become the projection's balance rather than being
+    read a second time by the projection's other arm.
+
+    Attributes:
+        current_balance: The card's HELD balance as its tile values it
+            (:func:`._tile.tile_reading_on`): negative when it owes.
+        detail: The card's :class:`CardDetail`.
+    """
+
+    current_balance: Decimal
+    detail: CardDetail
+
+
+@dataclass(frozen=True)
 class AccountProjection:  # pylint: disable=too-many-instance-attributes
     """One account's projected figures: THE shape this package renders from.
 
@@ -282,11 +335,13 @@ class AccountProjection:  # pylint: disable=too-many-instance-attributes
     flag-driven KIND taxonomy this projection's builder dispatches on.  That
     module classifies an account; this one carries the result of projecting it.)
 
-    **Optional means absent, never half-present.**  The three nullable fields
+    **Optional means absent, never half-present.**  The four nullable fields
     each stand for a whole state: an account with no interest / investment
-    parameter row, and an account that is not a configured loan.  ``loan`` is
-    ONE field rather than the two the dict carried, so "is this a loan" has one
-    answer and the figures and the terms row cannot arrive apart.
+    parameter row, an account that is not a configured loan, and one that is
+    not a credit card.  ``loan`` is ONE field rather than the two the dict
+    carried, so "is this a loan" has one answer and the figures and the terms
+    row cannot arrive apart; ``card`` is the same shape for a card
+    (step#1035).
 
     **It is the ONLY per-account record this render builds** (plan step X-w,
     ruling R-CG, finding N-114).  There was a second: an untyped
@@ -301,13 +356,14 @@ class AccountProjection:  # pylint: disable=too-many-instance-attributes
     staying green.  Carrying the dense map HERE makes that unrepresentable
     rather than merely fixed: there is no second container to store a flag in.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- suppressed because this is
-    a cohesive per-account value record, read flat by the cockpit template and
-    by every reducer in this package, not an object accumulating state.  The
-    one cohesive sub-group it HAD is already nested: ``loan`` is a
+    Pylint: ``too-many-instance-attributes`` (10/7) -- suppressed because this
+    is a cohesive per-account value record, read flat by the cockpit template
+    and by every reducer in this package, not an object accumulating state.
+    The cohesive sub-groups it has are already nested: ``loan`` is a
     :class:`LoanDetail` rather than the two flat keys the dict carried (plan
-    step X-t1).  The remaining seven are one account's independent projected
-    facts, and grouping any of them would invent a concept to satisfy a count.
+    step X-t1), and ``card`` a :class:`CardDetail` (step#1035).  The rest are
+    one account's independent projected facts, and grouping any of them would
+    invent a concept to satisfy a count.
 
     Attributes:
         account: The :class:`~app.models.account.Account` this projects.
@@ -352,9 +408,11 @@ class AccountProjection:  # pylint: disable=too-many-instance-attributes
             SQL per loan (best of five, both databases).
         projected: The forward horizon balances by label, from
             :func:`app.utils.period_projections.project_balance_horizons`.
-            Empty for a loan (a loan tile renders no horizons) and for an
-            account with no current period; a horizon the owner's cadence does
-            not reach is absent rather than zeroed (plan step **R-F17**).
+            Empty for a loan and a credit card, whose tiles render no horizons
+            (a card's caption is its :attr:`card` figures, ruling#5672), and
+            for an account with no current period; a horizon the owner's
+            cadence does not reach is absent rather than zeroed (plan step
+            **R-F17**).
 
             **STORED although it is three samples of** :attr:`balances`, and
             that IS a second copy of facts this record already holds -- the
@@ -419,6 +477,11 @@ class AccountProjection:  # pylint: disable=too-many-instance-attributes
         loan: The account's :class:`LoanDetail` when the seam resolved it as a
             configured loan, else ``None``.  This IS the loan predicate: every
             consumer that asks "is this a loan" asks it here.
+        card: The account's :class:`CardDetail` when it is a credit card
+            (:func:`app.services.account_projection.is_revolving`), else
+            ``None``: what its tile states under what it owes (ruling#5672).
+            A card is never a configured loan (``ck_account_types_revolving_is_plain``),
+            so at most one of :attr:`loan` and this is set.
     """
 
     account: Account
@@ -430,6 +493,7 @@ class AccountProjection:  # pylint: disable=too-many-instance-attributes
     interest_params: InterestParams | None = None
     investment_params: InvestmentParams | None = None
     loan: LoanDetail | None = None
+    card: CardDetail | None = None
 
     @property
     def is_liability(self) -> bool:
@@ -646,20 +710,23 @@ class _SeamBatches:
             loan for the map but not for the tile" state the sentence here used
             to describe is unreachable rather than degraded.
 
-            **The proof first written here was wrong and is corrected** (plan
-            step X-w6, out of the adversarial design review).  It said
-            ``_data._load_loan_params_and_escrow`` and
-            ``loan_loaders.load_loan_params`` "issue the same filter"; they do
-            not -- the first restricts to accounts of a ``has_amortization``
-            TYPE and then queries ``LoanParams``, the second queries
-            ``LoanParams`` by ``account_id`` with no kind test at all.  The
-            conclusion holds on a different footing:
-            :func:`app.services.balance_at._resolution.configured_loan`
-            CONJOINS ``classify_account(...) is AMORTIZING`` with that same
-            params query, which reproduces the type filter the loader applies --
-            so membership in ``loan_params_map`` is exactly
-            ``configured_loan(...) is not None``.
+            The map (``_data._loan_params_and_escrow``) and the seam's
+            :func:`app.services.balance_at._resolution.configured_loan` ask one
+            question: is the account of an AMORTIZING type, and does the pass's
+            contract hold params for it
+            (:attr:`app.services.loan_ledger.LoanContract.params`).  So
+            membership in ``loan_params_map`` is exactly
+            ``configured_loan(...) is not None``.  *Until plan step
+            recurrence:R16-f each queried the params itself, and this
+            paragraph argued why the two filters agreed.*
+        card_results: ``{account_id: _CardAccountResult}`` for the credit
+            cards (step#1035, ruling#5672).  Membership IS "this account is a
+            card" (:func:`app.services.account_projection.is_revolving`), and
+            it is disjoint from ``loan_results``': a revolving type is plain by
+            ``ck_account_types_revolving_is_plain``.  Built after
+            ``balance_maps``, whose column the card's tile reading indexes.
     """
 
     balance_maps: dict[int, OrderedDict]
     loan_results: dict[int, _LoanAccountResult]
+    card_results: dict[int, _CardAccountResult]

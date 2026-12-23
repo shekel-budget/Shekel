@@ -12,8 +12,9 @@ ruling **R-BI10**):
   * :class:`BankStatementLine` -- one line the bank showed: the fact every
     source agrees on.
   * :class:`StatementLineSighting` -- what ONE import said about ONE line.
-    A line is held by the sightings of the imports that showed it, and lives
-    while any sighting does.
+    A line is held by the sightings of the imports that showed it, and never
+    outlives the last of them; since step#1241 it can also be removed on its
+    own, taking every sighting with it.
 
 **None of them moves a figure, and that is the leaf boundary rather than a
 coincidence.**  Recording what a statement said is separable from deciding
@@ -130,7 +131,6 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         source_id    -- the adapter that parsed the file.
         file_name    -- the uploaded file's own name, for the user to recognise
                         the import by.  Provenance only; nothing keys on it.
-                        A feed sync's name is a label naming its window.
         file_digest  -- SHA-256 of the uploaded BYTES.  Also provenance: it
                         answers "is this the same file I imported before"
                         exactly, where the name cannot.  Deliberately NOT
@@ -140,19 +140,24 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         declared_start / declared_end -- the window the SOURCE declares this
                         import answers for (ruling **R-BAL71**): a CSV export
                         declares its first..last line day, because the file
-                        states no range; a feed sync declares the window it
-                        requested, so a quiet day inside it is covered and a
-                        zero-line sync still covers what it asked for.  This
-                        is what coverage reads
-                        (``statement_import._balance.covered_runs``) and what
-                        bounds a placed level (``budget.level_lies_within_file``).
+                        states no range; a source that states its own range
+                        declares that, so a quiet day inside it is covered and
+                        a file showing no line still covers its range.  This
+                        is what coverage reads, less each day a line removed
+                        on its own took out of it
+                        (``statement_import._coverage``, ruling#5438), and
+                        what bounds a placed level
+                        (``budget.level_lies_within_file``).
                         *They were ``period_start`` / ``period_end`` -- the
                         line extremes, stored -- until X-f6b-1; for every
                         import recorded before it the extremes ARE what a CSV
                         declares, so the rename moved no value.*
         stated_balance / stated_balance_on -- what the file's OWN header claims
                         the account held, and the day it names.  A CLAIM, kept
-                        verbatim and never rewritten.  Both-or-neither,
+                        verbatim and never rewritten, in the held sign:
+                        negative when a card owes (**finding#1512**; the
+                        reader's contract, ``statement_import
+                        .ParsedStatement.stated_balance``).  Both-or-neither,
                         enforced by
                         ``ck_statement_imports_stated_balance_paired``.
 
@@ -164,8 +169,8 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     receipt still says both, computed by the door that knows them.  A stored
     count beside the rows it counts was a cache with no reconciler, and
     ``ck_statement_imports_line_count_positive`` went with it because a
-    zero-line sync that states a balance is an observation, not a parse that
-    found nothing.
+    file showing no line that states a balance is an observation, not a parse
+    that found nothing.
 
     **The stated day is NOT the day the figure is for, and that is measured
     rather than defensive.**  SECU writes the balance as of the EXPORT INSTANT
@@ -244,12 +249,14 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     #: one transaction carry the identical instant and the id is the only
     #: thing that orders them.
     #:
-    #: **ONE spelling, because four readers sort by it** (plan step
+    #: **ONE spelling, because five readers sort by it** (plan step
     #: ``bank_import:X-f6b-1``): the imports table and the hero's *last
-    #: import* line read it newest-first, and the sighting relation reads it
+    #: import* line read it newest-first, the sighting relation reads it
     #: to say which import FIRST sighted a line
     #: (:meth:`StatementLineSighting.first_import_of_each_line`) and which
-    #: sighted it LATEST (:attr:`BankStatementLine.current`).  A fifth
+    #: sighted it LATEST (:attr:`BankStatementLine.current`), and a placed
+    #: balance reads it to say which imports stood when it was worked out
+    #: (``statement_import._balance.placements_of``).  A second
     #: spelling of one order is how two surfaces come to call different
     #: imports the newest.  Stated as names so :meth:`act_order` (a query)
     #: and :attr:`act_key` (a loaded row) read the one list.
@@ -297,11 +304,13 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     holds that source's wording, stated transaction day, running balance,
     category and the MERCHANT its word names (the source's own id for the
     line is a :class:`~app.models.line_source_id.LineSourceId` row, held
-    once, since plan step plan#2232).  A line lives while any
-    sighting does
+    once, since step#2232).  Deleting an import takes a line only with its
+    last sighting
     (``budget.remove_line_left_unsighted``, :mod:`app.sighting_infrastructure`),
     which is what lets a second source start recording over the first's
-    span without the two disagreeing about a line neither authored.  Until
+    span without the two disagreeing about a line neither authored.  The
+    line can also be removed on its own, taking every sighting with it
+    (:func:`~app.services.statement_import.remove_line`, step#1241).  Until
     that step the wording lived HERE, so a different wording on a known
     day+amount was read as the bank RESTATING a line and refused the whole
     file (finding **N-303**).
@@ -368,7 +377,7 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     source says it was.  A source's own id for a line is neither a column
     here nor a sighting's: it is a :class:`~app.models.line_source_id
     .LineSourceId` row, the one home whose unique key holds a source to one
-    line per id (plan step plan#2232), and no line property exposes it.
+    line per id (step#2232), and no line property exposes it.
 
     **A line's stored IDENTITY is ``(account_id, posted_on, amount,
     sequence_in_group)``**, and the ordinal is what makes that key total.  Two
@@ -465,9 +474,11 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     # their ids (``statement_import._record``).  ``delete, delete-orphan``
     # with ``passive_deletes`` so the unit of work agrees with the database
     # about disposal -- a sighting goes with its line -- rather than trying
-    # to null a loaded child's NOT NULL key on the way; no door in ``app/``
-    # deletes a line through the ORM (the trigger and the cascades do), so
-    # this is what a fixture or a psql-less repair gets.
+    # to null a loaded child's NOT NULL key on the way.  No door in ``app/``
+    # deletes a line through the unit of work: an import's delete leaves it
+    # to the trigger, and ``remove_line`` issues one bulk DELETE whose
+    # cascades take the sightings (its comment says why not
+    # ``session.delete``).
     sightings = db.relationship(
         "StatementLineSighting", back_populates="line",
         foreign_keys="[StatementLineSighting.line_id, "
@@ -617,8 +628,8 @@ class StatementLineSighting(db.Model):
         description  -- what this source called the line, verbatim.
         merchant_id  -- the :class:`~app.models.merchant.Merchant` this
                         source's merchant word names, or ``None`` where it
-                        names none: the CSV's parenthesised token, the feed's
-                        ``payee``, resolved to the account's row for that
+                        names none: the CSV's parenthesised token,
+                        resolved to the account's row for that
                         word by ``statement_import._merchants
                         .resolve_merchants`` in the same pass that writes
                         this row (plan step ``bank_import:X-f6b-1b``, ruling
@@ -673,7 +684,9 @@ class StatementLineSighting(db.Model):
 
     **Audit-logged like its siblings, and NOT append-only**: a sighting is
     deleted with its import, which rulings **R-GG(e)** and **R-BAL51**
-    already permit for a level.  When the LAST sighting of a line goes, the
+    already permit for a level, or with its line when the owner removes that
+    line on its own (:func:`~app.services.statement_import.remove_line`,
+    step#1241).  When the LAST sighting of a line goes, the
     line goes with it (``budget.remove_line_left_unsighted``,
     :mod:`app.sighting_infrastructure`) -- so an import's deletion removes
     exactly the lines no other import vouches for, and a line cannot be
@@ -863,7 +876,7 @@ def _stated_by_the_naming_sighting(column):
     scalar subquery auto-correlates every table the enclosing statement also
     selects from, and one reader encloses this in a statement that joins
     the sightings and the imports itself
-    (``statement_match._vocabulary.account_payment_merchants`` files a line
+    (``statement_match._vocabulary.filed_merchants`` files a line
     under a category by ANY of its sightings).  Measured 2026-09-18 on that
     reader, four ways: written with an IMPLICIT ``FROM`` (every table named
     only in the ``WHERE``) and left to auto-correlate, the inner sightings
@@ -877,7 +890,7 @@ def _stated_by_the_naming_sighting(column):
     shadows the outer one.  So the correlate is the guarantee and the join
     chain is the shape; a rewrite that drops both is what
     ``test_the_set_holds_the_LINES_merchant_not_the_filing_sightings``
-    (``tests/test_services/test_statement_match/test_bars.py``) fails on.
+    (``tests/test_services/test_statement_match/test_bars/``) fails on.
     The composite joins and the order are the model's own spellings
     (:meth:`StatementLineSighting.of_its_line`, :meth:`~StatementLineSighting
     .of_its_import`, :meth:`StatementImport.act_order`), not a second one.

@@ -1,10 +1,14 @@
-"""Salary profiles and entries: a test pay list, a profile and its raises, an envelope entry, a
-credit purchase's payback and a purchase marked settled.
+"""Salary profiles and entries: a test pay list, a profile and its raises, an envelope entry and a
+purchase marked settled.
 """
 
 from decimal import Decimal
 
-from ._settle_days_and_sides import an_entered_day, settle_day_columns, figure_source_columns
+from ._settle_days_and_sides import (
+    an_entered_day,
+    figure_source_columns,
+    settle_day_columns,
+)
 
 
 def start_test_pay_list(profile, pay, payday=None):
@@ -139,7 +143,7 @@ def make_recurring_raise(
 
 def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     db_session, seed_user, txn, amount, purchased_on,
-    *, is_credit=False, settled_on=None, description="purchase",
+    *, settled_on=None, description="purchase", account_id=None,
 ):
     """Attach one :class:`TransactionEntry` of ``amount`` to ``txn``.
 
@@ -149,7 +153,7 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
     **The three bucket flags are parameters (plan step X-c2c2a).**  It built a
     DEBIT-only, outstanding entry until the per-row valuation tests moved to
     ``test_cash_amounts/``, which needs all three buckets of
-    ``cash_ledger._amounts._entry_checking_impact`` -- settled debit,
+    ``cash_ledger.unspent_budget`` -- settled debit,
     outstanding debit, and credit.  Narrowness is why the helper had not
     displaced the hand-rolled copies it exists to prevent: seven suites still
     define their own ``_add_entry`` because this one could not express their
@@ -171,9 +175,6 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
         amount: The entry amount (Decimal).
         purchased_on: The day the purchase was made.  Never after the user's
             today, which the service refuses (ruling R-M).
-        is_credit: True for a credit-card purchase, which never hits checking
-            directly (it leaves via the CC Payback sibling) and so only
-            REDUCES the reservation whatever its dates say.
         settled_on: The day the bank took the money, or ``None`` (the default)
             for a purchase not yet seen on a statement.  A purchase whose
             ``settled_on`` is at or before the account's latest asserted day is
@@ -182,67 +183,26 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
             *purchased_on* (``ck_transaction_entries_settled_not_before_purchase``).
         description: The entry description; the default suits a test that
             does not assert on it.
+        account_id: The account the purchase's money moved on, the row's
+            when ``None``; a card's puts it ON the card, a movement there that
+            never touches the row's account and only REDUCES its reservation.
     """
     # pylint: disable=import-outside-toplevel  -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
     from app.models.transaction_entry import TransactionEntry
 
     db_session.add(TransactionEntry(
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+        transaction_id=txn.id,
+        account_id=txn.account_id if account_id is None else account_id,
+        owner_id=txn.user_id,
         user_id=seed_user["user"].id,
         amount=amount,
         description=description,
         purchased_on=purchased_on,
         **settle_day_columns(settled_on),
         **figure_source_columns(),
-        is_credit=is_credit,
     ))
     db_session.flush()
-
-
-def payback_row_of(db_session, seed_user, envelope, amount, purchased_on):
-    """Return the CC PAYBACK the app mints for a credit purchase under *envelope*.
-
-    **The suite's builder for a payback row, on the app's own producer**
-    (plan step ``balance:X-bi-7c``, ruling **R-BAL59**).  A payback
-    is not a one-off: it carries ``credit_payback_for_id`` as its ONE
-    pricing link (``ck_transactions_one_pricing_link``) and is priced by
-    the row it repays, and the application has exactly one constructor for
-    it -- ``credit_workflow.create_cc_payback_transaction``, which writes it
-    into the paycheck AFTER its source's (the one each door hands it) --
-    reached by two doors:
-    ``credit_workflow.mark_as_credit`` and the one this calls,
-    ``entry_credit_workflow.sync_entry_payback``, run after every entry
-    mutation.  Four cases built a row through a one-off builder and then set the link
-    on it, which the CHECK refuses once that row carries a definition; this
-    records the credit purchase through :func:`add_entry` and lets the
-    producer answer.
-
-    Args:
-        db_session: The test ``db.session``.
-        seed_user: The ``seed_user`` fixture dict (the owner).
-        envelope: The purchase-tracking
-            :class:`~app.models.transaction.Transaction` the card was used
-            for; flushed, in a paycheck that has a NEXT one.
-        amount: The credit purchase's figure (:class:`~decimal.Decimal`),
-            which is what the payback repays.
-        purchased_on: The day of the purchase; never after the owner's
-            today (ruling R-M).
-
-    Returns:
-        The Projected payback :class:`~app.models.transaction.Transaction`,
-        flushed, in the paycheck after *envelope*'s.
-    """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
-    from app.services.entry_credit_workflow import sync_entry_payback
-
-    add_entry(
-        db_session, seed_user, envelope, amount, purchased_on, is_credit=True,
-        description="card purchase",
-    )
-    payback = sync_entry_payback(envelope.id, seed_user["user"].id)
-    assert payback is not None and payback.credit_payback_for_id == envelope.id
-    return payback
 
 
 def mark_purchase_settled(db_session, account, entry, settled_on=None):

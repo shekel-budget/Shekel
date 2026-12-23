@@ -3,22 +3,22 @@ Shekel Budget App -- Passkey Service
 
 A passkey is a key a person's phone or security key made for this site, and
 it signs Shekel's challenge when they unlock it with Face ID, a fingerprint or
-the device's passcode (plan#2538).  This package holds every act on one:
+the device's passcode (step#2538).  This package holds every act on one:
 adding it (the registration ceremony), signing in and re-confirming with it
 (the authentication ceremony), listing and removing a user's own, and the one
 statement of whether an account holds any.
 
-**What a passkey is worth** (ruling plan#3465).  It signs in on its own, with
+**What a passkey is worth** (ruling#3465).  It signs in on its own, with
 no password and no code.  User verification is required at every ceremony,
 but it is the device's own report, and Shekel cannot check that it was done:
 some passkey managers report it without asking (Proton Pass among them, by
 passkeys.dev's known-issues page of 2026-04-09), so a passkey is as strong as
 the lock of the device or manager that holds it.  An account that holds one
-keeps its password and code too, for now (ruling plan#3541); passkey-only
-sign-in is step plan#3542, and :func:`passkey_held_by` is the one statement
+keeps its password and code too, for now (ruling#3541); passkey-only
+sign-in is step#3542, and :func:`passkey_held_by` is the one statement
 of "holds a passkey" it will close the password sign-in by.
 
-**The ceremonies' checks are fido2's** (ruling plan#3475): the signature, the
+**The ceremonies' checks are fido2's** (ruling#3475): the signature, the
 challenge, the relying party's hash, user presence and user verification,
 through :class:`fido2.server.Fido2Server`.  This package adds what that server
 leaves to its caller, each a step of the Web Authentication specification:
@@ -41,16 +41,16 @@ leaves to its caller, each a step of the Web Authentication specification:
   use, since it signed in once to be kept.  A counter that does count must
   rise, or the key may have been copied.  A challenge lives
   :data:`CHALLENGE_LIFETIME`.
-* **Adding.**  Up to :data:`MAX_PASSKEYS` per account (ruling plan#3472),
+* **Adding.**  Up to :data:`MAX_PASSKEYS` per account (ruling#3472),
   every one already added excluded so the device says so rather than making a
   second, a credential id no account holds yet, and a public key of an
   algorithm the options offered that loads as a key: no attestation is asked
   for, so nothing at registration has checked it.
-* **A new passkey signs in once before it is kept** (ruling plan#3525), so
+* **A new passkey signs in once before it is kept** (ruling#3525), so
   adding is two ceremonies: :func:`complete_registration` keeps nothing and
   asks the device to sign in with the new passkey as a sign-in does, and
   only that sign-in keeps it (:func:`add_passkey`).  Between them the add
-  waits on the server, one row per account, used once (ruling plan#3543),
+  waits on the server, one row per account, used once (ruling#3543),
   and its key is trimmed to what a sign-in verifies by.  :mod:`._adding`
   says why.
 
@@ -73,7 +73,7 @@ so two keepings at once cannot both pass the cap or both keep one add.  A
 reset's removal of every passkey (:func:`remove_every_passkey`) locks the
 account's row first too, so a keeping in flight either keeps before it, and
 is removed by it, or keeps nothing after it.  ``scripts/reset_mfa.py``
-takes every account's owner lock first (ruling plan#3823), but a companion
+takes every account's owner lock first (ruling#3823), but a companion
 whose owner is gone takes none, so for her that order is the row lock's
 alone.  A Remove of one
 passkey (:func:`remove_passkey`) locks the account's row first as well: its
@@ -395,7 +395,7 @@ def remove_passkey(user_id: int, passkey_id: int) -> None:
     A Remove raises the "was this you?" banner, a write of the account's row,
     after this delete (``app.routes._passkeys.remove_passkey_or_404``), and
     the owner's lock does not always order the two: ``scripts/reset_mfa.py``
-    takes every account's (ruling plan#3823), but a companion whose owner is
+    takes every account's (ruling#3823), but a companion whose owner is
     gone takes none.  A Remove that deleted its passkey first would hold the
     row a reset holding the account waits on, and then wait on the account,
     and PostgreSQL would abort one of them.
@@ -431,7 +431,7 @@ def remove_every_passkey(user_id: int) -> bool:
 
     The reset of an account's two-factor removes its passkeys with its code
     (:func:`app.services.mfa_service.reset_two_factor`, the one reset act,
-    ruling plan#3441): a passkey signs in on its own (ruling plan#3465), so a
+    ruling#3441): a passkey signs in on its own (ruling#3465), so a
     reset for a lost phone that kept the phone's passkey would keep the phone
     a way in.  The add in flight goes too, so a passkey the device made
     before the reset is never kept after it: its keeping finds no add, and
@@ -463,7 +463,7 @@ def remove_every_passkey(user_id: int) -> bool:
 def passkey_held_by(user_id: int | ColumnElement[int]) -> ColumnElement[bool]:
     """Return the ONE statement of "this account holds a passkey", as SQL.
 
-    True while any passkey names the account.  Step plan#3542 closes the
+    True while any passkey names the account.  step#3542 closes the
     password sign-in by it, for an account holding one.  A clause
     rather than a query, so a statement that finds an account can ask it in
     the same statement (``passkey_held_by(User.id)``), and :func:`has_passkey`

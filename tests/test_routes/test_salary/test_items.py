@@ -3,21 +3,21 @@
 Split from ``tests/test_routes/test_salary.py`` by ``tools/split`` (ruling R-BAL301).
 """
 
-from datetime import date
 import re
+from datetime import date
 from decimal import Decimal
 
+import pytest
+from sqlalchemy import text
+
+from app import ref_cache
+from app.enums import PaycheckLineKindEnum, PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
-from app.models.salary_profile import SalaryProfile
 from app.models.paycheck_line import PaycheckLine
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import CalcMethod, PaycheckLineKind
-from app import ref_cache
-from app.enums import PaycheckLineKindEnum, PeriodPlacementEnum, RecurrenceUnitEnum
-
-import pytest
+from app.models.salary_profile import SalaryProfile
 from app.services.balance_at import BalanceContext
-
 from tests._test_helpers import make_flat_paycheck_line, make_line_cadence_rule
 
 from ._helpers import _create_profile, _create_other_user_profile, _cadence_payload, _line_form
@@ -29,7 +29,8 @@ from ._helpers import _create_profile, _create_other_user_profile, _cadence_payl
 class TestDeductions:
     """Tests for deduction add/delete endpoints."""
 
-    def test_add_deduction(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_deduction(self, app, auth_client, seed_user):
         """POST /salary/<id>/lines adds a deduction."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -50,7 +51,8 @@ class TestDeductions:
             assert response.status_code == 200
             assert b"401k" in response.data
 
-    def test_delete_deduction(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_deduction(self, app, auth_client, seed_user):
         """POST /salary/lines/<id>/delete removes a deduction."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -75,8 +77,9 @@ class TestDeductions:
             assert response.status_code == 200
             assert b"Payroll line removed." in response.data
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_delete_deduction_takes_its_cadence_rule_with_it(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A deleted line's rule goes with it: the arc's third arm cascades like the other two.
 
@@ -114,13 +117,11 @@ class TestDeductions:
                 "the deduction's rule survived its owner"
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_raw_delete_of_the_line_cascades_at_the_database(
-        self, app, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """The cascade is the DATABASE's, so a delete from any door disposes of the rule."""
-        # pylint: disable=import-outside-toplevel
-        from sqlalchemy import text
-
         with app.app_context():
             profile = _create_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
@@ -145,7 +146,8 @@ class TestDeductions:
             db.session.expire_all()
             assert db.session.get(RecurrenceRule, rule_id) is None
 
-    def test_add_deduction_validation_error(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_deduction_validation_error(self, app, auth_client, seed_user):
         """POST /salary/<id>/lines with missing fields shows a validation error."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -159,9 +161,7 @@ class TestDeductions:
             assert response.status_code == 200
             assert b"Please correct the highlighted errors" in response.data
 
-    def test_delete_other_users_deduction_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_delete_other_users_deduction_redirects(self, app, auth_client):
         """POST /salary/lines/<id>/delete for another user's deduction returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -185,13 +185,16 @@ class TestDeductions:
 
             assert response.status_code == 404
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_add_deduction_htmx_returns_partial(
-        self, app, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user
     ):
         """POST /salary/<id>/lines with HX-Request returns a partial."""
         with app.app_context():
             profile = _create_profile(seed_user)
-            post_tax = db.session.query(PaycheckLineKind).filter_by(name="post_tax_deduction").one()
+            post_tax = db.session.query(PaycheckLineKind).filter_by(
+                name="post_tax_deduction",
+            ).one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
 
             response = auth_client.post(
@@ -209,7 +212,8 @@ class TestDeductions:
             assert b"Roth IRA" in response.data
             assert b"300" in response.data
 
-    def test_update_deduction(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_deduction(self, app, auth_client, seed_user):
         """POST /salary/lines/<id>/edit updates an existing deduction, cadence included.
 
         The edit form posts the whole record, the cadence controls among it
@@ -254,14 +258,17 @@ class TestDeductions:
             assert b"Payroll line &#39;401k Updated&#39; updated." in response.data
 
             db.session.refresh(deduction)
-            assert deduction.name == "401k Updated"
+            # Pylint: ``shekel-refname-compare`` -- the line's name is the
+            # user's own text, the edit under test, not a reference row's name.
+            assert deduction.name == "401k Updated"  # pylint: disable=shekel-refname-compare
             assert deduction.amount == Decimal("350.00")
             assert deduction.recurrence_rule is not None, "the edit authored no rule"
             assert deduction.recurrence_rule.max_per_month == 2
             assert deduction.recurrence_rule.starts_on == date(2026, 1, 2)
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_update_deduction_clears_target_account_and_cap(
-        self, app, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user
     ):
         """Empty submits clear the nullable target-account link and cap.
 
@@ -309,8 +316,9 @@ class TestDeductions:
             assert deduction.target_account_id is None
             assert deduction.annual_cap is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_add_deduction_refuses_another_users_target_account(
-        self, app, auth_client, seed_user, seed_second_user, seed_periods
+        self, app, auth_client, seed_user, seed_second_user
     ):
         """A forged ``target_account_id`` is refused at the create door.
 
@@ -342,8 +350,9 @@ class TestDeductions:
                 name="Forged Feed",
             ).one_or_none() is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_add_deduction_still_accepts_the_users_own_target_account(
-        self, app, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user
     ):
         """The ownership guard refuses a stranger's account and NOTHING else.
 
@@ -376,8 +385,9 @@ class TestDeductions:
             ).one()
             assert saved.target_account_id == seed_user["account"].id
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_update_deduction_refuses_repointing_to_another_users_account(
-        self, app, auth_client, seed_user, seed_second_user, seed_periods
+        self, app, auth_client, seed_user, seed_second_user
     ):
         """The EDIT door refuses a forged re-point too, and keeps the old link.
 
@@ -419,8 +429,9 @@ class TestDeductions:
             db.session.refresh(deduction)
             assert deduction.target_account_id == own_account_id
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_update_deduction_percentage_conversion(
-        self, app, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user
     ):
         """Editing a percentage deduction correctly converts input to decimal."""
         with app.app_context():
@@ -456,9 +467,8 @@ class TestDeductions:
                 f"Expected 0.08 (8% converted to decimal), got {deduction.amount}"
             )
 
-    def test_update_deduction_other_user_blocked(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_deduction_other_user_blocked(self, app, auth_client):
         """POST /salary/lines/<id>/edit on another user's deduction is rejected."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -494,12 +504,15 @@ class TestDeductions:
             assert after.amount == orig_amount, (
                 "IDOR attack modified another user's deduction!"
             )
-            assert after.name == "Other 401k", (
+            # Pylint: ``shekel-refname-compare`` -- the line's name is the
+            # other user's own text, which the refused edit must leave alone.
+            assert after.name == "Other 401k", (  # pylint: disable=shekel-refname-compare
                 "IDOR attack modified another user's deduction name!"
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_add_percentage_deduction_converts_input(
-        self, app, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user
     ):
         """Percentage input (6) is converted to decimal (0.06) for storage."""
         with app.app_context():
@@ -525,8 +538,9 @@ class TestDeductions:
             )
             assert ded.amount == Decimal("0.06")
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_add_deduction_zero_inflation_rate_stored(
-        self, app, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user
     ):
         """A submitted 0% inflation rate stores as exact zero, not dropped.
 
@@ -566,7 +580,7 @@ class TestEarningLinesThroughTheDoor:
     The engine's arithmetic for the two earning kinds is graded in
     ``tests/test_services/test_paycheck_calculator/test_the_gross.py``
     (``TestEarningLines``); what is graded HERE
-    is the door: that the section offers the five kinds under the
+    is the door: that the section offers the six kinds under the
     vocabulary's labels and marks the two pre-tax kinds' chips, that a
     taxable earning added through the form raises today's paycheck as the
     paycheck calculator prices it (no stored copy of the paycheck has stood
@@ -575,13 +589,15 @@ class TestEarningLinesThroughTheDoor:
     nothing is written.
     """
 
-    def test_the_section_offers_the_five_kinds_under_their_labels(
-        self, app, auth_client, seed_user, seed_periods,
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_section_offers_the_six_kinds_under_their_labels(
+        self, app, auth_client, seed_user,
     ):
         """The kind select renders every kind in waterfall order, labelled by the vocabulary.
 
         Five since plan step salary:S11-e split the pre-tax kind in two, under
-        ruling plan#2639's own labels.
+        ruling#2639's own labels; six since step#2638 added "Taxed, not paid
+        to you" (ruling#5264's words).
         """
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -591,7 +607,7 @@ class TestEarningLinesThroughTheDoor:
             ).group(0)
             options = re.findall(r'<option value="(\d+)">([^<]+)</option>', select)
             assert [label for _id, label in options] == [
-                "Taxable earning", "Pre-tax, all payroll taxes",
+                "Taxable earning", "Taxed, not paid to you", "Pre-tax, all payroll taxes",
                 "Pre-tax, income tax only", "Post-tax deduction", "After-tax earning",
             ]
             assert [int(kind_id) for kind_id, _label in options] == [
@@ -599,14 +615,15 @@ class TestEarningLinesThroughTheDoor:
             ]
             assert "Payroll lines" in html and "Deductions</h6>" not in html
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_row_chip_marks_both_pre_tax_kinds_and_no_other(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """A line of each kind: the two pre-tax chips wear the accent, the other three the neutral.
+        """A line of each kind: the two pre-tax chips wear the accent, the other four the neutral.
 
         The template reads which kinds are pre-tax from the kind vocabulary
         (``pre_tax_kind_ids``, from ``PRE_TAX_KINDS``) rather than listing
-        them itself (task plan#2715), so a pre-tax kind left out of the set
+        them itself (task#2715), so a pre-tax kind left out of the set
         would show its chip neutral, and a kind put in by mistake would
         show its chip accented.
         """
@@ -614,6 +631,7 @@ class TestEarningLinesThroughTheDoor:
             profile = _create_profile(seed_user)
             names = {
                 PaycheckLineKindEnum.TAXABLE_EARNING: "Phone",
+                PaycheckLineKindEnum.IMPUTED_INCOME: "Life",
                 PaycheckLineKindEnum.PRE_FICA_DEDUCTION: "Health",
                 PaycheckLineKindEnum.PRE_TAX_DEDUCTION: "Retirement",
                 PaycheckLineKindEnum.POST_TAX_DEDUCTION: "Union",
@@ -627,20 +645,23 @@ class TestEarningLinesThroughTheDoor:
             chips = {
                 name: (variant, label)
                 for name, variant, label in re.findall(
-                    r'<td>(\w+)</td>\s*<td>.*?<span class="flag-chip ?([^"]*)">\s*([^<]+?)\s*</span>',
+                    r'<td>(\w+)</td>\s*<td>.*?'
+                    r'<span class="flag-chip ?([^"]*)">\s*([^<]+?)\s*</span>',
                     html, re.S,
                 )
             }
             assert chips == {
                 "Phone": ("flag-chip--neutral", "Taxable earning"),
+                "Life": ("flag-chip--neutral", "Taxed, not paid to you"),
                 "Health": ("", "Pre-tax, all payroll taxes"),
                 "Retirement": ("", "Pre-tax, income tax only"),
                 "Union": ("flag-chip--neutral", "Post-tax deduction"),
                 "Mileage": ("flag-chip--neutral", "After-tax earning"),
             }
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_taxable_earning_added_by_the_form_raises_todays_paycheck(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A $45 taxable line: the section labels it, and the priced gross carries it.
 
@@ -681,7 +702,9 @@ class TestEarningLinesThroughTheDoor:
             ctx = BalanceContext.build(seed_user["user"].id)
             priced = ctx.paychecks().for_profile(profile).at(current)
             assert priced.earnings.base_biweekly == before.earnings.gross_biweekly
-            assert priced.earnings.gross_biweekly == before.earnings.gross_biweekly + Decimal("45.00")
+            assert priced.earnings.gross_biweekly == (
+                before.earnings.gross_biweekly + Decimal("45.00")
+            )
             assert [(l.name, l.amount) for l in priced.earnings.taxable] == [
                 ("Phone Allowance", Decimal("45.00")),
             ]
@@ -692,8 +715,9 @@ class TestEarningLinesThroughTheDoor:
                 Decimal("45.00") - (priced.taxes.total - before.taxes.total)
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_target_account_on_an_earning_is_refused_and_nothing_is_written(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """An earning funds no account: the door refuses the pair and writes no line.
 
@@ -705,7 +729,9 @@ class TestEarningLinesThroughTheDoor:
         """
         with app.app_context():
             profile = _create_profile(seed_user)
-            after_tax_kind = ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.AFTER_TAX_EARNING)
+            after_tax_kind = ref_cache.paycheck_line_kind_id(
+                PaycheckLineKindEnum.AFTER_TAX_EARNING,
+            )
             payload = _line_form("Stipend", amount="50.00")
             payload["paycheck_line_kind_id"] = str(after_tax_kind)
             payload["target_account_id"] = str(seed_user["account"].id)
@@ -734,10 +760,11 @@ class TestEarningLinesThroughTheDoor:
         [PaycheckLineKindEnum.TAXABLE_EARNING, PaycheckLineKindEnum.AFTER_TAX_EARNING],
         ids=lambda member: member.value,
     )
+    @pytest.mark.usefixtures("seed_periods")
     def test_flipping_a_funded_deduction_to_an_earning_is_refused_at_the_update_door(
-        self, app, auth_client, seed_user, seed_periods, earning_kind,
+        self, app, auth_client, seed_user, earning_kind,
     ):
-        """A stored deduction WITH a target cannot become an earning that keeps it -- posted or omitted.
+        """A deduction WITH a target cannot become an earning that keeps it, posted or omitted.
 
         The update route writes only the keys the payload carries (an absent
         key leaves the stored value alone), so the crafted shape -- the kind
@@ -766,9 +793,10 @@ class TestEarningLinesThroughTheDoor:
             payload["paycheck_line_kind_id"] = str(ref_cache.paycheck_line_kind_id(earning_kind))
 
             # (1) the target posted with the flipped kind: the cross-field rule.
-            posted = {**payload, "target_account_id": str(seed_user["account"].id)}
             response = auth_client.post(
-                f"/salary/lines/{line_id}/edit", data=posted, follow_redirects=True,
+                f"/salary/lines/{line_id}/edit",
+                data={**payload, "target_account_id": str(seed_user["account"].id)},
+                follow_redirects=True,
             )
             assert response.status_code == 200
             assert b"Only a deduction can fund an account" in response.data
@@ -789,9 +817,9 @@ class TestEarningLinesThroughTheDoor:
             assert stored.version_id == version
 
             # Positive control: the target cleared, the flip is accepted.
-            cleared = {**payload, "target_account_id": ""}
             response = auth_client.post(
-                f"/salary/lines/{line_id}/edit", data=cleared, follow_redirects=True,
+                f"/salary/lines/{line_id}/edit", data={**payload, "target_account_id": ""},
+                follow_redirects=True,
             )
             assert response.status_code == 200
             db.session.expire_all()

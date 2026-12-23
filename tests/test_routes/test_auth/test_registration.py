@@ -310,7 +310,7 @@ class TestRegistration:
 
         Registration writes no two-factor row at all, which makes it the
         commonest way an owner without two-factor reaches production
-        (plan#3452).  So this is the hold's no-row branch for an owner, where
+        (step#3452).  So this is the hold's no-row branch for an owner, where
         ``no_two_factor_client`` is an owner a reset left with a row that is
         off.  The password lands them on the dashboard, which the hold sends
         to setup; setup opens, and Settings sends them back to it.
@@ -356,7 +356,7 @@ class TestRegistration:
 
         Verifies complete data isolation: the new user's grid does not
         contain transactions from the seed user.  A new account meets
-        two-factor setup at its first sign-in (plan#3452), so the account is
+        two-factor setup at its first sign-in (step#3452), so the account is
         given two-factor first, as its setup would, and signs in through the
         shared sign-in.
         """
@@ -539,7 +539,11 @@ class TestRegistration:
             assert scenarios[0].user_id == user.id
 
     def test_register_success_creates_default_categories(self, app, client):
-        """POST /register creates 22 default categories for the new user."""
+        """POST /register creates 23 default categories for the new user.
+
+        23 since step#1034 took "Credit Card: Payback" out of the defaults
+        (ruling#5811).
+        """
         with app.app_context():
             client.post("/register", data=register_form_data(
                 email="categories@example.com",
@@ -556,7 +560,7 @@ class TestRegistration:
             categories = db.session.query(Category).filter_by(
                 user_id=user.id
             ).all()
-            assert len(categories) == 24
+            assert len(categories) == 23
 
     def test_register_success_creates_checking_account(self, app, client):
         """POST /register creates a default checking account for the new user."""

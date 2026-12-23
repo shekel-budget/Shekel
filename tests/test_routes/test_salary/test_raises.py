@@ -1,8 +1,8 @@
 """Salary route tests: raises and a raise's end year.
 
 Split from ``tests/test_routes/test_salary.py`` by ``tools/split`` (ruling R-BAL301).
-The raise label filter it also graded was deleted with the filter (task
-plan#3168): a raise's words are its banner's, graded in
+The raise label filter it also graded was deleted with the filter
+(task#3168): a raise's words are its banner's, graded in
 ``tests/test_services/test_pay_banner.py``.
 """
 
@@ -254,7 +254,7 @@ class TestRaises:
             )
 
             assert response.status_code == 200
-            # The one-method rule's own words since ruling plan#3135, which
+            # The one-method rule's own words since ruling#3135, which
             # put the whole-form key on the shared loader's allowlist.
             assert (
                 b"Enter the raise as either a percentage or a flat amount a "
@@ -264,7 +264,7 @@ class TestRaises:
     def test_add_raise_without_start_date_rejected(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """POST /salary/<id>/raises without a start date is rejected (plan#3090)."""
+        """POST /salary/<id>/raises without a start date is rejected (ruling#3090)."""
         with app.app_context():
             profile = _create_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()

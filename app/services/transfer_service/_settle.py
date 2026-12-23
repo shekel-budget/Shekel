@@ -67,19 +67,20 @@ Architecture (``CLAUDE.md``):
 """
 
 from app.models.transfer import Transfer
-from app.services.cash_ledger import derived_amount_basis
+from app.services.balance_at import BalanceContext
 from app.services.match_press import Press
 from app.services.stated_figure import StatedFigure
 from app.services import status_seam, transaction_service
 from app.services.status_seam import Settlement, recorded_settlement
-from app.services.transfer_legs import TransferLeg
+from app.services.transfer_legs import TransferLeg, cell_key, item_of
 from app.services.transfer_service._side_days import PairDays
 from app.services.transfer_service._status import apply_status_to_all_three
 
 
-# ``_reject_unsettleable`` and ``leg_settle_amount`` stood here until ruling
-# **plan#1983**'s settle fold.  They were the transfer twins of
-# ``transaction_service.reject_unsettleable`` and ``settle_amount``: the same
+# ``_reject_unsettleable`` and ``leg_settle_amount`` stood here until
+# **ruling#1983**'s settle fold.  They were the transfer twins of
+# ``transaction_service.reject_unsettleable`` and the settle composition
+# (``settle_amounts_by_key``, one-parent ``settle_amount`` then): the same
 # three rules -- refuse a deleted parent, honour a retained correction, else
 # what the parent is worth -- spelled over a transfer and over a leg, with a
 # refusal sentence of their own that showed the owner a transfer's id (ruling
@@ -94,7 +95,7 @@ from app.services.transfer_service._status import apply_status_to_all_three
 # figure a settle FREEZES* -- because a loan-payment shadow STORED a
 # creation-time estimate that the settle had to supersede.  A transfer has no
 # shadow now, and a transfer is priced by the amount model,
-# so :func:`~app.services.cash_ledger.contribution_of` answers the same number
+# so :func:`~app.services.cash_ledger.contributions_by_key` answers the same number
 # for a derive-mode payment (its installment's P&I + escrow + extra), for a
 # manual one (its definition's price + extra) and for a plain transfer (its
 # parent's), and there is nothing left to freeze OVER.
@@ -104,7 +105,8 @@ from app.services.transfer_service._status import apply_status_to_all_three
 # so a ``done -> done`` replay from a stale tab could not rewrite a recorded
 # figure with a later derivation.  What holds that now is
 # :func:`~app.services.row_valuation.fixed_contribution` of the transfer,
-# asked FIRST inside :func:`~app.services.cash_ledger.contribution_of` -- a
+# asked FIRST inside the amount model's one-parent valuation
+# (:func:`~app.services.cash_ledger._amounts._contribution_of`) -- a
 # settled transfer answers
 # from its transfer's settled figure and never reaches a producer -- plus
 # :func:`settle` running only on the way INTO the settled band.  Two
@@ -130,12 +132,13 @@ def settle(
     Two acts, in this order, and the order is the rule:
 
     1. **The figure, decided but not yet written.**  What settling the
-       TRANSFER books (``transaction_service.settle_amount``, the one
-       composition both settle verbs and every offer ask of a parent, ruling
-       **plan#1983**) is asked ONCE, before anything moves -- after the
-       status flip it would answer from the settled figure this act is about
-       to write.  Inside it a RETAINED correction (the transfer's one settled
-       figure, read off the transfer) outranks the derivation, and a figure a
+       TRANSFER books (``transaction_service.settle_amounts_by_key``, the one
+       composition both settle verbs and every offer ask of a parent,
+       **ruling#1983**; the transfer a set of one, its from-side leg) is asked
+       ONCE, before anything moves -- after the status flip it would answer
+       from the settled figure this act is about to write.  Inside it a
+       RETAINED correction (the transfer's one settled figure, read off the
+       transfer) outranks the derivation, and a figure a
        HUMAN supplied NOW outranks both: it is compared against what the
        transfer would book anyway (``transaction_service.is_correction``, the
        echo rule both verbs ask) and is a CORRECTION only if it differs.  A
@@ -193,14 +196,15 @@ def settle(
     row's ``settled_basis_id`` through ``X-bi-4a``) leaves the freeze nothing to
     overwrite, and the column it was hiding in is gone.
 
-    Mutates in place.  Does NOT flush, commit, or reconcile the posted ledger
-    -- ``update_transfer``'s tail owns all three, so a settle and an ordinary
-    edit reconcile through one statement.
+    Mutates in place.  Does NOT flush or commit: ``update_transfer`` flushes
+    and its caller commits, so a settle and an ordinary edit land through one
+    statement.  (That tail reconciled the posted ledger too, until
+    task#3075 deleted the reconcile.)
 
     Args:
         transfer: The transfer, at its pre-settle status.  The figure and
             the retained record are read off it, the parent both legs are
-            priced as (ruling **plan#1983**), so no leg is chosen to answer
+            priced as (**ruling#1983**), so no leg is chosen to answer
             for the pair.
         new_status_id: The settled status the transfer moves to, as the DOOR
             asked for it.  Verified by
@@ -214,8 +218,9 @@ def settle(
             the reconcile tick's statement day on the ``asserted`` basis, the
             matcher's bank day on ``observed``, each for the side on the
             statement's account.  A settle entering the band admits every
-            stated day.  Empty derives both: each side borrows the owner's
-            today, as a Paid press does.
+            stated day.  Empty derives both: each side borrows the writer's
+            fallback day (``_status._fallback_day``: the owner's today, or a
+            due date), as a Paid press does.
         press: The save's press, or ``None`` when its door named nothing:
             a ``$0.00`` figure takes each leg's kept payment off
             the books, and the act asks (ruling **R-CC127**;
@@ -234,6 +239,8 @@ def settle(
         ValidationError: On a transfer no door may settle
             (``transaction_service.reject_unsettleable``: a deleted one), or
             from the status seam's own transition and settle-day refusals.
+        BaselineMissingError: The owner has no baseline scenario, so this
+            settle's read pass has nothing to price under (ruling **R-BW**).
     """
     transaction_service.reject_unsettleable(transfer)
 
@@ -242,17 +249,32 @@ def settle(
     # X-f2-c3 -- by the arm's correction predicate, by the dispatch's own
     # predicate, and by its fallback -- and each asking is a ``Transfer`` query
     # plus, for a derive-mode payment, a loan-basis resolve and an escrow load.
-    basis = derived_amount_basis(transfer.user_id, transfer.scenario_id)
-    # Off the TRANSFER, the parent both legs are priced as (ruling
-    # plan#1983) -- never its side's record, never a twin row (plan step
+    #
+    # **A read pass of its own, opened per settle** (task#2859; a writer may,
+    # the developer's ruling of 2026-08-16): a card's worked-out payment is
+    # priced off the card's fold, and this door runs in loops
+    # (``reconcile_service._transfers``, ``statement_match._moving``).  A pass
+    # is a memo for one read, so one handed down would answer the second tick
+    # from the fold as it stood before the first.  Nothing is resolved until a
+    # rule asks, so a plain transfer pays the pass's baseline lookup alone.
+    basis = BalanceContext.build(transfer.user_id).amounts()
+    # Off the TRANSFER, the parent both legs are priced as
+    # (ruling#1983) -- never its side's record, never a twin row (plan step
     # ``balance:X-bi-6-4d-2``): a twin's status is no longer kept, and a twin
     # left saying Paid under a reverted transfer would price at the sum of its
     # empty entries, ``$0.00``, and a ``$0.00`` settle takes the sides'
     # records off the books.  The ONE composition the reconcile panel and the
     # statement matcher offer each leg at, so the pair's offer and its booking
     # are one expression (plan step X-au-c3): a retained correction outranks
-    # the derivation inside it.
-    booked = transaction_service.settle_amount(transfer, basis)
+    # the derivation inside it.  Asked of the transfer as a set of one, its
+    # item (``transfer_legs.item_of``, the from-side leg the door values as
+    # the transfer), since pricing one parent is private to the amount model
+    # (step#4093, ruling#4123); the door loads what the settle
+    # reads before it prices.
+    item = item_of(transfer)
+    booked = transaction_service.settle_amounts_by_key([item], basis)[
+        cell_key(item)
+    ]
     correction = (
         submitted
         if transaction_service.is_correction(transfer, submitted, booked)
@@ -330,7 +352,7 @@ def record_leg_clearing(leg: TransferLeg, anchor_id: int) -> None:
     **R-BAL141**).  Until plan step ``balance:X-bi-6-4d-2`` it linked the
     side's twin row and that row's covering movement.  *leg* is passed as it
     is: a leg reads its record live off its transfer's list for the side
-    (ruling **plan#1984**), so the record the settle just wrote is what it
+    (**ruling#1984**), so the record the settle just wrote is what it
     reads, where this rebuilt the same leg from its transfer and side.
 
     Issues no flush and no commit -- the caller owns the session boundary.

@@ -1,6 +1,6 @@
 """A configured loan's books start on its origination, at the Python tier.
 
-Card plan#2436, task plan#3964, ruling **plan#3954**: the service asks where an
+Card step#2436, task#3964, **ruling#3954**: the service asks where an
 account's books START (:func:`app.services.cash_ledger.books_start`) with the
 balance's own dispatch, so it refuses exactly what the database tier
 (``test_a_loan_opens_on_its_origination.py``) refuses.  Every loan here carries
@@ -9,8 +9,12 @@ Van Loan began 2023-02-14 and its record says 2026-04-22): a reader of the
 record and a reader of the loan's start answer differently on every day
 between the two, and each case is placed in that window or on its edge.
 
+``books_start`` is the batch of one of
+:func:`app.services.cash_ledger.books_starts` (card step#4524), whose own class
+grades each account's answer inside a batch and what the batch costs.
+
 The last class grades the refusal's sentence for each of the three starts
-(task plan#4207): a loan not yet set up, and a cash account beside it, each
+(task#4207): a loan not yet set up, and a cash account beside it, each
 refused on its record's own day.
 """
 
@@ -23,17 +27,20 @@ import sqlalchemy as sa
 from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.exceptions import ValidationError
+from app.models.account import Account
 from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import (
     BooksStart,
     BooksStartKind,
     account_opening_fact,
     books_start,
+    books_starts,
     reject_movement_before_books_open,
     required_books_start,
 )
 from tests._test_helpers import (
     account_never_asserted,
+    capture_sql_statements,
     create_account_of_type,
     create_account_via_service,
     create_loan_with_a_late_opening_record,
@@ -138,7 +145,7 @@ class TestTheStartFollowsTheBalancesDispatch:
     ):
         """FIRING CONTROL for the TERMS half: a loan type whose terms were never
         entered is cash to the balance, and starts on its record, one only the
-        loan's setup replaces (task plan#4207)."""
+        loan's setup replaces (task#4207)."""
         with app.app_context():
             account = create_account_of_type(
                 seed_user, db.session, AcctTypeEnum.AUTO_LOAN.value,
@@ -166,6 +173,125 @@ class TestTheStartFollowsTheBalancesDispatch:
                 required_books_start(account.id)
 
 
+class TestManyAccountsStartsAreReadAtOnce:
+    """``books_starts`` answers each account its own start, in a fixed number of reads."""
+
+    def test_each_account_in_a_batch_keeps_its_own_start(
+        self, app, db, seed_user,
+    ):
+        """A loan, a loan not set up, checking and an account with no record, together.
+
+        The loan starts on its origination, 2026-01-01 owing $5,000.00, though
+        its record says 2026-03-20.  The other two start on their records, and
+        only the one whose kind amortizes is a loan not set up.  The account
+        with neither terms nor a record is absent, as ``books_start`` answers
+        it ``None``.
+        """
+        with app.app_context():
+            loan = _loan_with_a_late_record(db, seed_user)
+            not_set_up = create_account_of_type(
+                seed_user, db.session, AcctTypeEnum.AUTO_LOAN.value,
+                "Not Set Up", anchor_balance=Decimal("250.00"),
+            )
+            bare = account_never_asserted(seed_user, db.session, name="Bare")
+            db.session.flush()
+            checking = seed_user["account"]
+            unset_record = account_opening_fact(not_set_up.id)
+            checking_record = account_opening_fact(checking.id)
+
+            starts = books_starts([bare.id, checking.id, loan.id, not_set_up.id])
+
+            assert starts == {
+                loan.id: BooksStart(
+                    opened_on=_ORIGINATED, figure=_PRINCIPAL,
+                    kind=BooksStartKind.LOAN_TERMS,
+                ),
+                not_set_up.id: BooksStart(
+                    opened_on=unset_record.opened_on,
+                    figure=unset_record.opening_equity,
+                    kind=BooksStartKind.LOAN_NOT_SET_UP,
+                ),
+                checking.id: BooksStart(
+                    opened_on=checking_record.opened_on,
+                    figure=checking_record.opening_equity,
+                    kind=BooksStartKind.RESTATABLE_OPENING,
+                ),
+            }
+
+    def test_a_batch_reads_accounts_terms_and_openings_once_each(
+        self, app, db, seed_user,
+    ):
+        """Three statements for accounts the session does not hold, two once it does.
+
+        Five accounts, one of them a loan, read on an empty session: the
+        account rows, the loan terms, the opening records.  Asked again with
+        the accounts held, the account rows are not read.  Without the loan
+        and with the accounts held, the opening records alone.
+        """
+        with app.app_context():
+            loan_id = _loan_with_a_late_record(db, seed_user).id
+            cash_ids = [seed_user["account"].id] + [
+                create_account_of_type(
+                    seed_user, db.session, AcctTypeEnum.SAVINGS.value,
+                    f"Savings {number}",
+                ).id
+                for number in range(3)
+            ]
+            db.session.commit()
+            db.session.expunge_all()
+
+            starts, unheld = capture_sql_statements(
+                lambda: books_starts([loan_id, *cash_ids]),
+            )
+            held = list(db.session.query(Account).filter(
+                Account.id.in_([loan_id, *cash_ids]),
+            ))
+            _again, with_accounts_held = capture_sql_statements(
+                lambda: books_starts([loan_id, *cash_ids]),
+            )
+            _cash, without_the_loan = capture_sql_statements(
+                lambda: books_starts(cash_ids),
+            )
+            _nothing, of_no_account = capture_sql_statements(
+                lambda: books_starts([]),
+            )
+
+            assert set(starts) == {loan_id, *cash_ids}
+            assert len(held) == 5
+            assert len(unheld) == 3, unheld
+            assert len(with_accounts_held) == 2, with_accounts_held
+            assert len(without_the_loan) == 1, without_the_loan
+            assert of_no_account == []
+
+    def test_accounts_the_session_holds_expired_are_read_in_one_statement(
+        self, app, db, seed_user,
+    ):
+        """Four held accounts, expired as a commit may leave them, cost one read.
+
+        Two statements: the accounts and their opening records.  Handing back
+        an expired account would refresh each on its own as its kind is read.
+        """
+        with app.app_context():
+            ids = [seed_user["account"].id] + [
+                create_account_of_type(
+                    seed_user, db.session, AcctTypeEnum.SAVINGS.value,
+                    f"Savings {number}",
+                ).id
+                for number in range(3)
+            ]
+            db.session.commit()
+            held = db.session.query(Account).filter(Account.id.in_(ids)).all()
+            db.session.expire_all()
+
+            starts, statements = capture_sql_statements(
+                lambda: books_starts(ids),
+            )
+
+            assert len(held) == 4
+            assert set(starts) == set(ids)
+            assert len(statements) == 2, statements
+
+
 class TestTheMovementRefusalJudgesALoanByItsStart:
     """``reject_movement_before_books_open`` and the writer that reaches it."""
 
@@ -183,7 +309,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
         self, app, db, seed_user,
     ):
         """FIRING CONTROL: the start day itself is inside the loan's full amount
-        (ruling plan#4040), and the sentence names the loan, not an opening."""
+        (ruling#4040), and the sentence names the loan, not an opening."""
         with app.app_context():
             loan = _loan_with_a_late_record(db, seed_user)
 
@@ -211,7 +337,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
     ):
         """Through the transfer writer: a $50.00 payment settled 2026-03-13 into
         the loan lands and commits, the database agreeing at COMMIT.  Before
-        plan task plan#3964 the leg's settle (``status_seam._side``) read the
+        task#3964 the leg's settle (``status_seam._side``) read the
         record and refused it."""
         with app.app_context():
             loan = _loan_with_a_late_record(db, seed_user)
@@ -253,9 +379,9 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
 class TestEachStartsRefusalNamesItsOwnDoor:
     """The movement refusal sends the owner to the one door that moves its start.
 
-    Task plan#4207 (the card's adversarial review's L7).  Each case refuses
+    task#4207 (the card's adversarial review's L7).  Each case refuses
     money on the day the books start, which every start holds (ruling
-    **R-HG**; ruling plan#4040 for a loan), so only the sentence differs.  A
+    **R-HG**; ruling#4040 for a loan), so only the sentence differs.  A
     set-up loan's sentence is graded above, in
     ``test_the_origination_day_is_refused_naming_the_loans_start``.
     """

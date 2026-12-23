@@ -67,7 +67,7 @@ from app.models.user import User
 from app.services import (
     calendar_service,
     dashboard_service,
-    loan_posting_service,
+    loan_walk_reads,
     retirement_projection,
     savings_dashboard_service,
     spending_report_service,
@@ -76,7 +76,7 @@ from app.services import (
 from app.services.cash_ledger import derived_amount_basis
 from app.services.balance_at import BalanceContext
 from app.services.investment_dashboard_service import compute_dashboard_data
-from app.services.transfer_legs import leg_of, parent_of
+from app.services.transfer_legs import leg_of
 from app.utils.balance_predicates import is_projected_clause
 from tests._test_helpers import all_periods
 
@@ -232,7 +232,6 @@ def _pulse(user_id):
             {
                 "id": bill["id"],
                 "amount": _money(bill["amount"]),
-                "amount_base": bill["amount_base"],
                 "entry_remaining": _money(bill["entry_remaining"]),
                 "entry_over_budget": bill["entry_over_budget"],
             }
@@ -250,7 +249,7 @@ def _spending(user_id, account_id):
             f"spending:{year}-{month}",
             lambda y=year, m=month: spending_report_service
             .compute_spending_report(
-                user_id,
+                BalanceContext.build(user_id),
                 spending_report_service.SpendingWindow(
                     window_type="month", period_id=None, month=m, year=y,
                 ),
@@ -345,20 +344,31 @@ def _retirement(user_id):
     return _plain(_guard("retirement", _project))
 
 
-def _loans(scenario_id, accounts):
+def _loans(user_id, accounts):
     """The confirmed split table, per loan account.
 
     It dumped the loan context's prepared payment list beside it, as
-    ``loan_context_payments``, until plan task plan#3388 deleted that list
+    ``loan_context_payments``, until task#3388 deleted that list
     (ruling R-R93): a baseline taken before that task carries the key and one
     taken after does not.
+
+    The table reads one pass pinned at 2026-08-12 for every account, as the
+    loan page reads its one pass (task#3081).  Until that task it
+    took an id, a scenario and that date, walked every recorded fact and
+    filtered to the date; the pass replays only the facts visible by it, so a
+    run comparing a tree before that task with one after can differ where a
+    fact recorded after 2026-08-12 sits before a visible payment in contract
+    order, and reads ``[]`` where the older tree read ``None`` for an account
+    with no loan terms (ruling#2917).
     """
     out = {}
+    history_ctx = BalanceContext.build(user_id, as_of=date(2026, 8, 12))
     for account in accounts:
         history = _guard(
             f"loan_history:{account.id}",
-            lambda a=account: loan_posting_service
-            .confirmed_loan_payment_history(a.id, scenario_id, date(2026, 8, 12)),
+            lambda a=account: loan_walk_reads.confirmed_loan_payment_history(
+                a, history_ctx,
+            ),
         )
         out[str(account.id)] = {
             "confirmed_history": (
@@ -380,8 +390,9 @@ def _loans(scenario_id, accounts):
 def _transfer_settle(scenario_id):
     """What a settle would BOOK on both legs of every projected transfer.
 
-    ``transaction_service.settle_amount`` of the leg's transfer is a pure read
-    and the reconcile panel calls it per offered leg, so both legs of every
+    What settling the leg's transfer books
+    (``transaction_service.settle_amounts_by_key``) is a pure read and the
+    reconcile panel asks it of every offered leg, so both legs of every
     live projected transfer are asked, keyed ``<transfer id>:<account id>`` (the leg's
     ``cell_key``) -- which is also the widest possible exercise of the one-row
     basis plan step X-au-c2 gave it.
@@ -396,11 +407,19 @@ def _transfer_settle(scenario_id):
     leaf it is the re-bodied one: the arm compares the two, it does not ask
     one producer twice.
 
-    **It asks ``transaction_service.settle_amount(parent_of(leg), basis)``
-    since ruling plan#1983's settle fold** deleted ``leg_settle_amount``, the
+    **It asked ``transaction_service.settle_amount(parent_of(leg), basis)``
+    from ruling#1983's settle fold** until step#4093; that fold
+    deleted ``leg_settle_amount``, the
     same three rules spelled over a leg; on a base before that fold the base's
     copy of this harness asks the deleted function, so the arm again compares
     the two.
+
+    **It asks the settle's set door, ``transaction_service
+    .settle_amounts_by_key([leg], basis)``, since step#4093**
+    (ruling#4123: callers price a set), the leg a set of one, so one
+    leg's refusal is still that leg's record; the door values a leg as its
+    parent.  On a base before that step the base's copy of this harness asks
+    ``settle_amount(parent_of(leg), basis)``, so the arm compares the two.
     """
     transfers = (
         db.session.query(Transfer)
@@ -426,9 +445,9 @@ def _transfer_settle(scenario_id):
 def _leg_settle_amount(transfer, account_id):
     """What settling *transfer* would book on its leg on *account_id*."""
     leg = leg_of(transfer, account_id)
-    return _money(transaction_service.settle_amount(
-        parent_of(leg), derived_amount_basis(leg.user_id, leg.scenario_id),
-    ))
+    return _money(transaction_service.settle_amounts_by_key(
+        [leg], derived_amount_basis(leg.user_id, leg.scenario_id),
+    )[leg.cell_key])
 
 
 def _dump_user(user_id):
@@ -462,10 +481,10 @@ def _dump_user(user_id):
         "savings": _savings(user_id),
         "investment": _investment(user_id, accounts),
         "retirement": _retirement(user_id),
-        "loans": _loans(scenario_id, accounts),
+        "loans": _loans(user_id, accounts),
         "transfer_settle": _transfer_settle(scenario_id),
         # A LOAN's priced payment feed was dumped here as ``payment_history``
-        # until plan task plan#3388 deleted the feed (ruling R-R93): a
+        # until task#3388 deleted the feed (ruling R-R93): a
         # baseline taken before that task carries the key and one taken
         # after does not.
     }

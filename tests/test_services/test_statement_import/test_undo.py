@@ -58,9 +58,9 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
+from tests.test_services.test_statement_import.test_record._helpers import _second_account
 
 from . import _csv_builder as build
-from .test_record import _second_account
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV
 
@@ -152,7 +152,7 @@ class TestItRemovesWhatThatImportRecorded:
     def test_a_line_ANOTHER_import_also_sighted_stays(
         self, app, db, seed_user,
     ):
-        """A line lives while any sighting does (ruling **R-BI10**).
+        """An import's delete takes a line only with its last sighting (ruling **R-BI10**).
 
         MONEY-ADJACENT: re-importing an overlapping span records a SIGHTING
         of every line and no duplicate line.  Deleting the second must take
@@ -664,7 +664,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
     ):
         """Finding **BI-504** at the door: the line's merchant follows its sightings.
 
-        One line, two imports, two WORDS (the cross-source shape the feed
+        One line, two imports, two WORDS (the shape a second source
         brings; staged through the builders because one CSV source refuses
         its own restatement).  The FIRST import named ``COFFEE`` and is
         deleted; the line survives on the second's sighting, its merchant

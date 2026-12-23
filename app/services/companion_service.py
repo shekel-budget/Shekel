@@ -121,9 +121,8 @@ def get_visible_transactions(
 
     Loads the linked owner's live rows for the period in the baseline
     scenario and keeps those whose :attr:`Transaction.visible_to_companion`
-    answers True -- a row naming a definition by that definition's flag, and
-    a row naming none (a CC payback) never.  Eager-loads entries for progress
-    computation.
+    answers True, by the flag of the definition each row names.  Eager-loads
+    entries for progress computation.
 
     **The visibility rule is asked of each row, never restated in SQL**
     (plan step ``balance:X-bi-1b``, ruling **R-BAL19**, finding
@@ -202,8 +201,8 @@ def get_visible_transactions(
         # day: the companion would be shown the NEW paycheck while the form
         # defaulted to a date inside the PREVIOUS one, and every purchase they
         # added landed out of period.  One clock for the whole render.  A
-        # no-op in production, which pins ``TZ: America/New_York`` in both
-        # compose files; live in CI, which runs ``TZ=Pacific/Kiritimati``
+        # no-op in production, whose image pins ``TZ=America/New_York``; live
+        # in CI, which runs ``TZ=Pacific/Kiritimati``
         # precisely to catch this shape.  Ledger row **P49** owns the same
         # correction at the reader's remaining call sites.
         period = calendar.period_containing(display_today())
@@ -218,7 +217,7 @@ def get_visible_transactions(
         db.session.query(Transaction)
         # Eager-load both the entries (for progress / pct totals) and
         # the template -- which the visibility filter below reads on every
-        # row naming a definition, and which ``txn.template.name`` /
+        # row, and which ``txn.template.name`` /
         # ``txn.tracks_purchases`` read again from the shared
         # ``render_row_card`` macro and ``grid_view_service.build_row_keys``
         # (mobile-first v3 plan Commit 13).  Without it each such row would

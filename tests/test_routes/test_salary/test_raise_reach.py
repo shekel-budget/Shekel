@@ -1,8 +1,8 @@
 """Salary route tests: the raise doors refuse a raise no paycheck gets, and the card labels one pay holds.
 
-Task plan#3169 (plan step salary:X-av-3b), ruling **R-SAL95** ("Refuse it,
-label held") on the day an entry opens (ruling **plan#3091**), in the words of
-rulings **plan#3374** and **plan#3375**.  Each raise is posted as the rendered
+task#3169 (plan step salary:X-av-3b), ruling **R-SAL95** ("Refuse it,
+label held") on the day an entry opens (**ruling#3091**), in the words of
+**ruling#3374** and **ruling#3375**.  Each raise is posted as the rendered
 form posts it.  The rules themselves are graded on a made-up calendar in
 ``tests/test_services/test_raise_in_pay.py``; this file grades the doors and
 the card: a refusal stores nothing and is said where it was made, a raise a
@@ -36,7 +36,7 @@ from ._helpers import _create_profile
 
 HTMX = {"HX-Request": "true"}
 
-#: Ruling plan#3374's words for a raise the one entry, from 2026-01-02, holds.
+#: ruling#3374's words for a raise the one entry, from 2026-01-02, holds.
 HELD_BY_THE_FIRST = (
     "A raise starting by 2025-12-14 is already in your pay from 2026-01-02. "
     "Start it after 2025-12-14, or fix your pay."
@@ -154,7 +154,7 @@ class TestTheAddDoor:
         assert not _raises_of(profile)
 
     def test_a_yearly_raise_with_a_later_year_is_saved_and_labelled(self, auth_client, profile):
-        """Every 06-01 from 2024 with no end: 2024-2025 are in the pay, 2026 on reaches it (plan#3375)."""
+        """Every 06-01 from 2024 with no end: 2024-2025 are in the pay, 2026 on reaches it (ruling#3375)."""
         body = _the_card(_add(
             auth_client, profile, HTMX, effective_date="2024-06-01",
             is_recurring="on", raise_end_mode="none",

@@ -47,19 +47,29 @@ from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
-from app.services.cash_ledger import required_books_start
+from app.services.cash_ledger import (
+    baseline_amount_basis,
+    required_books_start,
+)
 
 from ._bars import CreationBars, is_a_holding_state
+from ._claims import matched_subjects, unclaimed
 from ._gaps import bounded_lines
+from ._offers import as_bank_line
+from ._propose import ProposedMatches, propose
 from ._rules import rules_for
+from ._transfer_sides import transfer_sides
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Callable, Sequence
     from datetime import date
 
     from app.services.cash_ledger import BooksStart
+    from app.services.pay_calendar import PayCalendar
 
     from ._gaps import BooksBound
     from ._rules import StandingRule
+    from ._subjects import CandidateRow
 
 
 def _spoken_for(account_id: int):
@@ -85,7 +95,7 @@ def _spoken_for(account_id: int):
     # **Every line membership is a claim** (plan step
     # ``credit_card:CC-5-4a-4``, ruling **R-CC54**): an act naming a line and
     # no movement is unrepresentable now rather than filtered here, so this
-    # and ``_candidates.matched_subjects`` read the members as they stand and
+    # and ``_claims.matched_subjects`` read the members as they stand and
     # cannot disagree about what "explained" means.
     return (
         db.session.query(StatementMatchMember.bank_statement_line_id)
@@ -169,15 +179,15 @@ def skipped_among(
     written at ``X-gj-4a`` and was FALSE until plan step
     ``bank_import:X-gj-4c-2`` gave the Skipped tab the store to read*; it is
     measured now by
-    ``test_reconcile.TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY``, which
-    files the match through its real door and then inserts the skip row
+    ``test_reconcile.test_the_cards_and_skips.TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY``,
+    which files the match through its real door and then inserts the skip row
     directly -- one door bypassed, not two, and the resulting state one that
     neither would admit.  The refusal itself never depended on it
     -- ruling **R-HP** is the reason -- but a consequence nobody could observe
     is not a reason a reader can check.
 
     **Read per ACT and never cached on the pass**, which is
-    :class:`~._candidates.MatchedSubjects`' own rule for the same reason: a
+    :class:`~._claims.MatchedSubjects`' own rule for the same reason: a
     batch's fourth item has to see what its third item wrote, and a value read
     once at the top of the pass could not.
 
@@ -250,19 +260,33 @@ class InboxPartition:
     is which CARD each line gets, and that is a decoration of this partition and
     never a second decision about who belongs in it.
 
+    **A payment line is in the inbox when it is suggested its transfer**
+    (task#5273, ruling#5257).  A line the bank files as paying another account
+    the owner holds is a transfer, so the walk proposes it against the
+    account's sides of a transfer into a card or a loan alone (ruling#5704,
+    ruling#5793); suggested one, it is work the owner can finish with MATCH,
+    and without one it is :attr:`parked`.  So the walk proposes those lines
+    itself, and the badge and the page read one answer.
+
     Attributes:
         inbox: The lines the review is still asking about, ascending by posted
-            day then id.  **The proposer is given exactly these**, which is
-            ruling **bank_import:R-HQ** applied where it is structural rather
-            than restated per surface: nothing should propose a match for a
-            line that is not a task.
-        parked: The lines WAITING ON THE APP rather than on the owner
-            (:meth:`~._bars.MerchantAnswers.is_a_holding_state`) -- money a
-            source says moved between two accounts the owner holds, whose verb
-            is TRANSFER and whose door this build does not have.  Still
-            rendered, on the Transfers tab, and still reachable by a hand-built
-            group match (ruling **R-GJ** leaves that arm open); simply not
-            counted as outstanding work.
+            day then id: every line no holding state claims, and each payment
+            line :attr:`suggestions` names.  Nothing should propose a match for
+            a line that is not a task (ruling **bank_import:R-HQ**), so the
+            proposer is given :attr:`asking` and nothing parked.
+        suggestions: What the payment lines in :attr:`inbox` are suggested:
+            the account's sides of a transfer into a card or a loan, proposed
+            to those lines alone and before any other line.  Empty where no
+            line is held.
+        parked: The payment lines with no transfer side to be suggested
+            (:meth:`HoldingTest.holds`) -- money a source says moved between
+            two accounts the owner holds, which the proposer pairs with none
+            of this account's sides of a transfer into a card or a loan: the
+            app may hold no such transfer for it, or hold one the proposer
+            does not pair it with.
+            Rendered on the Transfers tab, and still reachable by a
+            hand-built group match (ruling **R-GJ** leaves that arm open);
+            not counted as outstanding work.
         before_calendar: The lines older than the owner's first payday, which
             nothing can ever match.
         books: What this account's books start already accounts for
@@ -273,21 +297,59 @@ class InboxPartition:
     which is plan step ``bank_import:X-gm``'s own lesson written into the
     shape: the member this partition replaced that WAS a bare count
     (``ReviewBounds.impossible_day_count``) named no line, and the lines it
-    named reached no card on any tab.
+    named reached no card on any tab.  *Four when that was written; the fifth,
+    :attr:`suggestions`, names its lines too.*
     """
 
     inbox: "list[BankStatementLine]"
+    suggestions: ProposedMatches
     parked: "list[BankStatementLine]"
     before_calendar: "list[BankStatementLine]"
     books: "BooksBound | None"
+
+    @property
+    def asking(self) -> "list[BankStatementLine]":
+        """Return the inbox's lines no suggestion here explains: the proposer's lines."""
+        suggested = self.suggestions.named_lines()
+        return [line for line in self.inbox if line.id not in suggested]
+
+
+@dataclass(frozen=True)
+class HoldingTest:
+    """Which of an account's lines the bank files as paying another account the owner holds.
+
+    The two facts :func:`~._bars.is_a_holding_state` reads, held as one value
+    because the walk takes them together and from one instant
+    (:class:`~._bars.MerchantAnswers`' rule: a walk holding them from two
+    instants could park a line under an answer the same pass had just
+    replaced).  The page builds it off its
+    :class:`~._bars.MerchantAnswers`; the badge reads the pair alone, for
+    the cost :func:`awaiting_review_count` gives.
+
+    Attributes:
+        rules: What the owner has answered, by merchant
+            (:func:`~._rules.rules_for`).
+        bars: Which of this account's merchants may not become purchases
+            (:class:`~._bars.CreationBars`), read with *rules*.
+    """
+
+    rules: "dict[int, StandingRule]"
+    bars: CreationBars
+
+    def holds(self, line: BankStatementLine) -> bool:
+        """Return whether *line* is one (:func:`~._bars.is_a_holding_state`)."""
+        return is_a_holding_state(
+            amount=line.amount, merchant_id=line.merchant_id,
+            rules=self.rules, bars=self.bars,
+        )
 
 
 def inbox_partition(
     account_id: int,
     opens: "date | None",
     start: "BooksStart",
-    rules: "dict[int, StandingRule]",
-    bars: CreationBars,
+    holding: HoldingTest,
+    sides: "Callable[[], Sequence[CandidateRow]]",
 ) -> InboxPartition:
     """Split one account's undisposed lines into the inbox and what is held.
 
@@ -302,7 +364,7 @@ def inbox_partition(
     runs with the session expired between: **1.21 ms** for the SQL count this
     replaced, **1.64 ms** for a prototype SQL mirror of the same answer, and
     **3.05 ms** for this walk as shipped.  It would also have had to restate
-    :func:`~._rules.pipeline_for` in SQL, which means restating
+    :func:`~._bars.line_pipeline` in SQL, which means restating
     :meth:`~._rules.RuleAnswer.of` -- a discriminator ``merchant_rules``
     deliberately does not store, because "a stored discriminator is a second
     statement of what the columns already say".  Three SQL restatements of
@@ -348,6 +410,29 @@ def inbox_partition(
     ``test_awaiting_count.TestTakingTheHoldingStatesOffTheProposerCostsNoACT``
     is where the first is graded.
 
+    **A holding state is proposed against the transfer sides ALONE, and
+    FIRST** (task#5273, ruling#5257).  Such a line is a transfer, so a
+    purchase or a bill at its figure is never its suggestion,
+    and the rows above stay freed.  First, because the grid's badge must know
+    which payment lines are suggested one, and it cannot afford the rest of
+    the offer set that proposing them among every line would take
+    (:func:`awaiting_review_count`).  So a transfer side a payment line is
+    suggested is no other line's, where a shared pool would have scored the
+    two lines against each other.
+
+    **And only the sides of a transfer INTO an account the owner owes on, a
+    card or a loan** (:attr:`~._subjects.CandidateRow.into_a_liability`,
+    ruling#5704, ruling#5793).  The source's word is a payment's: SECU files
+    card payments and loan payments under one category
+    (:data:`~._vocabulary.SOURCE_WORDS`), and nothing else.  Offered every
+    side, a card payment proposed first took the Savings transfer of its
+    figure that the Savings line was (task#5179's review measured it),
+    because going first is what the narrow pool costs.  Here it is never
+    offered that side, so the Savings line is proposed it after.  What going
+    first still costs is a side into a card or a loan that an ordinary line
+    paid, at the same figure inside the same window.  This is the one place
+    the restriction is stated, so the badge and the page cannot part over it.
+
     Args:
         account_id: The account.
         opens: The first day the owner's pay calendar covers, or ``None`` for
@@ -356,40 +441,48 @@ def inbox_partition(
         start: Where the account's books start
             (:class:`~app.services.cash_ledger.BooksStart`): a configured
             loan's origination, every other account's opening record.
-        rules: What the owner has answered about this account's merchants
-            (:func:`~._rules.rules_for`).
-        bars: Which of those merchants may not become purchases
-            (:class:`~._bars.CreationBars`).  **Both are taken rather than read
+        holding: Which lines the bank files as paying another account the
+            owner holds (:class:`HoldingTest`).  **Taken rather than read
             here**, so one request reads ``merchant_rules`` ONCE: the review
             pass has to read it at the pass's own instant, after any rule the
             same request just stated, and a second read here could park a line
             under an answer that pass had replaced.
             :func:`awaiting_review_count` reads its own, because on the grid
             render nothing else holds them.
+        sides: The account's transfer sides no accepted match has claimed, in
+            the order :attr:`~._transfer_sides.TransferSides.rows` gives.
+            Called only where a line is held, so an account with none pays
+            nothing for them; the page hands over the ones its offer set
+            already holds, and the badge reads them alone.  Every side,
+            whatever account it pays: the walk keeps the ones into a card or
+            a loan itself, so neither caller can hand it a narrower or a
+            wider set than the other.
 
     Returns:
         The :class:`InboxPartition`.
     """
     bounded = bounded_lines(undisposed_lines(account_id), opens, start)
-    inbox: "list[BankStatementLine]" = []
-    parked: "list[BankStatementLine]" = []
-    for line in bounded.inside:
-        held = is_a_holding_state(
-            amount=line.amount, merchant_id=line.merchant_id,
-            rules=rules, bars=bars,
+    held = [line for line in bounded.inside if holding.holds(line)]
+    suggestions = (
+        propose(
+            [as_bank_line(line) for line in held],
+            [side for side in sides() if side.into_a_liability],
         )
-        (parked if held else inbox).append(line)
+        if held else ProposedMatches(proposals=(), crowded_days=())
+    )
+    suggested = suggestions.named_lines()
+    parked = [line for line in held if line.id not in suggested]
+    parked_ids = {line.id for line in parked}
     return InboxPartition(
-        inbox=inbox,
+        inbox=[line for line in bounded.inside if line.id not in parked_ids],
+        suggestions=suggestions,
         parked=parked,
         before_calendar=bounded.before_calendar,
         books=bounded.books,
     )
 
 
-def awaiting_review_count(
-    owner_id: int, account_id: int, opens: "date | None",
-) -> int:
+def awaiting_review_count(account_id: int, calendar: "PayCalendar") -> int:
     """Return how many bank lines the review is still asking the owner about.
 
     The grid's bank statement control renders this figure, and since plan step
@@ -410,27 +503,34 @@ def awaiting_review_count(
     argument for walking instead is on :func:`inbox_partition`; what it costs
     is **1.84 ms** on the grid render, measured there with its date.
 
-    **It still does NOT run the proposer, or the pass, or the scope.**  A line
-    a proposal explains is work until the owner ACCEPTS it, so the inbox is
-    every line no act has answered and no holding state claims -- which is
-    exactly what this walks, and none of it needs the 3.5 s offer set the
-    review screen builds.
+    **It does NOT run the pass or the scope, and it proposes only the payment
+    lines** (task#5273, ruling#5257).  A line a proposal explains is work until
+    the owner ACCEPTS it, so an ordinary line is counted without proposing
+    it.  A line the bank files as paying another account the owner holds is
+    counted only where it is suggested its transfer, so those lines are
+    proposed here, through the walk, against this account's sides of a
+    transfer into a card or a loan alone
+    (:func:`~._transfer_sides.transfer_sides`, narrowed by
+    :func:`inbox_partition`), and only when one is held.
+    Measured on production's copy of 2026-12-21 (its Checking: 147
+    undisposed lines, 17 held inside the calendar, 101 planned and 26 paid
+    transfer sides): the badge took 62 ms before this, loading the sides and
+    the claims adds about 34 ms, and proposing the 17 lines 0.41 ms; the whole
+    offer set the page builds took 205 ms.
 
     Args:
-        owner_id: The user the caller proved owns the account.  **New at plan
-            step ``bank_import:X-gm``**: the holding-state test reads what the
-            owner has ANSWERED about a merchant, and ``merchant_rules`` is
-            keyed by user as well as account.
         account_id: The account.
-        opens: The first day the owner's pay calendar covers
-            (:meth:`~app.services.pay_calendar.PayCalendar.opening_bound`), or
-            ``None`` for an owner with no periods at all.  **Taken as a
-            parameter rather than derived here**: the grid route already holds
-            the pass's memoized calendar, and a producer below the route reads
-            the pass's derivation instead of building a second one -- two reads
-            of one fact in one request is this project's DRY violation, and the
-            read this replaced was a second ``budget.pay_periods`` scan on the
-            app's hottest render path.
+        calendar: The owner's pay calendar, the grid route's memoized one.
+            **It is the ownership scope** (:func:`~._candidates.candidates_for`
+            states why), so no owner id sits beside it: the holding test reads
+            what its owner has ANSWERED about a merchant, and the transfer
+            sides are its owner's.  **Taken as a parameter rather than derived
+            here**: a producer below the route reads the pass's derivation
+            instead of building a second one -- two reads of one fact in one
+            request is this project's DRY violation, and the read it replaced
+            was a second ``budget.pay_periods`` scan on the app's hottest
+            render path.  *It was the calendar's first day, and an owner id,
+            until task#5273 gave the badge the transfer sides to read.*
 
             **The BOOKS start is NOT a parameter beside it, and the asymmetry
             is that same reason applied honestly rather than copied.**  The
@@ -440,7 +540,7 @@ def awaiting_review_count(
             the caller already had, never to push work outward.  It is read
             from :func:`~app.services.cash_ledger.required_books_start`, the
             producer :meth:`~._scope.ReviewScope.build` reads, so the badge and
-            the page split at one day (card plan#2436, ruling **plan#3954**).
+            the page split at one day (card step#2436, **ruling#3954**).
 
     Returns:
         The count, ``0`` when the account has nothing recorded.
@@ -453,6 +553,12 @@ def awaiting_review_count(
             :meth:`~._scope.ReviewScope.build` inherits.  Answering "then every
             line is work" would put a badge on the grid for lines the review
             screen cannot show.
+        BaselineMissingError: From
+            :func:`~app.services.cash_ledger.baseline_amount_basis`, when a
+            line is held and the owner has no baseline scenario to price a
+            planned transfer side under: the page's own refusal
+            (:meth:`~._scope.ReviewScope.build`).  The grid raises it first,
+            before it asks this.
     """
     # **The two facts the walk asks for and no more.**  A whole
     # :class:`~._bars.MerchantAnswers` would carry a
@@ -462,13 +568,22 @@ def awaiting_review_count(
     # page.  The PREDICATE is still one body
     # (:func:`~._bars.is_a_holding_state`); only its inputs are read the cheap
     # way here and off the pass's own pair there.
+    owner_id = calendar.user_id
     rules = rules_for(owner_id, account_id)
     return len(inbox_partition(
         account_id,
-        opens,
+        calendar.opening_bound(),
         required_books_start(account_id),
-        rules,
-        CreationBars.build(owner_id, account_id, rules),
+        HoldingTest(
+            rules=rules, bars=CreationBars.build(owner_id, account_id, rules),
+        ),
+        lambda: unclaimed(
+            transfer_sides(
+                account_id, calendar, calendar.saved_by_id().keys(),
+                baseline_amount_basis(owner_id),
+            ).rows,
+            matched_subjects(account_id),
+        ),
     ).inbox)
 
 

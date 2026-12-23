@@ -23,11 +23,11 @@ class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin,
     surfaces a flash + redirect.  See commit C-18 of the 2026-04-15
     security remediation plan.
 
-    **A raise starts on a DATE since plan step salary plan#3048** (rulings
-    **plan#3090** and **plan#3094**, migration ``6740ce13e174``).  It stated
+    **A raise starts on a DATE since plan step salary step#3048**
+    (**ruling#3090** and **ruling#3094**, migration ``6740ce13e174``).  It stated
     a month and a year until then, which the engine landed on the month's
     1st; the developer's employer pays each weekday at the pay in force that
-    day (ruling **plan#3089**), so the day moves a straddling paycheck's
+    day (**ruling#3089**), so the day moves a straddling paycheck's
     money, and the pair could not state it.  A RECURRING raise repeats on its
     own month and day every year it is believed, which is why it may not
     start on February 29 (``ck_salary_raises_recurring_not_on_february_29``):
@@ -63,7 +63,7 @@ class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin,
         # The 2000-2100 window the create/update schema's date ``Range``
         # enforces (``RAISE_YEAR_MIN`` / ``RAISE_YEAR_MAX``), as a window of
         # days: the year CHECK's (F-077 / C-24 / DH-#57) carried onto the
-        # date that replaced the year (plan step plan#3048).
+        # date that replaced the year (step#3048).
         db.CheckConstraint(
             "effective_date >= DATE '2000-01-01' AND effective_date <= DATE '2100-12-31'",
             name="ck_salary_raises_valid_effective_date",
@@ -74,14 +74,14 @@ class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin,
         # and silently never applied (measured 2026-09-05: a one-time
         # $8,000 promotion recorded for 2035 under a 2031 cutoff left the
         # $91,675.00 base untouched at 2040).  Against the start DATE's year
-        # since plan step plan#3048.
+        # since step#3048.
         db.CheckConstraint(
             "terminal_year IS NULL OR "
             "terminal_year >= EXTRACT(YEAR FROM effective_date)",
             name="ck_salary_raises_terminal_year_not_before_effective",
         ),
         # A recurring raise repeats on its own month and day each year it is
-        # believed (ruling plan#3090), so a February 29 start has no day to
+        # believed (ruling#3090), so a February 29 start has no day to
         # repeat on in three years of four.  The schema refuses it first, in
         # words (``RaiseCreateSchema.validate_recurring_start_day``).
         db.CheckConstraint(
@@ -153,7 +153,7 @@ class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin,
     )
     #: The day the raise starts: its first application, and for a recurring
     #: raise the month and day it repeats on each later year it is believed
-    #: (rulings plan#3090 and plan#3094).
+    #: (ruling#3090 and ruling#3094).
     effective_date = db.Column(db.Date, nullable=False)
     percentage = db.Column(db.Numeric(5, 4))
     flat_amount = db.Column(db.Numeric(12, 2))
@@ -185,7 +185,7 @@ class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin,
     #: salary path (:func:`app.services.pension_calculator
     #: .project_profile_salaries`) read since plan step salary:X-av-3a
     #: (through :meth:`app.services.payroll_basis.PayrollBasis.pay_rate_on`
-    #: since task plan#3100), and
+    #: since task#3100), and
     #: since salary:S3-c neither invents a cutoff of its own -- so the two
     #: long-horizon salary paths that used to disagree past a global cutoff
     #: are one path.

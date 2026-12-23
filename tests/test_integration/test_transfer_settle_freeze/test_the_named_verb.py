@@ -296,8 +296,10 @@ class TestTheNamedVerbItself:
 class TestATransfersOfferIsWhatItsReSettleBOOKS:
     """The TRANSFER half of finding **C1**, which nothing graded.
 
-    ``transaction_service.settle_amount`` answers a retained ``corrected``
-    record before it prices anything, for a row and (since ruling plan#1983's
+    The settle composition (``transaction_service.settle_amounts_by_key``;
+    one-parent ``settle_amount`` until step#4093) answers a retained
+    ``corrected`` record before it prices anything, for a row and (since
+    ruling#1983's
     settle fold deleted ``transfer_service.leg_settle_amount``) a transfer, so
     the reconcile panel's PREFILL equals what a tick BOOKS on either kind of
     row.  The transaction half is pinned by
@@ -322,10 +324,12 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
         makes the offer ``$250.00`` while the settle still books ``$95.50``.
 
         The retained figure is the transfer's, and the offer is asked of the
-        from-side LEG's parent (``settle_amount(parent_of(leg))``, ruling
-        plan#1983; ``leg_settle_amount`` of the leg until that ruling's settle
-        fold), where both were asked of the expense twin until plan step
-        balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
+        from-side LEG, a set of one (``settle_amounts_by_key([leg])``, since
+        step#4093, ruling#4123: callers price a set), which
+        values it as its parent; it asked ``settle_amount(parent_of(leg))``
+        until then (ruling#1983), and ``leg_settle_amount`` of the leg
+        until that ruling's settle fold.  Both were asked of the expense twin
+        until plan step balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
         """
         with app.app_context():
             xfer = _plain_transfer(seed_user, seed_periods, amount="250.00")
@@ -357,9 +361,9 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
 
             # THE CLAIM: what the panel would offer is what a tick will book.
             leg = _side_leg(xfer_id, checking)
-            offered = transaction_service.settle_amount(
-                parent_of(leg), amount_basis_for(leg),
-            )
+            offered = transaction_service.settle_amounts_by_key(
+                [leg], amount_basis_for(leg),
+            )[leg.cell_key]
             assert offered == Decimal("95.50"), (
                 f"the panel would offer {offered} for a transfer whose "
                 "re-settle books its retained correction"
@@ -375,14 +379,19 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
     ):
         """A soft-deleted transfer's offer is refused by the one guard, naming no id.
 
-        ``settle_amount`` refuses a deleted parent whatever its table
-        (``transaction_service.reject_unsettleable``, ruling plan#1983's
+        The settle composition refuses a deleted parent whatever its table
+        (``transaction_service.reject_unsettleable``, ruling#1983's
         settle fold).  The transfer twin it replaced refused with "Transfer
         <id> is soft-deleted; a settle cannot resurrect a deleted transfer.",
         showing the owner an id (ruling R-CC98 forbids one); the seam's
         sentence names the transfer by its from-side's label, the words its
         Transfer arm refuses a deleted transfer's record with.  Shown to fire
         by restoring the twin's sentence: the first assertion fails.
+
+        Asked of the settle's set door, ``settle_amounts_by_key``, with the
+        leg a set of one since step#4093 (ruling#4123: callers
+        price a set); that door refuses through the same
+        ``reject_unsettleable`` before it loads anything.
         """
         with app.app_context():
             xfer = _plain_transfer(seed_user, seed_periods, amount="250.00")
@@ -392,8 +401,8 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
             db.session.flush()
 
             with pytest.raises(ValidationError) as exc:
-                transaction_service.settle_amount(
-                    parent_of(leg), amount_basis_for(leg),
+                transaction_service.settle_amounts_by_key(
+                    [leg], amount_basis_for(leg),
                 )
 
             message = str(exc.value)

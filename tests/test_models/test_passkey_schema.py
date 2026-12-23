@@ -1,7 +1,7 @@
 """``auth.passkeys`` refuses what no writer should be trusted to avoid.
 
-Plan#2538, ruling **plan#3465**: a passkey signs in on its own (ruling
-plan#3467's passkey-only sign-in waits on step plan#3542, ruling plan#3541).  Migration
+step#2538, **ruling#3465**: a passkey signs in on its own
+(ruling#3467's passkey-only sign-in waits on step#3542, ruling#3541).  Migration
 ``66184d995b1c`` makes the table and admits the two banner kinds a passkey's
 adding and removing raise.
 
@@ -143,7 +143,7 @@ class TestTheColumns:
         """Asked of ``information_schema``, not the model.
 
         Not even the last use: a passkey is kept only once it has signed in
-        (ruling plan#3525), so every row has one from its add.
+        (ruling#3525), so every row has one from its add.
         """
         nullable = db.session.execute(sqlalchemy.text(
             "SELECT column_name FROM information_schema.columns "
@@ -179,7 +179,7 @@ class TestTheKeys:
     """Each refusal, fired and named, beside the edge it admits."""
 
     def test_a_passkey_that_never_signed_in_is_refused(self, app, db, seed_user):
-        """No last use: the row a passkey kept before its sign-in would be (ruling plan#3525).
+        """No last use: the row a passkey kept before its sign-in would be (ruling#3525).
 
         A NOT NULL refusal names its column rather than a constraint, so it is
         named here by its SQLSTATE, ``not_null_violation``, and the column.

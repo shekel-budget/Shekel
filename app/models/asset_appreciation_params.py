@@ -16,9 +16,9 @@ class AssetAppreciationParams(AccountScopedUniqueMixin, TimestampMixin, db.Model
 
     Serves any account type that has ``has_appreciation=True`` on its
     :class:`~app.models.ref.AccountType` (currently Property).  Stores the
-    single annual appreciation rate the net-worth and savings projections
-    feed into :func:`app.services.growth_engine.project_balance` (with
-    contributions zeroed) to carry the market value forward.  Unlike
+    single annual appreciation rate the balance seam's modelled fold
+    (``balance_at._asset_return``) accrues daily to carry the market value
+    forward.  Unlike
     :class:`~app.models.investment_params.InvestmentParams`, there are no
     contributions, employer match, or contribution limits -- a home is
     valued, not funded.

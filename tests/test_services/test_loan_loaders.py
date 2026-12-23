@@ -3,7 +3,9 @@
 :mod:`app.services.loan_loaders` is the leaf layer every loan consumer loads
 through.  These tests pin its C11 centerpiece --
 :func:`~app.services.loan_loaders.load_loan_anchor_facts` -- the ONE anchor
-loader the genesis posting walk and every resolver-input builder share: the
+loader the loan walk (``loan_ledger``, whose genesis corrections the worked-out
+ledger books) and the seam's whole-loan read share (the resolver's inputs
+carried its list too until task#4165): the
 origination anchor is SYNTHESIZED from the immutable :class:`LoanParams` and is
 ALWAYS the opening (step C1; the origination :class:`LoanAnchorEvent` write is
 retired), while stored ``tracking_start`` and ``user_trueup`` events load as
@@ -24,12 +26,7 @@ from app.enums import LoanAnchorSourceEnum
 from app.extensions import db as _db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
-from app.services import (
-    loan_ledger,
-    loan_loaders,
-    loan_posting_service,
-    loan_resolver,
-)
+from app.services import loan_ledger, loan_loaders
 from app.utils.dates import anchor_chronology_key
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
@@ -181,9 +178,10 @@ class TestLoadLoanAnchorFacts:
         on a shared date the walk applies them in ``created_at`` order, so the
         LATEST-created is the last reset and governs.  A later-committed
         $180,000 correction on 2025-05-01 supersedes the earlier
-        $185,000/2025-05-01 assertion, and
-        :func:`~app.services.loan_resolver.select_latest_anchor` (keyed on
-        :func:`app.utils.dates.anchor_chronology_key`) picks it.
+        $185,000/2025-05-01 assertion: it is the greatest by
+        :func:`app.utils.dates.anchor_chronology_key`, the order the walk
+        resets in (``loan_resolver.select_latest_anchor`` took that ``max()``
+        until task#4165).
 
         *This docstring claimed the shape was "the exact model the real Van
         Loan carries (two 2026-04-11 tracking-starts)" until plan step
@@ -213,7 +211,7 @@ class TestLoadLoanAnchorFacts:
             assertions = [fact for fact in facts if not fact.is_opening]
             assert len(assertions) == 2
             assert all(fact.is_tracking_start for fact in assertions)
-            latest = loan_resolver.select_latest_anchor(facts)
+            latest = max(facts, key=anchor_chronology_key)
             assert latest.is_tracking_start is True
             assert latest.anchor_balance == Decimal("180000.00")
             assert latest.anchor_date == date(2025, 5, 1)
@@ -223,9 +221,12 @@ class TestLoadLoanAnchorFacts:
     ):
         """A true-up dated ON the origination date is the latest anchor.
 
-        The resolver picks its replay anchor by
-        :func:`app.utils.dates.anchor_chronology_key` DESC.  The synthesized
-        opening carries the earliest possible instant,
+        The governing anchor is the greatest by
+        :func:`app.utils.dates.anchor_chronology_key`, the order the walk
+        resets in (the resolver's replay anchor until plan step
+        recurrence:R16-e, read by ``loan_resolver.select_latest_anchor`` until
+        task#4165).  The synthesized opening carries the earliest
+        possible instant,
         so a true-up asserted on the very origination date still wins the
         tie -- exactly as the stored origination row (created at setup,
         before any true-up) behaved.  A $240,000 same-day true-up must be
@@ -242,7 +243,7 @@ class TestLoadLoanAnchorFacts:
             db.session.commit()
 
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
-            latest = loan_resolver.select_latest_anchor(facts)
+            latest = max(facts, key=anchor_chronology_key)
             assert latest.is_opening is False
             assert latest.anchor_balance == Decimal("240000.00")
 
@@ -258,7 +259,9 @@ class TestTheOneAnchorChronology:
     :func:`~app.services.loan_loaders.load_loan_anchor_facts`, on the TOTAL key
     ``(anchor_date, created_at, event_id)``.
 
-    These pin the contract and both consumers against it.
+    These pin the contract, and the walk against the key's ``max()``: the
+    resolver's own ``max()`` (``loan_resolver.select_latest_anchor``) went at
+    task#4165 with its last reader.
     """
 
     def test_facts_come_back_in_the_canonical_chronology(
@@ -298,16 +301,18 @@ class TestTheOneAnchorChronology:
                 ),
             )
 
-    def test_the_resolver_takes_the_last_fact_the_loader_returns(
+    def test_the_last_fact_the_loader_returns_is_the_greatest_by_the_key(
         self, app, db, seed_user,
     ):
-        """The loader's LAST fact and the resolver's pick are the same row.
+        """The loader's LAST fact and the key's ``max()`` are the same row.
 
         Both read :func:`app.utils.dates.anchor_chronology_key`, so this is one
-        rule seen from two ends: the loader sorts ascending by it, the resolver
-        takes its ``max()``.  Pinned because the walk depends on the identity --
-        it resets the running balance at each anchor in turn, so the one it
-        reaches LAST must be the one the resolver seeds from.
+        rule seen from two ends: the loader sorts ascending by it, and the
+        governing anchor is its ``max()``.  Pinned because the walk depends on
+        the identity -- it resets the running balance at each anchor in the
+        loader's order, so the one it reaches LAST must be the greatest by the
+        key.  *The resolver took that ``max()`` itself
+        (``loan_resolver.select_latest_anchor``) until task#4165.*
 
         The two assertions are written in REVERSE chronological order (the later
         business date committed first), so the query's own row order disagrees
@@ -330,12 +335,12 @@ class TestTheOneAnchorChronology:
 
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
             assert len(facts) == 3
-            assert loan_resolver.select_latest_anchor(facts) is facts[-1]
+            assert max(facts, key=anchor_chronology_key) is facts[-1]
             # ...and it is the 2025-08-01 row, not the later-INSERTED 04-01 one.
             assert facts[-1].anchor_date == date(2025, 8, 1)
             assert facts[-1].anchor_balance == Decimal("175000.00")
 
-    def test_a_full_tie_is_named_the_same_row_by_the_walk_and_the_resolver(
+    def test_a_full_tie_is_named_the_same_row_by_the_walk_and_the_key(
         self, app, db, seed_user,
     ):
         """THE FIRING CONTROL: a real tie, and both sides name ONE row.
@@ -362,7 +367,8 @@ class TestTheOneAnchorChronology:
         while the walk reset on the LAST, over a list loaded with no
         ``ORDER BY`` -- so the loan's rendered balance and its posted ledger
         could land ``$10,000.00`` apart, non-deterministically, from unchanged
-        data.
+        data.  The resolver's ``max()`` went at task#4165; the key's
+        is what it read.
         """
         with app.app_context():
             loan = create_loan_account(
@@ -384,9 +390,6 @@ class TestTheOneAnchorChronology:
                     source_id=trueup_source_id,
                     created_at=shared_instant,
                 ))
-            # Write through to the posted ledger, as every production anchor
-            # writer does in the same transaction as the row.
-            loan_posting_service.sync_loan_postings_all_scenarios(loan.id)
             db.session.commit()
 
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
@@ -415,17 +418,17 @@ class TestTheOneAnchorChronology:
             # Under the total key the later INSERT governs -- the same "last
             # one recorded is that day's closing balance" rule this table's
             # write door (``loan_anchor_service._governing_loan_anchor``) applies.
-            governing = loan_resolver.select_latest_anchor(facts)
+            governing = max(facts, key=anchor_chronology_key)
             assert governing is tied[1]
             assert governing.anchor_balance == Decimal("140000.00")
             # ...and order no longer decides it.
-            assert loan_resolver.select_latest_anchor(
-                list(reversed(facts)),
+            assert max(
+                list(reversed(facts)), key=anchor_chronology_key,
             ) is governing
 
             # The walk resets on the anchors in stream order, so its LAST
             # correction is the anchor its running balance ends on.  It is the
-            # same row the resolver seeds from -- which is the whole invariant.
+            # same row the key names greatest -- which is the whole invariant.
             # Compared by VALUE, not identity: the walk loads its own facts, and
             # ``event_id`` is exactly what makes value-equality name one row.
             walked = loan_ledger.walk_loan_ledger(
@@ -444,8 +447,8 @@ class TestTheOneAnchorChronology:
             assert posted_loan_balance_at(
                 loan.id, seed_user["scenario"].id, tie_day,
             ) == Decimal("140000.00")
-            assert loan_resolver.select_latest_anchor(
-                facts,
+            assert max(
+                facts, key=anchor_chronology_key,
             ).anchor_balance == posted_loan_balance_at(
                 loan.id, seed_user["scenario"].id, tie_day,
             )
@@ -488,8 +491,12 @@ class TestTheOneAnchorChronology:
                     loan_ledger.LoanCalendar(
                         origination_date=params.origination_date,
                         payment_day=params.payment_day,
-                        periods=loan_resolver.resolve_periods(
-                            params, loan_loaders.load_rate_changes(loan.id),
+                        term_months=params.term_months,
+                        periods=loan_ledger.resolve_periods(
+                            params,
+                            loan_loaders.rate_change_records(
+                                loan_loaders.load_rate_history(loan.id),
+                            ),
                         ),
                         escrow_lines=[],
                     ),
@@ -505,9 +512,9 @@ class TestTheOneAnchorChronology:
 class TestTheChronologyKeyItself:
     """The key as a pure function, over every permutation -- no database.
 
-    :func:`app.utils.dates.anchor_chronology_key` is the ONE definition both
-    the loader and the resolver read, so the property that matters is a property
-    of the KEY: it totally orders a loan's assertions, and every one of its three
+    :func:`app.utils.dates.anchor_chronology_key` is the ONE definition the
+    loader sorts by and the walk resets in (the resolver read it too until
+    task#4165), so the property that matters is a property of the KEY: it totally orders a loan's assertions, and every one of its three
     terms is load-bearing.  Testing that through the database can only reach the
     orderings PostgreSQL happens to return; testing it here reaches all of them.
     """
@@ -546,10 +553,10 @@ class TestTheChronologyKeyItself:
         for order in permutations(facts):
             ordered = sorted(order, key=anchor_chronology_key)
             assert [fact.event_id for fact in ordered] == expected
-            # The resolver's end of the same rule: its max IS that last row,
-            # from any input order.  This is the identity the walk relies on.
-            assert loan_resolver.select_latest_anchor(
-                list(order),
+            # The other end of the same rule: its max IS that last row, from
+            # any input order.  This is the identity the walk relies on.
+            assert max(
+                order, key=anchor_chronology_key,
             ).event_id == expected[-1]
 
     def test_each_term_decides_when_the_ones_before_it_are_equal(self):
@@ -596,4 +603,36 @@ class TestTheChronologyKeyItself:
             assert anchor_chronology_key(facts[0]) < anchor_chronology_key(
                 facts[1],
             )
-            assert loan_resolver.select_latest_anchor(facts) is facts[1]
+
+
+class TestLoadLoanAccountIdsForUser:
+    """``load_loan_account_ids_for_user``: ONE owner's loans, ascending.
+
+    It moved here from the stored ledger's writer's tests, whose per-user
+    resync it served, when step#2914 deleted the writer; its reader
+    since is the loan-destination route (``routes/_loan_destination.py``).
+    """
+
+    def test_enumerator_returns_only_the_users_loans(
+        self, app, seed_user, seed_second_user,
+    ):
+        """It filters LoanParams by owner, ascending.
+
+        Two loans on the first user and one on the second: each owner's scoped
+        enumeration returns exactly its own loan ids -- proving the join is
+        owner-scoped, not global.
+        """
+        with app.app_context():
+            loan_a = create_loan_account(seed_user, _db.session, name="Loan A")
+            loan_b = create_loan_account(seed_user, _db.session, name="Loan B")
+            loan_c = create_loan_account(
+                seed_second_user, _db.session, name="Loan C",
+            )
+            _db.session.commit()
+
+            assert loan_loaders.load_loan_account_ids_for_user(
+                seed_user["user"].id,
+            ) == sorted([loan_a.id, loan_b.id])
+            assert loan_loaders.load_loan_account_ids_for_user(
+                seed_second_user["user"].id,
+            ) == [loan_c.id]

@@ -88,7 +88,7 @@ class DifferenceLanding:
     when the default was ruled is a JUSTIFICATION: `salary:N-391` read *NOT yet
     attributed*, ``bank_import:X-gj-3b`` was WITHDRAWN (**R-JJ**) and
     ``salary:R18`` dissolves the question: one deposit will name ONE row.  The
-    attribution that came later (plan#2866, below) reopens nothing here, for
+    attribution that came later (step#2866, below) reopens nothing here, for
     that last reason.
 
     **It is a GENERALISATION of ``bank_cash_for`` rather than a second arm
@@ -144,7 +144,7 @@ class DifferenceLanding:
     `N-391` names; since plan step ``salary:X-av-3a`` the salary is what one
     paycheck pays (its migration wrote the divided figure).
 
-    **plan#2866 attributed it, on a same-day production copy, 2026-11-06.**
+    **step#2866 attributed it, on a same-day production copy, 2026-11-06.**
     Every saved stub's own figures add up to its deposit to the cent and its
     deductions agree with the app's line for line, so a mistyped deduction is
     not the cause.  On a stub's own payday its taxes are that stub's by
@@ -158,9 +158,9 @@ class DifferenceLanding:
     print Medicare a cent apart -- and on the paydays with no stub it is
     inferred.  The first two paydays of the raise's month differ by dollars,
     not cents: the employer paid that raise by the hours worked after it, where
-    the app prices every payday of the month at the whole raise (plan#3048);
+    the app prices every payday of the month at the whole raise (step#3048);
     and where a forecast raise moves the state line, its rounding to the cent
-    against the employer's whole dollars is plan#2682's.  The figures stay
+    against the employer's whole dollars is step#2682's.  The figures stay
     outside the repository.  While no later entry covers those paydays, a Fix
     of the first entry to the pre-raise pay WIDENS the gap, because the raise
     walks from it; the ruled way to state a raise received is a new entry
@@ -392,10 +392,11 @@ def corrected_figure(
 
     Returns:
         The figure to submit, or ``None`` when nothing should be submitted --
-        a group or an unchanged figure.  A row whose figure is not its own to
-        state (a CC payback; an envelope holding purchases is never a
-        candidate, ruling **R-BAL81**) never reaches here:
+        a group or an unchanged figure.  One side of a transfer never reaches
+        here with a differing figure:
         :func:`~._variance._reject_uncorrectable_row` has already refused it.
+        And no candidate's figure is anything but its own: an envelope
+        holding purchases is never one (ruling **R-BAL81**).
     """
     if bank_cash is None or bank_cash == row.cash_amount:
         return None
@@ -408,6 +409,8 @@ def corrected_figure(
     # non-negative figure (``estimated_amount >= 0``;
     # ``status_seam.Settlement`` refuses a negative record) whose direction
     # comes from the transaction TYPE rather than from the figure, so the
-    # magnitude really is what it should book.  Only a PURCHASE stores a
-    # signed amount.
+    # magnitude really is what it should book.  So does one side of a
+    # TRANSFER (step#5047), whose figure is the transfer's, unsigned, and
+    # whose direction is which side it is.  Only a PURCHASE stores a signed
+    # amount.
     return round_money(abs(bank_cash))

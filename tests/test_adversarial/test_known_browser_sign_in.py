@@ -1,43 +1,43 @@
 """Shekel Budget App -- Adversarial Tests: a browser that has signed in before.
 
-Plan#2772.  A browser that finishes a sign-in holds one record and one cookie
-(ruling **plan#2994**), for thirty days from its last sign-in (ruling
-**plan#2995**).  These tests drive the real app through its forms:
+step#2772.  A browser that finishes a sign-in holds one record and one cookie
+(**ruling#2994**), for thirty days from its last sign-in
+(**ruling#2995**).  These tests drive the real app through its forms:
 
 * :class:`TestEveryFinishedSignIn` -- what writes the record and the cookie, and
   what never does: a password alone on an account that still owes its code.
 * :class:`TestTheCookieIsReplaced` -- each sign-in replaces the token and keeps
   the row, so a stolen copy stops working at the real browser's next sign-in,
   and a trust keeps its own date.
-* :class:`TestWhatEndsBeingKnown` -- age does.  No bump does (ruling
-  **plan#2997**).
+* :class:`TestWhatEndsBeingKnown` -- age does.  No bump does
+  (**ruling#2997**).
 * :class:`TestPastTheStrangersLock` -- strangers' wrong passwords lock the
   account, and a known browser still signs in, leaving their count and lock
   as it found them.  A stranger, a new browser, another user's cookie and a
   cookie thirty days old stay refused.
 * :class:`TestTenWrongMakeAStranger` -- a known browser's wrong passwords
-  count on its own record, and ten in a row delete it (ruling **plan#2996**),
+  count on its own record, and ten in a row delete it (**ruling#2996**),
   leaving the user's other browsers signing in.
 * :class:`TestEveryDoorHasTheOneRule` -- the code form, re-confirm and Change
   password let a known browser past the strangers' lock and count its wrong
-  answers on its own record (ruling **plan#3034**).  Their stranger's side is
+  answers on its own record (**ruling#3034**).  Their stranger's side is
   ``tests/test_routes/test_every_guess_counts.py``.
 * :class:`TestAReConfirmReplacesTheCookie` -- a finished re-confirm gives a
-  known browser a new token on the same row, as a sign-in does (ruling
-  **plan#3070**), and moves neither its thirty days nor its trust; a stranger
+  known browser a new token on the same row, as a sign-in does
+  (**ruling#3070**), and moves neither its thirty days nor its trust; a stranger
   gets none; and a record a copy of the cookie deletes after the code's commit
   leaves the re-confirm finishing, with nothing renewed or cleared.
 
-The code form's tries, which a known browser has of its own (ruling
-**plan#3023**), are ``test_known_browser_code_tries.py``.
+The code form's tries, which a known browser has of its own
+(**ruling#3023**), are ``test_known_browser_code_tries.py``.
 
-Every shared account is made with two-factor (plan#3600).  A test of what a
+Every shared account is made with two-factor (task#3600).  A test of what a
 password alone finishes resets the account's two-factor first, as
 ``scripts/reset_mfa.py`` does (``reset_two_factor_of``), so its password
 signs it in as it does an account before setup; a test of a code types the
 account's own (``two_factor_secret_of``).  A test of a door past the sign-in
 (re-confirm, Change password) signs in with the account's code: the login gate
-holds an account without two-factor at setup (plan#3452), so only an account
+holds an account without two-factor at setup (step#3452), so only an account
 with it reaches those doors, and its re-confirm types the next step's code.
 """
 
@@ -74,7 +74,7 @@ _BACKUP_CODE = "aaaaaaaabbbbbbbbccccccccdddd"
 _THIRTY_DAYS_IN_SECONDS = 30 * 24 * 60 * 60
 
 #: Wrong passwords in a row that lock the account, or delete a known browser's
-#: record (ruling plan#2996): spelled here as an oracle.
+#: record (ruling#2996): spelled here as an oracle.
 _THRESHOLD = 10
 
 _WRONG_PASSWORD = "not-the-password"
@@ -475,7 +475,7 @@ class TestWhatEndsBeingKnown:
 class TestPastTheStrangersLock:
     """Strangers lock the account; a browser that signed in before still signs in.
 
-    Plan#2772's done-when.  The lock is put on by ten wrong passwords at the
+    step#2772's done-when.  The lock is put on by ten wrong passwords at the
     real form, each from a new browser, as a stranger who knows the email would.
     """
 
@@ -496,7 +496,7 @@ class TestPastTheStrangersLock:
         """Production's cookie, Secure and ``__Host-``: read at ``/login`` by the name written.
 
         ``/login`` asks of every device cookie by the name the configuration
-        writes (ruling plan#3130), so one that read the other name would make
+        writes (ruling#3130), so one that read the other name would make
         every browser in production a stranger, locked out with the rest.
         """
         reset_two_factor_of(seed_user["user"].id)
@@ -680,7 +680,7 @@ class TestTenWrongMakeAStranger:
         """Nine wrong, the right one with the code still owed, then one more: deleted.
 
         Only a finished sign-in clears a browser's count, as only one clears
-        the account's (ruling plan#3007).
+        the account's (ruling#3007).
         """
         user_id = seed_user["user"].id
         secret = two_factor_secret_of(user_id)
@@ -836,7 +836,7 @@ def _re_confirmed(response):
 
 
 class TestAReConfirmReplacesTheCookie:
-    """A finished re-confirm renews a known browser's cookie and no more (ruling plan#3070)."""
+    """A finished re-confirm renews a known browser's cookie and no more (ruling#3070)."""
 
     def test_the_old_cookie_is_a_strangers_and_the_new_one_known(
         self, app, seed_user,
@@ -846,8 +846,8 @@ class TestAReConfirmReplacesTheCookie:
         The re-confirm's response carries the cookie, so the browser holds the
         new token; a stolen copy of the old one now names nothing.  Neither the
         record's last sign-in nor the session's sign-in moves (its token and
-        its record's instant, ruling plan#3925): a re-confirm is not a sign-in
-        (ruling plan#3069).  The trusted
+        its record's instant, ruling#3925): a re-confirm is not a sign-in
+        (ruling#3069).  The trusted
         browser's case is the next one.
         """
         user_id = seed_user["user"].id
@@ -913,7 +913,7 @@ class TestAReConfirmReplacesTheCookie:
 
         Four strangers' guesses are on the account; the stranger's finished
         re-confirm clears them, as every finished check of a stranger's does
-        (ruling plan#3007).
+        (ruling#3007).
         """
         user_id = seed_user["user"].id
         secret = two_factor_secret_of(user_id)

@@ -2,12 +2,12 @@
 Shekel Budget App -- The Site's Passkey Origin
 
 What an origin is, as a browser writes one, and the relying party id it gives
-(plan#2538): :func:`relying_party_id`, the one statement of both.
+(step#2538): :func:`relying_party_id`, the one statement of both.
 
 Two layers read it.  The passkey service binds every ceremony to the origin
 configuration names (``app.services.passkey_service``), and ``ProdConfig``
 refuses to build on an origin no browser writes, so a production that could
-complete no passkey ceremony never starts (plan#3488).  Its own module, with
+complete no passkey ceremony never starts (task#3488).  Its own module, with
 nothing but the standard library under it, because ``app.config`` is the first
 module of the app to load: the service imports the models, and a model imports
 ``app.config``, so a configuration that imported the service would import

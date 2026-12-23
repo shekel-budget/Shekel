@@ -1,7 +1,7 @@
 # Runbook: the bank reconcile (Checking against SECU)
 
 **STATUS: PERFORMED on production 2026-11-04** (The performance, below). Written 2026-10-31 by
-task plan#2371 of plan step **balance:X-bk-2** (plan#1192); its task plan#2373 rehearsed it on a
+task#2371 of plan step **balance:X-bk-2** (step#1192); its task#2373 rehearsed it on a
 same-day copy, had the developer perform it on production, and re-measured. Its blocks were first
 run end to end on 2026-10-31 against copies of production's dump of 2026-10-30 15:24 (How this was
 rehearsed, below).
@@ -11,25 +11,25 @@ rehearsed, below).
 Checking's books (account 1) disagree with SECU's own record of it on some days of the books
 span, and plan step X-bk-2 reconciles them through the app's own doors, as the owner does
 (ruling **R-BAL196**). **It MOVES MONEY**: it cancels rows and re-dates others. The acts are
-derived, not chosen: `tests/manual/reconcile_act_sheet.py` (task plan#2372) classes every
+derived, not chosen: `tests/manual/reconcile_act_sheet.py` (task#2372) classes every
 movement the disagreement list leaves unanswered, on rulings
 
-* **plan#2343**: a CARD day (a Capital One payment line beside the per-purchase CC Payback rows
-  the app holds on other days) is named and left for step **plan#2348**, after the card
+* **ruling#2343**: a CARD day (a Capital One payment line beside the per-purchase CC Payback rows
+  the app holds on other days) is named and left for **step#2348**, after the card
   cutover;
-* **plan#2359**: a Checking row on neither SECU's nor Capital One's export never moved, so it is
+* **ruling#2359**: a Checking row on neither SECU's nor Capital One's export never moved, so it is
   cancelled, or deleted where it is a line inside an envelope;
-* **plan#2426**: a row a Capital One charge could be is kept as card spending, and only a row
+* **ruling#2426**: a row a Capital One charge could be is kept as card spending, and only a row
   neither export could be is cancelled;
-* **plan#2433**: SECU's 2026-04-22 Van Loan line is held back, because matching it moves the
-  payment onto the day Van Loan's books open, which no door can move; step **plan#2436**
+* **ruling#2433**: SECU's 2026-04-22 Van Loan line is held back, because matching it moves the
+  payment onto the day Van Loan's books open, which no door can move; **step#2436**
   performs it;
-* **plan#2439**: a line under a Paid envelope comes off by reopening the envelope, deleting the
+* **ruling#2439**: a line under a Paid envelope comes off by reopening the envelope, deleting the
   line, closing it again, and typing back the day it closed on;
-* **plan#2892**: so does a line under an envelope a balance check closed, whose day then reads as
+* **ruling#2892**: so does a line under an envelope a balance check closed, whose day then reads as
   typed and which no longer names that balance check. Neither moves any figure (How this was
   rehearsed, below);
-* **plan#2895**: "never moved" names only what the two exports could not find. The owner confirmed
+* **ruling#2895**: "never moved" names only what the two exports could not find. The owner confirmed
   each removal on 2026-11-04: most are copies of a row the bank import added, and the rest are
   rows he had marked Paid in place of cancelling them.
 
@@ -41,7 +41,7 @@ from the sheet of the same day's rehearsal, and from nowhere else.** Each act on
 screen), what to type (`TYPE`), tick (`TICK`), press (`PRESS`) or delete (`DELETE`), and what the rehearsal saw land
 (`LANDED`).
 
-**Done when** (plan#1192's done test, as rulings plan#2343 and plan#2433 amended it): after the
+**Done when** (step#1192's done test, as ruling#2343 and ruling#2433 amended it): after the
 acts, on the account's disagreement list, every books day still apart is apart by exactly the
 card items and the held-back act on it, and every other books day agrees. The check below grades
 it on production's copy.
@@ -55,8 +55,8 @@ it on production's copy.
 | 1 | **Import** SECU's export | Checking's Import statements page | records the lines only the export holds, so an import covers the books' last day; the owner's standing rules file the swipe lines they answer for |
 | 2.. | **Match** each TIMING pair | the Reconcile page, the line's card, MATCH | a row the app dated otherwise than SECU posted it; the match moves it onto SECU's day |
 | .. | **Match** each TRANSFER line | the same | a Projected transfer SECU paid; the match settles it on SECU's day |
-| .. | **Cancel** each never-moved row | the row's card on Checking's grid | a row neither export holds (plan#2359) |
-| ..23 | **Delete** each never-moved envelope line | the envelope's card on Checking's grid, under Purchases | a purchase line neither export holds; under a Paid envelope, by plan#2439's round trip |
+| .. | **Cancel** each never-moved row | the row's card on Checking's grid | a row neither export holds (ruling#2359) |
+| ..23 | **Delete** each never-moved envelope line | the envelope's card on Checking's grid, under Purchases | a purchase line neither export holds; under a Paid envelope, by ruling#2439's round trip |
 
 On the dump of 2026-10-30 that is 23 acts: the import, 6 matches (5 TIMING, 1 TRANSFER), 9
 cancels and 7 deletes, with 1 act held back and 60 card items named and left. **A same-day sheet
@@ -64,8 +64,8 @@ can differ**, because the owner keeps using the app: the sheet tool classes ever
 the rulings above and refuses, writing no sheet, one it cannot class. Read the sheet's acts
 before act 1 either way.
 
-**Not performed, and graded unmoved**: the card items (plan#2348) and the held-back match
-(plan#2436). The sheet names them in its last two sections, and the rehearsal and the check
+**Not performed, and graded unmoved**: the card items (step#2348) and the held-back match
+(step#2436). The sheet names them in its last two sections, and the rehearsal and the check
 both fail if any act moved one.
 
 ---
@@ -107,13 +107,13 @@ checked: the `.venv` the checkout links to, which other checkouts share, and an 
 The app the rehearsal and the check run is PRODUCTION's: the CODE block exports the deployed
 revision's `app/` into the handoff folder, and every block runs it from there. The act sheet and the
 disagreement list run that checkout's own `app/`, which the sheet needs: it reads each
-movement's id from the day drill-down, which carries them since task plan#2372. **That
+movement's id from the day drill-down, which carries them since task#2372. **That
 checkout's models must read production's schema**: measured 2026-10-31, `migrations/` differs
 from the deployed revision's only in comments. A checkout carrying a migration production lacks
 fails the act sheet at its first read, and is not run.
 
 **Since `card/1192` took in `dev` on 2026-11-04, these blocks wait on a release.** The harness now
-imports `login_session_stamps` (plan#2173), which the revision deployed that day lacks, so it stops
+imports `login_session_stamps` (step#2173), which the revision deployed that day lacks, so it stops
 with an `ImportError` on production's `app/`, and `migrations/` holds seven migrations production
 lacks. They run again once production runs a release holding both. Measured that night on copies
 of the performance's two dumps, each migrated by `scripts/init_database.py` as a deploy does: the
@@ -223,7 +223,7 @@ rehearsal refuses a copy named `shekel` before it boots the app, and BEFORE any 
 which any act's pre-state has moved (the export already imported, a row already matched or no
 longer Paid, a line gone); between the two, the app's development build it boots seeds the
 reference tables. It also refuses an act sheet that holds back a transfer other than the one
-ruling plan#2433 names, or matches a settled transfer no ruling has rehearsed: **once plan#2436
+ruling#2433 names, or matches a settled transfer no ruling has rehearsed: **once step#2436
 has performed the Van Loan match,
 `HELD_BACK` in `tests/manual/reconcile_post_state.py` changes with it**. After each act it reads
 the database to see the act LANDED, because the Reconcile page answers a refused card with a
@@ -344,7 +344,7 @@ press records the file again, as a second import of it adding no line, with a to
 "Nothing new": stop there, because the check fails a second import (measured, below). *Why:*
 the export holds lines no earlier import recorded, among them the days after the last
 statement, and the done test is read after an import covering the books'
-last day (ruling plan#2343). The rules filing new swipe lines is the import's own act (ruling
+last day (ruling#2343). The rules filing new swipe lines is the import's own act (ruling
 R-GH), and the sheet lists each one.
 
 ### A match (TIMING, then TRANSFER)
@@ -382,7 +382,7 @@ card closes and the cell shows a check-mark button: **do NOT press it**. Click t
 and press the red **Cancel** on the card's top row, **not** the green **Paid** beside it.
 
 *Success:* the grid reloads, and the row's cell is gone from its column (the grid draws no
-Cancelled row). *Why:* neither export holds it, so its money never moved (ruling plan#2359); the
+Cancelled row). *Why:* neither export holds it, so its money never moved (ruling#2359); the
 Cancel door takes only a Projected row, so a Paid row goes back to Projected first.
 
 ### A delete
@@ -399,10 +399,10 @@ Cancel door takes only a Projected row, so a Paid row goes back to Projected fir
   confirm.
 
 *Success:* the purchase is gone from the list, and a reopened envelope reads Paid with Money
-moved on the sheet's day. *Why:* the line is a purchase neither export holds (ruling plan#2359),
-and under a Paid envelope it comes off by ruling plan#2439's round trip: measured 2026-10-31,
+moved on the sheet's day. *Why:* the line is a purchase neither export holds (ruling#2359),
+and under a Paid envelope it comes off by ruling#2439's round trip: measured 2026-10-31,
 with the day typed back it ends exactly where a delete of the line alone does, and moves no other
-line. An envelope a balance check closed ends there too but for two records (ruling plan#2892): its
+line. An envelope a balance check closed ends there too but for two records (ruling#2892): its
 day reads as typed, and it no longer names that balance check.
 
 ---
@@ -494,14 +494,14 @@ failed, with the three outputs, before performing anything more.
 
 ## What this does NOT do
 
-* **The card days stay apart** until step plan#2348 reconciles them through the card account,
-  after the card cutover (ruling plan#2343); its done test is `SpanAgreement.reconciles` over the
+* **The card days stay apart** until step#2348 reconciles them through the card account,
+  after the card cutover (ruling#2343); its done test is `SpanAgreement.reconciles` over the
   whole span.
-* **2026-04-22 and 2026-04-23 stay apart by the Van Loan payment** until step plan#2436 lets the
-  loan's books open earlier and performs that match (ruling plan#2433).
+* **2026-04-22 and 2026-04-23 stay apart by the Van Loan payment** until step#2436 lets the
+  loan's books open earlier and performs that match (ruling#2433).
 * **This card's own code is not what the owner performs on.** The rehearsal and the check run
   production's `app/`, as deployed; the Reconcile page's refusal of Done while records run past
-  the last statement (ruling plan#2346, finding BAL-651) ships with plan#1192's pull request.
+  the last statement (ruling#2346, finding BAL-651) ships with step#1192's pull request.
 * **The lines past the books' last day** are left for the owner, above.
 
 ---
@@ -514,8 +514,8 @@ the import (import 14), 1 match (transfer 328), 9 cancels and 7 deletes. The act
 dump of 2026-10-30 because the owner's reconcile of 2026-10-31 had already answered its 5 timing
 pairs. The POST block printed `SAME CODE` and all three "AS REHEARSED" lines: the check's output and
 the list as rehearsed, and the balance file byte-identical. On Checking's 220 books days the list
-went from 40 disagreeing to 30, each apart by exactly the card items (plan#2348) and the held-back
-act (plan#2436) on it. Two days past the latest balance are set apart, and one disagrees, by the
+went from 40 disagreeing to 30, each apart by exactly the card items (step#2348) and the held-back
+act (step#2436) on it. Two days past the latest balance are set apart, and one disagrees, by the
 line the sheet leaves for the owner. The two dumps and every output are in the handoff folder
 `balance-2026-11-04/xbk2/`.
 
@@ -524,9 +524,9 @@ line the sheet leaves for the owner. The two dumps and every output are in the h
 ## How this was rehearsed
 
 Through production's own doors (`fc9dcfba7`, the deployed revision), on restores of production's
-dump of 2026-10-30 15:24, by `tests/manual/reconcile_rehearsal.py` (task plan#2414: each act
+dump of 2026-10-30 15:24, by `tests/manual/reconcile_rehearsal.py` (task#2414: each act
 fetches the page the owner opens, changes only what the owner types, and submits the rest as
-rendered; the post-state and the check, task plan#2416). Its door-driving half is
+rendered; the post-state and the check, task#2416). Its door-driving half is
 `tests/manual/door_rehearsal.py`, from the account-10 repair's retired rehearsal.
 
 * **2026-10-31**, the whole act sheet: the import and all 22 non-card acts landed, the post-state
@@ -544,27 +544,27 @@ rendered; the post-state and the check, task plan#2416). Its door-driving half i
   neither the balances nor the list; and a cancelled row set back to Projected with its check
   mark pressed (Paid, today) failed the check on that cancel and the balances on Checking, and
   did not move the list.
-* **2026-10-31, the buttons a Projected row's card shows** (task plan#2451): the card folds
+* **2026-10-31, the buttons a Projected row's card shows** (task#2451): the card folds
   Status under More options and shows a green Paid and a red Cancel instead, so each cancel's
   second press and each Paid envelope's re-close are made by those buttons. On a fresh restore of
   the same dump, the whole act sheet so performed printed the earlier rehearsal's check output
   exactly, and every balance figure was byte-identical to its baseline.
-* **2026-10-31, the MATCH tab the owner opens** (task plan#2455): each match opens its card's
+* **2026-10-31, the MATCH tab the owner opens** (task#2455): each match opens its card's
   MATCH tab as the browser loads it, the line's own pay period, rather than the page's
   every-row render (`?open=`), and OKs the card by the press the card renders: OK on each To
   explain card's summary, Match at the foot of the Transfers card, whose summary shows none.
   Every act's row was in its line's own pay period; the held-back match's row is not, and
   reaching it (never applying it) typed the line's figure into the search and found it. On a
-  fresh restore of the same dump, the whole act sheet so performed printed plan#2451's check
+  fresh restore of the same dump, the whole act sheet so performed printed task#2451's check
   output exactly, and every balance figure was byte-identical to its baseline.
-* **2026-10-31, the row the grid prints** (task plan#2452): each cancel's and delete's `FIND`
+* **2026-10-31, the row the grid prints** (task#2452): each cancel's and delete's `FIND`
   line names the grid page whose first column is the row's, and the row as that page prints
   it, with its section. Of the sixteen rows, two print otherwise than the act sheet names them
   ("Kayla" is "Kayla's Spending Money", the template's name; "Vitamins " is "Vitamins"), and on
   nine of the sixteen pages a payback row in the "Credit Card" section shares the row's label.
-  On a fresh restore of the same dump, the whole act sheet so performed printed plan#2451's
+  On a fresh restore of the same dump, the whole act sheet so performed printed task#2451's
   check output exactly, and every balance figure was byte-identical to its baseline.
-* **2026-10-31 14:39, both revisions read again** (task plan#2453): the CODE block records
+* **2026-10-31 14:39, both revisions read again** (task#2453): the CODE block records
   `$H`'s commit only from a tree git sees no change in, and the REHEARSAL, PRE-ACT and POST
   blocks each read both revisions again through `same_code`. The five blocks, extracted verbatim
   and run in an interactive zsh against a clone of `card/1192` holding this change as a commit
@@ -581,7 +581,7 @@ rendered; the post-state and the check, task plan#2416). Its door-driving half i
   than the deployed one, a `T` of another day, the block pasted with `STAMP` not filled in, a
   `T` with no revision file, and the stamp of an earlier rehearsal whose recorded harness
   commit was not the clone's.
-* **2026-10-31, what the check cannot read** (task plan#2454), on restores of the 14:39 run's
+* **2026-10-31, what the check cannot read** (task#2454), on restores of the 14:39 run's
   dumps with its act sheet, and a snapshot this task's harness wrote of the same dump (it keys
   a card or held-back line by its place on the sheet, and the 14:39 snapshot, keyed by line
   id, now fails 30 arms rather than passing them ungraded): the same export imported a second
@@ -597,7 +597,7 @@ rendered; the post-state and the check, task plan#2416). Its door-driving half i
   rehearsed and checked clean. The whole act sheet rehearsed again printed the 14:39 run's
   check output exactly, every balance figure byte-identical, on a sheet differing only in its
   header and in act 1's Export kind, now the words its select shows.
-* **2026-10-31, the held-back transfer's figure** (task plan#2463): the check read a
+* **2026-10-31, the held-back transfer's figure** (task#2463): the check read a
   movement's figure off its own record, and a transfer side's record holds none (its transfer
   stores what moved), so the held-back act's movement stood in the snapshot with no figure and
   the arm calling it unmoved never graded its money. The check reads the figure the balance walk
@@ -612,10 +612,10 @@ rendered; the post-state and the check, task plan#2416). Its door-driving half i
   check printed the done test's line alone. Its planned figure a cent higher moved no money, and
   none of the three saw it. A snapshot an earlier harness commit wrote holds each figure
   unsigned, so it now fails every movement's arm: on the rehearsed copy, 47 arms for one
-  plan#2454's commit wrote, and 77 for the 14:39 run's (the 30 above among them). The blocks
+  task#2454's commit wrote, and 77 for the 14:39 run's (the 30 above among them). The blocks
   never meet one: `same_code` holds `$H` at the commit that wrote the day's snapshot.
-* **2026-10-31 16:03, the five blocks and the two controls again on the changed harness** (task
-  plan#2457, after plan#2451, plan#2455, plan#2452, plan#2453, plan#2454 and plan#2463): the
+* **2026-10-31 16:03, the five blocks and the two controls again on the changed harness**
+  (task#2457, after task#2451, task#2455, task#2452, task#2453, task#2454 and task#2463): the
   five blocks, extracted verbatim and run in an interactive zsh from `card/1192` itself, its
   tree clean at the task's start commit, with the 08:52 run's two stand-ins: the CODE block's
   dump was the dump of 2026-10-30, and the POST block's after-dump was a dump of a second copy
@@ -631,7 +631,7 @@ rendered; the post-state and the check, task plan#2416). Its door-driving half i
   balances nor the list; row 1299, cancelled, set back to Projected and its check mark pressed
   on the grid (Paid, today) failed the check on that cancel and the balances on Checking alone,
   at the same 837 figures, and did not move the list.
-* **2026-11-04, how far Capital One's download reaches** (task plan#2891): on a restore of
+* **2026-11-04, how far Capital One's download reaches** (task#2891): on a restore of
   production's dump of 2026-10-30, with that day's two exports. Before this task that card file,
   cut to begin at the earliest payment credit the sheet names, wrote a sheet, exit 0, with 5 rows
   more to cancel than the whole file, and nothing on it said so. After it, that cut file asked for
@@ -648,14 +648,14 @@ rendered; the post-state and the check, task plan#2416). Its door-driving half i
   **Not
   graded**: a shorter hole inside one download's span, a payment credit past the edge, SECU's
   own tail, and what the owner says was asked for beyond the month the lines are held to.
-* **2026-11-04, an envelope a balance check closed** (task plan#2894, ruling plan#2892): on a restore
+* **2026-11-04, an envelope a balance check closed** (task#2894, ruling#2892): on a restore
   of production's dump of that evening, whose owner's balance check of 10-31 had closed the
   envelope holding the last delete. The round trip ended it on the same status and day, its day
   reading as typed instead of as set at a balance check, and with no link to that balance check.
   On a second copy with those two put back by hand, all 10 accounts, 536 grid cells and 7,504
   daily balances were byte-identical, and so was the disagreement list; the seven pages compared
   differed only in security tokens and, on the grid, in the order of that envelope's purchases made
-  on one day, which the second copy's restore reshuffled (step plan#2289). The check now
+  on one day, which the second copy's restore reshuffled (step#2289). The check now
   grades a reopened envelope as the round trip leaves it. Two controls on the performed copy, each
   written in the database: the day a day early, and the retype skipped (today's day, as Paid writes
   it), each failed the check on that envelope; put back, it completed.

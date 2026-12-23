@@ -64,13 +64,14 @@ through the grid and another through the transfers page, which is finding
   same act when one of those fields settles the row, so a fifth door cannot be
   written without the rule.
 
-What a tick will book on a transfer LEG is its transfer's
-``transaction_service.settle_amount`` (ruling **plan#1983**: a leg is offered
-at its parent's answer, the one composition the verb books through), for the
-screens that must display the figure the verb is about to record (the
-reconcile panel's offer and the statement matcher's); :func:`record_leg_clearing`
-records which statement showed one.  ``leg_settle_amount`` published it here,
-a twin of that composition, until the ruling's settle fold.  The verb itself
+What a tick will book on a transfer LEG is its transfer's answer from
+``transaction_service.settle_amounts_by_key`` (**ruling#1983**: a leg is
+offered at its parent's answer, the one composition the verb books through),
+for the screens that must display the figure the verb is about to record (the
+reconcile panel's offer and the statement matcher's);
+:func:`record_leg_clearing` records which statement showed one.
+``leg_settle_amount`` published it here, a twin of that composition, until
+the ruling's settle fold.  The verb itself
 answers whether a human's figure was booked, so the panel's count and the
 column's contents come from one act rather than from two askings.
 
@@ -85,11 +86,22 @@ Architecture:
     database transaction boundary.
 """
 
+from app.services.transfer_service._balance_question import (
+    BalanceAnswer,
+    BalanceQuestion,
+    balance_question,
+    record_balance_answer,
+)
 from app.services.transfer_service._create import (
     TransferSpec,
     create_transfer,
 )
 from app.services.transfer_service._delete import delete_transfer
+from app.services.transfer_service._placed import (
+    another_transfer_answers,
+    date_after_move,
+)
+from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
 from app.services.transfer_service._restore import restore_transfer
 from app.services.transfer_service._side_days import SideDay
 from app.services.transfer_service._settle import (
@@ -99,14 +111,28 @@ from app.services.transfer_service._update import (
     settle_transfer,
     update_transfer,
 )
+from app.services.transfer_service._validation import (
+    reject_unmodeled_source,
+    unmodeled_source_refusal,
+)
 
 __all__ = [
+    "BalanceAnswer",
+    "BalanceQuestion",
+    "PayoffMove",
     "SideDay",
     "TransferSpec",
+    "another_transfer_answers",
+    "balance_question",
     "create_transfer",
+    "date_after_move",
     "delete_transfer",
+    "payoff_moves",
+    "record_balance_answer",
     "restore_transfer",
     "record_leg_clearing",
+    "reject_unmodeled_source",
     "settle_transfer",
+    "unmodeled_source_refusal",
     "update_transfer",
 ]

@@ -26,6 +26,7 @@ from app.services.pay_calendar import (
     projection_paydays_in_month_through,
 )
 from tests._made_up_federal import made_up_credits, made_up_federal
+from tests._tax_configs import payroll_on
 from tests._test_helpers import (
     make_cadence_rule,
     make_line_cadence_rule,
@@ -91,9 +92,7 @@ class TestThePaycheckSeesTheWholeSchedule:
         db.session.add(template)
         db.session.flush()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
-            template, EVERY_PERIOD,
-        )
+        make_cadence_rule(template, EVERY_PERIOD)
 
         profile = SalaryProfile(
             period_end_days_before_payday=6,
@@ -186,7 +185,8 @@ class TestThePaycheckSeesTheWholeSchedule:
             # payday -- which is what plan step balance:X-bh-1 turned this
             # defect into: not a shorter argument, a different schedule.
             whole_break = paycheck_calculator.calculate_paycheck(
-                PayrollBasis(profile, calendar), derived_period, configs,
+                payroll_on(PayrollBasis(profile, calendar), {2026: configs}),
+                derived_period,
             )
             # The narrow calendar states nothing about the owner's pay
             # history, which since ruling balance:R-IA's 2026-08-31 amendment
@@ -196,8 +196,8 @@ class TestThePaycheckSeesTheWholeSchedule:
             # default reading, and that is deliberate: the step widens what a
             # calendar can be TOLD, not what it assumes.
             windowed_break = paycheck_calculator.calculate_paycheck(
-                payroll_basis(profile, [derived_period]),
-                derived_period, configs,
+                payroll_on(payroll_basis(profile, [derived_period]), {2026: configs}),
+                derived_period,
             )
             whole = whole_break.earnings.net_pay
             windowed = windowed_break.earnings.net_pay
@@ -226,11 +226,11 @@ class TestThePaycheckSeesTheWholeSchedule:
             # ITS OWN -- it must also be paired with an owner who has stated
             # a history, and stating a TRUE history makes it agree.
             assert paycheck_calculator.calculate_paycheck(
-                payroll_basis(
+                payroll_on(payroll_basis(
                     profile, [derived_period],
                     history_opens_on=date(2025, 1, 1),
-                ),
-                derived_period, configs,
+                ), {2026: configs}),
+                derived_period,
             ).earnings.net_pay == whole, (
                 "with the owner's history stated, the backward rhythm "
                 "reconstructs January's other two paydays from the cadence"
@@ -246,8 +246,8 @@ class TestThePaycheckSeesTheWholeSchedule:
             # (``made_up_federal``, the old ``seed_tax_bracket_set`` rows) taxed
             # nothing above $47,150, so both annualised bases sat in that top
             # rung and the federal lines matched by accident of the fixture.
-            # That rung taxes 22% since a ladder's rates must climb (finding
-            # plan#3208), the realistic top bracket the review warned would
+            # That rung taxes 22% since a ladder's rates must climb
+            # (finding#3208), the realistic top bracket the review warned would
             # break a literal gap and send its reader to the wrong cause.  The
             # pre-tax total is the fact this defect is ABOUT, and it is exact
             # on any bracket table.
@@ -419,7 +419,7 @@ class TestAWindowMustBelongToTheOwner:
             # Through the card's twin since plan step balance:X-bh-2, which
             # deleted ``earliest_start_in_month`` as unreached in ``app/``
             # (ledger row N-396), and ``projection_paydays_in_month_through``
-            # since task plan#3945 retired the saved one.  Not the total
+            # since task#3945 retired the saved one.  Not the total
             # count: this asks what the recorded February holds, and the
             # rhythm's backward half would answer about a month the record
             # opens inside -- a different question from the one the premise

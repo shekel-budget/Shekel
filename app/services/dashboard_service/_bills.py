@@ -2,8 +2,9 @@
 Shekel Budget App -- Dashboard: the shared bill query and bill dict.
 
 The ONE Projected-expense item load the dashboard's two bill surfaces
-read (the still-due totals and the due-soon list, both in
-:func:`~._pulse.compute_pulse_section`) -- the set's own rows and the
+read (the still-due totals, the balance account's items alone, and the
+due-soon list, every item, both in :func:`~._pulse.compute_pulse_section`)
+-- the set's own rows and the
 expense legs of its transfers since leaf ``balance:X-bi-6-1b`` -- plus the
 render-ready bill dict those items become, with the E-21 single-base entry
 progress.  Defined here once rather than per producer, so the item set, the
@@ -28,6 +29,7 @@ from app.services.cash_flow_set import (
 )
 from app.services.entry_service import compute_entry_sums, compute_remaining
 from app.services.transfer_legs import PlanItem, cell_key
+from app.utils.amount_relationships import transfer_period_load_option
 
 
 # ── Shared bill query and render-ready bill dict ───────────────────
@@ -73,7 +75,13 @@ def _query_unpaid_expense_rows(
     endpoint outside the set (card -> savings) shows from its member
     endpoint, as a checking -> savings transfer always has.
 
-    **The dashboard's scope, stated once** (plan step **plan#2130**): the
+    **The due-soon list draws every item; the still-due totals count only
+    the balance account's** (ruling#3524, task#3528):
+    :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` answers the
+    member a bill on the card is on, and the card's payment out of checking is
+    what the totals count for it.
+
+    **The dashboard's scope, stated once** (**step#2130**): the
     set, the scenario, these paychecks, still projected, expenses only --
     which :func:`~app.services.cash_flow_set.load_plan_items` turns into the
     rows' query and the transfers' alike, the Projected filter through the
@@ -84,9 +92,12 @@ def _query_unpaid_expense_rows(
 
     selectinload(entries) + joinedload(template) avoid N+1 lookups when a
     consumer checks ``tracks_purchases`` or iterates purchases for the
-    entries-aware still-due / progress computation; the transfer load
-    states its own (the pricing chain, which includes the period a bill's
-    ``period_start_date`` reads).
+    entries-aware still-due / progress computation.  A transfer's one read of
+    its own is the period a bill's ``period_start_date`` reads (a leg's is its
+    transfer's, :func:`txn_to_bill_dict`), so its load is that period alone;
+    what its price reads the amount model's door loads (task#4569: the
+    loader applied a transfer's whole pricing chain to every screen until
+    then, this period among it).
 
     Args:
         cash_flow: The owner's cash-flow set, whose members' items to load.
@@ -106,6 +117,7 @@ def _query_unpaid_expense_rows(
             window=Paychecks(tuple(period_ids)),
             band=StatusBand.PROJECTED,
             expenses_only=True,
+            money_on_balance=False,
         ),
         (
             joinedload(Transaction.category),
@@ -113,6 +125,7 @@ def _query_unpaid_expense_rows(
             joinedload(Transaction.template),
             selectinload(Transaction.entries),
         ),
+        (transfer_period_load_option(),),
     )
 
 
@@ -146,8 +159,8 @@ def txn_to_bill_dict(
     :func:`~app.services.transfer_legs.cell_key` (a row's id, a leg's
     ``(transfer id, account id)``).  No key says which shape the item is:
     ``is_transfer`` did, read by no template or app code, until plan step
-    ``balance:X-bi-6-5``'s fourth leaf deleted it (finding plan#2016,
-    ruling **plan#2094**).
+    ``balance:X-bi-6-5``'s fourth leaf deleted it (finding#2016,
+    **ruling#2094**).
 
     Expects txn.template and txn.entries to be accessible -- callers
     dealing with collections should eager-load them via selectinload
@@ -157,11 +170,8 @@ def txn_to_bill_dict(
     the ``amount`` field is set from the row's resolved BUDGET so it shares
     the same declared base as ``entry_remaining`` and
     ``entry_over_budget`` (built from the same figure in
-    :func:`_entry_progress_fields`).  ``amount_base`` carries the
-    label the template surfaces to the user ("budget") so the base is
-    disclosed in the UI, not implicit.  Non-entry-tracked rows show what
-    the row CONTRIBUTES; ``amount_base`` is None there so the template
-    skips the label.
+    :func:`_entry_progress_fields`).  Non-entry-tracked rows show what
+    the row CONTRIBUTES.
 
     **That contribution arrives as an ARGUMENT** (plan step X-au-c2).  It
     read ``txn.effective_amount``, a model property that could not answer
@@ -191,23 +201,13 @@ def txn_to_bill_dict(
 
     Returns:
         Dict matching the bills template contract, including the
-        entry progress fields from _entry_progress_fields and the
-        ``amount_base`` label that discloses which base the amount
-        cell uses.
+        entry progress fields from _entry_progress_fields.
     """
     days_until = (txn.due_date - today).days if txn.due_date else None
-    is_entry_tracked = txn.tracks_purchases
-    if is_entry_tracked:
-        amount = budget
-        amount_base = "budget"
-    else:
-        amount = contribution
-        amount_base = None
     bill = {
         "id": cell_key(txn),
         "name": txn.name,
-        "amount": amount,
-        "amount_base": amount_base,
+        "amount": budget if txn.tracks_purchases else contribution,
         "due_date": txn.due_date,
         "period_start_date": txn.pay_period.start_date,
         "category_group": txn.category.group_name if txn.category else None,
@@ -238,7 +238,7 @@ def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
     states, so it can EXCEED the base for a row whose refunds exceeded its
     purchases (developer ruling **bank_import:R-IK**, 2026-09-01); the reason is written once,
     there.  ``txn_to_bill_dict`` anchors the amount cell on the same base and
-    passes it in; the template surfaces ``bill.amount_base`` to disclose it.
+    passes it in.
 
     Expects txn.template and txn.entries to already be loaded on the
     transaction object (eager-loaded by the caller).  Read over the row's

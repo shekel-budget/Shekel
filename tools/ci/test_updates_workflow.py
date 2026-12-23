@@ -1,7 +1,7 @@
-"""Controls for ``updates.yml``, the weekly dependency update (rulings plan#2448-plan#2450):
+"""Controls for ``updates.yml``, the weekly dependency update (ruling#2448-ruling#2450):
 which job holds the update App's key and which the plan tracker's door's secrets, whose code
-each runs, when each runs, and how long each job and step may run (rulings plan#2761,
-plan#2762, plan#2765).
+each runs, when each runs, and how long each job and step may run (ruling#2761,
+ruling#2762, ruling#2765).
 """
 from __future__ import annotations
 
@@ -15,17 +15,17 @@ from tools.ci.test_ci_workflow import _is_a_limit, _workflows
 from tools.update.app import SLUG_VARIABLE
 
 
-#: The update workflow (rulings plan#2448-plan#2450), its jobs that hold the App's key, and the
+#: The update workflow (ruling#2448-ruling#2450), its jobs that hold the App's key, and the
 #: module each of those runs.
 UPDATES = "updates.yml"
 KEYED = {"publish": "tools.update.publish", "queue": "tools.update.queue"}
 #: GitHub's own action that mints an App's installation token.
 MINT = "actions/create-github-app-token@"
 #: What each update job's limit adds to all its steps' limits, for GitHub's setting the job up
-#: (ruling plan#2762).
+#: (ruling#2762).
 JOB_LIMIT_MARGIN = 5
 #: The one job whose steps carry no limit of their own: the alert, as nothing reports a
-#: stalled report (ruling plan#2761).
+#: stalled report (ruling#2761).
 NO_STEP_LIMITS = "alert"
 #: How a ``uses:`` names an action of this repository's own, which GitHub loads from the
 #: workflow's commit (``$/``) or the checkout (``./``).
@@ -55,9 +55,21 @@ def _runs_no_outside_action(uses: str) -> bool:
         for step in runs["steps"] if "uses" in step)
 
 
+def steps_bound(job: dict) -> int:
+    """The limit a job whose every step carries one must carry (ruling#2761, ruling#5417):
+    its steps' limits together, a step whose action is another repository's, or runs one
+    (:func:`_runs_no_outside_action`), counted twice, as its post step, if it has one, runs
+    under the same limit (actions/runner's ActionRunner.cs), plus :data:`JOB_LIMIT_MARGIN`."""
+    limits = [step["timeout-minutes"] for step in job["steps"]]
+    posts = [step["timeout-minutes"] for step in job["steps"]
+             if "uses" in step and not (step["uses"].startswith(LOCAL_ACTION)
+                                        and _runs_no_outside_action(step["uses"]))]
+    return sum(limits) + sum(posts) + JOB_LIMIT_MARGIN
+
+
 class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
     """``updates.yml``: the job that runs package code sees no secret, each job holding the
-    App's key names the environment only main may use (ruling plan#2472), runs main's own code
+    App's key names the environment only main may use (ruling#2472), runs main's own code
     with the landing group alone and keeps no credential, and each job runs only on the
     schedule its condition names, from main."""
 
@@ -68,8 +80,8 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
 
     def test_the_refresh_reads_dev_and_sees_no_secret(self):
         """The refresh checks out ``dev`` and names no secret, variable or mint; no job but the
-        due job widens the workflow's read-only token, and only to issues (ruling plan#2829):
-        the alert opens none (ruling plan#4318)."""
+        due job widens the workflow's read-only token, and only to issues (ruling#2829):
+        the alert opens none (ruling#4318)."""
         workflow = self._workflow()
         refresh = workflow["jobs"]["refresh"]
         text = yaml.safe_dump(refresh)
@@ -81,12 +93,12 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
 
     def test_a_failed_job_tells_the_plan_tracker_with_the_door_s_secrets_alone(self):
         """The alert runs when the refresh, the publish, the queue or the due job failed:
-        main's own code as the teller ``update``, given each job's result (ruling plan#2466)
+        main's own code as the teller ``update``, given each job's result (ruling#2466)
         and the door's three secrets (:data:`DOOR_SECRETS`), the alerts' key the ``update``
         environment's, which it names; no other secret, no variable or mint, and the
-        workflow's read-only token (rulings plan#4318, plan#4324); in two steps, the checkout
+        workflow's read-only token (ruling#4318, task#4324); in two steps, the checkout
         and the alert, so it installs nothing and runs on the standard library alone (``-S``;
-        plan#2481)."""
+        task#2481)."""
         alert = self._workflow()["jobs"]["alert"]
         assert set(alert) == {"needs", "if", "runs-on", "timeout-minutes", "environment",
                               "steps"}
@@ -109,7 +121,7 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
 
     def test_the_due_job_holds_only_the_workflow_s_token(self):
         """The due job holds exactly its keys, so no job-level ``env`` or ``defaults`` reaches its
-        steps, and no secret, variable, mint or environment (ruling plan#2829): main's own code,
+        steps, and no secret, variable, mint or environment (ruling#2829): main's own code,
         which fetches the two tips itself with no credential, with the landing group, which
         quill's door imports, and the workflow's token to its one step."""
         due = self._workflow()["jobs"]["due"]
@@ -126,13 +138,13 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
     def test_each_keyed_job_runs_mains_code_and_hands_its_token_to_one_step(self):
         """Each keyed job, and the alert for the alerts' key alone, and no other, names the
         environment ``update``, whose secrets the App's key and the alerts' key are and which
-        GitHub refuses a job on any ref but main (ruling plan#2472); each keyed job holds
+        GitHub refuses a job on any ref but main (ruling#2472); each keyed job holds
         exactly its keys, so no job-level ``env`` or ``defaults`` reaches its steps; it checks
         out the workflow's own commit; the key goes to the mint alone, narrowed to the two
         permissions each job was measured to need, Workflows never among them (``updates.yml``,
-        THE KEY; rulings plan#2477, plan#2807), and the token to the one step after it, which
+        THE KEY; ruling#2477, ruling#2807), and the token to the one step after it, which
         runs the job's module; the queue's step alone is handed the App's slug as the mint
-        outputs it, by which it knows the App's pull requests (ruling plan#4394); the door's
+        outputs it, by which it knows the App's pull requests (ruling#4394); the door's
         three secrets go to the queue's step alone, which tells the plan tracker (THE PLAN
         TRACKER); no other step names a secret, by attribute, by index
         (``secrets['UPDATE_APP_KEY']``) or whole."""
@@ -208,22 +220,21 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
 
 
 class TestAStalledUpdateRunFailsLoudly:
-    """``updates.yml``'s time limits (rulings plan#2761, plan#2762, plan#2765): a stalled step
+    """``updates.yml``'s time limits (ruling#2761, ruling#2762, ruling#2765): a stalled step
     fails its job, which the alert reports, before its job's own limit could cancel it in
     silence."""
 
     def test_each_step_s_limit_cuts_it_off_before_its_job_s_limit_could(self):
         """Every job carries a limit (:func:`tools.ci.test_ci_workflow._is_a_limit`), and every
         step of each job but :data:`NO_STEP_LIMITS` one of its own, whose steps carry none; the
-        job's limit is its steps' total, a step using another repository's action counted
-        twice, plus :data:`JOB_LIMIT_MARGIN`.
+        job's limit is :func:`steps_bound`.
 
         A step cut off by its own limit fails, so its job fails and the alert, which runs on
         ``failure()``, opens its issue; a job cut off by its own limit is cancelled, which
         ``failure()`` never sees.  An action's post step, if it has one, runs under its step's
         limit (actions/runner's ActionRunner.cs), so a job's limit no longer than all of these
         could cut a stalled step off before the step's own did, ending the run in silence.  How
-        long each step's limit is, re-sized from the workflow's own runs by plan#2763, is not
+        long each step's limit is, re-sized from the workflow's own runs by step#2763, is not
         graded here.
         """
         jobs = _workflows()[UPDATES]["jobs"]
@@ -236,14 +247,12 @@ class TestAStalledUpdateRunFailsLoudly:
                 assert limits == [None] * len(limits), (name, limits)
                 continue
             assert all(_is_a_limit(step) for step in limits), (name, limits)
-            posts = [step["timeout-minutes"] for step in job["steps"]
-                     if "uses" in step and not step["uses"].startswith(LOCAL_ACTION)]
-            assert limit == sum(limits) + sum(posts) + JOB_LIMIT_MARGIN, (name, limit, limits)
+            assert limit == steps_bound(job), (name, limit, limits)
 
     def test_a_step_using_this_repository_s_action_has_no_post_step(self):
         """Each action of this repository's that an update step uses is composite and runs no
         action of another repository (:func:`_runs_no_outside_action`), so GitHub runs no post
-        step for it: such a step counts once in its job's limit (ruling plan#2765)."""
+        step for it: such a step counts once in its job's limit (ruling#2765)."""
         for name, job in _workflows()[UPDATES]["jobs"].items():
             for step in job["steps"]:
                 if step.get("uses", "").startswith(LOCAL_ACTION):
@@ -251,7 +260,7 @@ class TestAStalledUpdateRunFailsLoudly:
 
     def test_no_update_job_or_step_may_fail_without_failing(self):
         """``continue-on-error`` would leave a job green after a step cut off by its own limit,
-        so the alert would never run (ruling plan#2761)."""
+        so the alert would never run (ruling#2761)."""
         for name, job in _workflows()[UPDATES]["jobs"].items():
             assert "continue-on-error" not in job, name
             for step in job["steps"]:

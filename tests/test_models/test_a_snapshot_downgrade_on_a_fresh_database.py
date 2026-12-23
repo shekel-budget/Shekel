@@ -1,6 +1,6 @@
 """Two loan-payment snapshot downgrades finish on a database that never ran their upgrade.
 
-Finding **BAL-627** (card plan#1778).  ``b2d8f3a6c541`` (the pre-origination
+Finding **BAL-627** (card finding#1778).  ``b2d8f3a6c541`` (the pre-origination
 loan payment purge) and ``c4e91a7b2d38`` (the loan payment due date backfill)
 each keep what their upgrade changed in a table of their own and restore it from
 there on the way down.  A database built at head by ``scripts/init_database.py``
@@ -82,7 +82,7 @@ class TestADowngradeWithNoSnapshot:
                 seed_user, _db.session, "Savings", "Snapshot Savings",
             )
             create_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("40.00"),
                 due_date=date(2026, 1, 5),
             )

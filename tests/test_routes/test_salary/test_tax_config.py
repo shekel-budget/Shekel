@@ -141,13 +141,13 @@ class TestTaxConfigLayout:
     def test_a_year_stating_withholding_figures_shows_them(
         self, app, auth_client, seed_user, tax_law,
     ):
-        """A year whose withholding documents print other figures shows them (ruling plan#3213).
+        """A year whose withholding documents print other figures shows them (ruling#3213).
 
         The made-up 2025 states a 13,850.00 withholding deduction for every
         filing status beside the return's 14,600.00, and a 1,800.00
         withholding child credit beside the return's 2,000.00; the made-up
         2026 states none, so its card shows no withholding line.  The child
-        credit is the year's, stated once for every filer (ruling plan#3340),
+        credit is the year's, stated once for every filer (ruling#3340),
         so the card shows it once where it showed it under each status.
         """
         tax_law(TaxLaw(years=(
@@ -185,6 +185,36 @@ class TestTaxConfigLayout:
         assert card_2025.count("(Std. Deduction: $14,600.00)") == 4
         assert card_2025.count("Child Credit:</span> $2,000.00") == 1
         assert card_2025.count("Other Dependent Credit:</span> $500.00") == 1
+
+    def test_the_state_card_shows_what_paychecks_withhold_on(self, app, auth_client, seed_user):
+        """The State Tax card shows NC-30's figures beside the return's (step#2682).
+
+        On the app's own law, North Carolina's 2026 return taxes at 3.99%
+        with a joint filer's $25,500 deduction, where its employers withhold
+        at 4.09% (3.99% plus 0.1%), a joint filer on $12,750, $2,500 an NC-4
+        allowance, and an employee with no NC-4 as single with no allowances
+        (NC-30 2026).  The joint filer's is the one withholding deduction
+        that differs from the return's, so it is the one listed.
+        """
+        with app.app_context():
+            response = auth_client.get("/settings?section=tax")
+            html = response.data.decode()
+
+        state_card = html[html.index("State Tax"):html.index("FICA")]
+        row_2026 = state_card[
+            state_card.index("<td>2026</td>"):state_card.index("<td>2025</td>")
+        ]
+        assert "<td>NC</td>" in row_2026
+        assert "3.99%" in row_2026
+        assert "Married Jointly: $25,500" in row_2026
+        assert "Rate: 4.09%" in row_2026
+        assert "Married Jointly: $12,750" in row_2026
+        assert "Each allowance: $2,500" in row_2026
+        assert "No certificate on file: Single, no allowances" in row_2026
+        # One withholding deduction listed: the return's four, plus the joint
+        # filer's withholding figure.
+        assert row_2026.count("Married Jointly:") == 2
+        assert row_2026.count("Head Of Household:") == 1
 
     def test_tax_config_page_renders_without_errors(self, app, auth_client, seed_user):
         """Tax config page renders 200 with no template errors."""

@@ -99,17 +99,18 @@ class NearRefusal(enum.Enum):
 #:   either paired it or published its own refusal
 #:   (:func:`~._pairing.exactly_matched_but_outside_the_window`) -- reporting
 #:   it here as well would be the same bound spelled twice;
-#: * :attr:`NearRefusal.FIGURE_NOT_ITS_OWN` -- **and this one is a MEASURED
-#:   exclusion rather than an argument.**  A row whose figure is whatever its
-#:   contents come to is the ORDINARY shape on this screen: every envelope is
-#:   one, and an envelope's own cash leg lands near some line's figure
-#:   constantly.  Publishing it withheld the Groceries case ruling
-#:   **`bank_import:R-GU`** exists to file -- caught by this step's own
-#:   controls 2026-08-26 -- and it
-#:   is outside the 12-of-80 the ruling was measured on.  What makes it
+#: * :attr:`NearRefusal.FIGURE_NOT_ITS_OWN` -- one side of a TRANSFER, whose
+#:   figure is its transfer's
+#:   (:attr:`~._subjects.CandidateRow.figure_is_correctable`).  What makes it
 #:   different from the two above is that the tier is not declining EVIDENCE
 #:   about the pairing; it is saying the row cannot be re-priced, which is a
-#:   fact about the row's own model.
+#:   fact about the row's own model.  **It was a MEASURED exclusion when an
+#:   envelope worth its purchases reached it too**: that was then the
+#:   ordinary shape on this screen, and publishing it withheld the Groceries
+#:   case ruling **`bank_import:R-GU`** exists to file (this step's own
+#:   controls, 2026-08-26).  No envelope holding purchases is a candidate
+#:   since ruling **R-BAL81**, and the census that let one reach it went at
+#:   step#1034's task#5717 (finding#5716).
 _FIGURE_ADMITTED: "tuple[NearRefusal, ...]" = (
     NearRefusal.OUTSIDE_THE_WINDOW,
     NearRefusal.NO_MERCHANT,
@@ -139,7 +140,7 @@ _DECLINED_SENTENCES: "dict[NearRefusal | None, str]" = {
 }
 
 
-def _names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
+def names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
     """Return whether the app's own row NAMES the merchant the bank recorded.
 
     **The corroboration a near miss needs, and it is a REQUIREMENT here rather
@@ -171,6 +172,21 @@ def _names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
     ``Groceries``.  Requiring it of the exact tier would throw away 70 correct
     proposals.  It is corroboration for a WEAK claim, not a predicate.
 
+    **PUBLIC since plan step ``bank_import:X-f6b-2`` (ruling
+    **bank_import:R-BI19**), and the second reader is the OPPOSITE kind of
+    question.**  :func:`~._already_held.already_held` asks it at ANY figure
+    of the rows near the line that no accepted match claims, one suggested for
+    another line included -- *does the book already hold a row
+    named for this merchant near this day* -- because a hand-logged purchase
+    or a bill at another amount is exactly the row this tier's figure bound
+    throws away unreported (``TOO_FAR`` is not in :data:`_FIGURE_ADMITTED`),
+    and a standing rule then files the swipe a second time.  That reader is
+    a WITHHOLDING, the conservative direction; this tier's use is a PROPOSAL,
+    the permissive one.  One spelling of the word test serves both because
+    the two cannot then disagree about what "names the merchant" means, and
+    the measurement above still bounds what the word test may be asked to
+    carry on its own.
+
     **It reads the COLUMN, never** :attr:`~._offers.BankLine.merchant_label`.
     Ruling **R-GA(a)** drew exactly that line: the label falls back to the
     whole description so a name box is never blank, and a rule keyed on that
@@ -179,6 +195,14 @@ def _names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
     corroborates nothing, which is the direction a missing fact has to fail in
     -- so a source with no merchant field proposes no near misses at all, and
     the owner's own hand-build form is what R-FP reserves for asserting one.
+
+    **It reads the row's** :attr:`~._subjects.CandidateRow.name`, **never its
+    label** (finding#6072).  The label is what a screen calls the row, and it
+    says which account a payment's bill is planned on: ``Hotel (budgeted on
+    Amazon Savings)`` is a hotel, and an Amazon line is not named by it.  What
+    IS the row's own name can hold the merchant anywhere in it: the envelope a
+    purchase is in, which owners call after a store, and the account a
+    transfer moves to or from, which is where that money went.
 
     **The merchant must appear as a WHOLE WORD, and a bare substring was a
     real hole** rather than a tidiness point.  ``merchants.name``
@@ -196,13 +220,13 @@ def _names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
         row: The candidate row.
 
     Returns:
-        Whether the row's label names the bank's merchant, case-blind.
+        Whether the row's name holds the bank's merchant, case-blind.
     """
     if line.merchant is None:
         return False
     return re.search(
         rf"(?<!\w){re.escape(line.merchant)}(?!\w)",
-        row.label,
+        row.name,
         re.IGNORECASE,
     ) is not None
 
@@ -258,11 +282,14 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
       could re-offer one would be a second answer to a question already
       answered;
     * a row whose figure is not correctable
-      (:attr:`~._subjects.CandidateRow.figure_is_correctable`) -- a transfer
-      shadow, an envelope worth its purchases, a payback worth the spend it
-      repays.  Measured live: 2 of the 4 uncorroborated near candidates on the
-      developer's own clone are CC paybacks, refused by the door by name;
-    * the bound, and the merchant (:func:`_names_the_merchant`);
+      (:attr:`~._subjects.CandidateRow.figure_is_correctable`), one side of a
+      transfer another account's statement has already shown (a side nobody's
+      statement has shown is offered since step#5047, the door writing the
+      bank's figure to the transfer).  Measured live when the clause also held
+      rows whose figure was not their own: 2 of the 4 uncorroborated near
+      candidates on the developer's own clone were CC paybacks, refused by the
+      door by name;
+    * the bound, and the merchant (:func:`names_the_merchant`);
     * the day window (:func:`~._pairing.within_window`), which is the pair
       legality test the exact tier already uses -- INCLUDING the purchase
       floor, so a near miss cannot offer a pairing ``update_entry`` refuses.
@@ -333,7 +360,7 @@ def _refusal_for(
         return NearRefusal.TOO_FAR
     if not within_window(row, line):
         return NearRefusal.OUTSIDE_THE_WINDOW
-    if not _names_the_merchant(line, row):
+    if not names_the_merchant(line, row):
         return NearRefusal.NO_MERCHANT
     return None
 

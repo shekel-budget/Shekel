@@ -91,8 +91,8 @@ class BooksBound:
     here* row the reconcile rebuild removed.
 
     **Its day and figure are the books START's**
-    (:class:`~app.services.cash_ledger.BooksStart`, card plan#2436, ruling
-    **plan#3954**), which for a configured loan is its origination and the
+    (:class:`~app.services.cash_ledger.BooksStart`, card step#2436,
+    **ruling#3954**), which for a configured loan is its origination and the
     principal it started owing.  **Its sentences are a cash account's, and
     only a cash account's are read**: no door builds a pass for a loan (each
     loads its account through ``load_cash_account_or_404``), so the bound is
@@ -224,6 +224,13 @@ class ReviewBounds:
             still-planned side whose price the amount model could not answer
             (a damaged shadow pair was counted here too, ruling **R-BAL158**,
             until ruling **R-BAL235** priced a leg off its transfer alone).
+        unpriceable_elsewhere_count: The same of the owner's OTHER accounts
+            (:attr:`~._other_accounts.RowsOnOtherAccounts.unpriceable_count`,
+            step#5197): rows that could be a line's money and that nothing
+            could compare it with.  **Never added to the count above**: a bill
+            planned on this account whose kept payment is on another is
+            counted on both sides, so the sum says one too many.  **No
+            default**, because zero says every one of them was compared.
 
     **The near tier's bound is NOT here, and that is plan step
     ``bank_import:X-f6d-3``'s one deliberate exception to the paragraph above.**
@@ -232,7 +239,7 @@ class ReviewBounds:
     candidate the page would not choose, with no way to find it.  A bound is
     only a bound if it can be acted on, so it moved onto the LINE
     (:attr:`ReviewSet.declined_lines`), where the act it should prompt is
-    already offered -- and the panel keeps the four limits that genuinely
+    already offered -- and the panel keeps the limits that genuinely
     belong to the PASS rather than to any one line.
 
     **``impossible_day_count`` is GONE, and plan step ``bank_import:X-gm``
@@ -254,6 +261,7 @@ class ReviewBounds:
     before_calendar_last_day: "date | None"
     crowded_days: "tuple[date, ...]"
     unpriceable_count: int
+    unpriceable_elsewhere_count: int
     books: "BooksBound | None" = None
 
 
@@ -295,8 +303,8 @@ def _split_at_books_open(
     so a line posted on or before it is ALREADY INSIDE that figure and nothing
     this screen offers can be done with it.  Matching it settles a row for
     money the start already holds; recording it as spending or income does the
-    same.  **The day is the books START** (card plan#2436, ruling
-    **plan#3954**): a configured loan's origination, so its opening record
+    same.  **The day is the books START** (card step#2436,
+    **ruling#3954**): a configured loan's origination, so its opening record
     bounds nothing here.
 
     **It runs AFTER the calendar split and over what that leaves**, which is
@@ -425,18 +433,50 @@ def bounded_lines(
     return BoundedLines(inside=inside, before_calendar=before, books=books)
 
 
+#: What to do about a line where what was not looked at is this account's.
+_MATCH_IT = "match it against rows you already hold"
+
+#: The same where it is on another account, whose rows no line here can be
+#: matched to.
+_LOOK_ELSEWHERE = (
+    "check that it is not already written down on another account"
+)
+
+
+@dataclass(frozen=True)
+class SearchGap:
+    """Why a pass cannot say a line has no counterpart, and what to do about it.
+
+    Two facts, because the second depends on the first (task#6030): a line can
+    be matched to a row on its own account and to none on another.
+
+    **The act names no place on a page and no direction.**  A service cannot
+    see where a control sits (ruling bank_import:R-HC), and the line may be a
+    refund (ruling bank_import:R-II).
+
+    Attributes:
+        said: One sentence naming what was not looked at, with no leading
+            capital where it opens on a word and no trailing stop.
+        do_first: What to do before recording the line, as a clause.
+    """
+
+    said: str
+    do_first: str
+
+
 def search_gap(
     line: BankLine,
     declined_lines: "dict[int, str]",
-    crowded_days: "tuple[date, ...]",
-    unpriceable_count: int,
-) -> "str | None":
+    bounds: ReviewBounds,
+) -> "SearchGap | None":
     """Return why this pass cannot say *line* has no counterpart, or ``None``.
 
     Plan step ``bank_import:X-ge``, developer ruling 2026-08-26, corrected at
     ``X-ge-1``, moved here from :class:`~._reads.ReviewSet` at ``X-gf-3a``.
-    :meth:`~._reads.ReviewSet.search_gap_for` is the screen's spelling of it
-    and delegates here.
+    **It takes the pass's** :class:`ReviewBounds` **whole** since step#5197, so
+    a bound added there reaches every caller of this at once.
+    :meth:`~._reads.ReviewSet.search_gap_for` is the screen's spelling of it,
+    for a reader of the sentence alone.
 
     **It READS what the search reports and derives nothing**, which is the
     whole of the correction ``X-ge-1`` made.  A first version enumerated the
@@ -464,7 +504,7 @@ def search_gap(
     verdict beside it.  A bound reported in a panel names no line and cannot be
     acted on.
 
-    The three sources, in the order a reader should hear them:
+    The four sources, in the order a reader should hear them:
 
     * what a TIER declined about this line, in that tier's own words: a near
       candidate it admitted and would not choose between (the
@@ -476,13 +516,16 @@ def search_gap(
       :func:`~._propose._groups` pairs a line to a bucket across;
     * a row the amount model could not PRICE at all.  It is account-wide and so
       is this refusal: an unpriced row is absent from the candidate set
-      entirely, so there is no line it can be said not to match.
+      entirely, so there is no line it can be said not to match;
+    * the same on another of the owner's accounts (step#5197), for the same
+      reason: a line here could be that row's money, and no figure says
+      whether it is.
 
-    **Measured on the developer's own 378 recorded lines (2026-08-26):** the
-    last two are ZERO, and the first touches 12 of the 80 lines a standing rule
-    would file -- `$391.77` -- one of which is his own `Apple Music` row
-    sitting one day past the window from an `Apple` line the door would
-    otherwise have recorded a second time.
+    **Measured on the developer's own 378 recorded lines (2026-08-26), before
+    the fourth was read:** the second and third are ZERO, and the first touches
+    12 of the 80 lines a standing rule would file -- `$391.77` -- one of which
+    is his own `Apple Music` row sitting one day past the window from an
+    `Apple` line the door would otherwise have recorded a second time.
 
     Args:
         line: The bank line, which must be one this pass considered.
@@ -497,37 +540,47 @@ def search_gap(
             which is what makes *declined_lines* answerable for it.
         declined_lines: What each tier declined about a line, by line id
             (:attr:`~._propose.ProposedMatches.declined_lines`).
-        crowded_days: The days the GROUP search refused to look at, as it
-            reports them (:attr:`~._propose.ProposedMatches.crowded_days`).
-        unpriceable_count: How many of the account's subjects could not be
-            priced (:attr:`~._subjects.Candidates.unpriceable`): a row or a
-            row's kept payment the amount model had no rule for, and a
-            transfer's still-planned side whose price the amount model could
-            not answer (a damaged shadow pair was counted here too, ruling
-            **R-BAL158**, until ruling **R-BAL235** priced a leg off its
-            transfer alone).
+        bounds: What this pass did not look at, for the limits that belong to
+            the PASS rather than to any one line: its crowded days and its two
+            counts of rows nothing could price.
 
     Returns:
-        One sentence naming the gap, for the receipt that has to say what it
+        The :class:`SearchGap`, for the receipt that has to say what it
         withheld and for the screen that has to say why a line is still there;
         ``None`` when this pass searched exhaustively for a counterpart to
         *line* and found none.
     """
     declined = declined_lines.get(line.line_id)
     if declined is not None:
-        return declined
+        return SearchGap(said=declined, do_first=_MATCH_IT)
     crowded = [
-        day for day in crowded_days
+        day for day in bounds.crowded_days
         if abs((day - line.posted_on).days) <= DAY_WINDOW
     ]
     if crowded:
-        return (
-            f"{crowded[0]} held too many rows for the app to search them "
-            f"for a group that adds up to this line"
+        return SearchGap(
+            said=(
+                f"{crowded[0]} held too many rows for the app to search them "
+                f"for a group that adds up to this line"
+            ),
+            do_first=_MATCH_IT,
         )
-    if unpriceable_count:
-        return (
-            f"{unpriceable_count} row(s) on this account could not be priced, "
-            f"so the app could not compare them against this line"
+    if bounds.unpriceable_count:
+        return SearchGap(
+            said=(
+                f"{bounds.unpriceable_count} row(s) on this account could not "
+                f"be priced, so the app could not compare them against this "
+                f"line"
+            ),
+            do_first=_MATCH_IT,
+        )
+    if bounds.unpriceable_elsewhere_count:
+        return SearchGap(
+            said=(
+                f"{bounds.unpriceable_elsewhere_count} row(s) on your other "
+                f"accounts could not be priced, so the app could not compare "
+                f"them against this line"
+            ),
+            do_first=_LOOK_ELSEWHERE,
         )
     return None

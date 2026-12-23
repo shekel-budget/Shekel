@@ -1,15 +1,16 @@
 """A row its books already drop may not become unpaid again (ruling R-PC97).
 
 Plan step ``pay_calendar:C18-a``, the round-4 review's H2.  Setting a paid,
-received, credited or cancelled row back to Projected never asked the books:
+received, credited or cancelled row back to Projected never asked the books
+(an old Credit row's Undo CC was a third door, until step#1034 left no row in
+Credit):
 the database's boundary watches a row only while it carries a settle day, and
 a revert clears it.  Measured before the fix through the real routes: a rent
 row cancelled, the books restated onto its day (allowed -- a cancelled row is
 not planned), then PATCHed back to Projected -- accepted, the row live and
 unpaid ON the books, $10.00 off the forecast.  Josh ruled 2026-09-23, "Build
 the stopgap": each row type's one status door refuses a revert whose
-occurrence the books drop, until plan step ``recurrence:R22`` stores no unpaid
-copy to revert.
+occurrence the books drop, until step#5221 stores no unpaid copy to revert.
 
 Every door runs through its ROUTE, and every refusal is graded by re-reading
 the rows after the request ended, so a write the route staged and a rollback
@@ -100,29 +101,6 @@ class TestATransactionsRevert:
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert row.settled_on == settled_on
             assert _forecast(seed_user, account) == forecast
-
-    def test_an_unmark_credit_on_its_books_keeps_the_credit_and_its_payback(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """The third door back to unpaid, through the same seam."""
-        with app.app_context():
-            account, first_id, first_due = _first_rent_row(seed_user, seed_periods)
-            assert auth_client.post(
-                f"/transactions/{first_id}/mark-credit",
-            ).status_code == 200
-            _db.session.expire_all()
-            paybacks = _paybacks_of(first_id)
-            assert len(paybacks) == 1, "precondition: the credit made its payback"
-            _restate_directly(account, first_due)
-
-            resp = auth_client.delete(f"/transactions/{first_id}/unmark-credit")
-
-            assert resp.status_code == 400
-            assert b"so it cannot be planned as unpaid." in resp.data
-            _db.session.expire_all()
-            row = _db.session.get(Transaction, first_id)
-            assert row.status_id == ref_cache.status_id(StatusEnum.CREDIT)
-            assert [p.id for p in _paybacks_of(first_id)] == [paybacks[0].id]
 
     def test_the_day_before_its_books_the_revert_goes_through(
         self, app, auth_client, seed_user, seed_periods,
@@ -377,14 +355,6 @@ def _paid_then_held(auth_client, seed_user, seed_periods):
         "precondition: the Mark Paid dated the from-side"
     )
     return savings, template_id, first_id, first_due
-
-
-def _paybacks_of(source_id):
-    """The live card paybacks a credit on *source_id* created."""
-    return _db.session.query(Transaction).filter(
-        Transaction.credit_payback_for_id == source_id,
-        Transaction.is_deleted.is_(False),
-    ).all()
 
 
 def _transfer_and_sides(transfer_id):

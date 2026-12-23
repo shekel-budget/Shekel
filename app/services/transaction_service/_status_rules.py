@@ -5,6 +5,14 @@ Which settled status a row of a given TYPE takes -- income is Received, an
 expense is Paid -- and the two things that follow from it: the refusal when a
 door asks for the other one, and the narrowed set a dropdown may OFFER.
 
+**A dropdown's options are stored statuses, and a refusal speaks as the screen
+does.**  A row put on the card is stored Paid and drawn Credit
+(``grid_view_service.drawn_status``), which is a label and no status
+(ruling#5810): the popover labels the row's own option with it, and that option
+posts Paid.  So what is offered (:func:`offerable_status_ids`) and what is
+posted are the state machine's own ids, and only the sentence refusing one says
+Credit (:func:`verify_requested_status`, task#3057).
+
 **It is a display convention with an enforced consequence**, which is why it is
 a leaf of its own rather than a line inside the settle.  Every reader of the
 settled band consumes ``settled_status_ids()`` as a SET and cannot tell Paid
@@ -20,7 +28,8 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.state_machine import allowed_transitions
+from app.services.state_machine import allowed_transitions, verify_transition
+from app.services.status_seam import settled_on_a_card
 
 
 def settled_status_member(txn: Transaction) -> StatusEnum:
@@ -56,7 +65,7 @@ def settled_status_id(txn: Transaction) -> int:
 
     **Both spellings were live and they agreed by reading.**
     ``app/routes/transactions/mutations.py:mark_done`` picked the id and
-    handed it down, and :func:`._settle.settle_from_entries` re-derived the same id
+    handed it down, and :func:`._envelope_close.settle_from_entries` re-derived the same id
     from the same predicate, its own comment naming the route as the thing it
     "mirrors" -- Section 8's "two spellings that agree by reading are two
     answers until one is deleted", on a money-adjacent rule.  Ruling **R-FA**
@@ -106,9 +115,8 @@ def _mismatched_settled_status_ids(txn: Transaction) -> frozenset[int]:
     belong to a TYPE OTHER THAN THIS ROW'S* -- and "is settled" is a different
     predicate that happens to select the same two rows today.  Reading the band
     here would re-arm the exact defect above the moment a settled status exists
-    that no transaction type settles into, which is live territory: the
-    credit_card arc's own plan makes ``Credit`` terminal and adds card states.
-    A set that must not widen with the band cannot be derived from the band.
+    that no transaction type settles into, as ``Settled`` was.  A set that must
+    not widen with the band cannot be derived from the band.
 
     A SET rather than an equality, and deliberately: an inline equality against
     a resolved status id is the D6-09 shape the project's own census test
@@ -203,11 +211,55 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
     test cannot fail is not a guard (finding **N-184**), and this module's own
     seam deleted one for that reason at plan step X-f1c.
 
+    **Staying put is offered as the stored status**, on every row.  A row on
+    the card is stored Paid, so its set is Paid and Projected; the popover
+    labels the Paid it is on as the row is drawn, Credit, so the owner is
+    offered no "Paid" there (task#3054) and its untouched Save posts Paid.
+    Until ruling#5810 the set named Credit's own ``ref.statuses`` row there,
+    and the door read a posted one back as Paid.
+
     Args:
         txn: The row the dropdown is being rendered for.
 
     Returns:
-        The legal successor ids, minus the settled status this row's type does
-        not take.
+        The legal successor ids, the row's own among them, minus the settled
+        status this row's type does not take.
     """
     return allowed_transitions(txn) - _mismatched_settled_status_ids(txn)
+
+
+def verify_requested_status(txn: Transaction, requested: int) -> None:
+    """Refuse a move the popover's Save asks for that the row cannot make, in its drawn status.
+
+    The state machine grades the move on the STORED status
+    (``state_machine.verify_transition``), and its sentence names that status,
+    so on a row put on the card it said "from Paid" in a cell labelled Credit
+    (review L4 of task#3054).  A move refused on such a row, whose only moves
+    are staying as it is and going back to Projected, is therefore said here
+    in plain words with what each does (task#3057); every other row is drawn
+    as it is stored and keeps the state machine's sentence.  (A posted Credit
+    had a sentence of its own until ruling#5810 took Credit out of
+    ``ref.statuses``: no option posts one.)
+
+    The PATCH door's early check, for error precedence (``routes/transactions/
+    _gates``); the status seam re-runs the state machine's own.
+
+    Args:
+        txn: The row the popover was drawn for, before any field is written.
+        requested: The ``ref.statuses.id`` the Status dropdown posted.
+
+    Raises:
+        ValidationError: When the state machine refuses the move.  A 400 at
+            the route.
+        ValueError: From ``status_seam.settled_on_a_card``, on a row holding
+            two covering movements.
+    """
+    try:
+        verify_transition(txn, requested)
+    except ValidationError as refusal:
+        if settled_on_a_card(txn):
+            raise ValidationError(
+                f"{txn.name} is on the card, so its Status can only stay "
+                "Credit or go back to Projected, which takes it off the card."
+            ) from refusal
+        raise

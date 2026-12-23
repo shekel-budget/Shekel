@@ -76,7 +76,7 @@ def test_a_passkey_that_does_not_exist_is_not_found(user, clock):
 
 
 class TestHoldingAPasskey:
-    """The one statement of "holds a passkey", which step plan#3542 will close the password sign-in by."""
+    """The one statement of "holds a passkey", which step#3542 will close the password sign-in by."""
 
     def test_an_account_with_none_holds_none(self, user, clock):
         """No row names it."""

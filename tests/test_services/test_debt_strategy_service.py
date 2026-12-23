@@ -6,6 +6,12 @@ values are hand-computed and documented in each test's docstring.
 Tests use 0% interest rates where exact values are needed for
 deterministic verification, and non-zero rates for relational
 property assertions.
+
+Every debt here is billed on ONE day of the month, the read's own, so money a
+debt frees reaches the next debt's bill the day it is there and month ``m`` of
+each hand computation is the ``m``-th bill.  Debts due on different days, and
+everything else the cascade does with dates, are
+``test_the_debt_cascade.py``'s.
 """
 
 from datetime import date
@@ -13,13 +19,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import InterestAccrualConventionEnum
-from app.utils.dates import add_months
-from app.utils.money import (
-    MONTHS_PER_YEAR,
-    installment_interest,
-    round_money,
-)
 from app.services.debt_strategy_service import (
     DebtAccount,
     StrategyRequest,
@@ -28,24 +27,29 @@ from app.services.debt_strategy_service import (
     STRATEGY_CUSTOM,
     STRATEGY_SNOWBALL,
 )
+from app.enums import InterestAccrualConventionEnum
+from app.utils.dates import add_months
+from app.utils.money import (
+    MONTHS_PER_YEAR,
+    installment_interest,
+    round_money,
+)
+from tests._test_helpers import billed_debt
 
 
 FIXED_START = date(2026, 1, 1)
 
 
-def _debt(account_id, name, principal, rate, minimum):
-    """Create a DebtAccount with string-based Decimal construction.
+def _debt(account_id, name, principal, rate, minimum, **contract):
+    """A debt billed *minimum* on each month's :data:`FIXED_START` day.
 
     Convenience helper to reduce boilerplate in tests.  All numeric
-    arguments are strings to ensure exact Decimal construction.
+    arguments are strings to ensure exact Decimal construction; *contract*
+    overrides what :func:`tests._test_helpers.billed_debt` bills it on.
     """
-    return DebtAccount(
-        account_id=account_id,
-        name=name,
-        current_principal=Decimal(principal),
-        interest_rate=Decimal(rate),
-        minimum_payment=Decimal(minimum),
-        convention=InterestAccrualConventionEnum.MONTHLY_1_12,
+    return billed_debt(
+        account_id, name, Decimal(principal), Decimal(rate), Decimal(minimum),
+        **{"originated": FIXED_START, "as_of": FIXED_START, **contract},
     )
 
 
@@ -82,7 +86,7 @@ class TestAvalancheStrategy:
         debts = _three_debts()
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         # Per-account results should be in avalanche priority order.
@@ -104,11 +108,11 @@ class TestAvalancheStrategy:
         debts = _three_debts()
         avalanche = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
         snowball = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         assert avalanche.total_interest <= snowball.total_interest
@@ -126,7 +130,7 @@ class TestAvalancheStrategy:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("100"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         # Smaller balance breaks the tie.
@@ -147,7 +151,7 @@ class TestSnowballStrategy:
         debts = _three_debts()
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         # Per-account results should be in snowball priority order.
@@ -169,11 +173,11 @@ class TestSnowballStrategy:
         debts = _three_debts()
         avalanche = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
         snowball = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         snowball_first = min(
@@ -198,7 +202,7 @@ class TestSnowballStrategy:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("100"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         # Higher rate breaks the tie.
@@ -219,7 +223,7 @@ class TestCustomStrategy:
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_CUSTOM,
             custom_order=[2, 3, 1],
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         # Results follow the custom priority order.
@@ -240,7 +244,7 @@ class TestCustomStrategy:
             calculate_strategy(StrategyRequest(
                 debts, Decimal("200"), STRATEGY_CUSTOM,
                 custom_order=[1, 2],
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
     def test_custom_order_extra_account(self):
@@ -253,7 +257,7 @@ class TestCustomStrategy:
             calculate_strategy(StrategyRequest(
                 debts, Decimal("200"), STRATEGY_CUSTOM,
                 custom_order=[1, 2, 3, 99],
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
     def test_custom_order_duplicates(self):
@@ -263,7 +267,7 @@ class TestCustomStrategy:
             calculate_strategy(StrategyRequest(
                 debts, Decimal("200"), STRATEGY_CUSTOM,
                 custom_order=[1, 2, 2, 3],
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
 
@@ -298,7 +302,7 @@ class TestFreedPaymentCascade:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("100"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         a_result = result.per_account[0]  # Debt 1 (smallest, targeted first)
@@ -343,7 +347,7 @@ class TestFreedPaymentCascade:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("300"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         b_result = result.per_account[1]  # Debt 2
@@ -379,7 +383,7 @@ class TestEdgeCases:
         debt = _debt(1, "Only Debt", "1000", "0.12", "200")
         result = calculate_strategy(StrategyRequest(
             [debt], Decimal("300"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         assert len(result.per_account) == 1
@@ -388,7 +392,6 @@ class TestEdgeCases:
         assert acct.total_interest == Decimal("15.25")
         assert acct.total_paid == Decimal("1015.25")
         assert result.total_months == 3
-        assert result.horizon_reached is False
 
         # Balance timeline: [1000.00, 510.00, 15.10, 0.00]
         assert acct.balance_timeline[0] == Decimal("1000.00")
@@ -425,7 +428,7 @@ class TestEdgeCases:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("0"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         # Snowball order: C ($500), A ($1000), B ($2000).
@@ -458,7 +461,7 @@ class TestEdgeCases:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         # Only 2 active debts in the result.
@@ -482,7 +485,7 @@ class TestEdgeCases:
         debt = _debt(1, "Zero Rate", "1000", "0", "200")
         result = calculate_strategy(StrategyRequest(
             [debt], Decimal("100"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         acct = result.per_account[0]
@@ -493,30 +496,6 @@ class TestEdgeCases:
             Decimal("1000.00"), Decimal("700.00"),
             Decimal("400.00"), Decimal("100.00"), Decimal("0.00"),
         ]
-
-    def test_horizon_reached(self):
-        """When debts cannot be paid off within the horizon, the result
-        flags horizon_reached=True.
-
-        Negative amortization: $10,000 at 24%, min $50.  Monthly
-        interest = 10000 * 0.02 = $200, which exceeds the $50 minimum.
-        Balance grows each month.  max_horizon=12.
-        """
-        debt = _debt(1, "Underwater", "10000", "0.24", "50")
-        result = calculate_strategy(StrategyRequest(
-            [debt], Decimal("0"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START, max_horizon_months=12,
-        ))
-
-        assert result.horizon_reached is True
-        assert result.total_months == 12
-
-        acct = result.per_account[0]
-        # Balance should have grown (negative amortization).
-        assert acct.balance_timeline[-1] > Decimal("10000")
-        # Timeline has 13 entries: starting balance + 12 months.
-        assert len(acct.balance_timeline) == 13
-        assert acct.payoff_month == 12
 
     def test_minimum_payment_exceeds_balance(self):
         """When a debt's balance is less than its minimum payment,
@@ -530,7 +509,7 @@ class TestEdgeCases:
         debt = _debt(1, "Almost Done", "50", "0", "200")
         result = calculate_strategy(StrategyRequest(
             [debt], Decimal("0"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         acct = result.per_account[0]
@@ -539,33 +518,37 @@ class TestEdgeCases:
         assert acct.total_interest == Decimal("0.00")
 
     def test_negative_amortization(self):
-        """Debt where minimum payment is less than monthly interest.
+        """A payment below the monthly interest: the contract's last bill closes it.
 
-        $10,000 at 24%, min $50, extra $0, max_horizon=6.
-        Monthly interest starts at $200, min is $50.  The balance
-        grows each month.  The algorithm must not loop forever.
+        $10,000 at 24% over 3 months, billed $50, extra $0.  Monthly interest
+        starts at $200, so the balance grows until the last installment, which
+        bills whatever is owed (ruling#3980).
 
         Month 1: interest = $200.  Balance = $10200.  min = $50.
                   Balance = $10150.
         Month 2: interest = 10150 * 0.02 = $203.00.  Balance = $10353.
                   min = $50.  Balance = $10303.
+        Month 3: interest = 10303 * 0.02 = $206.06.  The last bill is
+                  $10509.06.  Balance = $0.
+
+        Total interest: 200 + 203 + 206.06 = $609.06.  Total paid: 50 + 50 +
+        10509.06 = $10609.06.  *The loop this replaced knew no last bill: it
+        ran such a debt to a 600-month horizon and flagged it.*
         """
-        debt = _debt(1, "Growing", "10000", "0.24", "50")
+        debt = _debt(1, "Growing", "10000", "0.24", "50", term=3)
         result = calculate_strategy(StrategyRequest(
             [debt], Decimal("0"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START, max_horizon_months=6,
+            as_of=FIXED_START,
         ))
 
-        assert result.horizon_reached is True
         acct = result.per_account[0]
-
-        # Verify specific balances for the first two months.
-        assert acct.balance_timeline[0] == Decimal("10000.00")
-        assert acct.balance_timeline[1] == Decimal("10150.00")
-        assert acct.balance_timeline[2] == Decimal("10303.00")
-
-        # Balance at end is higher than start.
-        assert acct.balance_timeline[-1] > acct.balance_timeline[0]
+        assert acct.balance_timeline == [
+            Decimal("10000.00"), Decimal("10150.00"),
+            Decimal("10303.00"), Decimal("0.00"),
+        ]
+        assert acct.payoff_month == 3
+        assert acct.total_interest == Decimal("609.06")
+        assert acct.total_paid == Decimal("10609.06")
 
 
 class TestValidation:
@@ -577,7 +560,7 @@ class TestValidation:
         with pytest.raises(ValueError, match="extra_monthly must be >= 0"):
             calculate_strategy(StrategyRequest(
                 [debt], Decimal("-100"), STRATEGY_AVALANCHE,
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
     def test_empty_debts_list(self):
@@ -585,7 +568,7 @@ class TestValidation:
         with pytest.raises(ValueError, match="No active debts"):
             calculate_strategy(StrategyRequest(
                 [], Decimal("100"), STRATEGY_AVALANCHE,
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
     def test_all_zero_principal_debts(self):
@@ -600,7 +583,7 @@ class TestValidation:
         with pytest.raises(ValueError, match="No active debts"):
             calculate_strategy(StrategyRequest(
                 debts, Decimal("100"), STRATEGY_AVALANCHE,
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
     def test_invalid_strategy_rejected(self):
@@ -609,20 +592,28 @@ class TestValidation:
         with pytest.raises(ValueError, match="strategy must be one of"):
             calculate_strategy(StrategyRequest(
                 [debt], Decimal("100"), "invalid_strategy",
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
-    def test_zero_minimum_payment_rejected(self):
-        """An active debt with zero minimum payment is rejected.
+    def test_a_debt_nothing_bills_is_rejected(self):
+        """An active debt whose record reaches past its term is rejected by name.
 
-        A zero minimum means the debt can never be paid off by its
-        scheduled payments alone.
+        One month from Jan 1, read Mar 1 with an assertion on Feb 15 that
+        $1,000 is still owed: the only installment, Feb 1, is behind the
+        record, so the contract has nothing left to bill and there is no
+        payment to add money to.
         """
-        debt = _debt(1, "No Payment", "1000", "0.12", "0")
-        with pytest.raises(ValueError, match="minimum_payment must be > 0"):
+        debt = _debt(
+            7, "Past Its Term", "1000", "0.12", "100", term=1,
+            as_of=date(2026, 3, 1), asserted_on=date(2026, 2, 15),
+        )
+        assert debt.contract.payoff is None
+        with pytest.raises(
+            ValueError, match=r"'Past Its Term' \(account_id=7\) bills no payment",
+        ):
             calculate_strategy(StrategyRequest(
                 [debt], Decimal("100"), STRATEGY_AVALANCHE,
-                start_date=FIXED_START,
+                as_of=date(2026, 3, 1),
             ))
 
     def test_custom_without_order_rejected(self):
@@ -631,7 +622,7 @@ class TestValidation:
         with pytest.raises(ValueError, match="custom_order is required"):
             calculate_strategy(StrategyRequest(
                 [debt], Decimal("100"), STRATEGY_CUSTOM,
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
     def test_custom_empty_order_rejected(self):
@@ -641,29 +632,32 @@ class TestValidation:
             calculate_strategy(StrategyRequest(
                 [debt], Decimal("100"), STRATEGY_CUSTOM,
                 custom_order=[],
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
 
     @pytest.mark.parametrize(
-        "not_a_member", [1, None, "monthly_1_12"],
-        ids=["a-stored-id", "none", "the-members-name"],
+        ("field", "value", "error"),
+        [
+            ("account_id", "1", TypeError),
+            ("name", 1, TypeError),
+            ("current_principal", 1000.0, TypeError),
+            ("interest_rate", 0.12, TypeError),
+            ("current_principal", Decimal("-1.00"), ValueError),
+            ("interest_rate", Decimal("-0.01"), ValueError),
+        ],
     )
-    def test_a_debt_without_a_convention_member_is_refused(self, not_a_member):
-        """A debt states how it accrues as the enum member, or is not built.
-
-        The three values a caller could hand over by mistake -- the loan row's
-        id, the cache's answer for an unknown id, the row's name -- are each
-        refused at construction rather than at the first month's charge.
-        """
-        with pytest.raises(TypeError, match="convention must be an"):
-            DebtAccount(
-                account_id=1,
-                name="Debt",
-                current_principal=Decimal("1000.00"),
-                interest_rate=Decimal("0.12"),
-                minimum_payment=Decimal("100.00"),
-                convention=not_a_member,
-            )
+    def test_a_malformed_debt_is_refused_where_it_is_built(
+        self, field, value, error,
+    ):
+        """Each field's type and sign is checked at construction, by name."""
+        fields = {
+            "account_id": 1, "name": "Debt",
+            "current_principal": Decimal("1000.00"),
+            "interest_rate": Decimal("0.12"),
+            "contract": _debt(1, "Debt", "1000", "0.12", "100").contract,
+        }
+        with pytest.raises(error, match=field):
+            DebtAccount(**{**fields, field: value})
 
 
 class TestResultStructure:
@@ -681,7 +675,7 @@ class TestResultStructure:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("100"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         assert isinstance(result.total_interest, Decimal)
@@ -716,7 +710,7 @@ class TestResultStructure:
         ]
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("100"), STRATEGY_SNOWBALL,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         expected_length = result.total_months + 1
@@ -740,29 +734,30 @@ class TestResultStructure:
         for strategy in (STRATEGY_AVALANCHE, STRATEGY_SNOWBALL):
             result = calculate_strategy(StrategyRequest(
                 [debt], Decimal("100"), strategy,
-                start_date=FIXED_START,
+                as_of=FIXED_START,
             ))
             assert result.strategy_name == strategy
 
         result = calculate_strategy(StrategyRequest(
             [debt], Decimal("100"), STRATEGY_CUSTOM,
-            custom_order=[1], start_date=FIXED_START,
+            custom_order=[1], as_of=FIXED_START,
         ))
         assert result.strategy_name == STRATEGY_CUSTOM
 
-    def test_start_date_used_for_payoff_dates(self):
-        """Payoff dates are computed from the provided start_date.
+    def test_payoff_dates_are_the_bills_own(self):
+        """A debt is paid off on its installment's due date.
 
-        Uses the single-debt setup (payoff in 3 months) with a
-        non-January start date to verify date arithmetic.
-
-        Start: 2026-07-15.  Payoff month 3 -> 2026-10-15.
+        Uses the single-debt setup (payoff in 3 months) with a loan made and
+        read on 2026-07-15 and due the 15th: bills Aug 15, Sep 15 and
+        Oct 15, so payoff month 3 -> 2026-10-15.
         """
-        debt = _debt(1, "Debt", "1000", "0.12", "200")
         start = date(2026, 7, 15)
+        debt = _debt(
+            1, "Debt", "1000", "0.12", "200", originated=start, as_of=start,
+        )
         result = calculate_strategy(StrategyRequest(
             [debt], Decimal("300"), STRATEGY_AVALANCHE,
-            start_date=start,
+            as_of=start,
         ))
 
         acct = result.per_account[0]
@@ -779,11 +774,10 @@ class TestResultStructure:
         debt = _debt(1, "Debt", "5000", "0.12", "200")
         result = calculate_strategy(StrategyRequest(
             [debt], Decimal("200"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         acct = result.per_account[0]
-        assert result.horizon_reached is False
         # total_paid = starting principal + total interest.
         expected_paid = Decimal("5000.00") + acct.total_interest
         assert acct.total_paid == expected_paid
@@ -795,7 +789,7 @@ class TestResultStructure:
         debts = _three_debts()
         result = calculate_strategy(StrategyRequest(
             debts, Decimal("200"), STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
+            as_of=FIXED_START,
         ))
 
         expected_interest = sum(
@@ -809,16 +803,17 @@ class TestResultStructure:
 
 
 class TestTheAccrualIsTheSharedPrimitive:
-    """The simulation charges interest through the ONE interest producer.
+    """A strategy charges interest through the ONE interest producer.
 
-    Plan step **X-au-g-2c-3c**.  ``_accrue_interest`` was a FIFTH inline
+    Plan step **X-au-g-2c-3c**.  The service's own loop was a FIFTH inline
     spelling of the monthly accrual and it was not the same function as the
     primitive: it associated ``(balance * rate) / 12`` where the primitive
-    (``accrue_monthly_interest``, folded into
-    :func:`~app.utils.money.installment_interest` at plan step
-    recurrence:R16-d) associates ``balance * (rate / 12)``.  Finding **D52** recorded the duplicate under the
-    evidence *"the two orderings agree on 200,000 randomised draws"*; that
-    sentence is refuted by the pinned case below.
+    (:func:`~app.utils.money.installment_interest`) associates
+    ``balance * (rate / 12)``.  Finding **D52** recorded the duplicate under
+    the evidence *"the two orderings agree on 200,000 randomised draws"*; that
+    sentence is refuted by the pinned case below.  Plan step recurrence:R16-f
+    deleted the loop, so what is graded is that the figure the page shows is
+    still the primitive's, now through the one loan replay.
 
     The divergent input is pinned rather than swept.  A random sweep that
     happened to miss it would report agreement and read exactly like proof of
@@ -829,7 +824,7 @@ class TestTheAccrualIsTheSharedPrimitive:
     # the two associations part.  (b*r)/12 -> 565.37;  b*(r/12) -> 565.36.
     DIVERGENT_BALANCE = Decimal("271375.20")
     DIVERGENT_RATE = Decimal("0.025")
-    #: The simulation's first month, the window month 1 charges for.
+    #: The window the first bill charges for.
     FIRST_MONTH = (FIXED_START, add_months(FIXED_START, 1))
 
     def test_the_two_associations_really_do_differ_on_the_pinned_case(self):
@@ -849,24 +844,17 @@ class TestTheAccrualIsTheSharedPrimitive:
         assert producers_figure == Decimal("565.36")
         assert retired_spelling != producers_figure
 
-    def test_the_simulation_charges_the_primitives_figure(self):
+    def test_a_strategy_charges_the_primitives_figure(self):
         """One month on the pinned case yields the primitive's cent.
 
-        A single debt, the smallest legal minimum (the door refuses ``0.00``)
-        and no extra, over a one-month horizon: nothing can cascade, and a
-        one-cent payment cannot absorb the cent that separates the two
-        spellings.
+        A single debt with one bill left and no extra: the bill closes the
+        loan, so the interest shown is that one month's charge.
         """
         result = calculate_strategy(StrategyRequest(
             [_debt(1, "Pinned", str(self.DIVERGENT_BALANCE),
-                   str(self.DIVERGENT_RATE), "0.01")],
+                   str(self.DIVERGENT_RATE), "0.01", term=1)],
             Decimal("0.00"),
             STRATEGY_AVALANCHE,
-            start_date=FIXED_START,
-            max_horizon_months=1,
+            as_of=FIXED_START,
         ))
-        assert result.per_account[0].total_interest == Decimal("565.36"), (
-            "the simulation charged the RETIRED spelling's figure -- "
-            "_accrue_interest is no longer routing through "
-            "installment_interest"
-        )
+        assert result.per_account[0].total_interest == Decimal("565.36")

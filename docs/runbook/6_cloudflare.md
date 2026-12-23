@@ -162,24 +162,35 @@ not leak laterally even within the trusted homelab subnet.
 Pinning to `127.0.0.1` keeps the endpoint reachable only from inside the cloudflared container
 itself.
 
-**Verifying the bind.** From inside the cloudflared container, the endpoint must answer; from any
-sibling container, it must not.
+**Shared mode.** There, cloudflared is a container, and Alloy, the metrics collector, is another,
+which cannot reach cloudflared's loopback. So the endpoint is served on a network address, and only
+Alloy may reach it (ruling#5308). A `--metrics` flag on cloudflared's command line, in the host's
+compose file, overrides the config file's `metrics:` line.
+
+**Verifying the bind (shared mode).** nginx shares cloudflared's bridge and faces the internet, so
+it must be refused; Alloy must still read the page. cloudflared's image has no shell or download
+tool, so neither check runs inside it.
 
 ```bash
-# Inside cloudflared -- expect a 200 with metrics output.
-docker exec cloudflared wget -qO- http://127.0.0.1:2000/metrics | head
+# From nginx.  OK: it cannot reach the page.  FAIL: it reads it.  COULD NOT RUN: the check
+# tested nothing (nginx down, curl gone, or the name not found), and the line above says why.
+docker exec nginx curl -sS -o /dev/null --max-time 3 http://cloudflared:2000/metrics
+case $? in
+    0) echo "FAIL: nginx reads cloudflared's metrics" ;;
+    7 | 28) echo "OK: nginx cannot reach cloudflared's metrics" ;;
+    *) echo "COULD NOT RUN: this check tested nothing" ;;
+esac
 
-# From the app container -- expect a connection refused.
-# (This catches an accidental rebind to 0.0.0.0.)
-docker exec shekel-prod-app sh -c \
-    'wget -qO- --timeout=2 http://cloudflared:2000/metrics' \
-    && echo "FAIL: metrics endpoint reachable from app" \
-    || echo "OK: metrics endpoint not reachable from app"
+# Alloy's last scrape of cloudflared: expect the value "1".  A "0", or an empty
+# result, means Alloy cannot read the page.
+docker exec prometheus wget -qO- \
+    'http://localhost:9090/api/v1/query?query=up%7Bjob%3D%22cloudflared%22%7D'
 ```
 
-The second probe should print `OK:`. If it prints `FAIL:`, the metrics directive in
-`cloudflared/config.yml` is missing or has been overridden somewhere in the Cloudflare dashboard or
-the systemd unit file -- check those before opening an incident.
+curl exits 0 on any answer from the page, 7 when it cannot connect and 28 when it times out. If the
+first check prints `FAIL:`, cloudflared serves its metrics on an address nginx reaches: read its
+`--metrics` flag and the config file's `metrics:` line before opening an incident. If the second
+shows anything but `"1"`, Alloy's scrape has lost its path to the page.
 
 ### 6.5 Removing an Authorized User
 

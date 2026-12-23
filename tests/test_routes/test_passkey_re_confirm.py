@@ -1,4 +1,4 @@
-"""Re-confirming with a passkey, through the re-confirm page (plan#2538, task plan#3485).
+"""Re-confirming with a passkey, through the re-confirm page (step#2538, task#3485).
 
 Every case drives the page as a browser does: it reads the passkey form off
 ``/reauth``, asks the options at the URL the form names, has the software
@@ -10,14 +10,14 @@ it, and a URL it names is the one asked.
 Graded here:
 
 * the page offers the passkey to an account holding one, beside the password
-  and code, and to no other (ruling plan#3541), and its options name the
+  and code, and to no other (ruling#3541), and its options name the
   account's own passkeys alone;
 * a passkey re-confirm does what a password re-confirm does: it unlocks a
   ``@fresh_login_required()`` action, restarts the fresh-login window and not
   the session, honours a safe ``next``, renews a known browser's cookie, and
   spends one of this door's tries first, five per counter;
 * the strangers' lock is not asked, a refused passkey counts on no record,
-  and a success clears no stranger's count (ruling plan#3469);
+  and a success clears no stranger's count (ruling#3469);
 * another account's passkey, a replayed answer and an expired challenge are
   refused, the window left as it was;
 * a passkey account's password and code still re-confirm.
@@ -71,8 +71,8 @@ _INVALID_PASSWORD = "Invalid password."
 #: ``FRESH_LOGIN_MAX_AGE_MINUTES``'s five.
 _STALE = timedelta(minutes=6)
 
-#: Re-confirm's tries per counter, 5 per 15 minutes (rulings plan#3023,
-#: plan#3071): spelled here as the oracle.
+#: Re-confirm's tries per counter, 5 per 15 minutes (ruling#3023,
+#: ruling#3071): spelled here as the oracle.
 _TRIES = 5
 
 #: What the limit's refusal page says.
@@ -328,8 +328,8 @@ class TestAReConfirm:
     ):
         """The fresh-login stamp moves to now; the session's sign-in does not.
 
-        A re-confirm is not a sign-in (ruling plan#3069): the session keeps its
-        token, and its sign-in's record its instant (ruling plan#3925).  The
+        A re-confirm is not a sign-in (ruling#3069): the session keeps its
+        token, and its sign-in's record its instant (ruling#3925).  The
         passkey's use is recorded, and the success event names it.
         """
         user, passkey_id, authenticator = owner
@@ -389,7 +389,7 @@ class TestAReConfirm:
         """One wrong password on its own record; the passkey clears it and renews the token.
 
         The old token names nothing afterwards, so a stolen copy of it stops
-        working (ruling plan#3070).
+        working (ruling#3070).
         """
         user, _, authenticator = owner
         wrong = auth_client.post("/reauth", data={"password": "not-it"})
@@ -409,7 +409,7 @@ class TestAReConfirm:
     def test_a_stranger_gets_no_cookie_and_clears_no_strangers_count(self, auth_client, owner):
         """A browser whose record has gone: re-confirmed, no cookie, three guesses stay three.
 
-        A known proof refills no stranger's guesses (ruling plan#3469).  With
+        A known proof refills no stranger's guesses (ruling#3469).  With
         no record to renew, the passkey's use is all the re-confirm writes, and
         it is kept, so the answer cannot be sent again.
         """
@@ -481,7 +481,7 @@ class TestAReConfirm:
         ) == "/companion/"
 
     def test_an_account_with_a_code_is_asked_no_code(self, auth_client, owner):
-        """The passkey stands in for the password and the code alike (ruling plan#3465)."""
+        """The passkey stands in for the password and the code alike (ruling#3465)."""
         authenticator = owner[2]
         _make_stale(auth_client)
         stale = _fresh_login_at(auth_client)
@@ -506,13 +506,13 @@ class TestAReConfirm:
 
 
 class TestThePasswordStays:
-    """An account with a passkey keeps its password and code (ruling plan#3541)."""
+    """An account with a passkey keeps its password and code (ruling#3541)."""
 
     def test_its_password_and_code_still_re_confirm(self, auth_client, owner):
         """A wrong code is still refused, and the right one re-confirms.
 
         Every account past setup has a code, and ``/reauth`` always asks it
-        (ruling plan#3826).
+        (ruling#3826).
         """
         user, _, _ = owner
         secret = two_factor_secret_of(user.id)
@@ -637,7 +637,7 @@ class TestARefusal:
 
 
 class TestTheTries:
-    """One of this door's tries is spent first, five per counter, its own (ruling plan#3071)."""
+    """One of this door's tries is spent first, five per counter, its own (ruling#3071)."""
 
     @pytest.fixture(name="rate_app")
     def _rate_app(self, app, monkeypatch):

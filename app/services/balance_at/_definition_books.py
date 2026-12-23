@@ -22,13 +22,13 @@ bill stating the same cadence over the same accounts.
 ``starts_on`` is its first occurrence (ruling **R-R16**) -- the rhythm's
 anchor and, for a rule that begins in the future, its start -- and it is
 authored.  "Not before my account's books" is where the account's books
-START (``cash_ledger.books_start``; card plan#2436, ruling **plan#3954**): a
+START (``cash_ledger.books_starts``; card step#2436, **ruling#3954**): a
 configured loan's origination, from its terms, and every other account's
 governing ``budget.account_openings`` row, which is RESTATED.  A copy of
 either on the rule would be a second home needing a reconciler
 (``CLAUDE.md`` rule 14); reading it here, on every pass, is what makes the
-bound follow a restatement with nothing to keep in step.  Until plan task
-plan#4087 this read the opening record for a loan too, so a recurring
+bound follow a restatement with nothing to keep in step.  Until
+task#4087 this read the opening record for a loan too, so a recurring
 transfer into a loan whose record a migration dated years after its
 origination dropped every occurrence between the two days, though the
 loan's balance and every movement into it start at the origination.
@@ -46,12 +46,15 @@ plain values out; no Flask symbol, no writes, no clock.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 
-from app.services.cash_ledger import books_start
+from app.services.card_statement import DueDateSchedule
+from app.services.cash_ledger import books_starts
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    CardDays,
     RecurrenceSpec,
     ResolvedRecurrence,
     resolved_spec,
@@ -95,29 +98,48 @@ class DefinitionBooks:
 
 def resolved_with_books(
     spec: RecurrenceSpec, calendar: PayCalendar, books: DefinitionBooks,
+    due_dates: DueDateSchedule | None, card_days: CardDays | None,
 ) -> ResolvedRecurrence | None:
-    """Return what *spec* MEANS on *calendar*, with *books* attached.
+    """Return what *spec* MEANS on *calendar*, with what its definition decides attached.
 
-    **The ONE composition of a recurrence with where its definition's books
-    open** (plan step ``pay_calendar:C18-a``): the pure resolution
-    (:func:`~app.services.recurrence.resolved_spec`) with the floor and the
-    envelope flag laid on it.  Two callers, one body:
+    **The ONE composition of a recurrence with what its DEFINITION decides**
+    (plan step ``pay_calendar:C18-a``): the pure resolution
+    (:func:`~app.services.recurrence.resolved_spec`) with the books floor and
+    the envelope flag laid on it, and since plan step ``credit_card:CC-6``
+    (task#2787) the card's due dates a repeat on each statement's due date
+    walks (:func:`~._definition_due_dates.definition_due_dates`), and since
+    its task#4849 the days its rows came onto their card, which the
+    books compare (:func:`~._definition_card_days.definition_card_days`).  Two
+    callers, one body:
     :meth:`~app.services.balance_at.BalanceContext.resolved_for` memoises it
     for every reader of a definition's occurrences, keyed by exactly these
-    inputs; and the opening restatement (ruling **R-PC88**,
-    ``planned_rows_books.first_row_an_opening_strands``) asks it of the books
-    the account WOULD have -- a :class:`DefinitionBooks` read with the
-    candidate day standing in for the account's own opening -- which no pass
-    memo holds, because no account opens there yet.
+    inputs; and ``planned_rows_books`` asks it outside a pass -- the opening
+    restatement (ruling **R-PC88**, ``first_row_an_opening_strands``) of the
+    books the account WOULD have, a :class:`DefinitionBooks` read with the
+    candidate day standing in for the account's own opening, which no pass
+    memo holds because no account opens there yet, and the revert refusal
+    (ruling **R-PC97**) of the books as they stand.  Each hands the due
+    dates the same producer reads, so a due-date repeat is walked with its
+    dates on every path; one composed with ``None`` is refused by the walk
+    (``recurrence._occurrence``), never walked as no dates.  Each hands the
+    card days the same way, read over the books it hands.
 
     Args:
         spec: The authored recurrence.
         calendar: The owner's pay calendar.
         books: The definition's :class:`DefinitionBooks`.
+        due_dates: The destination card's due dates for a repeat on each
+            statement's due date, ``None`` for every other unit
+            (:func:`~._definition_due_dates.definition_due_dates`'s answer).
+        card_days: The days its rows came onto the card they are on, ``None``
+            off a card
+            (:func:`~._definition_card_days.definition_card_days`'s answer
+            over *books*).
 
     Returns:
-        The resolved value with ``books_opened_on`` and ``is_envelope`` set,
-        or ``None`` when the owner has no pay periods.
+        The resolved value with ``books_opened_on``, ``is_envelope``,
+        ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
+        pay periods.
 
     Raises:
         RecurrenceResolutionError: See
@@ -128,7 +150,7 @@ def resolved_with_books(
         return None
     return replace(
         resolved, books_opened_on=books.opened_on,
-        is_envelope=books.is_envelope,
+        is_envelope=books.is_envelope, due_dates=due_dates, card_days=card_days,
     )
 
 
@@ -249,12 +271,12 @@ def definition_books_opened_on(
     The floor a definition's occurrences start above: a transfer moves money
     in both of its accounts, so neither's books may be written below, and the
     later start is the binding one.  Each account's day is where its books
-    start (:func:`~app.services.cash_ledger.books_start`, ruling
-    **plan#3954**): a configured loan's origination, every other account's
+    start (:func:`~app.services.cash_ledger.books_starts`,
+    **ruling#3954**): a configured loan's origination, every other account's
     governing opening record -- the day every movement into it is judged by,
     in Python and in the database alike.  It is read once per pass through
     *memo* -- the caller's -- so a render resolving many definitions over one
-    account pays one read.
+    account pays one read (:func:`read_books_opened_on`).
 
     **An account whose books start nowhere contributes no floor** -- one that
     is no configured loan and carries no opening record -- the disposition
@@ -275,11 +297,46 @@ def definition_books_opened_on(
         The latest books start, or ``None`` when no named account's books
         start anywhere (or none is named).
     """
-    days = []
-    for account_id in account_ids:
-        if account_id not in memo:
-            start = books_start(account_id)
-            memo[account_id] = None if start is None else start.opened_on
-        if memo[account_id] is not None:
-            days.append(memo[account_id])
-    return max(days, default=None)
+    read_books_opened_on(account_ids, memo)
+    return max(
+        (
+            memo[account_id] for account_id in account_ids
+            if memo[account_id] is not None
+        ),
+        default=None,
+    )
+
+
+def read_books_opened_on(
+    account_ids: Iterable[int], memo: "dict[int, date | None]",
+) -> None:
+    """Fill *memo* with the day each of *account_ids*' books start, in one batch.
+
+    The one READ behind the memo, so one body states what a day read into it
+    means: the day :func:`~app.services.cash_ledger.books_starts` answers, in
+    at most three statements however many accounts are unread, or
+    ``None`` for an account whose books start nowhere.  An account the memo
+    already holds is not read again and keeps its day, which is how the
+    candidate day a restatement seeds stands in for the account's own opening.
+
+    Asked for one definition's accounts (:func:`definition_books_opened_on`),
+    and for every account a batch of definitions moves money in before any of
+    them is resolved
+    (:meth:`~app.services.balance_at.BalanceContext.read_books_of`, card
+    step#4524, **ruling#4626**), so a pass that resolves many pays for
+    their books once rather than once per account.
+
+    Args:
+        account_ids: The accounts, assumed the pass owner's as
+            :func:`definition_books_opened_on` assumes them.
+        memo: The ``account_id -> opened_on`` memo to fill.
+    """
+    unread = tuple(dict.fromkeys(
+        account_id for account_id in account_ids if account_id not in memo
+    ))
+    if not unread:
+        return
+    starts = books_starts(unread)
+    for account_id in unread:
+        start = starts.get(account_id)
+        memo[account_id] = None if start is None else start.opened_on

@@ -1,0 +1,385 @@
+"""The bank's figure is the record: a one-to-one match and a settled purchase take it, and what a
+one-to-one match still refuses.
+"""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app import ref_cache
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.exceptions import ValidationError
+from app.extensions import db
+from app.services import entry_service, status_seam, transaction_service
+from app.services.row_valuation import settled_figure
+
+from tests._test_helpers import an_entered_day, observed, typed
+
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_purchase,
+    a_transaction,
+    an_import,
+)
+from app.services.settle_day import SettleDay
+
+from ._helpers import _posted_cash_by_day, _submit
+
+
+class TestAOneToOneMatchTakesTheBanksFigure:
+    """Ruling **R-GD(a)** and finding **N-335**: the bank's figure IS the record.
+
+    **The defect these exist for, measured on the developer's own dev database
+    2026-08-22.**  Bank line 285 (`ACH DEBIT GEICO PREM COLL`, `-178.29`,
+    posted 07-02) sat THREE CENTS from transaction 2461 (`178.32`, settled
+    07-06).  The exact-amount predicate offered nothing, the accept door would
+    have refused it anyway, and the cheapest act the review screen had left was
+    to record the line as a NEW purchase -- so the ledger booked `-178.29` on
+    07-02 AND `-178.32` on 07-06, `$356.61` for one `$178.29` movement.
+
+    A refusal is not neutral when the screen beside it offers to duplicate.
+
+    **A case left this class at plan step ``balance:X-bi-4a``**:
+    ``test_a_row_carrying_a_CARD_purchase_corrects_its_GROSS`` built a
+    ``derived`` bill holding a card purchase and graded that the bank's
+    figure corrected the row's GROSS with the card purchase still subtracted.
+    Ruling **R-BAL78** makes a stated figure beside purchases unrepresentable
+    (a row holding purchases records its money AS them; the settle verb and
+    the seam refuse a figure over them, and the entry doors refuse a purchase
+    on a stored-figure row -- ``test_entry_service`` grades both), so the
+    row that case corrected cannot exist and the case had no subject left.
+    What a card purchase does to a row's cash leg is the card arc's
+    (``credit_card:CC-5``), on the card's own account.
+    """
+
+    @staticmethod
+    def _geico(seed_user, statement, bank_day, app_day):
+        """Stage the developer's own case: a bill settled three cents off."""
+        txn = a_transaction(
+            seed_user, name="Geico", amount="178.32",
+            status=StatusEnum.DONE, settled_on=app_day,
+        )
+        line = a_bank_line(
+            seed_user, statement, amount="-178.29", posted_on=bank_day,
+        )
+        return txn, line
+
+    def test_the_three_cents_is_a_CORRECTION_not_a_refusal(
+        self, app, db, seed_user,
+    ):
+        """The whole finding, as one accepted match."""
+        statement = an_import(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        txn, line = self._geico(
+            seed_user, statement, bank_day, bank_day + timedelta(days=4),
+        )
+
+        # Stating 0.03 is what -178.29 bank against a -178.32 row comes to, and every
+        # match carries the difference it was reviewed against since
+        # plan step bank_import:X-gj-1b -- the near tier's own card
+        # renders it as a hidden field (the stated_difference filter).
+        accepted = _submit(
+            seed_user, lines=[line], transactions=[txn], residual="0.03",
+        )
+
+        assert accepted.match_id is not None, "the match must be RECORDED"
+        assert settled_figure(txn) == Decimal("178.29"), (
+            "the row must book what the BANK took, not what the app guessed"
+        )
+        assert txn.settled_on == bank_day
+
+    def test_the_correction_says_it_is_one(self, app, db, seed_user):
+        """A corrected figure is stored as STATED, not as resolved.
+
+        The movement's source is what makes *did the bank disagree with this
+        row* a stored answer instead of one re-derived by comparing against a
+        recomputation that may since have moved.
+        """
+        statement = an_import(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        txn, line = self._geico(
+            seed_user, statement, bank_day, bank_day + timedelta(days=4),
+        )
+
+        # Stating 0.03 is what -178.29 bank against a -178.32 row comes to, and every
+        # match carries the difference it was reviewed against since
+        # plan step bank_import:X-gj-1b -- the near tier's own card
+        # renders it as a hidden field (the stated_difference filter).
+        _submit(
+            seed_user, lines=[line], transactions=[txn], residual="0.03",
+        )
+
+        assert status_seam.recorded_settlement(txn).stated
+        # And WHO wrote it: the matcher's transaction arm is the one door
+        # that states a figure as the BANK's (plan step X-bi-3e-1, ruling
+        # R-BAL61), graded end to end on the row's covering movement --
+        # ``typed`` would also read as stated, so the reading alone cannot
+        # tell the two writers apart.
+        (movement,) = txn.covering_movements
+        assert movement.amount == Decimal("178.29")
+        assert movement.figure_source_id == ref_cache.movement_figure_source_id(
+            MovementFigureSourceEnum.OBSERVED,
+        )
+
+    def test_a_settled_PAYCHECK_five_cents_off_is_corrected_the_same_way(
+        self, app, db, seed_user,
+    ):
+        """The income arm of finding BAL-523, on the developer's own payroll line.
+
+        A settled paycheck is worth its covering movement in its own direction
+        (``+figure``, ruling **R-BAL81**), and the bank's figure corrects it
+        exactly as it corrects a bill: the record and the movement both read
+        the bank's `$2,473.43`.  Through plan step ``balance:X-bi-4a``'s
+        first cut ``_landing.corrected_figure`` added ``off_statement_sum``,
+        whose posted-purchase term walked the FAMILY and summed the paycheck's
+        own dated covering movement as a purchase that had posted, so the
+        correction booked `2,473.43 + 2,473.38 = 4,946.81` onto the movement
+        and the post-apply check refused the act -- production's payroll
+        line 259 against rows 1625 + 787, 2026-09-18 23:15 UTC, in the
+        observer's record.  The bill cases above cover the expense arm; this
+        is the control for the income one, and it is RED on the walk over
+        ``entries``.
+        """
+        statement = an_import(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        paycheck = a_transaction(
+            seed_user, name="Payroll", amount="2473.38", income=True,
+            status=StatusEnum.RECEIVED, settled_on=bank_day,
+        )
+        [movement] = paycheck.covering_movements
+        assert movement.amount == Decimal("2473.38")
+        line = a_bank_line(
+            seed_user, statement, amount="2473.43", posted_on=bank_day,
+        )
+
+        accepted = _submit(
+            seed_user, lines=[line], transactions=[paycheck], residual="0.05",
+        )
+
+        assert accepted.match_id is not None
+        assert status_seam.recorded_settlement(paycheck) == status_seam.Settlement(
+            Decimal("2473.43"), MovementFigureSourceEnum.OBSERVED,
+        )
+        assert [m.amount for m in paycheck.covering_movements] == [
+            Decimal("2473.43"),
+        ]
+        assert status_seam.covered_cash_leg(paycheck, paycheck.account_id) == Decimal("2473.43")
+
+    def test_an_AGREEING_match_writes_no_correction(self, app, db, seed_user):
+        """The control, and it is what makes the test above mean anything.
+
+        A row the bank agrees with must keep its DERIVED basis: if every match
+        wrote ``corrected``, the basis would say nothing and the assertion
+        above would pass for the wrong reason.
+        """
+        statement = an_import(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        txn = a_transaction(
+            seed_user, name="Geico", amount="178.32",
+            status=StatusEnum.DONE, settled_on=bank_day,
+        )
+        line = a_bank_line(
+            seed_user, statement, amount="-178.32", posted_on=bank_day,
+        )
+
+        _submit(seed_user, lines=[line], transactions=[txn])
+
+        assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
+            Decimal("178.32"), MovementFigureSourceEnum.RESOLVED,
+        )
+
+    def test_the_ACCOUNT_reads_the_banks_figure_and_not_both(
+        self, app, db, seed_user,
+    ):
+        """The money assertion: one movement, booked once, at the bank's figure.
+
+        This is the property finding **N-335** measures the loss of -- the app
+        held `$356.61` against a `$178.29` payment because the line became a
+        second row instead of correcting the first.
+
+        **It asserts the POSTED LEG rather than the balance, and that is not
+        laziness.**  The bank day here is the anchor's own day, and until the
+        cutover (`balance:X-f3c`) an assertion RESETS the ledger to the figure
+        it names -- so `balance_at` reads `1000.00` either side of this match
+        whatever the row books, and a balance assertion would grade the anchor
+        instead of the correction.  What the ledger posted for the row is the
+        fact this test is about, and it is exact.
+        """
+        statement = an_import(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        txn, line = self._geico(
+            seed_user, statement, bank_day, bank_day + timedelta(days=4),
+        )
+        # Stating 0.03 is what -178.29 bank against a -178.32 row comes to, and every
+        # match carries the difference it was reviewed against since
+        # plan step bank_import:X-gj-1b -- the near tier's own card
+        # renders it as a hidden field (the stated_difference filter).
+        _submit(
+            seed_user, lines=[line], transactions=[txn], residual="0.03",
+        )
+        db.session.flush()
+
+        posted = _posted_cash_by_day(db, txn, seed_user["account"])
+        assert sum(posted.values()) == Decimal("-178.29"), (
+            "the row must book what the BANK took, exactly once -- the whole "
+            "of what N-335 measures the loss of"
+        )
+
+
+class TestWhatAOneToOneMatchSTILLRefuses:
+    """The four indeterminacies R-GD(a) did NOT dissolve.
+
+    Each is a FIRING CONTROL: written to fail if its clause were deleted, which
+    is what `docs/plans/verification.md` asks of a refusal on a money door.
+    """
+
+    def test_a_SIGN_disagreement_is_refused(self, app, db, seed_user):
+        """Money leaving is not money arriving, whatever the magnitudes do.
+
+        The old sum test caught this by accident; with the sum test gone it
+        needs its own clause, or a `+180.00` deposit would silently "correct" a
+        `-180.00` bill.
+        """
+        statement = an_import(seed_user)
+        txn = a_transaction(seed_user, name="Electricity", amount="180.00")
+        line = a_bank_line(seed_user, statement, amount="180.00")
+
+        with pytest.raises(ValidationError, match="not the same movement"):
+            _submit(seed_user, lines=[line], transactions=[txn])
+
+        assert txn.settled_on is None
+
+    def test_an_ENVELOPE_is_refused(self, app, db, seed_user):
+        """Its figure IS its purchases, so it is not offered at all.
+
+        Through plan step ``balance:X-bi-4a``'s first cut the row reached
+        ``_reject_uncorrectable_row``'s "no figure of its own" clause; under
+        ruling **R-BAL81** a row that settles from its purchases is worth
+        ``0`` and is not a candidate, so it is refused as unavailable one
+        refusal earlier.  That clause went at step#1034's task#5717
+        (finding#5716), after its last subject, the CC payback, did.
+        """
+        statement = an_import(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        envelope = a_transaction(
+            seed_user, name="Groceries", amount="100.00", is_envelope=True,
+        )
+        a_purchase(
+            seed_user, envelope, amount="25.00", purchased_on=bank_day,
+        )
+        db.session.flush()
+        line = a_bank_line(
+            seed_user, statement, amount="-30.00", posted_on=bank_day,
+        )
+
+        with pytest.raises(ValidationError, match="no longer available"):
+            _submit(seed_user, lines=[line], transactions=[envelope])
+
+        assert envelope.settled_on is None
+
+class TestASettledPurchaseTakesTheBanksFigure:
+    """Ruling **R-GE** (2026-08-22): a match re-prices a purchase on a paid envelope.
+
+    2 of the developer's own 10 near misses are exactly this --
+    `Groceries: Walmart`, `$121.12` against the bank's `$121.16`.
+
+    Until **ruling#4901** the statement was the ONLY door that could: a
+    typed figure was refused, and the figure's stated SOURCE was what told the
+    two apart (plan step X-bi-3e-1, ruling **R-BAL69**).  A person may correct
+    it too now, and the source still says which of them did.
+    """
+
+    @staticmethod
+    def _settled_envelope_with_a_purchase(seed_user, day):
+        """Stage an envelope CLOSED FROM one purchase the bank will correct.
+
+        Through the verb, so the close is a ``purchases`` record with no
+        covering movement (ruling **R-BAL78**: a stated figure beside
+        purchases is unrepresentable) -- the state the developer's two
+        near misses are in.  Laid on bare with ``settled_on`` this was a
+        ``derived`` close holding a purchase, and once ``a_transaction``
+        covered its settled rows, a mirror beside the purchase as well.
+        """
+        envelope = a_transaction(
+            seed_user, name="Groceries", amount="121.12", is_envelope=True,
+        )
+        purchase = a_purchase(
+            seed_user, envelope, amount="121.12", description="Walmart",
+            purchased_on=day,
+        )
+        transaction_service.settle_transaction(
+            envelope, settle_day=an_entered_day(day),
+        )
+        db.session.flush()
+        assert envelope.covering_movements == []
+        return envelope, purchase
+
+    def test_the_purchase_is_RECOSTED_from_a_match(self, app, db, seed_user):
+        """The developer's own Walmart case, four cents out."""
+        statement = an_import(seed_user)
+        day = seed_user["bootstrap_period"].start_date
+        _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
+        line = a_bank_line(
+            seed_user, statement, amount="-121.16", posted_on=day,
+        )
+
+        # Stating -0.04 is what -121.16 bank against a -121.12 purchase comes to, and every
+        # match carries the difference it was reviewed against since
+        # plan step bank_import:X-gj-1b -- the near tier's own card
+        # renders it as a hidden field (the stated_difference filter).
+        _submit(
+            seed_user, lines=[line], entries=[purchase], residual="-0.04",
+        )
+
+        assert purchase.amount == Decimal("121.16"), (
+            "the purchase must take the figure the BANK showed"
+        )
+        assert purchase.settled_on == day
+
+    @pytest.mark.parametrize("basis", [
+        None, SettledDayBasisEnum.ENTERED, SettledDayBasisEnum.OBSERVED,
+    ], ids=["no_day", "an_entered_day", "an_observed_day"])
+    def test_a_TYPED_figure_lands_as_typed(self, app, db, seed_user, basis):
+        """The owner's own correction, whatever day is sent beside it.
+
+        The last case is the one that matters: a person's figure beside the
+        BANK's day is still a person's, so the figure's source is read off the
+        figure and never off the day (ruling **R-BAL69**).  Each was refused
+        until **ruling#4901**.
+        """
+        day = seed_user["bootstrap_period"].start_date
+        envelope, purchase = self._settled_envelope_with_a_purchase(
+            seed_user, day,
+        )
+        stated_day = (
+            {} if basis is None
+            else {"settle_day": SettleDay(day=day, basis=basis)}
+        )
+
+        entry_service.update_entry(
+            purchase.id, seed_user["user"].id,
+            figure=typed(Decimal("121.16")), **stated_day,
+        )
+        db.session.flush()
+
+        assert purchase.amount == Decimal("121.16")
+        assert purchase.figure_source_id == ref_cache.movement_figure_source_id(
+            MovementFigureSourceEnum.TYPED,
+        )
+        assert settled_figure(envelope) == Decimal("121.16")
+
+    def test_the_banks_figure_lands_as_observed(self, app, db, seed_user):
+        """The same correction at the door the matcher reaches: the bank's, not typed."""
+        day = seed_user["bootstrap_period"].start_date
+        _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
+
+        entry_service.update_entry(
+            purchase.id, seed_user["user"].id,
+            figure=observed(Decimal("121.16")),
+        )
+
+        assert purchase.amount == Decimal("121.16")
+        assert purchase.figure_source_id == ref_cache.movement_figure_source_id(
+            MovementFigureSourceEnum.OBSERVED,
+        )

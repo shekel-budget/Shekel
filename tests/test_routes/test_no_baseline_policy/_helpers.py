@@ -324,7 +324,7 @@ def _build_baseline_less_owner(db):
         ],
     )
     db.session.add(pay_stub)
-    # A version of the card's terms (plan#2331), for
+    # A version of the card's terms (step#2331), for
     # ``/accounts/<int:account_id>/card/terms/<int:row_id>/edit``: constructed
     # here as the pension and the goal are.  It makes the world's card a
     # configured one, so the ``card`` kind reaches the card-gated doors'
@@ -350,7 +350,7 @@ def _build_baseline_less_owner(db):
         category_key="Groceries",
     )
     transfer = create_transfer(
-        seed_user, db.session, seed_user["account"], hysa, anchor,
+        seed_user, seed_user["account"], hysa, anchor,
         Decimal("50.00"), name="Policy Transfer",
     )
     db.session.flush()

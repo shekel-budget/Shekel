@@ -13,7 +13,10 @@ only the attributes an existing instance has NOT loaded
 fetched the row the lock now holds and the door decided on the one from
 before it.
 
-The one concurrent writer of a recorded line is a re-import, and since plan
+The one other writer of a recorded line is a re-import.  In the app it waits
+for a press to commit, since plan step ``balance:X-bn`` takes the owner's write
+lock ahead of both (``_resolve.locked_for_write``), so the second connection
+in every case below stands in for a writer holding no such lock.  Since plan
 step ``bank_import:X-f6b-1b`` (ruling **R-BI16**) it writes ONE thing: a new
 SIGHTING carrying what the re-export stated -- the merchant its word names
 and its transaction day among them; the line itself is not written.  Both
@@ -61,6 +64,7 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.models.transaction_entry import TransactionEntry
 from app.services import statement_match
 from app.services.statement_match import (
+    ReviewedLine,
     Consent,
     PurchaseCreation,
     ReviewedBatch,
@@ -77,6 +81,7 @@ from app.services.statement_match._undisposed import undisposed_lines
 from app.services.statement_match._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT
 
 from ._builders import (
+    answered,
     a_bank_line,
     a_merchant,
     a_scope,
@@ -88,7 +93,7 @@ _TABLE = "budget.bank_statement_lines"
 _SIGHTINGS = "budget.statement_line_sightings"
 
 #: What SECU files a card payment under, verbatim -- the one string
-#: :data:`~app.services.statement_match._vocabulary.ACCOUNT_PAYMENT_CATEGORIES`
+#: :data:`~app.services.statement_match._vocabulary.SOURCE_WORDS`
 #: holds for that adapter, and what puts a merchant in the set the skip door
 #: refuses (ruling **bank_import:R-JI**).
 _CARD_PAYMENT = "Financial Services/Credit Card Payment"
@@ -309,10 +314,11 @@ class TestTheDoorDecidesOnTheFilledLine:
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED, matches=(), incomes=(),
-                    creations=(PurchaseCreation(
+                    creations=answered(scope, PurchaseCreation(
                         line_id=to_file.id, transaction_id=envelope.id,
-                    ),),
+                    )),
                     skips=(SkipRequest(line_id=card_payment.id),),
                 ),
                 scope,
@@ -357,9 +363,16 @@ class TestTheDoorDecidesOnTheFilledLine:
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED, matches=(), incomes=(), skips=(),
                     creations=(PurchaseCreation(
                         line_id=line.id, transaction_id=envelope.id,
+                        # The page was drawn after the re-export, so it
+                        # showed the day filled; the press's own derivation
+                        # is what still holds the line without it.
+                        reviewed_line=ReviewedLine(
+                            line_id=line.id, happened_on=made_on,
+                        ),
                     ),),
                 ),
                 scope,

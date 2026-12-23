@@ -562,8 +562,8 @@ class TestTheCashFigureRendersBesideTheBookedOne:
     """Finding **N-226**'s caption, from the template rather than the producer.
 
     An envelope books ``sum(entries)`` over EVERY entry, and TWO kinds of those
-    do not leave checking at the tick: a card purchase (it leaves through its
-    own CC Payback sibling) and, since plan step X-f3b (ruling **R-FM**), one
+    do not leave checking at the tick: a card purchase (it is on the card, and
+    leaves in the card's payment) and, since plan step X-f3b (ruling **R-FM**), one
     that has ALREADY posted on its own recorded day.  So a `$40` debit plus a
     `$60` card purchase is offered at `$100.00` on a screen captioned "tick
     everything your statement shows", against a statement showing `$40`.

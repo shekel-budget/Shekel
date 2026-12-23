@@ -72,11 +72,11 @@ the new column with no change here -- which is what makes a future declaration
 change traceable in ``system.audit_log``.
 
 **Inline seed rationale.**  The two rows are seeded in this migration rather than
-deferred to the entrypoint's ``seed_reference_data`` pass, so ``ref_cache.init()``
+deferred to the deploy's ``seed_reference_data`` pass, so ``ref_cache.init()``
 resolves ``AmountSourceEnum`` immediately after a bare ``flask db upgrade`` -- an
 enum member with no matching row is a fatal ``RuntimeError`` at app start.
 ``ON CONFLICT (name) DO NOTHING`` keeps it idempotent against a re-run and
-against the entrypoint's later reseed, which carries the identical rows via
+against the deploy's later reseed, which carries the identical rows via
 ``app/ref_seeds.py``.  The duplication is the established project pattern
 (``f5037400dc5e``, ``e7a4d95c2b18``): migrations run below the app layer and must
 not import ``app`` code.

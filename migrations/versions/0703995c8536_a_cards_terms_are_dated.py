@@ -1,10 +1,10 @@
 """A card's terms are dated: budget.credit_card_params gains effective_date
 
-Plan#2331, developer ruling **plan#2333** (2026-11-02), as picked: "The
+step#2331, developer **ruling#2333** (2026-11-02), as picked: "The
 database's one-row-per-card rule becomes one row per card per date, as the
 APR's is (picking this approves that change)."
 
-Review: Josh, 2026-11-02 (plan#2333: the one-row-per-card key is replaced by
+Review: Josh, 2026-11-02 (ruling#2333: the one-row-per-card key is replaced by
 one row per card per date).
 
 **What changes**::

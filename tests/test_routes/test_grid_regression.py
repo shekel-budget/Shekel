@@ -32,13 +32,18 @@ land, these tests will be updated alongside them.
 #   credit, cancelled, settled.
 # ------------------------------------------------------------------
 
+from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.models.ref import Status, TransactionType
-from app.services import cash_ledger
+from app.services import cash_ledger, status_seam
+from app.services.balance_at import BalanceContext
+from app.services.grid_view_service import drawn_status
 
 from tests._test_helpers import (
     current_pay_period,
@@ -46,7 +51,9 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    priced_alone,
 )
+from tests._cards import DRAWN_CREDIT, add_card, add_card_by_its_door
 
 
 class TestPaydayWorkflowRegression:
@@ -288,23 +295,22 @@ class TestPaydayWorkflowRegression:
 
     # -- C-0-5 -------------------------------------------------------
 
-    def test_mark_credit_creates_payback(self, app, auth_client,
-                                         seed_user, seed_periods_today):
-        """Marking an expense as credit sets status to 'credit' and
-        auto-generates a payback transaction in the next pay period
-        with matching amount and 'Credit Card: Payback' category.
+    def test_mark_credit_puts_the_row_on_the_card(self, app, auth_client,
+                                                  seed_user, seed_periods_today):
+        """Marking an expense as credit puts it on the card.
 
         Covers Step 6: the user indicates an expense was charged to a
-        credit card rather than paid from checking.
+        credit card rather than paid from checking.  Since
+        task#2929 (ruling#2887 / ruling#2888) the row settles with its
+        $75.00 moved on the card; until then it took status Credit and a
+        payback in the next pay period.
         """
         with app.app_context():
+            card = add_card(seed_user)
             expense_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Expense").one()
             )
-
-            # Create expense in seed_periods_today[0]; the payback will go to
-            # seed_periods_today[1] (the next period by index).
             txn = one_off_row_of(
                 seed_periods_today[0],
                 name="Restaurant",
@@ -323,29 +329,12 @@ class TestPaydayWorkflowRegression:
             assert response.status_code == 200
             assert response.headers.get("HX-Trigger") == "gridRefresh"
 
-            # Original transaction now has status 'credit'.
             db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-
-            # Payback transaction created by credit_workflow.mark_as_credit.
-            # Verified: credit_workflow.py creates payback with:
-            #   credit_payback_for_id = original txn id
-            #   pay_period_id = get_next_period(original's period)
-            #   status = projected
-            #   estimated_amount = original's estimated (no actual set)
-            #   category = "Credit Card: Payback"
-            #   transaction_type = expense
-            payback = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id)
-                .one()
+            assert txn.status.name == "Paid"
+            movement = status_seam.covering_movement_of(txn)
+            assert (movement.account_id, movement.amount) == (
+                card.id, Decimal("75.00"),
             )
-            assert payback.pay_period_id == seed_periods_today[1].id
-            assert payback.status.name == "Projected"
-            assert payback.estimated_amount == Decimal("75.00")
-            assert payback.category.group_name == "Credit Card"
-            assert payback.category.item_name == "Payback"
-            assert payback.transaction_type.name == "Expense"
 
     # -- C-0-6 -------------------------------------------------------
 
@@ -434,13 +423,19 @@ class TestPaydayWorkflowRegression:
           - Past period:    1 projected expense ($150)
           - Current period: 1 income ($2,000) + 2 expenses ($500, $300)
           - Anchor:         $1,000 at period 0 (from seed_periods_today)
+          - A card owing $0.00 the day before the current period, added today
+            with its one payment (task#2933): a payoff row each
+            payday from the current paycheck, paying what the card owes the
+            day before it
 
         Steps:
           1. True-up anchor to $5,000 at current period
           2. Mark income as received
           3. Carry forward from past period (moves $150 to current)
           4. Mark $500 expense as done
-          5. Mark $300 expense as credit (payback in future period)
+          5. Mark $300 expense as credit (on the card from the current
+             period's first day; the card's payoff row pays it in the future
+             period, where the press wrote a payback until task#2929)
 
         Hand-calculated balances after all steps (the FOLD, ruling R-DH (a)):
 
@@ -448,14 +443,17 @@ class TestPaydayWorkflowRegression:
               received income ($2,000) -- settled the SAME day as the
                                           assertion, so it is inside it
               done expense ($500) -- same day, so inside it too
-              credit expense ($300) -- excluded (a credit purchase leaves via
-                                       its CC Payback sibling, never checking)
+              credit expense ($300) -- on the card, so none of it leaves
+                                       checking now
+              the card's payoff row ($0.00) -- what the card owed the day
+                                       before the period's first day
               carried-forward expense ($150) -- still projected, so ruling R-G
                                        lands it at as_of + 1, inside this period
             balance = 5,000 - 150 = $4,850
 
           Future period:
-              CC payback ($300) -- still projected, counted
+              the card's payoff row ($300) -- what the card owes the day
+                                       before it, the $300 put on it
             balance = 4,850 - 300 = $4,550
 
         **These figures moved TWICE, and the second move is ruling R-DH (a)
@@ -508,10 +506,14 @@ class TestPaydayWorkflowRegression:
                 p for p in seed_periods_today
                 if derived_span(p).period_index == derived_span(current_period).period_index - 1
             )
-            # Future period: immediately after current (payback target).
+            # Future period: immediately after current, the card's payoff row's.
             future_period = next(
                 p for p in seed_periods_today
                 if derived_span(p).period_index == derived_span(current_period).period_index + 1
+            )
+            card = add_card_by_its_door(
+                auth_client, seed_user,
+                owed_on=current_period.start_date - timedelta(days=1),
             )
 
             # -- Create test transactions --
@@ -587,7 +589,7 @@ class TestPaydayWorkflowRegression:
             )
             assert resp.status_code == 200
 
-            # -- Step 5: Mark expense as credit --
+            # -- Step 5: Mark expense as credit: it goes on the card --
             resp = auth_client.post(
                 f"/transactions/{expense_credit.id}/mark-credit"
             )
@@ -608,16 +610,28 @@ class TestPaydayWorkflowRegression:
             assert income_txn.status.name == "Received"
             assert past_expense.pay_period_id == current_period.id
             assert expense_done.status.name == "Paid"
-            assert expense_credit.status.name == "Credit"
+            # Drawn as Credit, its $300.00 moved on the card.
+            assert drawn_status(expense_credit) == DRAWN_CREDIT
+            assert [(m.account_id, m.amount) for m in expense_credit.entries] == [
+                (card.id, Decimal("300.00")),
+            ]
 
-            # Verify CC payback exists in the future period.
-            payback = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=expense_credit.id)
+            # Verify the card's payoff row pays it in the future period.
+            template = db.session.query(TransferTemplate).filter_by(
+                to_account_id=card.id,
+            ).one()
+            payoff = (
+                db.session.query(Transfer)
+                .filter_by(
+                    transfer_template_id=template.id,
+                    pay_period_id=future_period.id,
+                )
                 .one()
             )
-            assert payback.pay_period_id == future_period.id
-            assert payback.estimated_amount == Decimal("300.00")
+            assert priced_alone(
+                cash_ledger.amounts_by_key, payoff,
+                BalanceContext.build(seed_user["user"].id).amounts(),
+            ) == Decimal("300.00")
 
             # -- Verify balance via balance-row endpoint --
             resp = auth_client.get(

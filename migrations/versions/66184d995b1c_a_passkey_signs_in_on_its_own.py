@@ -1,7 +1,7 @@
 """A passkey signs in on its own: auth.passkeys, and two banner kinds
 
-Plan#2538, rulings **plan#3465** (a passkey signs in on its own) and
-**plan#3467** (an account with a passkey signs in only by passkey).  Two
+step#2538, **ruling#3465** (a passkey signs in on its own) and
+**ruling#3467** (an account with a passkey signs in only by passkey).  Two
 changes, one subject: the table the passkeys live in, and the two "was this
 you?" banners a passkey's adding and removing raise.
 
@@ -21,7 +21,7 @@ you?" banners a passkey's adding and removing raise.
 * ``name`` -- the label the user gave it, never blank
   (``ck_passkeys_name_not_blank``).
 * ``created_at``, and ``last_used_at``, which is never NULL: a passkey is
-  kept only once it has signed someone in (ruling plan#3525), so its last use
+  kept only once it has signed someone in (ruling#3525), so its last use
   starts at its add.  It is also the replay bound: the service refuses a
   challenge issued at or before it.
 * **Absent on purpose** (CLAUDE.md rule 14): the authenticator's model id,
@@ -39,18 +39,18 @@ upgrade drops it and creates it again with six kinds, in this migration's one
 transaction, so no write runs between the two.
 
 **The downgrade** drops the table, which forgets every passkey: each account
-signs in with its password and code again, the road ruling plan#3467 closes
+signs in with its password and code again, the road ruling#3467 closes
 only while a passkey exists, so nothing is locked out.  It then puts the CHECK
 back to four kinds, and a user row whose unacknowledged banner is a passkey
 kind could not satisfy it, so that banner is cleared first (its kind and its
 time together, as ``ck_users_security_event_at_kind_paired`` requires): the
 passkey it reported is gone with the table anyway.
 
-Review: Josh, 2026-11-11 (ruling plan#3497): the drop and re-create of
+Review: Josh, 2026-11-11 (ruling#3497): the drop and re-create of
 ``ck_users_security_event_kind`` approved.
 
 Revision ID: 66184d995b1c
-Revises: e5b2c8a41f73
+Revises: 41dcb2a1f33f
 Create Date: 2026-11-10
 """
 from alembic import op
@@ -59,11 +59,11 @@ import sqlalchemy as sa
 
 # Revision identifiers, used by Alembic.
 revision = '66184d995b1c'
-# The head of ``dev`` when ``card/2538`` merged it on 2026-12-15, measured
+# The head of ``dev`` when ``card/2538`` merged it on 2026-12-22, measured
 # (one head once this points at it).  Another lane landing a revision first
 # makes two heads, which git merges cleanly and ``flask db upgrade`` refuses:
 # re-point this at the measured head as the last edit before the pull request.
-down_revision = 'e5b2c8a41f73'
+down_revision = '41dcb2a1f33f'
 branch_labels = None
 depends_on = None
 

@@ -1,9 +1,9 @@
-"""A refusing downgrade re-stamps to its OWN parent revision (finding plan#1902).
+"""A refusing downgrade re-stamps to its OWN parent revision (finding#1902).
 
 Three migrations refuse an automatic downgrade and print the SQL an operator
 runs by hand instead, ending with a re-stamp of the revision below them
 (``UPDATE alembic_version SET version_num = '...'`` or ``flask db stamp ...``).
-That revision is the module's ``down_revision``, and until finding plan#1902
+That revision is the module's ``down_revision``, and until finding#1902
 each message spelled it as a literal: ``b6d41f0a9c27``'s named
 ``f2a94c7e1b60``, the parent it had until a 2026-08-15 merge re-pointed it onto
 ``b7c3d9e1f204``, so an operator following it landed one revision low and the
@@ -21,7 +21,7 @@ matched two spellings, ``version_num = '`` and ``db stamp ``, beside the
 sentence above; in a migration other than the three the census case names, a
 double-quoted literal, an ``alembic stamp`` or an ``INSERT INTO
 alembic_version`` went unseen (raised by the adversarial review of plan step
-R8-b, measured 2026-11-02 for task plan#2627).  It now reads every STRING
+R8-b, measured 2026-11-02 for task#2627).  It now reads every STRING
 LITERAL in a migration's source that is not a docstring, and takes the
 migration when one names the word ``stamp`` or the table ``alembic_version``.
 Every instruction an operator could follow to re-stamp names one of the two --

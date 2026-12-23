@@ -385,7 +385,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 amount=Decimal("-86.67"),
                 description="Amazon refund",
                 purchased_on=seed_periods_today[0].start_date,
-                is_credit=False,
             ))
             db.session.commit()
 

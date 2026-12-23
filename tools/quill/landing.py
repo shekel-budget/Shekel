@@ -1,7 +1,7 @@
 """Refuse a pull request whose merge writes a ship marker, or a task's done file, it may not,
 or changes what production runs, more than its pinned versions, and writes none: CI's one
 write rule (ruling ``balance:R-BAL359``, the ship marker; step X-cx's M2; ``R-BAL386``, a
-task's done file; and ``R-BAL362``, production's files, narrowed by plan#2351), judged at
+task's done file; and ``R-BAL362``, production's files, narrowed by ruling#2351), judged at
 the one gate every change into ``dev`` or ``main`` passes, since each takes a change only
 through its merge queue (``R-BAL322``).
 
@@ -13,14 +13,16 @@ write a path; this check is that one rule, judged once, where the change lands, 
 reconciled after.
 
 **What is judged is the merge that lands.**  A merge-queue group runs on the merge commit
-its target becomes, and a pull request's run on GitHub's trial merge of it
-(``refs/pull/N/merge``): each a merge M whose first parent is the target's tip and whose
-second the pull request's head (measured 2026-10-23 on every queue run so far, each of
-one pull request; X-cx L8's ``m2_plan.md`` s.1).  So the change judged is ``M^1 -> M``
+its target becomes, and a pull request's run on the merge its job's checkout made
+(``.github/actions/checkout``, ruling#5131): each a merge M whose first parent is the
+target's tip, a pull request's as its event found it, and whose second the pull request's
+head (a queue run's measured 2026-10-23 on every one so far, each of one pull request; X-cx
+L8's ``m2_plan.md`` s.1).  So the change judged is ``M^1 -> M``
 (:func:`_git.changes`): what the pull request lands, never what its branch merged from the
 target.  Its number comes from the event, a queue group's from the group's branch
 ``gh-readonly-queue/<base>/pr-<N>-<sha>`` (:func:`named`); its base, head branch and head
-commit from GitHub (:func:`pull_from_environment`, with the job's own token).  A merge
+commit from the forge running the job, GitHub or Gitea, at the API address its runner names
+(:func:`pull_from_environment`, with the job's own token).  A merge
 whose second parent is not that head -- a group of several pull requests might build one
 (unmeasured) -- is not judged (exit 2), so the gate fails closed whatever GitHub builds.  A
 pull request into a branch other than ``dev`` or ``main`` lands nothing on either: what it
@@ -61,7 +63,7 @@ it leaves as it was (rule 8):**
    ``card/N`` must add or change ``plan/ships/N``: a branch pushed again after its merge
    records nothing (the report's 5c).  Of another card's markers a claim writes, but by rule
    6's door, only a finding's whose one owner (``R-BAL395``) is N, a step, written with the
-   fix by ``quill finding-file`` (ruling plan#1777), which only the plan says, so rule 7
+   fix by ``quill finding-file`` (ruling#1777), which only the plan says, so rule 7
    judges it: any other is refused, naming the finding's owner's branch beside its own
    claim.
 6. **The records-only door** (``R-BAL363``): a change into ``main`` whose every entry, at
@@ -79,8 +81,8 @@ it leaves as it was (rule 8):**
    ruling, a question or a task); another card's marker a claim writes that is no finding
    its card owns (rule 5's arm); a done file naming no task under the claim's card; and for
    ``card/N`` recording card N, each task under N neither done nor dropped, each commit of
-   the claim naming no task under N, each finding N or a step above N owes (rulings
-   plan#1777 and plan#1784), and each finding a step rule 6's door records owes.  Whether a
+   the claim naming no task under N, each finding N or a step above N owes
+   (ruling#1777 and ruling#1784), and each finding a step rule 6's door records owes.  Whether a
    card shipped, which decides whether a finding is owed, is git's answer once M and the
    other branch meet (the merge of the two, AFTER below), as ``quill sync`` reads it once
    they have.
@@ -129,7 +131,7 @@ it leaves as it was (rule 8):**
    (:func:`_production.changed`: the files the image holds, read from its ignore file by
    Docker's own rules, and the files outside it that build or run production,
    :data:`_production.RECIPE`, each action the publish workflow loads, each file it or such
-   an action names outside a comment (ruling plan#2573), and ``deploy/`` but its
+   an action names outside a comment (ruling#2573), and ``deploy/`` but its
    ``README.md`` files), a change writing no marker is refused
    (:func:`_unrecorded.refused`).  Which marker it writes, and from which branch, rules 1-8
    judge.  A release and a resync change production only with the markers they bring, which
@@ -146,9 +148,9 @@ it leaves as it was (rule 8):**
    the marker of a hotfix the branch merged in, keeping its code, is refused where that
    code is in the image, as ``dev`` then gains production code recording no card; resync
    first, then delete the marker on ``dev``'s own line (S3b's review, its finding 4).
-   **But a change that moves pinned versions alone lands with none** (ruling plan#2351,
+   **But a change that moves pinned versions alone lands with none** (ruling#2351,
    which narrows ``R-BAL362`` so a weekly update needs no card; the release lists what
-   moved, plan#2353): one that changes no plan record (a marker passes rule 9 anyway; an
+   moved, task#2353): one that changes no plan record (a marker passes rule 9 anyway; an
    update writes no record, so a change that does is judged as any other), and whose every
    path where production differs is a file that pins versions, changed in its versions
    alone, none across a major: ``uv.lock`` with no package added or removed (so no
@@ -176,33 +178,34 @@ which of the claim's commits are held to naming one is git's (:func:`_stamps.wor
 release tool never reads a task.
 
 **The file naming a card's task in progress, ``plan/doing/N``, is judged in the same walk**
-(rulings plan#2009 and plan#2022; :mod:`tools.quill._doing`): only ``card/N`` adds or changes
+(ruling#2009 and ruling#2022; :mod:`tools.quill._doing`): only ``card/N`` adds or changes
 it, a release or a resync carrying it as rule 4 carries a marker; a delete passes, from any
 branch; and an entry there that is no card's file, or a file naming no task, is refused.
 
 **The plan tracker's door is asked only when a card or a task must be judged**: when the
 change records a card by rule 5 or 6, or a claim writes a task's done file, and only once
 AFTER settles every marker, since what shipped is defined only then.  Its request carries
-three secrets the job is handed (:mod:`tools.ci.plan_door`): Cloudflare Access's service token
-and the tracker's landing key.  A run handed none (GitHub documents that a Dependabot run and a
-fork's pull request get no Actions secrets) asks nothing, so there a change that needs the door
-refuses to judge, and one that needs none is judged without it.
+secrets the job is handed (:mod:`tools.ci.plan_door`): the tracker's landing key and, where it
+goes through Cloudflare, Access's service token.  A run handed none (GitHub documents that a
+Dependabot run and a fork's pull request get no Actions secrets) asks nothing, so there a change
+that needs the door refuses to judge, and one that needs none is judged without it.
 
 **What cannot be read refuses to judge** (exit 2): a command line naming no pull request;
-the pull request, when no token or repository is set, GitHub answers an error or cannot be
-reached, or its answer lacks a field; a merge that is not the pull request's; git; an
+the pull request, when no token, repository or API address is set, the forge answers an error
+or cannot be reached, or its answer lacks a field; a merge that is not the pull request's; git; an
 ignore file Docker refuses, where rule 9 reads it (:class:`_production.IgnoreFileError`); a marker
 or task's done file the change leaves that conflicts AFTER and not BEFORE (rule 8); when a
 card or task must be judged, a marker that conflicts AFTER; and the plan tracker's door, when
-a secret its request carries is not set or holds what no header can, it cannot be reached, or
-it answers anything but its refusals, still down for now after about a minute of asking again
-(:func:`_ci_door.refusals`).
+the address a job on CI's own machines is told of it is no address
+(:data:`tools.ci.plan_door.DOOR`), a secret its request carries is not set or holds what no
+header can, it cannot be reached, or it answers anything but its refusals, still down for now
+after about a minute of asking again (:func:`_ci_door.refusals`).
 
 Usage, at the repository root::
 
     python -m tools.quill.landing <event> <merge-sha> <pull>
 
-``<event>`` is the workflow's event name, ``<merge-sha>`` the commit it checked out, and
+``<event>`` is the workflow's event name, ``<merge-sha>`` the commit the job checked out, and
 ``<pull>`` a pull request's number or a queue group's branch.  Exit status: 0 nothing
 refused; 1 refused, each reason printed; 2 nothing judged, saying why.
 """
@@ -232,9 +235,12 @@ from tools.quill._github import GitHub, GitHubError, reading
 PULL_TOKEN_VARIABLE = "GITHUB_TOKEN"
 #: The environment variable naming the repository the run is of (a runner default).
 REPOSITORY_VARIABLE = "GITHUB_REPOSITORY"
+#: The environment variable holding the address of the REST API of the forge running the job (a
+#: runner default, on GitHub and on Gitea), so nothing here tells one from the other.
+API_VARIABLE = "GITHUB_API_URL"
 #: The environment variables holding the three secrets the plan tracker's door is asked with,
-#: as its client reads them (:mod:`tools.ci.plan_door`, its landing route's): the job hands each
-#: to the check under its name.
+#: as its client reads them (:mod:`tools.ci.plan_door`, its landing route's, through
+#: Cloudflare): the job hands each to the check under its name.
 DOOR_VARIABLES = (plan_door.ACCESS_ID, plan_door.ACCESS_SECRET, plan_door.LANDING.key)
 #: Each integration branch, by the name a pull request's base gives it, with its full name.
 BRANCHES = {branch.partition("/")[2]: tracking(branch) for branch in (DEV, MAIN)}
@@ -289,8 +295,8 @@ _CARDS = _Kind(_git.MARKERS, _git.marker, _git.card_of, attrgetter("conflicts"),
 _TASKS = _Kind(_git.TASKS, _git.task_file, _names.task_of, attrgetter("task_conflicts"), False,
                _Said("task", "done file", "done", "mark{s} {it} done again",
                      "a task undone is done again from a fresh done file (quill task-file "
-                     "plan#{n}), which writes a new line",
-                     "write task {n}'s done file again (quill task-file plan#{n}), which writes "
+                     "task#{n}), which writes a new line",
+                     "write task {n}'s done file again (quill task-file task#{n}), which writes "
                      "a new line", "those tasks are done"))
 #: Each kind of record, cards first, the order the rule names them in.
 _KINDS = (_CARDS, _TASKS)
@@ -302,12 +308,12 @@ _WALKED = (*_DIRECTORIES, _names.DOING)
 
 
 class CannotJudge(ValueError):
-    """What GitHub says of the pull request, or the merge it checked out, cannot be judged."""
+    """What the forge says of the pull request, or the merge checked out, cannot be judged."""
 
 
 @dataclass(frozen=True)
 class PullRequest:
-    """What GitHub says of the pull request a run judges: its ``number``; ``base``, the
+    """What the forge says of the pull request a run judges: its ``number``; ``base``, the
     branch it merges into; ``head``, its branch, None when that branch is not this
     repository's (a fork's, or one since deleted), so no claim; and ``head_sha``, the
     commit it merges."""
@@ -429,8 +435,9 @@ class _Facts:
 
 
 def pull_request(number: int, answer: object, repository: str) -> PullRequest:
-    """Pull request ``number`` as GitHub's REST answer ``answer`` describes it, its head
-    branch read as a claim only when it is a branch of ``repository``.
+    """Pull request ``number`` as the forge's REST answer ``answer`` describes it, in the one
+    shape GitHub and Gitea share, its head branch read as a claim only when it is a branch of
+    ``repository``.
 
     Raises:
         CannotJudge: when the answer lacks a field the rule reads, or holds one that is no
@@ -441,28 +448,31 @@ def pull_request(number: int, answer: object, repository: str) -> PullRequest:
         branch, sha, repo = head["ref"], head["sha"], head["repo"]
         owner = None if repo is None else repo["full_name"]
     except (KeyError, TypeError) as error:
-        raise CannotJudge(f"GitHub's answer for pull request #{number} lacks {error}") from error
+        raise CannotJudge(
+            f"the forge's answer for pull request #{number} lacks {error}") from error
     if not all(isinstance(value, str) for value in (base, branch, sha)) or not isinstance(
             owner, str | None):
-        raise CannotJudge(f"GitHub's answer for pull request #{number} holds a base, head or "
+        raise CannotJudge(f"the forge's answer for pull request #{number} holds a base, head or "
                           "head repository that is no text")
     return PullRequest(number, base, branch if owner == repository else None, sha)
 
 
 def pull_from_environment(number: int) -> PullRequest:
     """Pull request ``number`` of the repository :data:`REPOSITORY_VARIABLE` names, read
-    from GitHub with the token :data:`PULL_TOKEN_VARIABLE` holds (:func:`pull_request`).
+    from the API :data:`API_VARIABLE` names with the token :data:`PULL_TOKEN_VARIABLE` holds
+    (:func:`pull_request`).
 
     Raises:
-        NotSet: when either variable is unset or empty.
+        NotSet: when any of the three variables is unset or empty.
         CannotJudge: as :func:`pull_request` raises it.
-        _github.GitHubError: when GitHub answers the read with an error.
-        requests.RequestException: when GitHub cannot be reached.
+        _github.GitHubError: when the forge answers the read with an error.
+        requests.RequestException: when the forge cannot be reached.
     """
     token = variable(PULL_TOKEN_VARIABLE, "the pull request cannot be read")
     repository = variable(REPOSITORY_VARIABLE, "the pull request cannot be read")
+    api = variable(API_VARIABLE, "the pull request cannot be read")
     with reading(f"pull request #{number} of {repository}"):
-        answer = GitHub(token).rest("GET", f"/repos/{repository}/pulls/{number}")
+        answer = GitHub.at(api, token).rest("GET", f"/repos/{repository}/pulls/{number}")
     return pull_request(number, answer, repository)
 
 
@@ -564,7 +574,7 @@ def _unfiled(landing: Landing, entry: _git.Entry, number: int) -> str:
     is refused."""
     return (f"{entry.path}: {landing.pull.head or 'a branch of another repository'} "
             f"{_VERBS.get(entry.status, 'writes')} it, but a task's done file is written only "
-            f"on the claim of the card the task is under (quill task-file plan#{number} writes "
+            f"on the claim of the card the task is under (quill task-file task#{number} writes "
             "it there)")
 
 

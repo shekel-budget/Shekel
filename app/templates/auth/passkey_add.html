@@ -2,10 +2,10 @@
 {% from "_form_macros.html" import form_card %}
 {% block title %}Add a Passkey -- Shekel{% endblock title %}
 
-{# Adding a passkey (plan#2538), reached from the Passkeys card on the
+{# Adding a passkey (step#2538), reached from the Passkeys card on the
    Security page and behind the re-confirm.  Two steps, each its own tap:
    the device makes the passkey, then signs in with it, and only then is it
-   kept (ruling plan#3525).  passkey.js runs both: it asks the add's options
+   kept (ruling#3525).  passkey.js runs both: it asks the add's options
    when the page opens, posts the new passkey and the name to
    ``data-registration-url``, then posts the sign-in to the form's action,
    which keeps it and answers where the page goes next.  The form is never

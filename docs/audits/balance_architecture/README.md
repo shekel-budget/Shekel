@@ -26,10 +26,10 @@ closed at X-g2b. Both records are in the archive.
 1. **The write side and the read side WERE two statements of one rule.** The posted account ledger
    was written by its own walk while the projection folded another, proven byte-identical by a test
    keeping two implementations in step rather than a structure that cannot drift. Plan step **X-d**
-   was to make the writer consume the fold's walk and closed unbuilt; plan task plan#2525 did it
-   inside **X-ew** (plan#2023): the writer's anchor corrections frame the fold's own assertion
+   was to make the writer consume the fold's walk and closed unbuilt; task#2525 did it
+   inside **X-ew** (step#2023): the writer's anchor corrections frame the fold's own assertion
    replay over the records. What stays two is the stored ledger beside the records it copies, which
-   X-ew works out from the records (plan#2513), then moves every reader onto, then deletes.
+   X-ew works out from the records (step#2513), then moves every reader onto, then deletes.
 2. **A derived value is read as a source of truth.** **Its named instance is GONE and the SHAPE is
    not** -- the number is kept because `app/` cites it (`cash_ledger/_walk.py`,
    `status_seam/` x3) and renumbering would break those. `Account.current_anchor_*` was a
@@ -172,13 +172,15 @@ the resolver's dispatch ORDER is a rule rather than a convenience. And the 49 ad
 paybacks**, whose figure is derived from the purchases they repay and stored with no reconciler.
 That is the kind carrying NEITHER link, which is why R-FI's discriminator is declared rather than
 read off the columns. **That kind is no longer cut over here** -- X-au-i is withdrawn to the card
-arc, which deletes the payback outright. `template_id` and `transfer_id` are mutually
-exclusive across every row -- STRUCTURALLY since X-au-c1's `ck_transactions_one_pricing_link`,
-which widened the convention to the third link and was measured at 0 violations -- but the five rules
-are NOT a partition over those two columns (ruling R-FI). Stored-vs-derived drift TODAY is **0 rows /
-`$0.00`**, re-measured 2026-08-12 by X-au-b's exhaustive oracle -- which the planning
-conventions' rule 8 said is not resolved (a finding costing `$0.00` on today's data is a defect
-waiting for the data to change), and which the read-time repair is what hides.
+arc, which deleted the payback outright (step#1034, 2026-12-22: every row names a definition since,
+so `template_id` is NOT NULL and the CHECK named below is gone). `template_id` and `transfer_id` are
+mutually exclusive across every row -- STRUCTURALLY since X-au-c1's
+`ck_transactions_one_pricing_link`, which widened the convention to the third link and was measured
+at 0 violations -- but the five rules are NOT a partition over those two columns (ruling R-FI).
+Stored-vs-derived drift TODAY is **0 rows / `$0.00`**, re-measured 2026-08-12 by X-au-b's exhaustive
+oracle -- which the planning conventions' rule 8 said is not resolved (a finding costing `$0.00` on
+today's data is a defect waiting for the data to change), and which the read-time repair is what
+hides.
 
 **AND THE DISCRIMINATOR ITSELF IS RULED OUT, at `X-au-k` on 2026-09-02 (`R-IY`, `R-IZ`).**
 `amount_source_id` is a STORED DISCRIMINATOR over an EXCLUSIVE ARC whose legs the row already

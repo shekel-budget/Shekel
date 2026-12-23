@@ -18,12 +18,14 @@ no terms, and nothing can render it on a screen.
 **What this proves, and what it does not.**  The fold reads the loan's SOURCE
 events; the window sums the lines the read derives from the same walk.  So an
 equality on every day grades how the read dates and signs those lines.  It says
-nothing of the stored ledger, which it read until plan#2913 and does not now, and
+nothing of the stored ledger, which it read until step#2913 and does not now, and
 it is NOT an independent proof of the split's VALUE.  That is pinned elsewhere: the
-Step-4 reconciliation oracle's parallel run against the un-seeded resolver
-(the ``test_posting_ledger_loan_reconciliation`` package), A2's hand-computed Taxes
-oracle, and B1's hand-computed fold figures (``test_loan_ledger.py``).  Do not
-read this file's equalities as the correctness proof.
+Step-4 reconciliation oracle's hand-worked figures (the
+``test_posting_ledger_loan_reconciliation`` package, which ran beside the old
+schedule replay until task#3384 regraded it on literals,
+ruling#3383), A2's hand-computed Taxes oracle, and B1's hand-computed fold figures
+(``test_loan_ledger.py``).  Do not read this file's equalities as the correctness
+proof.
 
 **Sampling is forbidden.**  A 14-day sample once scored perfect while wrong by
 $178,103.41 on 22% of days (plan Section 7.2), so every test walks EVERY day of
@@ -50,7 +52,7 @@ import pytest
 from app.models.loan_features import RateHistory
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
-from app.services import loan_ledger, loan_loaders, loan_resolver
+from app.services import loan_ledger, loan_loaders
 from app.services.balance_at._fold import fold_loan_balances
 from app.services.rate_period_engine import period_for_date
 from tests import _ledger_reads
@@ -143,8 +145,8 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         """A mid-life import: origination opening + a tracking-start assertion (C1).
 
         ``load_loan_anchor_facts`` opens at the 2025-01-01 origination and loads
-        the tracking-start as an ordinary assertion, and
-        ``insert_tracking_start_event`` re-syncs the posted ledger to match -- so
+        the tracking-start as an ordinary assertion, and the worked-out lines
+        derive from the same walk -- so
         both producers open at ORIGINATION and read the $250,000 principal held
         FLAT across the pre-tracking window (the honest plateau that replaces the
         old false pre-opening zero, B-11), then reset at the tracking-start.  They
@@ -207,9 +209,11 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             # Prove the ARM step is LIVE (not a no-op both producers share): the
             # resolver both the fold and the posted split read accrues at 9%
             # after the change and 6% before it.
-            rate_periods = loan_resolver.resolve_periods(
+            rate_periods = loan_ledger.resolve_periods(
                 loan_loaders.load_loan_params(loan.id),
-                loan_loaders.load_rate_changes(loan.id),
+                loan_loaders.rate_change_records(
+                    loan_loaders.load_rate_history(loan.id),
+                ),
             )
             assert period_for_date(
                 rate_periods, date(2026, 2, 15),
@@ -325,7 +329,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             # precedes the 2026-03-15 true-up, the boundary this shape names.
             params = loan_loaders.load_loan_params(loan.id)
             shadows = loan_loaders.settled_income_legs(
-                loan.id, seed_user["scenario"].id, options=(),
+                loan.id, seed_user["scenario"].id,
             )
             assert loan_loaders.loan_payment_due_date(
                 shadows[0], params.payment_day,
@@ -357,7 +361,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             db.session.commit()
             params = loan_loaders.load_loan_params(loan.id)
             shadows = loan_loaders.settled_income_legs(
-                loan.id, seed_user["scenario"].id, options=(),
+                loan.id, seed_user["scenario"].id,
             )
             due = loan_loaders.loan_payment_due_date(
                 shadows[0], params.payment_day,
@@ -429,7 +433,7 @@ class TestTheWalkWorksOutTheLedgerOnce:
         Each working-out is the owner's whole ledger.  Measured 2026-11-06, asking
         per day took the nine tests that walk from 2-4 s to 14-31 s on CI, and one
         reading of 45, at 30.87 s, refused a pull request whatever it changed
-        (plan#3017).  Counted rather than timed, so this cannot itself fail on a
+        (step#3017).  Counted rather than timed, so this cannot itself fail on a
         slow runner.
         """
         with app.app_context():
@@ -457,12 +461,13 @@ class TestTheWalkWorksOutTheLedgerOnce:
 class TestRawLoanTransactionIsTheOnlyDivergence:
     """N-11: the one shape where the reader is RIGHT and the fold is INCOMPLETE.
 
-    A raw settled transaction typed onto a loan account posts a cash leg the
-    sum-of-postings reader counts but the fold (transfer-shadows only) cannot
-    see, so the two diverge by its amount.  This is the one shape the fold does
-    not close on its own -- so ruling D4 forbids it at every source, making the
-    every-day equality above complete by construction.  Both halves are pinned:
-    the divergence is real, and the only user path to it is refused.
+    A raw settled transaction typed onto a loan account books a cash line the
+    suite's window over the worked-out lines counts but the fold (the loan's
+    anchors and the settled transfers into it) cannot see, so the two diverge by its
+    amount.  This is the one shape the fold does not close on its own -- so
+    ruling D4 forbids it at every source, making the every-day equality above
+    complete by construction.  Both halves are pinned: the divergence is real,
+    and the only user path to it is refused.
     """
 
     def test_a_forced_raw_loan_transaction_diverges_the_two_producers(
@@ -490,7 +495,7 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
             assert before_fold == before_read  # agree before the raw txn
 
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[1], Decimal("300.00"),
+                seed_user, seed_periods[1], Decimal("300.00"),
                 account=loan, name="Typed On Loan",
                 settled_on=seed_periods[1].start_date,
             )

@@ -34,7 +34,7 @@ def written_directly(user, *, at=T0):
 
     For a case about the count a completion reads: no add of an account can
     keep a passkey while another of its adds is in flight (a newer add
-    replaces the older, ruling plan#3543), so a passkey that arrives
+    replaces the older, ruling#3543), so a passkey that arrives
     meanwhile is written here, as any other writer would leave it.
     """
     passkey = Passkey(

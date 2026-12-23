@@ -9,7 +9,7 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.ref import TransactionType
 from app.routes._render_helpers import fragment_amounts
-from app.services.account_resolver import resolve_owner_cash_flow_set
+from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.services.pay_calendar import FiledRow, calendar_for
 
@@ -79,12 +79,13 @@ def _lists(rows):
             FiledRow.for_row(row),
         )
         periods[period.period_id] = period
-    # The OWNER's cash-flow set with no override, as every route passes it
-    # (plan step credit_card:CC-5-2): every row here is one owner's, and an
-    # empty list has no owner (the builder never reads the set for it).
+    # The OWNER's accounts, as every route passes them (plan step
+    # credit_card:CC-5-2, task#3232): every row here is one
+    # owner's, and an empty list has no owner (the builder never reads them
+    # for it).
     return build_entry_lists_dict(
         rows, budgets, periods,
-        resolve_owner_cash_flow_set(rows[0].user_id) if rows else None,
+        owner_accounts(rows[0].user_id) if rows else OwnerAccounts(cash=(), cards=()),
         # The owner is looking, as on the grid (plan step CC-5-4a-5).
         rows[0].user_id if rows else None,
     )
@@ -128,15 +129,14 @@ def _create_plain_txn(seed_user, seed_periods_today, period_index=0,
     return txn
 
 
-def _add_entry(txn, seed_user, amount, is_credit=False,
-               description="Purchase", purchased_on=None):
+def _add_entry(txn, seed_user, amount,
+               description="Purchase", purchased_on=None, account_id=None):
     """Add a purchase entry to a transaction.
 
     Args:
         txn: The parent transaction.
         seed_user: The seed_user fixture dict.
         amount: The purchase amount.
-        is_credit: Whether the purchase was made on a credit card.
         description: The store name / note.
         purchased_on: The day the purchase was made.  **Pass one wherever the
             test asserts anything about the OUT-OF-PERIOD warning**, and pass
@@ -147,18 +147,21 @@ def _add_entry(txn, seed_user, amount, is_credit=False,
             (the weekly clock sweep moves it, ``docs/test-suite-clocks.md``).
             A test that leaves it defaulted may assert the sums but must not
             assert the warning.
+        account_id: The account the purchase's money moved on, the row's
+            when ``None``; a card's puts it ON the card.
 
     Returns:
         The flushed :class:`TransactionEntry`.
     """
     entry = TransactionEntry(
         **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+        transaction_id=txn.id,
+        account_id=txn.account_id if account_id is None else account_id,
+        owner_id=txn.user_id,
         user_id=seed_user["user"].id,
         amount=amount,
         description=description,
         purchased_on=purchased_on or date(2026, 4, 12),
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()

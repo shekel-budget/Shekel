@@ -34,10 +34,10 @@ from app.services import (
     definition_delete,
     definition_edit,
     definition_unarchive,
-    posting_service,
     recurrence_engine,
     template_amount_service,
 )
+from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.balance_predicates import is_projected_clause
@@ -57,13 +57,11 @@ from app.routes._amount_version_actions import (
     withdraw_amount_version,
 )
 from app.routes._recurrence_preview import recurrence_preview_fragment
-from app.services.cash_ledger import (
-    derived_amount_basis,
-    resolve_transaction_amount,
-)
-from app.routes._recurrence_conflict_chooser import (
+from app.services.recurrence import RowsComeOn, cadences_without_a_card
+from app.services.recurring_definition import rows_an_edit_adds
+from app.routes._recurrence_conflict_chooser import RecurrenceConflictKind
+from app.routes._recurrence_regenerate import (
     PreEditTemplateState,
-    RecurrenceConflictKind,
     regenerate_or_conflict_chooser,
 )
 from app.routes._recurrence_form_helpers import (
@@ -123,17 +121,25 @@ def new_template():
         default_txn_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
     else:
         default_txn_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
+    # The account a new bill is paid from (or into) unless the owner picks
+    # another: their primary, the account the grid opens on, named by id
+    # rather than left to whichever account sorts first (task#2931,
+    # ruling#2926: "checking being the default for all bills").  ``None``
+    # only for an owner with no grid-eligible account, whose select then
+    # opens on its first option as it always did.
+    primary = resolve_grid_account(current_user.id, current_user.settings)
 
     return render_template(
         "templates/form.html",
         template=None,
         categories=categories,
         accounts=accounts,
+        default_account_id=primary.id if primary is not None else None,
         # Every recurrence control's starting state as ONE value, so this
         # form and the transfer form cannot come to disagree about what the
         # same rule means.  A create form opens with no cadence selected, the
         # unbounded closing shape and neither bound locked.
-        recurrence=create_form_recurrence_state(),
+        recurrence=create_form_recurrence_state(cadences_without_a_card()),
         txn_types=txn_types,
         default_txn_type_id=default_txn_type_id,
         # A template that does not exist yet has no amount history; passed so
@@ -218,7 +224,13 @@ def create_template():
         ctx = BalanceContext.build(current_user.id)
         if ctx.scenario is not None:
             recurrence_engine.generate_for_template(
-                template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
+                template,
+                # The day typed, which a bill on a card is dated from
+                # (ruling#4837); the rule may hold the payday hosting it instead.
+                GenerationSchedule.for_pass(
+                    ctx, comes_on=RowsComeOn(spec.starts_on),
+                ),
+                ctx.scenario_id,
             )
 
     db.session.commit()
@@ -238,15 +250,32 @@ def edit_template(template_id):
     if template is None:
         abort(404)
 
-    categories = category_service.list_active_categories(current_user.id)
+    # **The bill's own category when it has since been ARCHIVED**
+    # (task#3267), offered only to keep, as its account is below: without it
+    # an untouched Save re-files the bill under whichever category sorts
+    # first, and the regeneration re-categorizes its unpaid rows.  The update
+    # door admits it because it re-checks ownership, never ``is_active``
+    # (``_validation.validate_template_form``).
+    categories = category_service.list_categories_for_edit(
+        current_user.id, template.category,
+    )
     accounts = account_service.list_active_accounts(current_user.id)
+    # **The bill's own account when it has since been ARCHIVED**
+    # (task#2931): a ``<select>`` whose stored value is missing submits its
+    # FIRST option, so an untouched Save would move the bill and its unpaid
+    # rows onto whichever account sorts first, a move nobody chose.  Offered
+    # only to keep, the shape ``render_full_edit`` gives a row's archived
+    # category; the update door admits it because it re-checks ownership and
+    # the loan refusal, never ``is_active`` (``_validation._account_refusal``).
+    if template.account not in accounts:
+        accounts.append(template.account)
     txn_types = db.session.query(TransactionType).all()
     # The form's ONE read pass (plan step R7d-f): the recurrence controls'
     # starting state and a salary profile's paycheck both read it.
     pass_ctx = BalanceContext.build(current_user.id)
     # The owner's day, once: the history panel names Current by it, and the
     # Amount box is read on it because a blank-date save restates the box on
-    # it (plan#2732; ``edit_form_amount`` says why it is not the pass's day).
+    # it (task#2732; ``edit_form_amount`` says why it is not the pass's day).
     today = display_today()
 
     return render_template(
@@ -263,11 +292,15 @@ def edit_template(template_id):
         # (plan step balance:X-bi-7b) whose save the update schema REFUSES, so
         # an unchanged save can no longer delete the rule (R2e-1's hazard).
         # The pass is the form's one read pass (plan step R7d-f).
-        recurrence=edit_form_recurrence_state(template, pass_ctx),
+        recurrence=edit_form_recurrence_state(
+            template, pass_ctx, cadences_without_a_card(),
+        ),
         txn_types=txn_types,
-        # Unused when editing (the form reads the template's own type), but
-        # passed so the shared template never references an undefined value.
+        # Unused when editing (the form reads the template's own type and
+        # account), but passed so the shared template never references an
+        # undefined value.
         default_txn_type_id=None,
+        default_account_id=None,
         # The amount's dated history (plan step X-au-a), precomputed into
         # display rows.  Empty for a salary-linked template, whose amount the
         # paycheck calculator derives, even where it holds a dormant series.
@@ -276,23 +309,18 @@ def edit_template(template_id):
         ),
         # The Amount box prefilled with what the history states TODAY, or, for
         # a salary profile's definition, the line naming the profile with
-        # today's paycheck and no box (ruling plan#2694).
+        # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
         amount_version_delete_endpoint="templates.delete_amount_version",
     )
 
 
 # The transaction-template kind for the shared regenerate-or-chooser flow:
-# how to regenerate, resolve, load, and re-edit an expense / income row.
+# how to regenerate, resolve, load, and re-edit an expense / income row.  What
+# a conflicted row is worth is not the kind's to say: the chooser prices its
+# rows as one set through the amount model (step#4093).
 _TXN_TEMPLATE_KIND = RecurrenceConflictKind(
     model=Transaction,
-    # A transaction's amount rule, as a one-argument callable: the chooser
-    # renders this figure as money and a derived row carries no column to read
-    # (plan step X-au-c2b).  The basis is built from the row's own pins, which
-    # is safe because the chooser prices ONE row at a time.
-    resolve_amount=lambda row: resolve_transaction_amount(
-        row, derived_amount_basis(row.account.user_id, row.scenario_id),
-    ),
     regenerate_fn=recurrence_engine.regenerate_for_template,
     preview_fn=recurrence_engine.preview_regeneration_for_template,
     resolve_fn=recurrence_engine.resolve_conflicts,
@@ -379,6 +407,9 @@ def update_template(template_id):
     # partial update, which the helpers read as "leave the stored one alone".
     submission = data.pop(RECURRENCE_SUBMISSION_KEY)
 
+    # The PRE-WRITE pass the before-images and the refusals read (plan step
+    # R7d-f); regeneration below builds its own after the write.
+    pass_ctx = BalanceContext.build(current_user.id)
     # The template's before-image, captured BEFORE anything overwrites it
     # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
     # regeneration below tell "the user just cleared the recurrence" -- which
@@ -389,21 +420,30 @@ def update_template(template_id):
     before = PreEditTemplateState(
         series=template_amount_service.series_image(template),
         had_recurrence_rule=template.recurs,
+        # The account the bill is on before the save: the chooser asks
+        # whether its rows changed by hand move when the save moves it
+        # (ruling#3230).
+        account_id=template.account_id,
+        # What this save says of the rows it adds to a card, handed to the
+        # refusal and the regeneration alike (task#4849).
+        comes_on=rows_an_edit_adds(
+            template, pass_ctx,
+            submission.rows_come_on(template.recurrence_rule, display_today()),
+        ),
     )
 
-    # Re-point, rebuild, or clear the recurrence rule from the submission
-    # (F-24).  The helper dispatches the existing-rule (mutate in place) vs
-    # no-existing-rule (build + link) branches; no recurrence key is left in
-    # ``data`` for the field-update loop below to see.  The pass is the
-    # PRE-WRITE one the refusals read (plan step R7d-f); regeneration below
-    # builds its own after the write.
-    pass_ctx = BalanceContext.build(current_user.id)
     # What the stranded-row refusal below reads of the definition as it
     # STANDS -- the rows its unarchive would restore -- asked before the edit
     # touches it (rulings R-PC93, R-PC95).
-    stranding = StrandingCheck.before_the_edit(template, pass_ctx)
+    stranding = StrandingCheck.before_the_edit(
+        template, pass_ctx, before.comes_on,
+    )
+    # Re-point, rebuild, or clear the recurrence rule from the submission
+    # (F-24).  The helper dispatches the existing-rule (mutate in place) vs
+    # no-existing-rule (build + link) branches; no recurrence key is left in
+    # ``data`` for the field-update loop below to see.
     # A salary profile's definition states no price and its form shows no
-    # Amount box (ruling plan#2694), so a typed amount is refused FIRST,
+    # Amount box (ruling#2694), so a typed amount is refused FIRST,
     # before the recurrence step below writes the rule.
     redirect_response = refuse_a_typed_worked_out_amount(
         template, data,
@@ -481,14 +521,17 @@ def update_template(template_id):
     # occurrence its books drop, or sitting inside the books of the account
     # it sits on, whatever field changed (rulings R-PC90 / R-PC91 / R-PC99),
     # which is refused first: the edit is whole now, and the regeneration
-    # below (from ``effective_from``) is part of the state the save leaves,
-    # so the refusal reads that pass's own preview of it.
-    diverted = refuse_stranding_save(
-        template, stranding,
-        RedirectTarget("templates.edit_template", {"template_id": template_id}),
-        kind=_TXN_TEMPLATE_KIND, effective_from=effective_from,
-    ) or regenerate_or_conflict_chooser(
+    # (from ``effective_from``) is part of the state the save leaves, so the
+    # refusal reads that pass's own preview of it.  The chooser's answers are
+    # part of it too, so the refusal is handed in to be asked after them
+    # (task#4809).
+    diverted = regenerate_or_conflict_chooser(
         template, before, effective_from, _TXN_TEMPLATE_KIND,
+        refuse=lambda: refuse_stranding_save(
+            template, stranding,
+            RedirectTarget("templates.edit_template", {"template_id": template_id}),
+            kind=_TXN_TEMPLATE_KIND, effective_from=effective_from,
+        ),
     )
 
     # The chooser short-circuits (its pending edit is already rolled back);
@@ -602,13 +645,12 @@ def _soft_delete_projected_rows(template):
     delete did.  The row stays as it is, visible,
     for the owner to close, lower or delete through its own door.
 
-    **No posting reversal precedes the statement any more, and none is
-    owed.**  One ran here because a soft-deleted row's purchase postings
-    would strand (plan step X-f3b, ruling **R-FM**); a row holds a posting
-    only through a DATED purchase, which is a movement
-    (``_posting_purchases.posted_purchase_exists_clause`` is an ``EXISTS``
-    over its entries), so every row this hides holds none by construction.
-    Routed through ``is_projected_clause`` (D6-09 / MED-02) as the
+    **No posting reversal precedes the statement any more.**  One ran here
+    because a soft-deleted row's purchase postings would strand (plan step
+    X-f3b, ruling **R-FM**); a row held a posting only through a DATED
+    purchase, which is a movement, so every row this hides held none by
+    construction, and since task#3097 no transaction door writes the
+    stored ledger at all.  Routed through ``is_projected_clause`` (D6-09 / MED-02) as the
     unarchive's restore scope is.
 
     Args:
@@ -680,17 +722,9 @@ def unarchive_template(template_id):
 
     template.is_active = True
 
-    restore_scope = unarchive.restores()
-    restored = definition_delete.rows_holding_purchase_postings(*restore_scope)
     restored_count = db.session.query(Transaction).filter(
-        *restore_scope,
+        *unarchive.restores(),
     ).update({"is_deleted": False}, synchronize_session="fetch")
-    # The mirror of the archive: a restored row contributes again, so its
-    # purchases' legs go back.  AFTER the update, and read through the session
-    # the bulk statement synchronised, so each row's ``is_deleted`` is the value
-    # the reconcile must price it at.
-    for txn in restored:
-        posting_service.sync_transaction_postings(txn)
 
     # Regenerate to fill in any missing future periods, on the one read pass
     # this restore's generate runs in (plan step R7d-c-1).
@@ -779,7 +813,7 @@ def hard_delete_template(template_id):
     # pylint: disable=duplicate-code
     # **THREE reasons a permanent delete is refused, and each gets its own
     # sentence** (plan step ``bank_import:X-gd-2`` added the rule's).  The
-    # rule's was missing: ``fk_merchant_rules_template_account`` is ON DELETE
+    # rule's was missing: ``fk_merchant_rules_template_owner`` is ON DELETE
     # CASCADE, so deleting a template destroyed every standing merchant rule
     # filing into it, under a flash that mentioned only the template.  Under
     # ruling R-GS a rule is never un-stated by its owner, which made that

@@ -9,7 +9,7 @@ def production_env(database_url: str) -> dict:
     """Build the child's environment: the production config, on *database_url*.
 
     Only what Python needs to run is inherited.  ``ProdConfig`` refuses to
-    start without a SECRET_KEY of real length, its passkey origin (plan#3488)
+    start without a SECRET_KEY of real length, its passkey origin (task#3488)
     and its rate-limit store's password; a child that only reads and writes
     its database uses none of them.
     An explicitly EMPTY ``DATABASE_URL_APP`` (the config resolver reads it as

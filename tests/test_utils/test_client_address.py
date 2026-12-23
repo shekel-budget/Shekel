@@ -6,8 +6,10 @@ makes ``request.remote_addr`` the client for a direct caller on the one trusted
 list, and for no other caller.
 
 ``NGINX`` is an address on ``TestConfig.FORWARDED_ALLOW_IPS``, production's
-bridge.  ``nginx_forwarded`` spells the header the way nginx writes it:
-``$proxy_add_x_forwarded_for`` appends the client to whatever arrived.
+bridge.  ``nginx_forwarded`` spells the header a proxy writes: nginx sends the
+client's address alone (``$remote_addr``, ruling#4213), and a proxy that
+appends (``$proxy_add_x_forwarded_for``) puts whatever arrived in front of it,
+which the app must still never believe.
 """
 
 import os
@@ -43,11 +45,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def nginx_forwarded(client: str, arrived_with: str | None = None) -> str:
-    """Return ``X-Forwarded-For`` as nginx writes it for *client*.
+    """Return ``X-Forwarded-For`` as a proxy writes it for *client*.
 
     Args:
-        client: The address nginx saw, which it appends.
-        arrived_with: The header the request arrived with, or ``None``.
+        client: The address the proxy saw.
+        arrived_with: The header the request arrived with, which a proxy
+            that appends keeps in front of *client*, or ``None`` for what
+            nginx sends: *client* alone.
 
     Returns:
         The header's value.
@@ -84,7 +88,7 @@ class TestParseTrustedNetworks:
     @pytest.mark.parametrize("allow_list", ["", "   ", ",", " , "])
     def test_empty_trusts_nobody(self, allow_list):
         """No entries trusts no caller, which is not an error."""
-        assert parse_trusted_networks(allow_list) == ()
+        assert parse_trusted_networks(allow_list) == tuple()
 
     @pytest.mark.parametrize(("compose_file", "bridge"), [
         ("docker-compose.yml", "172.31.0.0/24"),
@@ -150,6 +154,31 @@ class TestWhoseHeaderIsBelieved:
             {"REMOTE_ADDR": NOT_ON_THE_LIST, "HTTP_X_FORWARDED_FOR": CLIENT},
             "172.32.0.0/24",
         )
+        assert seen["REMOTE_ADDR"] == NOT_ON_THE_LIST
+
+    def test_a_trusted_caller_sends_the_app_no_header(self):
+        """Its address chosen, the header is gone, so no reader finds a second answer.
+
+        Flask-Login reads the leftmost entry, here the forged one, for
+        itself (ruling#4213).
+        """
+        seen = _environ_seen_by_the_app(
+            {
+                "REMOTE_ADDR": NGINX,
+                "HTTP_X_FORWARDED_FOR": nginx_forwarded(CLIENT, FORGED),
+            },
+            "172.32.0.0/24",
+        )
+        assert "HTTP_X_FORWARDED_FOR" not in seen
+        assert seen["REMOTE_ADDR"] == CLIENT
+
+    def test_an_untrusted_caller_sends_the_app_no_header(self):
+        """The header the app does not believe never reaches it either."""
+        seen = _environ_seen_by_the_app(
+            {"REMOTE_ADDR": NOT_ON_THE_LIST, "HTTP_X_FORWARDED_FOR": CLIENT},
+            "172.32.0.0/24",
+        )
+        assert "HTTP_X_FORWARDED_FOR" not in seen
         assert seen["REMOTE_ADDR"] == NOT_ON_THE_LIST
 
     def test_an_empty_list_believes_no_caller(self):
@@ -242,7 +271,7 @@ class TestWhatALimitCountsASignedOutVisitorAs:
 class TestWhatALimitCountsASignedInPersonAs:
     """A signed-in request counts against its known browser's own budget, else its account's.
 
-    Wherever it arrives from (ruling plan#3108).  The browser's budget is its
+    Wherever it arrives from (ruling#3108).  The browser's budget is its
     record's, so only a cookie that names a live record of the signed-in
     user buys one.
     """
@@ -341,13 +370,12 @@ class TestTheFactoryInstallsIt:
     """``create_app`` wires the list from configuration into every request."""
 
     @pytest.fixture
-    def echo_client(self, app):
+    def echo_client(self):
         """A client of a fresh app whose route answers with the address it saw.
 
         Yields:
             The test client.
         """
-        # pylint: disable=unused-argument
         echo_app = create_app("testing")
         echo_app.config["LOGIN_DISABLED"] = True
 
@@ -376,9 +404,8 @@ class TestTheFactoryInstallsIt:
         )
         assert response.get_data(as_text=True) == "127.0.0.1"
 
-    def test_a_malformed_list_refuses_to_build_the_app(self, app, monkeypatch):
+    def test_a_malformed_list_refuses_to_build_the_app(self, monkeypatch):
         """A typo in the trusted list stops the start, not the first request."""
-        # pylint: disable=unused-argument
         monkeypatch.setattr(CONFIG_MAP["testing"], "FORWARDED_ALLOW_IPS", "*")
         with pytest.raises(ValueError, match="FORWARDED_ALLOW_IPS"):
             create_app("testing")

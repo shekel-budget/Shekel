@@ -1,0 +1,70 @@
+# Shekel CI: fetches what each pushed commit's jobs download, before a job asks for it
+# (forge/ci-inputs/filler.py; task plan#4718).
+#
+# It reaches the internet, so it runs under an account of its own that can write the store, its own
+# folder and nothing else.  It holds none of CI's secrets: only a token that reads the repositories
+# in Gitea, which git gives Gitea's address alone.
+#
+# Two programs out of the images it fetches run in a sandbox with no network (sandbox.py): the uv that
+# knows which Python a job installs, and the apt that works out Debian's packages.  bwrap (bubblewrap)
+# makes it, and needs three things the server's unit refuses: namespaces, the mount calls and a
+# netlink socket (measured 2026-12-16, bwrap 0.13.1).
+#
+# /etc/shekel-ci-inputs/filler.env says which repositories, with a space between two:
+#   REPOSITORIES=http://127.0.0.1:3000/OWNER/NAME.git http://127.0.0.1:3000/OWNER/OTHER.git
+# /etc/shekel-ci-inputs/gitea is the account it reads them as, in the two lines git's credential
+# helpers print: username=NAME and password=TOKEN.
+[Unit]
+Description=Shekel CI: fetches each pushed commit's inputs beforehand
+Wants=network-online.target
+After=network-online.target docker.service
+RequiresMountsFor=/var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler
+OnFailure=notify-failure@%n.service
+# Alerts once, when it has failed five times in ten minutes and stays down.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+EnvironmentFile=/etc/shekel-ci-inputs/filler.env
+# Unbraced, REPOSITORIES is one argument for each address in it.
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/filler.py /var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler $REPOSITORIES
+Restart=on-failure
+RestartSec=10s
+RestartMode=direct
+# Filling an empty store held 234 MB at most, beside what the system keeps of the files it wrote,
+# and ran 29 tasks, uv's a thread for each of this host's 24 CPUs (measured 2026-12-16).
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=128
+User=shekel-ci-filler
+Group=shekel-ci-filler
+# The server's account reads what it writes.
+UMask=0022
+LoadCredential=gitea:/etc/shekel-ci-inputs/gitea
+Environment=GIT_CONFIG_COUNT=1
+Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
+Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
+ProtectSystem=strict
+ReadWritePaths=/var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictNamespaces=user mnt pid net ipc uts cgroup
+RestrictRealtime=yes
+SystemCallFilter=@system-service @mount
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

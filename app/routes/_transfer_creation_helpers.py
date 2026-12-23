@@ -53,9 +53,9 @@ from app.models.transfer_template import TransferTemplate
 from app.routes._recurrence_conflict_chooser import RecurrenceConflictKind
 from app.routes._redirect_target import RedirectTarget
 from app.services import transfer_recurrence
-from app.services.cash_ledger import derived_amount_basis, resolve_transfer_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.recurrence import RowsComeOn
 from app.utils.auth_helpers import get_or_404
 
 logger = logging.getLogger(__name__)
@@ -242,17 +242,13 @@ def flush_template_or_namedup_redirect(
 #: kind sits here beside :func:`generate_transfers_for_all_periods` -- the
 #: leaf both readers reach without a cycle, and the module whose subject is
 #: how a transfer template's rows come to exist.
+#:
+#: What a conflicted transfer is worth is not the kind's to say: the chooser
+#: prices its rows as one set through the amount model, against the edit's
+#: read pass (step#4093), where a per-row resolver here built a
+#: basis per row and resolved a conflicted loan payment's loan once each.
 TRANSFER_TEMPLATE_KIND = RecurrenceConflictKind(
     model=Transfer,
-    # A transfer's amount rule, as a one-argument callable and the exact twin of
-    # the transaction kind's.  It passed the resolver BARE until plan step
-    # X-au-f-2, under a comment claiming a parent transfer needs no basis --
-    # made false by R-BAL10; pinned off the row, one row at a time -- so N
-    # conflicted loan payments resolve their loan N times, bounded by the
-    # conflicted set and free for every other kind (the basis is lazy).
-    resolve_amount=lambda row: resolve_transfer_amount(
-        row, derived_amount_basis(row.user_id, row.scenario_id),
-    ),
     regenerate_fn=transfer_recurrence.regenerate_for_template,
     preview_fn=transfer_recurrence.preview_regeneration_for_template,
     resolve_fn=transfer_recurrence.resolve_conflicts,
@@ -260,7 +256,9 @@ TRANSFER_TEMPLATE_KIND = RecurrenceConflictKind(
 )
 
 
-def generate_transfers_for_all_periods(template: TransferTemplate) -> None:
+def generate_transfers_for_all_periods(
+    template: TransferTemplate, *, comes_on: RowsComeOn | None = None,
+) -> None:
     """Seed a template's Transfer instances across the user's pay periods.
 
     The shared ``resolve baseline scenario -> load the owner's schedule ->
@@ -287,6 +285,11 @@ def generate_transfers_for_all_periods(template: TransferTemplate) -> None:
     Args:
         template: The flushed :class:`TransferTemplate` whose recurrence
             rule drives generation.
+        comes_on: What the create says of its rows, from the "Starts on" day its
+            form stated
+            (:attr:`~app.services.generation_schedule.GenerationSchedule.comes_on`).
+            ``None`` from the investment and loan pages, whose transfers go into no
+            card.
 
     Raises:
         BaselineMissingError: When the owner has no baseline scenario, so
@@ -301,7 +304,7 @@ def generate_transfers_for_all_periods(template: TransferTemplate) -> None:
     scenario_id = ctx.scenario_id
     transfer_recurrence.generate_for_template(
         template,
-        GenerationSchedule.for_pass(ctx),
+        GenerationSchedule.for_pass(ctx, comes_on=comes_on),
         scenario_id,
     )
 

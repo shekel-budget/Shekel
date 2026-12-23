@@ -1,0 +1,16 @@
+# The weekly update's daily run (shekel-update-daily.service). install.sh leaves it off: it is
+# turned on once Gitea runs a merge queue (step#4381), as README.md says.
+[Unit]
+Description=Shekel weekly update's daily queue (08:45 local)
+Documentation=file:///usr/local/lib/shekel-update/update.sh
+
+[Timer]
+# After the Monday update (06:15), so that day's pull requests have had their checks, and what
+# it queues is read as due the next day. Persistent=true runs a missed day at the next boot.
+OnCalendar=*-*-* 08:45:00
+Persistent=true
+RandomizedDelaySec=5min
+Unit=shekel-update-daily.service
+
+[Install]
+WantedBy=timers.target

@@ -95,7 +95,6 @@ DEFAULT_CATEGORIES = [
     ("Financial", "Extra Debt Payment"),
     ("Transfers", "Incoming"),
     ("Transfers", "Outgoing"),
-    ("Credit Card", "Payback"),
 ]
 
 
@@ -214,8 +213,9 @@ class RegistrationSpec:
     **The pay-calendar half is plan step X-ad-a** (ruling **R-DB**, and the
     cross-arc fork ruled to it on 2026-08-09).  Registration used to FABRICATE
     a pay period covering ``[today, today + 13]`` because
-    :func:`app.services.account_service.create_account` refuses an owner with
-    no pay period -- and that invented payday is what then blocked the owner's
+    :func:`app.services.account_service.create_account` refused an owner with
+    no pay period (until ruling#3318) -- and that invented payday is what
+    then blocked the owner's
     real one: the forward-only batch guard of the day
     (``pay_period_service._reject_overlapping_batch``, replaced at plan step
     C3-b by ``pay_period_write._reject_backward_payday``, now
@@ -420,11 +420,12 @@ def register_user(spec: RegistrationSpec):
     db.session.add(settings)
 
     # The owner's REAL pay calendar, from the payday they stated (plan step
-    # X-ad-a, ruling R-DB).  It must exist before the default account:
-    # ``create_account`` refuses an owner with no pay periods
-    # (``_require_pay_period_schedule``) because the opening balance posts a
-    # correction, and ``pay_calendar.PayCalendar.filing_period`` raises when
-    # there is no materialised period to file it under (finding **N-192**).
+    # X-ad-a, ruling R-DB).  *It had to precede the default account until
+    # ruling#3318: ``create_account`` refused an owner with no pay periods,
+    # for the opening's correction a reader once filed by paycheck (finding
+    # **N-192**), and finding#3283 measured every read answering without a
+    # calendar.*  The account's day bound asks no order either: it dates the
+    # opening ``today``, which its floor admits with or without a payday.
     # ``record_paydays`` writes the ``budget.pay_schedule`` row in the same
     # call -- the cadence rule, plan step C3-b -- which is what kept
     # registration from re-opening pay-calendar finding **P8**, a payday with
@@ -453,12 +454,12 @@ def register_user(spec: RegistrationSpec):
     # recorded paydays until they say otherwise.
     pay_schedule_service.set_history_opening(user.id, spec.history_opens_on)
 
-    # Create the baseline scenario BEFORE the first account (Build-Order
-    # Step 5): ``account_service.create_account`` posts the new account's
-    # opening anchor correction into every scenario, and postings are
-    # scenario-scoped -- a baseline-less create has nowhere to post and is
-    # loudly skipped.  Creating the baseline first keeps "production users
-    # get a baseline at registration" true at the moment it matters.
+    # The baseline scenario.  *It preceded the first account for a reason that
+    # is gone: ``account_service.create_account`` posted the new account's
+    # opening anchor correction into every scenario, and a baseline-less
+    # create had nowhere to post and was loudly skipped, until
+    # task#3076 deleted that sync.*  The create reads no scenario now (
+    # task#3332), so the order is free, and it is kept.
     scenario = Scenario(user_id=user.id, name="Baseline", is_baseline=True)
     db.session.add(scenario)
 

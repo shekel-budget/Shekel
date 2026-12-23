@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Auth route package: signing in and re-confirming with a passkey.
 
-A passkey signs in on its own, with no password and no code (plan#2538,
-ruling plan#3465), in two requests, both reached before sign-in and so both
+A passkey signs in on its own, with no password and no code (step#2538,
+ruling#3465), in two requests, both reached before sign-in and so both
 named in :data:`~app.login_gate.PUBLIC_ENDPOINTS`:
 
 * ``POST /login/passkey/options`` begins the ceremony
@@ -21,7 +21,7 @@ named in :data:`~app.login_gate.PUBLIC_ENDPOINTS`:
   becomes known, and the next password sign-in on it still asks the code.
 
 **The strangers' lock is not asked, and a refused passkey counts nowhere**
-(ruling plan#3469): a passkey cannot be guessed, so an account the lock holds
+(ruling#3469): a passkey cannot be guessed, so an account the lock holds
 still signs in by one, and a refusal writes no count.  Tries are limited per
 internet address as the password form's are.  Every refusal tells the person
 one plain sentence (:class:`~app.services.passkey_service.PasskeyRefused`)
@@ -34,12 +34,12 @@ still registered, and nothing else.
 
 The landing page is the password form's.  ``/login``'s form posts without
 the query, so no sign-in honours a ``next`` today, and this one passes none:
-plan#2174 records that, and that ``_is_safe_redirect`` lets a ``next`` of
+step#2174 records that, and that ``_is_safe_redirect`` lets a ``next`` of
 ``/\\evil.com`` leave the site, so the step that revives ``/login``'s
 ``next`` revives this one's with it.
 
 **Re-confirming** (``/reauth``'s passkey door, beside its password and code,
-ruling plan#3541) is the same two requests for the signed-in account, behind
+ruling#3541) is the same two requests for the signed-in account, behind
 the login gate: ``POST /reauth/passkey/options`` names the account's own
 passkeys (:func:`~app.services.passkey_service.re_confirm_options`), and
 ``POST /reauth/passkey`` spends one of this door's tries, checks the answer
@@ -49,7 +49,7 @@ password re-confirm does, through
 command transaction holds the owner's lock from its start
 (``app.db_transaction``), so nothing here takes it.  As at sign-in, the
 strangers' lock is not asked, a refused passkey counts on no record, and a
-success clears no stranger's count (ruling plan#3469).  It honours the safe
+success clears no stranger's count (ruling#3469).  It honours the safe
 ``next`` the password door does.
 """
 
@@ -173,9 +173,9 @@ def passkey_sign_in():
         flash(str(refused), "danger")
         return redirect(url_for("auth.login"))
     passkey_id = passkey.id
-    # The strangers' record is neither asked nor cleared (ruling plan#3469),
+    # The strangers' record is neither asked nor cleared (ruling#3469),
     # and a passkey asks no code, so it is never a trust.  No ``next``: the
-    # module docstring says why (plan#2174).
+    # module docstring says why (step#2174).
     response = _complete_sign_in(user, None, checked=None)
     log_event(
         logger, logging.INFO, EVT_PASSKEY_SIGN_IN, AUTH,
@@ -238,7 +238,7 @@ def passkey_re_confirm():
             origin=current_app.config["PASSKEY_ORIGIN"], state=state,
         )
     except PasskeyRefused as refused:
-        # A refused passkey counts on no record (ruling plan#3469): nothing
+        # A refused passkey counts on no record (ruling#3469): nothing
         # was written, so there is nothing to commit.
         log_event(
             logger, logging.WARNING, EVT_REAUTH_FAILED, AUTH,

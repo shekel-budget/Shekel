@@ -36,32 +36,18 @@ from app.exceptions import (
     PayPeriodLocked,
     ValidationError,
 )
-from app import ref_cache
-from app.enums import PostingSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.routes._period_population import populate_new_periods
-from app.services import (
-    account_posting_service,
-    loan_posting_service,
-    pay_period_admin,
-    pay_period_write,
-    pay_schedule_service,
-)
+from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.ledger_lines import linked_key
 from app.services.pay_rhythm import FixedDays
 from scripts.integrity_check import (
     check_balance_anomalies,
     check_referential_integrity,
 )
-from tests._ledger_reads import (
-    owner_worked_out_lines,
-    worked_out_totals,
-)
-from tests._ledger_parity import (
-    assert_ledger_parity,
-    ledger_parity_differences,
-)
+from tests._ledger_reads import openings_filed_in, worked_out_totals
 from tests._test_helpers import (
     rhythm_of,
     add_txn,
@@ -347,7 +333,8 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
     locked, and never the rebuildable boundary.  The "keep NONE of them" arm
     therefore had no test at all, on the single most destructive branch in the
     module: it deletes every pay period the owner has, cascading their
-    transactions, their transfers and their journal entries.
+    transactions and their transfers (and their journal entries, until
+    task#3078 emptied the stored ledger's tables).
 
     ``bare_user`` has no bootstrap period, so a schedule built entirely on one
     side of today reaches each arm.
@@ -531,7 +518,7 @@ class TestRegenerateRefusals:
 
 
 class TestACorrectionLocksNothing:
-    """Ruling plan#2782: a paycheck holding only a correction is rebuilt, and it re-files."""
+    """ruling#2782: a paycheck holding only a correction is rebuilt, and it re-files."""
 
     def test_the_openings_re_file_onto_the_rebuilt_paycheck_covering_their_day(
         self, app, db, seed_user,
@@ -541,7 +528,7 @@ class TestACorrectionLocksNothing:
         Rebuilt weekly from 06-26: 06-26, 07-03, 07-10, 07-17.  The old 07-10
         paycheck goes (its row, so its id), and the worked-out line files by
         its day in the new one covering 07-11, with every per-key total
-        unchanged.  Before plan task plan#2777 the lock kept that paycheck, so
+        unchanged.  Before task#2777 the lock kept that paycheck, so
         the rebuilt tail began after it.
         """
         with app.app_context():
@@ -553,9 +540,6 @@ class TestACorrectionLocksNothing:
                 seed_user, db.session, "Savings", Decimal("500.00"),
             )
             restate_account_opening(db.session, savings, day)
-            account_posting_service.sync_account_anchor_postings_all_scenarios(
-                savings.id,
-            )
             loan = create_loan_account(
                 seed_user, db.session, name="Car Loan",
                 principal=Decimal("20000.00"), rate=Decimal("0.05"),
@@ -563,22 +547,7 @@ class TestACorrectionLocksNothing:
             )
             db.session.commit()
             scenario = seed_user["scenario"].id
-            openings = {
-                ref_cache.posting_source_id(PostingSourceEnum.ACCOUNT_OPENING),
-                ref_cache.posting_source_id(PostingSourceEnum.LOAN_OPENING),
-            }
-
-            def _filed():
-                """Return the paychecks the worked-out openings dated *day* file in."""
-                lines = [
-                    line
-                    for _scenario_id, line in owner_worked_out_lines(db.session, user_id)
-                    if line.source_kind_id in openings and line.entry_date == day
-                ]
-                assert {line.source_kind_id for line in lines} == openings
-                return {line.pay_period_id for line in lines}
-
-            assert _filed() == {old_paycheck.id}
+            assert openings_filed_in(db.session, user_id, day) == {old_paycheck.id}
             old_id = old_paycheck.id
             totals = worked_out_totals(db.session, user_id)
             assert totals[(scenario, linked_key(savings))] == Decimal("500.00")
@@ -592,14 +561,8 @@ class TestACorrectionLocksNothing:
 
             covering = next(p for p in rebuilt if p.start_date == date(2026, 7, 10))
             assert covering.id != old_id
-            assert _filed() == {covering.id}
+            assert openings_filed_in(db.session, user_id, day) == {covering.id}
             assert worked_out_totals(db.session, user_id) == totals
-            # The stored copy is short until its next re-sync, and then equal.
-            assert ledger_parity_differences(db.session, scenario)
-            loan_posting_service.resync_user_loan_postings(user_id)
-            account_posting_service.resync_user_account_anchor_postings(user_id)
-            db.session.commit()
-            assert_ledger_parity(db.session, scenario)
             assert_pay_period_invariants(db.session, user_id)
 
 

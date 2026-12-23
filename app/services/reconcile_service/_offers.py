@@ -27,6 +27,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.reconcile_service._named import NamedLines, SharedMatch
 from app.services.reconcile_service._rows import Statement
 from app.services.transfer_legs import is_leg_key
+from app.services.transfer_service import BalanceQuestion
 
 
 class OfferKind(enum.Enum):
@@ -252,17 +253,25 @@ class Section:
     note: "str | None"
 
 
+#: The form field that says whether a card's balance holds a transfer, followed by the
+#: transfer's id: :attr:`OutstandingTransaction.balance_question` on the paying
+#: account's list, :class:`~._marked.MarkedPayment`'s tick on the card's.
+BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
+
+
 @dataclass(frozen=True)
 class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     """A settle tick offered -- an envelope's close, a bill, or a transfer's leg.
 
-    Pylint: ``too-many-instance-attributes`` (10/7) -- the eighth is
+    Pylint: ``too-many-instance-attributes`` (11/7) -- the eighth is
     :attr:`closes_envelope` (ruling **R-CC119**), the ninth
     :attr:`withdraws` (plan step ``credit_card:CC-5-4a-5``, ruling
-    **R-CC76**) and the tenth :attr:`shared` (leaf 5c-2c-1, ruling
-    **R-CC135**), and these ten ARE one tick: what it names, when it lands,
+    **R-CC76**), the tenth :attr:`shared` (leaf 5c-2c-1, ruling
+    **R-CC135**) and the eleventh :attr:`balance_question`
+    (**ruling#5127**), and these ARE one tick: what it names, when it lands,
     what it books and what the statement shows, whether a figure may be
-    typed, which tally and section it counts in, and what the tick DOES --
+    typed and what typing one asks, which tally and section it counts in, and
+    what the tick DOES --
     to a budget line, and to the bank lines a match explains, alone and with
     other ticks.  None of the last three can be read off the section once a
     section names where a row is planned (``OfferKind.SETTLEMENT``), and
@@ -291,7 +300,9 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             What a tick POSTS is derived from it (:attr:`tick_form`,
             :attr:`tick_id`), and the arm's writer re-scopes that rather than
             trusting it, so publishing it grants nothing.
-        attributed_on: The day the PROJECTION lands this row on -- its
+        attributed_on: The day the PROJECTION lands this row on -- on a card
+            the row's or the payment's own date where it has one (task#2958,
+            ruling#3046; ``_rows.attributed_on``), else its
             ``due_date``, falling back to its pay period's start and clamped
             into that period
             (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`,
@@ -301,10 +312,10 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             cannot be offered under a caption that disagrees with why it was
             offered.
         amount: **What ticking this row will BOOK**, resolved by
-            ``transaction_service.settle_amount`` rather than read off a
-            column.  The panel showing a figure the verb would not book is this
-            arc's own root cause 1 applied to a screen, and it is why this
-            field is not the row's contribution.
+            ``transaction_service.settle_amounts_by_key`` rather than read off
+            a column.  The panel showing a figure the verb would not book is
+            this arc's own root cause 1 applied to a screen, and it is why
+            this field is not the row's contribution.
         is_correctable: Whether the panel renders :attr:`amount` as an editable
             input (ruling **R-FB**, sharpened by **R-FF**): true exactly when
             the settle verb takes its MANUAL branch, i.e. the row is not
@@ -314,15 +325,16 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
         cash_amount: What the STATEMENT shows, when that is LESS than
             :attr:`amount` -- and ``None`` whenever the two agree, which is
             every row but one shape.  Finding **N-226**: an envelope settles at
-            ``sum(entries)`` over EVERY entry including the card ones, while
-            what leaves checking is the debit half alone (the card half leaves
-            later through its own CC Payback).  So a `$40` debit plus a `$60`
-            card purchase is offered at `$100.00` on a screen captioned "tick
-            everything your statement shows", against a statement showing
-            `$40`.  The LEDGER was right either way -- the row's leg
-            subtracted the credit sum -- and only the panel's figure was, so the
-            fix is to print both rather than to change what a tick books:
-            the RECORDED figure legitimately IS total spend.
+            ``sum(entries)`` over EVERY entry including the ones on a card,
+            while what leaves checking is the part on checking alone (a
+            purchase on the card is a movement ON the card).  So a `$40`
+            debit plus a `$60` card purchase is offered at `$100.00` on a
+            screen captioned "tick everything your statement shows", against a
+            statement showing `$40`.  The LEDGER was right either way and only
+            the panel's figure was wrong, so the fix is to print both rather
+            than to change what a tick books: the RECORDED figure
+            legitimately IS total spend
+            (``cash_ledger.off_statement_sum`` is the difference).
         is_income: Whether this row is money ARRIVING.  The panel counts
             deposits separately from payments (ruling **R-FD**) because a
             deposit and a bill do not sum to anything a reader wants.
@@ -368,6 +380,11 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             :attr:`withdraws`; empty for every tick but that same shape, and
             for every leg.
 
+        balance_question: Whether the balance typed for the card already includes
+            this payment, asked where another amount is typed in the box
+            (**ruling#5127**, ``transfer_service.balance_question``).  ``None`` for
+            every offer but a payoff's on the account that pays it.
+
     :attr:`withdraws` and :attr:`shared` DEFAULT to a tick that frees
     nothing: the one arm that reads them adds them to the offer it built
     (``_transactions.outstanding_transactions``), and a tick an arm leaves
@@ -386,6 +403,7 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     closes_envelope: bool
     withdraws: MatchWithdrawal | None = None
     shared: "tuple[SharedMatch, ...]" = ()
+    balance_question: BalanceQuestion | None = None
 
     @property
     def tick_form(self) -> TickForm:
@@ -421,6 +439,15 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
         return f"{self.tick_form.amount_prefix}{self.tick_id}"
 
     @property
+    def answer_field(self) -> str:
+        """Return the form field name of this offer's :attr:`balance_question`.
+
+        Returns:
+            :data:`BALANCE_ANSWER_PREFIX` followed by :attr:`tick_id`.
+        """
+        return f"{BALANCE_ANSWER_PREFIX}{self.tick_id}"
+
+    @property
     def control_id(self) -> str:
         """Return the suffix of this tick's checkbox DOM id.
 
@@ -445,6 +472,10 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
 class OutstandingPurchase:
     """One purchase the account has not been seen to have paid for.
 
+    **On a card, a row Credit put there is one too** (ruling#5061): the
+    row's own payment, which counts on top of the balance typed until its tick as a
+    purchase in an envelope does.  :attr:`kind` tells the two apart.
+
     A VALUE, not the ORM row: the panel renders four fields and the form posts
     one id, and publishing the row itself is what let the template reach
     ``entry.transaction.name`` per line -- one lazy SELECT per purchase, on a
@@ -457,9 +488,10 @@ class OutstandingPurchase:
             :func:`~app.services.reconcile_service.record_settled_days` rather
             than trusted, so publishing it grants nothing.
         purchased_on: The day the purchase was MADE -- the budget clock, and
-            what the row is captioned with.  Never the day it settled: an
-            outstanding purchase has no settle day, which is the definition.
-        description: The purchase's own description, as typed.
+            what the row is captioned with.  Never the day it settled: a
+            purchase in an envelope has no settle day, which is the definition,
+            and a row put on a card records the day its owner bought it.
+        description: The purchase's own description, as typed; a row's name.
         amount: The purchase's amount, SIGNED.  **It said POSITIVE until plan
             step ``bank_import:X-gj-2b-3``**, which held only while
             ``ck_transaction_entries_positive_amount`` said ``amount > 0``.
@@ -470,13 +502,28 @@ class OutstandingPurchase:
             posting day they had recorded.  It is not the bank-import door's
             refunds -- ``_born_purchase`` gives those the bank's own posting
             day at birth, so they are outside this set by construction.  The
-            panel prints the figure through ``money()``, which signs it.
+            panel prints the figure through ``money()``, which signs it.  A refund
+            planned as money coming in and Received into the card is negative too.
+        kind: The section its block goes in: ``ENVELOPE`` for a purchase in an
+            envelope, and for a row put on the card the one its row reads under,
+            ``BILL``, or ``DEPOSIT`` for a refund.  The purchase arm sets it, as
+            every arm tags its own offers (:class:`OfferKind`).
     """
 
     entry_id: int
     purchased_on: date
     description: str
     amount: Decimal
+    kind: OfferKind
+
+    @property
+    def is_the_row(self) -> bool:
+        """Return whether this is a row put on the card, and not a purchase in one.
+
+        Returns:
+            True for a row's own payment.
+        """
+        return self.kind is not OfferKind.ENVELOPE
 
 
 @dataclass(frozen=True)
@@ -579,28 +626,18 @@ class OutstandingGroup:
     def kind(self) -> OfferKind:
         """Return which section this block belongs in (ruling **R-FC**).
 
-        **Read off the offers wherever there is one to read.**  A block
-        carrying its parent's own tick takes that offer's tag, which the arm
-        that produced it set.  A block of purchases alone has no tag to read,
-        so it falls back to ENVELOPE.
+        **Read off the offers, which their arms tag.**  A block carrying its
+        parent's own tick takes that offer's tag, and a block of purchases alone
+        takes theirs, which are one: a settled row's own payment and purchases in
+        it are refused beside each other from both sides (ruling **R-BAL78**;
+        ``entry_service._refusals``).
 
-        **That fallback is a DERIVATION and it is not guaranteed sound**, which
-        an earlier draft of this docstring claimed on a citation that does not
-        hold: it said both entry write doors refuse a parent that is not
-        purchase-tracked, and ``entry_service.update_entry`` has no such guard
-        -- it validates the field names and ownership and nothing else.  Only
-        ``create_entry`` checks ``tracks_purchases``, so the guarantee is
-        "it carried entries WHEN THEY WERE WRITTEN", and a template's
-        ``is_envelope`` is editable afterwards (the panel's own ``settle_row``
-        macro says so).  A de-enveloped parent still holding entries therefore
-        sections as an ENVELOPE here and as a ``BILL`` the moment its own close
-        becomes offerable -- a mis-section, no wrong figure.  Left as a
-        derivation rather than fixed here because the repair belongs with the
-        arms: the purchase arm knows its parent and should TAG its blocks like
-        the other two do.  **X-f2-c3's extraction (finding N-225) did NOT do
-        it** -- ``_purchases`` is byte-unchanged by that leaf -- so this
-        sentence named a completed step for work nobody had done, and the
-        repair is still owed.
+        **A purchase's ``ENVELOPE`` tag says it was filed in one WHEN IT WAS
+        WRITTEN** (``entry_service.create_entry`` checks ``tracks_purchases``),
+        and a template's ``is_envelope`` is editable afterwards (the panel's own
+        ``settle_row`` macro says so).  A de-enveloped parent still holding
+        purchases therefore sections as an ENVELOPE here and as a ``BILL`` the
+        moment its own close becomes offerable -- a mis-section, no wrong figure.
 
         **The settle's tag wins over the purchases**, and the case is real: an
         envelope with outstanding purchases AND an overdue close is one block,
@@ -612,7 +649,23 @@ class OutstandingGroup:
         """
         if self.settle is not None:
             return self.settle.kind
-        return OfferKind.ENVELOPE
+        return self.purchases[0].kind
+
+    @property
+    def charge(self) -> "OutstandingPurchase | None":
+        """Return the row's own payment where that is all the block holds, else ``None``.
+
+        A row put on the card is one line, named and dated by itself, so the panel
+        prints it inline as it prints a bill (ruling **R-FC**'s first rule) and
+        not as a list of one under a heading of the same name.
+
+        Returns:
+            The one :class:`OutstandingPurchase` with
+            :attr:`~OutstandingPurchase.is_the_row`, or ``None``.
+        """
+        if self.settle is None and self.purchases[0].is_the_row:
+            return self.purchases[0]
+        return None
 
     @property
     def settle_closes_an_envelope(self) -> bool:
@@ -687,14 +740,17 @@ class OutstandingSet:
             **R-FC**).
         purchase_count: How many PURCHASES the set offers -- entries whose
             posting day has not been recorded.  Ticking one moves no money on
-            its own; it releases that much of its envelope's reservation.
+            its own; it releases that much of its envelope's reservation.  On a
+            card a row Credit put there is one (ruling#5061), and a tick
+            puts either inside the balance.
             **A refund is one of them** (ruling **bank_import:R-II**), which is
             that ruling's own vocabulary rather than a widening: a refund IS a
             negative purchase, and one the bank has not been seen to pay back
             is outstanding in exactly the sense this panel asks about.
         purchase_total: The sum of those purchases, SIGNED and NETTED.  Two
             offers of `$120.00` and `-$45.00` come to `$75.00`, and the panel's
-            *N purchase(s) (X) still held back* reads on that net -- which is
+            *N purchase(s) (X) still held back* (on a card, *counting on top of
+            that balance*, ruling#5060) reads on that net -- which is
             what the envelope's reservation is really holding, since `$120.00`
             is expected to leave and `$45.00` to arrive.  The count stays a
             count of ROWS: it says how many ticks the owner has to make.
@@ -744,8 +800,8 @@ class OutstandingSet:
         """Return True when the account has nothing outstanding.
 
         The steady state for a user who reconciles as they go, and the state
-        the panel answers with its "nothing is being held back twice" copy
-        rather than an empty form.
+        the panel answers with its "nothing is being held back twice" copy (on
+        a card, "no purchase made by then is waiting to be ticked") rather than an empty form.
 
         **Read off the COUNTS, not off ``groups``**, and the difference is a
         wrong empty state rather than a style point.  This accessor was written

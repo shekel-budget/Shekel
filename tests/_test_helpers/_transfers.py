@@ -1,4 +1,4 @@
-"""Transfers and settled cash: the seam's confirmed and cash views, a projected or settled
+"""Transfers and settled cash: the seam's confirmed rows and cash views, a projected or settled
 transfer, a settled cash transaction, and the default grid account.
 """
 
@@ -10,33 +10,25 @@ from ._settle_days_and_sides import _UNSET_SETTLED_ON, typed, settlement_if_sett
 from ._rows import one_off_row_of
 
 
-def seam_confirmed_view(loan_account_id, scenario_id, as_of):
-    """Return a loan's seam CONFIRMED view at an explicit scenario and as-of.
+def seam_confirmed_rows(loan_account_id, scenario_id, as_of):
+    """Return the schedule rows of a loan's recorded payments, at an explicit scenario and as-of.
 
-    The walk-built :class:`~app.services.loan_resolver.ConfirmedLedgerView`
-    (:func:`app.services.balance_at.confirmed_view`) -- the balance the loan's
-    recorded events fold to, plus its confirmed schedule rows -- which since plan
-    step E1d-b is what the resolver's confirmed slice seeds from, replacing the
-    deleted posted-ledger reader ``loan_payment_service.confirmed_loan_view``.
-
-    Several suites build an INDEPENDENT ``compute_payoff_scenarios`` reference to
-    grade a seam figure against, and every one of them needs this same seed: a
-    reference composed WITHOUT it would be the un-seeded anchor replay, which is a
-    different trajectory (it is blind to how much cash a payment actually moved).
-    Sharing one helper is what keeps those references honest and identical.
+    :func:`app.services.balance_at.loan_confirmed_rows`, what the loan page's
+    confirmed rows are.  *It returned them inside a ``ConfirmedLedgerView``, or
+    ``None`` for a loan with no record to read, until task#4006
+    deleted the view: a loan with no record has no rows.*
 
     Pins the scenario and the as-of EXPLICITLY rather than through
     ``BalanceContext.build``, because the callers are frozen-clock or
     named-scenario tests whose baseline lookup must not be re-derived.
 
     Args:
-        loan_account_id: The loan account whose confirmed view to build.
+        loan_account_id: The loan account whose confirmed rows to read.
         scenario_id: The scenario to scope the walk to.
-        as_of: The evaluation date (the resolver's NOW).
+        as_of: The evaluation date.
 
     Returns:
-        The ``ConfirmedLedgerView``, or ``None`` when the seam withholds one (not
-        a configured loan, no scenario, a future date, or not yet originated).
+        The rows in walk order; empty when the loan has no record to read.
     """
     # Pylint: import-outside-toplevel -- helper-local, matching this module's
     # convention of importing app symbols inside the helper that needs them,
@@ -47,7 +39,7 @@ def seam_confirmed_view(loan_account_id, scenario_id, as_of):
     from app.services import balance_at  # pylint: disable=import-outside-toplevel
 
     loan = db.session.get(Account, loan_account_id)
-    return balance_at.confirmed_view(loan, balance_at.BalanceContext(
+    return balance_at.loan_confirmed_rows(loan, balance_at.BalanceContext(
         user_id=loan.user_id,
         scenario=db.session.get(Scenario, scenario_id),
         as_of=as_of,
@@ -55,69 +47,82 @@ def seam_confirmed_view(loan_account_id, scenario_id, as_of):
 
 
 def contract_forward_references(loan_params, scenario_id, as_of, extra):
-    """Return ``(scenarios, with_extra)``: the contract, and the contract plus *extra*.
+    """Return ``(contract, with_extra)``: the contract, and the contract plus *extra*.
 
-    The INDEPENDENT reference the loan-page and payoff-oracle suites grade the
-    balance seam's forward fold against.  ``scenarios`` is the composer's
-    :class:`~app.services.loan_resolver.PayoffScenarios` -- the ledger-derived
-    confirmed history and ``project_forward`` over the CONTRACT from the
-    record's standing (the first installment after its last event, ruling
-    plan#3382), a walk that amortizes month by month and reads no payment
-    record.  ``with_extra`` is that same engine walk with *extra* a
-    month on top (``project_forward``'s own what-if ``extra_monthly``), over
-    the same starting state: the seam's confirmed view for the balance and the
-    contractual slice for the starting date and the remaining month count, so
-    the reference reads nothing off the fold it grades.
+    The reference the payoff-oracle suite grades the balance seam's forward
+    fold against.  ``contract`` is the loan's contract line
+    (:func:`app.services.balance_at.loan_contract_installments`): the record's
+    facts, then every installment from the first after its last event
+    (ruling#3382) at its level P&I, the term's last closing the loan.
+    ``with_extra`` is the same line with *extra* a month joined from its next
+    bill not due yet (``balance_at._loan_stream.replayed_with``, the replay
+    the raw target-date search probes).  So it is the one replay with a cash
+    source the fold it grades does not read: the contract's level P&I and
+    escrow, where the fold's plan prices the loan's recurring payment (ruling
+    **R-R53**, one fold with three cash sources).  Agreement says the plan
+    bills each installment as the contract does, with the standing extra on
+    top, on every month.  It ends with the installment that pays the loan off
+    (finding REC-539), whose date :func:`first_zero_balance_due` reads off the
+    balances.
 
-    *The composer produced this reference itself -- its ACCELERATED slice,
-    ``compute_payoff_scenarios(extra_monthly=...)`` -- until plan step R7d-g-3
-    deleted the composer's planned slices (ruling **R-R88**); the engine's
-    contract-plus-extra projection is the same arithmetic, called directly.*
+    *It was the amortization engine's own walk with the extra
+    (``project_forward``'s what-if ``extra_monthly``), started at the seam's
+    balance at the read, until plan step recurrence:R16-f deleted that walk;
+    the two gave the same dates and balances through the payoff (measured
+    2026-11-14 on the hand-stated notes ``test_the_contract_line_amortizes``
+    re-cut from the engine's tests).  It started from the confirmed view's
+    balance until task#4165 deleted that second home of the same
+    fold.  The composer produced this reference itself -- its ACCELERATED
+    slice, ``compute_payoff_scenarios(extra_monthly=...)`` -- until plan step
+    R7d-g-3 deleted the composer's planned slices (ruling **R-R88**), and the
+    contract was the composer's ``original_forward``, ``project_forward`` over
+    the contract, until plan step recurrence:R16-f moved the contract onto the
+    one replay.*
 
     Args:
         loan_params: The loan's :class:`LoanParams`.
-        scenario_id: The scenario to scope the confirmed view to.
-        as_of: The evaluation date the confirmed view folds the record to.
+        scenario_id: The scenario to scope the read pass to.
+        as_of: The evaluation date the read pass folds the record to.
         extra: The what-if extra per month; ``0.00`` makes ``with_extra`` the
-            contract's own rows.
+            contract's own installments.
 
     Returns:
-        ``(scenarios, with_extra)``: the composer's result and the engine's
-        contract-plus-extra rows (``AmortizationRow``, in date order).
+        ``(contract, with_extra)``: the contract line's installments, and the
+        same line's replayed with *extra* (each a list of ``PaymentOutcome``,
+        in installment order).
     """
     # Pylint: import-outside-toplevel -- helper-local, matching this module's
     # convention of importing app symbols inside the helper that needs them,
     # ``AmountOwnership`` alone excepted.
-    from app.services import (  # pylint: disable=import-outside-toplevel
-        loan_loaders, loan_payment_service, loan_resolver,
+    from app.extensions import db  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel -- as above: the pass's loan and scenario.
+    from app.models.account import Account  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel -- as above.
+    from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel -- as above: the seam.
+    from app.services import balance_at  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel, shekel-private-module-import -- as
+    # above, and the seam publishes the contract line's projections over a
+    # stored loan alone (``balance_at.loan_contract_installments``), so the
+    # line replayed with an extra is replayed by the seam module's own
+    # what-if, as the contract line's own tests do.
+    from app.services.balance_at._loan_stream import (  # pylint: disable=import-outside-toplevel,shekel-private-module-import
+        replayed_with,
     )
-    from app.services.amortization_engine import (  # pylint: disable=import-outside-toplevel
-        ProjectionInputs, project_forward,
-    )
+    # Pylint: import-outside-toplevel -- as above: the line itself, the leaf's.
+    from app.services.loan_ledger import contract_line  # pylint: disable=import-outside-toplevel
 
-    ctx_loan = loan_payment_service.load_loan_context(loan_params.account_id)
-    confirmed = seam_confirmed_view(loan_params.account_id, scenario_id, as_of)
-    scenarios = loan_resolver.compute_payoff_scenarios(
-        loan_inputs=loan_resolver.LoanInputs(
-            loan_params, loan_loaders.load_loan_anchor_facts(loan_params),
-            ctx_loan.rate_changes,
-        ),
-        confirmed_view=confirmed,
+    loan = db.session.get(Account, loan_params.account_id)
+    pass_ctx = balance_at.BalanceContext(
+        user_id=loan.user_id,
+        scenario=db.session.get(Scenario, scenario_id),
+        as_of=as_of,
     )
-    contract = scenarios.original_forward
-    with_extra = project_forward(
-        ProjectionInputs(
-            starting_balance=confirmed.balance,
-            starting_date=contract[0].payment_date,
-            remaining_months=len(contract),
-            payment_day=loan_params.payment_day,
-            terms_schedule=loan_resolver.engine_terms(
-                loan_params, ctx_loan.rate_changes,
-            ),
-        ),
-        extra_monthly=extra,
-    )
-    return scenarios, with_extra
+    contract = balance_at.loan_contract_installments(loan, pass_ctx)
+    with_extra = replayed_with(
+        contract_line(pass_ctx.loan_walk(loan).stream, as_of), extra, as_of,
+    ).projected_splits
+    return contract, with_extra
 
 
 def seam_cash_balance_at(account, scenario_id, as_of):
@@ -175,7 +180,7 @@ def seam_cash_balance_at(account, scenario_id, as_of):
 
 
 def create_transfer(
-    seed_user, db_session, from_account, to_account, period,
+    seed_user, from_account, to_account, period,
     amount=Decimal("100.00"), *, due_date=None, name=None, scenario=None,
 ):
     """Create a PROJECTED transfer via the real service; it is one row.
@@ -194,13 +199,13 @@ def create_transfer(
     the write is even allowed (ruling R-C, plan step C9b) and which installment
     the fold splits it against.
 
-    Flushes via the service; the caller commits.
+    Flushes via the service; the caller commits.  It took the test
+    ``db.session`` as its second argument until task#3084, and read
+    nothing of it: the service owns the session.
 
     Args:
         seed_user: The ``seed_user`` fixture dict (supplies ``user_id`` and the
             baseline scenario).
-        db_session: The test ``db.session`` (unused directly -- the service owns
-            the session -- but accepted so call sites read uniformly).
         from_account: The account money leaves (the from-side).
         to_account: The account money enters (the to-side).
         period: The :class:`~app.models.pay_period.PayPeriod` to place the
@@ -253,8 +258,8 @@ def create_settled_transfer(
 ):
     """Create an ad-hoc transfer and settle it (Paid), returning the parent.
 
-    The shared settled-transfer builder for the posting-ledger (Build-Order
-    Step 2) backfill / lifecycle suites.  Routes the whole thing through
+    The shared settled-transfer builder, first written for the posting-ledger
+    (Build-Order Step 2) backfill / lifecycle suites.  Routes the whole thing through
     ``transfer_service`` -- the sole transfer writer -- so the transfer and
     each side's payment record obey every transfer invariant, exactly as
     production produces them.  The transfer is created Projected, then
@@ -343,7 +348,7 @@ def create_settled_transfer(
     from app.services.transfer_service import _status as transfer_status
 
     transfer = create_transfer(
-        seed_user, db_session, from_account, to_account, period,
+        seed_user, from_account, to_account, period,
         amount=amount, name=name, scenario=scenario, due_date=due_date,
     )
     update_kwargs = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
@@ -390,7 +395,7 @@ def create_settled_transfer(
 
 
 def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
-    seed_user, db_session, period, amount,
+    seed_user, period, amount,
     *, account=None, scenario=None, is_income=False,
     category=None, settled_amount=None, name="Cash Txn",
     settled_on=_UNSET_SETTLED_ON,
@@ -401,19 +406,19 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     Step 3 posting-ledger oracle: a ONE-OFF placed through
     :func:`one_off_row_of` (plan step balance:X-bi-7c; it built a link-less
     row owning its figure until then, the shape the cutover deleted), then
-    settled through :func:`settle_cash_row` -- the two REAL go-forward
-    production primitives, the status seam and the posting builder, in the
-    order the mark-done route applies them.  So the returned transaction is
-    genuinely settled (``status.is_settled``, ``settled_on`` stamped) AND its
-    confirmed cash effect is posted to the double-entry ledger, exactly as
-    production produces it when a user marks a transaction Paid / Received.
+    settled through :func:`settle_cash_row` -- the REAL go-forward
+    production primitive, the status seam, as the mark-done route applies
+    it.  So the returned transaction is genuinely settled
+    (``status.is_settled``, ``settled_on`` stamped, its covering movement
+    dated), exactly as production produces it when a user marks a
+    transaction Paid / Received.
 
-    Flushes via the builder; the caller commits.
+    Flushes; the caller commits.  It took the test ``db.session`` as its
+    second argument until task#3084, and read nothing of it.
 
     Args:
         seed_user: The ``seed_user`` (or ``seed_second_user``) fixture dict --
             supplies the default account / scenario and the owning ``user_id``.
-        db_session: The test ``db.session``.
         period: The :class:`~app.models.pay_period.PayPeriod` to place the
             transaction in.
         amount: The definition's price (Decimal) -- the confirmed effect when
@@ -460,19 +465,21 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
 def settle_cash_row(
     txn, *, is_income=False, settled_amount=None, settled_on=_UNSET_SETTLED_ON,
 ):
-    """Settle the Projected row *txn* go-forward and post its cash effect.
+    """Settle the Projected row *txn* go-forward.
 
     The settle half of :func:`create_settled_cash_transaction`, its own
     function since plan step balance:X-bi-7c so a case that builds its row
-    another way settles it through the same two primitives without
-    re-spelling either (ruling **R-BAL59**; the legacy link-less builder
-    was its first other caller, until the cutover ``balance:X-bi-7d-2``
-    deleted that shape).  Income settles to Received and expenses to Paid
-    (Done) --
-    the same split the mark-done route applies (``mutations.py``).  A plain
+    another way settles it through the same primitive without re-spelling
+    it (ruling **R-BAL59**; the legacy link-less builder was its first
+    other caller, until the cutover ``balance:X-bi-7d-2`` deleted that
+    shape).  Income settles to Received and expenses to Paid (Done) -- the
+    same split the mark-done route applies (``mutations.py``).  A plain
     transaction carries no entries, so its effect is its resolved figure;
     callers needing the envelope debit-only effect attach credit entries
-    separately (the backfill / lifecycle suites cover that path).
+    separately (the lifecycle suites cover that path).  *It also reconciled
+    the stored ledger to the row (``posting_service.sync_transaction_postings``,
+    as the mark-done route did) until task#3132 deleted that call
+    after task#3097 had deleted the route's.*
 
     Args:
         txn: The Projected :class:`~app.models.transaction.Transaction`,
@@ -487,18 +494,19 @@ def settle_cash_row(
             Passing ``None`` explicitly leaves the seam's stamp too.
 
     Returns:
-        *txn*, settled and posted, flushed.
+        *txn*, settled and flushed.
     """
     # pylint: disable=import-outside-toplevel  -- the module convention.
     from app import ref_cache
     from app.enums import SettledDayBasisEnum, StatusEnum
-    from app.services import posting_service, status_seam
+    from app.extensions import db
+    from app.services import status_seam
     from app.services.settle_day import SettleDay, record_settle_day
     from app.services.status_seam._covering import sync_covering_movement
 
     # Settle through the real go-forward path: the seam flips the status and
-    # stamps settled_on, the optional manual actual is applied AFTER (as the route
-    # does), and the builder reconciles the ledger to the confirmed effect last.
+    # stamps settled_on, and the optional manual actual is applied AFTER (as the
+    # route does).
     settled_status = StatusEnum.RECEIVED if is_income else StatusEnum.DONE
     # A settle RECORDS what moved (plan step X-au-c3), and this goes through
     # :func:`settlement_if_settling` rather than calling
@@ -538,7 +546,10 @@ def settle_cash_row(
             SettleDay(day=settled_on, basis=SettledDayBasisEnum.ENTERED),
         )
         sync_covering_movement(txn, now_settled=True, settlement=None)
-    posting_service.sync_transaction_postings(txn)
+    # The flush the ledger sync's queries gave this helper by autoflush until
+    # task#3132, kept explicit so the row returns flushed, as the
+    # docstring says.
+    db.session.flush()
     return txn
 
 

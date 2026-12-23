@@ -36,6 +36,7 @@ from ._helpers import (
     _create_other_user_with_template,
 )
 from tests._definition_price import newest_price
+from tests.test_routes._notices import LEFT_IN_PLACE
 
 
 # ── Template Management ───────────────────────────────────────────
@@ -306,7 +307,7 @@ class TestTemplateCreate:
             }, follow_redirects=True)
 
             assert response.status_code == 200
-            # Its own words since ruling plan#3135, which put the whole-form
+            # Its own words since ruling#3135, which put the whole-form
             # key the same-account rule lands under on the shared allowlist.
             assert b"From and To accounts must be different." in response.data
 
@@ -584,7 +585,7 @@ class TestTemplateUpdate:
 
             assert resp.status_code == 200
             assert b"Some upcoming instances were hand-edited" not in resp.data
-            assert b"kept the value it already had" in resp.data
+            assert LEFT_IN_PLACE.encode() in resp.data
 
             db.session.expire_all()
             reloaded = db.session.get(TransferTemplate, tid)
@@ -649,6 +650,10 @@ class TestTemplateUpdate:
             assert resp.status_code == 200
             assert b"hand-edited" in resp.data
             assert b"Keep" in resp.data and b"Use" in resp.data
+            # The "Keep" side names what the hand-edited transfer IS: its own
+            # $350.00, priced as its from-side leg by the amount model's set
+            # door (``transfer_legs.item_of``, step#4093).
+            assert b'Keep <span class="font-mono">$350.00</span>' in resp.data
             # Rolled back: the template keeps its pre-edit amount.
             db.session.expire_all()
             assert newest_price(db.session.get(

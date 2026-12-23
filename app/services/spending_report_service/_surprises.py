@@ -5,12 +5,13 @@ shared :func:`app.services.spending_analysis.resolved_actual_amount` kernel so
 "what did this row actually cost" has one definition across the analytics
 surfaces.
 
-Boundary discipline: no Flask import, no query -- it reduces rows the window
-module already loaded.  All money is ``Decimal``.
+Boundary discipline: no Flask import, no query of its own -- it reduces rows
+the window module already loaded, and the amount model's door loads what
+pricing them reads (step#4093).  All money is ``Decimal``.
 """
 
 from app.services import spending_analysis
-from app.services.cash_ledger import AmountBasis, resolve_amount
+from app.services.cash_ledger import AmountBasis, amounts_by_key
 from app.services.transfer_legs import PlanItem, cell_key, key_order, parent_of
 from app.utils.money import ZERO
 
@@ -38,20 +39,29 @@ def _build_surprises(
             built once by the caller.  It is REQUIRED rather than optional
             because a row whose plan is derived cannot be priced without one,
             and an optional basis would put the refusal back one branch later.
-            **BOTH terms take it since plan step X-bu** -- the actual half as
-            well as the estimate -- which is what makes an unsettled row's
-            delta zero by construction rather than by two producers agreeing.
+            **BOTH terms read its one answer** -- the actual half as well as
+            the estimate, since plan step X-bu -- which is what makes an
+            unsettled row's delta zero by construction rather than by two
+            producers agreeing.  The window's items are priced against it as
+            ONE set since step#4093 (ruling#4123), and an
+            unsettled row's actual is the same entry of that map.
 
     Returns:
         The :class:`Surprises` (capped rows + full net).
     """
+    # The ESTIMATE half of every item, priced as ONE set through the amount
+    # model's door, which loads what pricing them reads before it prices,
+    # whatever the window module's loaders loaded.  Keyed by the item and
+    # valued by its parent (ruling#1983), so a transfer leg reads its
+    # transfer's plan.  A refusal of any item refuses the report, as the
+    # one-row form asked inside this loop did.
+    planned = amounts_by_key(txns, basis)
     surprises: list[Surprise] = []
     net = ZERO
     for txn in txns:
-        # Both halves are questions about the item's PARENT (ruling
-        # plan#1983): a row is its own, a transfer leg's is its transfer.
+        # Both halves are questions about the item's PARENT
+        # (ruling#1983): a row is its own, a transfer leg's is its transfer.
         parent = parent_of(txn)
-        actual = spending_analysis.resolved_actual_amount(parent, basis)
         # The ESTIMATE half, through the amount model's ONE plan producer.
         # It read ``owned_amount``, the cheap accessor that answered a row's own
         # ``estimated_amount`` column and REFUSED a row whose plan is derived --
@@ -59,8 +69,9 @@ def _build_surprises(
         # a derived row at this list would fail loudly rather than subtract a
         # ``None``.  That tripwire FIRED: the amount-source cutovers declared
         # 934 rows derived, 116 of them settled, and this list met one on real
-        # data.  Routing the reader to ``resolve_transaction_amount`` is what
-        # the tripwire was for.
+        # data.  Routing the reader to the amount model's producer
+        # (``resolve_transaction_amount`` then, a set door's entry since
+        # step#4093) is what the tripwire was for.
         #
         # **THE ACCESSOR ITSELF IS GONE as of plan step X-bu**, and that is why
         # this comment is the record of a fixed defect rather than a warning
@@ -70,20 +81,21 @@ def _build_surprises(
         # the remedy DELETE THE ACCESSOR: a public spelling of "what is this
         # row's plan" that answers from the column is a second producer whoever
         # reaches for it next.  The refusal survives inside rule 1's own arm as
-        # ``cash_ledger._amount_source._own_figure``, which takes the column as
+        # ``cash_ledger._rule_answers._own_figure``, which takes the column as
         # an ARGUMENT; plan step X-bx moved it there from ``row_valuation`` and
         # made it PRIVATE, once that step's deletion left both of its callers
         # inside the amount model.
         #
-        # **THE LINE ABOVE TOOK THE SAME ROUTE AT THAT STEP**, and it is the
+        # **THE ACTUAL HALF TOOK THE SAME ROUTE AT THAT STEP**, and it is the
         # half this fix did not reach: ``resolved_actual_amount``'s fall-through
         # still read the column, so an UNSETTLED derived row raised there while
         # this line resolved -- BAL-462 on the other population, held off only
         # by ``query_settled_expenses``' status filter.  Two adversarial reviews
         # measured it and the developer superseded BAL-462's "that reader is
-        # correct and stays" clause.  Both terms are now one call on one row
-        # against one basis, so an unsettled row is skipped rather than
-        # compared.
+        # correct and stays" clause.  Both terms were one call on one row
+        # against one basis from then, and since step#4093 they are
+        # one entry of the set's map, so an unsettled row is skipped rather
+        # than compared.
         #
         # It reproduces what the cutovers emptied rather than re-pricing.
         # Measured against the pre-cutover figures in ``system.audit_log`` on a
@@ -115,12 +127,13 @@ def _build_surprises(
         # invariant the schema holds.
         #
         # It is deliberately not ``settled_contribution``: that answers what
-        # the parent RECORDED as having moved, which is the ACTUAL half above,
+        # the parent RECORDED as having moved, which is the ACTUAL half below,
         # so reading it here would make every surprise's delta zero by
-        # construction.  ``resolve_amount`` is the ONE branch on the parent's
+        # construction.  ``amounts_by_key`` is the ONE branch on the parent's
         # table for a plan; ``planned_spend``, the router that sent a row and
         # a leg to their plan producers (leaf X-bi-6-1b), is deleted.
-        estimated = resolve_amount(parent, basis)
+        estimated = planned[cell_key(txn)]
+        actual = spending_analysis.resolved_actual_amount(parent, estimated)
         delta = actual - estimated
         if delta == ZERO:
             continue
@@ -140,8 +153,8 @@ def _build_surprises(
     # (finding **P74**, developer ruling 2026-08-25).  Keyed on ``abs(delta)``
     # alone, two rows that missed their estimate by the same amount were
     # separated only by the order ``query_settled_expenses`` happened to
-    # return them in -- which carried no ``ORDER BY`` until plan step
-    # plan#2130 -- so at the boundary the database decided WHICH ROW IS ON THE
+    # return them in -- which carried no ``ORDER BY`` until
+    # step#2130 -- so at the boundary the database decided WHICH ROW IS ON THE
     # SCREEN, not merely in what order.
     # ``item_key`` is the item's identity, so the five shown are now a
     # function of the data -- through ``key_order``, the one total order over

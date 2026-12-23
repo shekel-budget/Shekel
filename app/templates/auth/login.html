@@ -38,7 +38,7 @@
         <div class="d-flex align-items-center my-3 text-body-secondary small">
           <hr class="flex-grow-1 my-0"><span class="px-2">or</span><hr class="flex-grow-1 my-0">
         </div>
-        {# A passkey sign-in (plan#2538): passkey.js asks this page's options,
+        {# A passkey sign-in (step#2538): passkey.js asks this page's options,
            has the device sign them, and posts its answer in ``credential``. #}
         <form method="POST" action="{{ url_for('auth.passkey_sign_in') }}"
               data-passkey-sign-in

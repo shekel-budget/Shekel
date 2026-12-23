@@ -1,4 +1,4 @@
-"""The Security page lists each user's passkeys, and removes one (plan#2538, task plan#3486).
+"""The Security page lists each user's passkeys, and removes one (step#2538, task#3486).
 
 Each passkey shows its name, the day it was added and the day it last signed
 in, both in the display time zone, and a Remove that asks no re-confirm, as

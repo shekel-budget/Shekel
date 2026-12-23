@@ -1,12 +1,12 @@
 """Every account must use two-factor, whatever its role, and there is no switch.
 
-Ruling plan#3434 (plan#2407, task plan#3445) held every companion; plan#3452
-(task plan#3601) widens it to every account, the owner's too.  A signed-in
+ruling#3434 (step#2407, task#3445) held every companion; step#3452
+(task#3601) widens it to every account, the owner's too.  A signed-in
 user without two-factor reaches only its setup, its confirmation and signing
 out (the login gate's hold, ``app/login_gate.py``): a page, an htmx request and
 a POST are each sent to setup, and the POST is not performed.  Once they
-confirm setup they reach their pages.  No account can turn it off (ruling
-plan#3604): ``/mfa/disable`` routes nowhere and no Security page has Disable.
+confirm setup they reach their pages.  No account can turn it off
+(ruling#3604): ``/mfa/disable`` routes nowhere and no Security page has Disable.
 ``scripts/reset_mfa.py`` still clears it, and the user meets setup at their
 next sign-in.
 
@@ -233,7 +233,7 @@ class TestACompanionWithoutTwoFactorIsHeldAtSetup:
 
 
 class TestAnOwnerWithoutTwoFactorIsHeldAtSetup:
-    """The owner is held as she is (plan#3452): setup and sign-out, nothing else.
+    """The owner is held as she is (step#3452): setup and sign-out, nothing else.
 
     ``no_two_factor_client`` is the seed owner after the reset act took his
     two-factor away (``scripts/reset_mfa.py``), signed in with his password.
@@ -320,7 +320,7 @@ class TestAnOwnerWithoutTwoFactorIsHeldAtSetup:
 
 
 class TestNoAccountCanTurnItOff:
-    """No account can turn two-factor off (ruling plan#3604): no door, no Disable."""
+    """No account can turn two-factor off (ruling#3604): no door, no Disable."""
 
     @staticmethod
     def _enrolled(app, companion_id):
@@ -343,7 +343,7 @@ class TestNoAccountCanTurnItOff:
 
     @pytest.mark.parametrize("method", ["GET", "POST"])
     def test_there_is_no_disable_page_for_an_owner(self, app, auth_client, method):
-        """The owner, who had the page until ruling plan#3604, gets the same 404."""
+        """The owner, who had the page until ruling#3604, gets the same 404."""
         with app.app_context():
             response = auth_client.open("/mfa/disable", method=method)
 
@@ -387,7 +387,7 @@ class TestNoAccountCanTurnItOff:
     def test_an_owners_security_page_says_it_is_required_and_has_no_disable(
         self, app, auth_client,
     ):
-        """An owner's card says it is required too (plan#3452), with no Disable."""
+        """An owner's card says it is required too (step#3452), with no Disable."""
         with app.app_context():
             response = auth_client.get("/security")
 
@@ -419,7 +419,7 @@ class TestTheResetScriptStillClearsIt:
     def test_the_owner_meets_setup_after_a_reset(self, app, auth_client, holds):
         """The owner, signed in, reset, then signed in again: held at setup.
 
-        The recovery for a lost phone (ruling plan#3604): the reset ends his
+        The recovery for a lost phone (ruling#3604): the reset ends his
         session, and his password alone signs him in again, to setup.
         """
         with app.app_context():

@@ -1,0 +1,85 @@
+# The weekly update, its second step (step#4379; ruling#5013): the Monday lock refresh
+# (tools/update/refresh.py), which runs package code nothing has judged yet, so it runs as an
+# account of its own (sysusers.conf) that is handed no credential, sees of this host's disk what is
+# listed below alone, keeps nothing outside its own folder and reaches none of this host's own
+# services (update.sh, `run`). It clones the commit the preparation copied, and the publish reads
+# what it leaves as data. The preparation starts it, and it starts the publish
+# (shekel-update-prepare.service says why so).
+[Unit]
+Description=Shekel weekly update: the lock refreshed, by an account holding nothing
+OnSuccess=shekel-update-publish.service
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot, with no RemainAfterExit=, as the preparation's. A release reads this unit's own runs, so
+# a publish started again by hand cannot pass an old lock off as new. When the command exits,
+# systemd stops what is left of its processes before the unit has succeeded and the publish starts
+# (measured 2026-12-20), so nothing of this account writes the folder while josh reads it.
+Type=oneshot
+User=shekel-update-refresh
+Group=shekel-update-refresh
+# josh's publish reads what this writes.
+UMask=0022
+# git, gcc and pg_config: psycopg-c builds from source when the refresh installs the week's lock.
+Environment=PATH=/usr/bin
+ExecStart=/usr/local/lib/shekel-update/update.sh run /var/lib/shekel-update/share /var/lib/shekel-update/refresh
+# It reaches PyPI, and GitHub for uv's own Python, through this host's network card alone, the
+# default route's (`ip -4 route show default`). So it reaches nothing of this host's: each address
+# of the host's own is on the loopback interface, and each of Docker's networks, where Gitea and
+# production answer, and the CI machines' is an interface of its own, one made later included. Were
+# the card renamed, the refresh would reach nothing and fail, which is told. The LAN stays in
+# reach: the resolver is there (/etc/resolv.conf, 2026-12-20).
+RestrictNetworkInterfaces=enp19s0
+# No local socket, so no AF_UNIX: with it a program under this sandbox opened 28 of this host's,
+# the system bus's, systemd's and the desktop's X server's among them, and without it none, while
+# the whole refresh ran (measured 2026-12-20, as a user unit).
+RestrictAddressFamilies=AF_INET AF_INET6
+# Its disk is an empty root that nothing can write, with these laid over it, so a file of this
+# host's nobody thought of is not there to read: the system's own programs, what names, accounts
+# and certificates are looked up in, this script, what the preparation shares, and its own folder,
+# the one place here it can write that outlives the run. /usr/local is not the system's, and
+# /dev/shm is every account's, so each is emptied. A list of what to hide named four folders and
+# left every other file any account may read in its sight.
+TemporaryFileSystem=/:ro /usr/local:ro /dev/shm
+MountAPIVFS=yes
+# Said, since MountAPIVFS= lays the journal's three sockets over the root too (measured 2026-12-21).
+BindLogSockets=no
+BindReadOnlyPaths=/usr /bin /lib /lib64
+BindReadOnlyPaths=/etc/passwd /etc/group /etc/nsswitch.conf /etc/hosts /etc/resolv.conf
+BindReadOnlyPaths=/etc/ssl /etc/ca-certificates
+BindReadOnlyPaths=/usr/local/lib/shekel-update /var/lib/shekel-update/share
+BindPaths=/var/lib/shekel-update/refresh
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# 5 minutes: twice the longest run, up to a whole 5 (ruling#2330). It took 21.1 s on this
+# host, its install of the week's lock and its psycopg-c build included (2026-12-21).
+TimeoutStartSec=5min
+Nice=10
+# What package code that runs away or means harm may take beside production. The refresh held
+# 1.6 GB and 66 tasks at most, and took 23.7 s under the CPU's limit (as a user unit, 2026-12-20).
+# How much of the disk its folder may fill is not limited: its 5 minutes are.
+MemoryMax=4G
+MemorySwapMax=0
+TasksMax=256
+CPUQuota=400%
+StandardOutput=journal
+StandardError=journal

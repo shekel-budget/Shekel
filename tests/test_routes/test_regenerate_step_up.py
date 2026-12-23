@@ -2,13 +2,13 @@
 Shekel Budget App -- Regenerate backup codes takes a step-up.
 
 New codes void the old ones, so a stolen session must not be able to mint them.
-The route takes the same re-confirm screen as deleting an account (ruling
-plan#3010): past the fresh-login window it sends the person to ``/reauth``, they
+The route takes the same re-confirm screen as deleting an account
+(ruling#3010): past the fresh-login window it sends the person to ``/reauth``, they
 land on the dashboard, and they press Regenerate again.
 
 That screen takes no backup code, so someone without their phone can replace
 their codes only inside the window a sign-in opens.  A backup-code sign-in says
-so, with the count left (ruling plan#3035).
+so, with the count left (ruling#3035).
 """
 
 from datetime import datetime, timedelta, timezone
@@ -37,7 +37,7 @@ _BACKUP_CODE_LINE = "You signed in with a backup code"
 def _its_two_factor(user_id: int, codes: tuple[str, ...] = (_ORIGINAL_CODE,)) -> str:
     """Give a shared account's two-factor known backup codes; return its secret.
 
-    The account is made with two-factor (plan#3600), so its secret is its
+    The account is made with two-factor (task#3600), so its secret is its
     row's.
 
     Args:

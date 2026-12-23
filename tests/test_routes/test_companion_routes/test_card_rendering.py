@@ -233,31 +233,6 @@ class TestMarkPaidButtonVisibility:
         # against rendering it for settled statuses.
         assert "Mark Paid" not in html
 
-    def test_credit_transaction_hides_mark_paid_button(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
-        """A Credit-status card offers no Mark Paid button.
-
-        Credit -> Paid is an illegal transition (Credit only reverts to
-        Projected), yet the old not-is_settled guard still rendered the
-        button on Credit cards -- a tap then 400ed invisibly.  The
-        projected-only guard (grid audit D2, ruled 2026-07-11) removes
-        the dead affordance; the CC chip still marks the state.
-        """
-        template = _make_template(
-            seed_user, companion_visible=True, name="Groceries",
-        )
-        txn = generate_row_of(template, seed_periods_today[0])
-        txn.status_id = ref_cache.status_id(StatusEnum.CREDIT)
-        db.session.commit()
-
-        comp = sign_in_seed_companion(app)
-        resp = comp.get(f"/companion/period/{seed_periods_today[0].id}")
-        assert resp.status_code == 200
-        html = resp.data.decode()
-        assert "badge-credit" in html
-        assert "Mark Paid" not in html
-
 
 # ── Entry List Inline Rendering ──────────────────────────────────────
 

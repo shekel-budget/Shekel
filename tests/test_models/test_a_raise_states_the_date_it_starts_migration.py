@@ -1,7 +1,7 @@
 """Migration ``6740ce13e174``: a raise states the date it starts.
 
-Plan step salary plan#3048, rulings plan#3090 (a raise states its start date)
-and plan#3094 (its month and year are deleted once copied into it).  The
+Plan step salary step#3048, ruling#3090 (a raise states its start date)
+and ruling#3094 (its month and year are deleted once copied into it).  The
 revision adds ``salary.salary_raises.effective_date``, backfills each row with
 the 1st of its month, drops ``effective_year`` and ``effective_month`` with
 the four constraints over them, and puts the date's three CHECKs and its
@@ -123,7 +123,7 @@ class TestTheRefusals:
 
         message = str(refused.value)
         assert "id=4 salary_profile_id=1 effective_date=2026-07-15" in message
-        assert "plan#3090" in message
+        assert "ruling#3090" in message
 
 
 def _columns() -> set[str]:

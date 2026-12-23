@@ -1,7 +1,7 @@
 """An add of a passkey in flight lives on the server: auth.passkey_adds
 
-Plan#2538, ruling **plan#3543**: between the three acts of adding a passkey
-(ruling plan#3525) the add waits in this table, one row per account, and not
+step#2538, **ruling#3543**: between the three acts of adding a passkey
+(ruling#3525) the add waits in this table, one row per account, and not
 in the session's signed cookie, which a browser drops past about 4 KB.
 
 **The table, ``auth.passkey_adds``.**

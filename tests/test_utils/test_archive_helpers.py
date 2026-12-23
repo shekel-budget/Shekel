@@ -201,20 +201,6 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
             )
             assert template_has_paid_history(template.id) is False
 
-    def test_credit_returns_false(self, app, db, seed_user, seed_periods_today):
-        """``CREDIT`` is not settled, so the predicate returns False.
-
-        ``Credit`` has ``is_settled=False`` (the payback transaction
-        is the settled half of the credit-card workflow).  Same
-        rationale as the Cancelled pin: the predicate keys on
-        ``is_settled``, not on ``is_immutable``.
-        """
-        with app.app_context():
-            template, _ = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Credit",
-            )
-            assert template_has_paid_history(template.id) is False
-
     def test_soft_deleted_settled_BLOCKS_deletion(
         self, app, db, seed_user, seed_periods_today,
     ):

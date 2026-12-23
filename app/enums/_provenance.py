@@ -1,24 +1,84 @@
-"""The PROVENANCE enums: where a recorded money fact came from, and how firmly it is known.
+"""Where a figure comes from: an amount's owner, a statement's source, a day's basis, evidence.
 
-Four reference catalogues of the bank-import and settlement arcs, each a
-partition over EVIDENCE: :class:`StatementSourceEnum` (which adapter a
-statement line arrived through), :class:`SettledDayBasisEnum` (how a settled
-row's DAY is known), :class:`MovementFigureSourceEnum` (who wrote a
-movement's FIGURE) and :class:`StatementBalanceEvidenceEnum` (how strongly a
-statement's balance is evidenced, with its weakest-link ladder).
-
-**A module of the :mod:`app.enums` package since plan step recurrence:R16-d,
-moved here verbatim and for one reason** (ruling **R-IR**: the session that
-takes a module past pylint's 1,000-line ceiling splits it): ``app/enums.py``
-stood at exactly 1,000 lines and R16-d's
-interest accrual convention enum would have broken it.  These
-four are the cut that is a subject of its own, the last 272 lines of the old
-module.  :mod:`app.enums` re-exports every one, so every ``from app.enums
-import ...`` is unchanged; import them from there, never from this private
-module.
+Split out of the flat ``app/enums.py`` at plan step **credit_card:CC-6** (see
+:mod:`app.enums` for why), a pure move of every class below and of the
+evidence ladder beside the last.
 """
 
 import enum
+
+
+class AmountSourceEnum(enum.Enum):
+    """WHICH RELATION states a row's amount, when the row does not state it itself.
+
+    Ruling **R-FI**'s discriminator (plan step **X-au-c1**): a row's amount is
+    either its OWN -- a human authored the figure, or the money moved -- or it
+    is DERIVED, and a derived amount is not stored at all.  A row that owns its
+    amount carries ``amount_source_id IS NULL`` and a figure; a derived row
+    names one of these and carries no figure.  The pairing is the CHECK
+    ``ck_transactions_amount_ownership`` / ``ck_transfers_amount_ownership``, so
+    a stale derived figure is unrepresentable rather than merely unlikely.
+
+        template -- the recurring DEFINITION that generated this row states
+                    its price: ``Transaction.template_id`` ->
+                    ``budget.transaction_templates``, or
+                    ``Transfer.transfer_template_id`` ->
+                    ``budget.transfer_templates``.
+
+    ``parent_transfer`` named a transfer SHADOW's parent, the shadow worth
+    what its transfer was (the TRANSFER amount rule); plan step ``balance:X-bi-6-4d-2``
+    deleted the shadows, and ``balance:X-bi-6-5`` the member, its reference
+    row and the rule (migration ``c956c1d83108``).
+
+    **These name the RELATION that prices the row, not the RULE that computes
+    the figure, and the difference is a developer ruling (2026-08-12) amending
+    R-FI's own enumeration.**  R-FI listed five values naming the five
+    producers -- own / salary / template / loan payment / transfer -- and two of
+    those are refinements a DEFINITION carries, not facts about a row: a
+    template is salary-linked when an active
+    :class:`~app.models.salary_profile.SalaryProfile` names it
+    (``template_amount_service.is_salary_linked_template``), and a transfer
+    template is a loan payment when it holds a
+    :class:`~app.models.loan_payment_settings.LoanPaymentSettings` row
+    (``recurring_transfer_query.loan_payment_config``).  Storing the refinement on
+    every generated row copies a definition-level fact onto each of its
+    instances, and two LIVE routes then falsify the copy:
+
+    * ``routes/loan/payment_transfer.py`` ``track_payment`` -- the loan
+      dashboard's one-click "auto-track the contract" sets
+      ``derive_from_loan = True``.  A legacy manual payment has no settings row,
+      so its shadows would have been stamped with the plain-transfer rule; after
+      the flip the definition's price series is dormant
+      (``template_amount_service.owns_its_amount`` is False) and every stamped
+      shadow becomes unpriceable.
+    * ``routes/salary/profiles.py`` ``delete_profile`` -- archiving a profile is
+      the moment a template stops being salary-linked and starts owning its own
+      amount, which X-au-a already handles by stating a price through the write
+      door in the same unit of work (58 production rows).  Rows stamped with the
+      salary rule would keep naming a producer that no longer answers.
+
+    Both are repairable only by a writer that rewrites every affected row -- a
+    second maintainer of a derived value, which is the shape this arc exists to
+    delete.  Naming the relation instead leaves the refinement where it is a
+    fact: the row says *my definition prices me*, and the definition says how.
+    ``credit_card:CC4b``'s card payment needs no new value here -- it prices
+    through its transfer template's satellite, the same shape as a loan payment
+    -- and neither does ``CC5a``'s rewards accrual.  **``CC4c``'s projected
+    finance charge DOES**, and a first draft of this paragraph claimed the card
+    arc needed none: that row carries no pricing link at all and its producer is
+    reached from the row's ACCOUNT, which is finding **N-264**.
+
+    Application code resolves these via ``ref_cache.amount_source_id`` and
+    compares against the integer ID -- never the string ``name`` -- matching the
+    project-wide ``ref-table: IDs for logic, strings for display only``
+    invariant.  The OWN state is deliberately NOT a member: it is the ABSENCE of
+    a source, which is what lets the ownership CHECK be written as
+    ``(amount_source_id IS NULL) = (estimated_amount IS NOT NULL)`` -- a
+    constraint over two NULL-nesses, with no ref-table id literal frozen into
+    the schema.
+    """
+
+    TEMPLATE = "template"
 
 
 class StatementSourceEnum(enum.Enum):
@@ -29,8 +89,10 @@ class StatementSourceEnum(enum.Enum):
     source-independent: a new way for a statement to arrive is a new member here
     and a new parser, never a second path through the importer.
 
-        secu_checking_csv -- State Employees' Credit Union's own transaction
-                             export, as CSV.
+        secu_checking_csv    -- State Employees' Credit Union's own
+                                transaction export, as CSV.
+        capital_one_card_ofx -- the Capital One credit card's transaction
+                                download, as OFX (**ruling#5045**).
 
     **A member names a FORMAT at an INSTITUTION, not an institution**, because
     one bank publishes one statement several ways and the ways do not carry the
@@ -53,7 +115,7 @@ class StatementSourceEnum(enum.Enum):
     disagreed, over 342 shared lines.  So an external id is stored as a
     CORROBORATING fact (``budget.line_source_ids``) rather than as the
     thing identity rests on, and the importer has ONE identity rule instead of
-    one per format -- which is what lets ``X-f6b``'s automated source join
+    one per format -- which is what lets a second source join
     without re-opening the question.
 
     Application code resolves these via ``ref_cache.statement_source_id`` and
@@ -63,6 +125,7 @@ class StatementSourceEnum(enum.Enum):
     """
 
     SECU_CHECKING_CSV = "secu_checking_csv"
+    CAPITAL_ONE_CARD_OFX = "capital_one_card_ofx"
 
 
 class SettledDayBasisEnum(enum.Enum):
@@ -86,12 +149,20 @@ class SettledDayBasisEnum(enum.Enum):
         entered   -- the owner's own word with no bank document behind it:
                      the owner typed the day, or a settle door stamped the day
                      the act happened on a plain row.  A POINT, on the owner's
-                     word.
+                     word.  A tick on a card's reconcile panel records the
+                     item's own date so (task#2958): the day is the owner's,
+                     and the link names the statement that showed it.
         borrowed  -- NO evidence of its own: one side of a TRANSFER whose day
-                     is its other side's, or the day Paid was pressed when
-                     neither side has one (plan step ``balance:X-bi-6-4c-3``,
-                     rulings **R-BAL142** and **R-BAL143**).  A guess, which
-                     follows its lender when the lender's day is corrected.
+                     is its other side's, or when neither side has one the
+                     writer's fallback day, the day Paid was pressed or a
+                     scheduled card payment's due date
+                     (``transfer_service._status._fallback_day``; plan step
+                     ``balance:X-bi-6-4c-3``, rulings **R-BAL142**,
+                     **R-BAL143** and **ruling#2889**), or on a credit card the
+                     payment's own date (**ruling#4906**,
+                     ``transfer_service._side_days.borrowed_day``).  A guess,
+                     which follows its lender when the lender's day is
+                     corrected, on a card only a day the owner typed.
 
     **The partition is over EVIDENCE, which is what makes it exhaustive.**  A
     settle day is backed by a bank line, by a balance assertion, by the owner's
@@ -212,60 +283,48 @@ class MovementFigureSourceEnum(enum.Enum):
 
 
 class StatementBalanceEvidenceEnum(enum.Enum):
-    """How strongly an imported statement's balance is EVIDENCED (**X-f6e-1**).
+    """How firmly a balance a bank statement stated is held.
 
     A statement states a balance (``Balance as of 08/22/2026,2459.600000``) and
     a list of lines.  What the app needs from it is an ANCHOR -- the account
     held this much at the end of this day -- and what this says is how much
-    that anchor can be trusted.  Ruling **R-GF**.
+    that anchor can be trusted:
 
         file_chain     -- the file states a balance beside EVERY line, so it
                           proves itself and needs nothing outside.  The only
                           level that rests on this file alone.
-        corroborated   -- the figure agrees with a balance the app already
-                          holds which is ITSELF evidenced, so two independent
-                          statements say the same thing.
+        corroborated   -- another statement agrees with it to the cent once the
+                          lines between their two days are counted, and either
+                          that one proves itself or at least one line lies
+                          between them.
         uncorroborated -- nothing confirms it.  The figure is taken at face
-                          value, which is what a FIRST import is and what any
-                          anchor rooted in one remains.
+                          value, which is what a FIRST import is.
 
-    **It is the WEAKEST LINK in the chain behind the figure, and that is the
-    whole design rather than a caution.**  An anchor's day is often SOLVED
-    rather than stated -- ``stated - sum(lines up to d) == opening`` picks the
-    day out of the file's own lines -- and it is tempting to record that the
-    day was worked out and call the result corroborated.  It is not: a solved
-    day is only as good as the opening it was solved against, so an anchor
-    solved against an uncorroborated opening is uncorroborated too.  Recording
-    the minimum makes that true BY CONSTRUCTION.
+    **It is worked out from the balances that stand, each time it is asked**
+    (**ruling#5086**), by :mod:`app.services.statement_import._evidence`, which
+    holds the rule and its reasons.  So it changes with them in both
+    directions: a first import becomes corroborated when a second statement
+    agrees with it, and stops being so when that one is deleted.
 
-    **What it removes is a defect an adversarial review reproduced in two
-    clicks** (2026-08-23): re-uploading the identical file made the app walk
-    back from its own assumption, find that the file agreed with it, and record
-    the result as corroborated -- the assumption checking itself, with the
-    receipt turning from a warning to a green tick.  Under a weakest link no
-    re-upload can strengthen anything, because the chain still contains the
-    assumption.
+    **A day worked out is not a balance confirmed.**  An anchor's day is often
+    SOLVED rather than stated -- ``stated - sum(lines up to d) == opening``
+    picks the day out of the file's own lines -- and that says which day the
+    figure is for, not that anything else agrees with it.  The two are asked
+    separately.
 
     **The partition is over EVIDENCE, which is what makes it exhaustive.**  A
     figure is evidenced by its own file, by other files, or by nothing; there
-    is no fourth kind, so every level lands in exactly one member -- and since
-    plan step ``balance:X-bj-1`` that includes the OWNER's own true-ups, which
-    sit in the same relation (``budget.account_anchor_history.evidence_id``)
-    at ``uncorroborated``, because a typed figure is confirmed by nothing in
-    the app.  A fourth member naming the owner was ruled out 2026-09-16: it
-    would be a SOURCE, and the source is the level's ``statement_import_id``.
+    is no fourth kind, so every statement's balance lands in exactly one
+    member.  An owner's typed balance is none of them: no statement stated it.
 
     **There is deliberately no member meaning "this file states no balance"**,
     for the reason :class:`SettledDayBasisEnum` has none meaning *not settled*:
     that is the ABSENCE of a member rather than one of them.  An import whose
     figure was placed on no day owns no level row, so it carries no evidence
-    at all rather than a member saying so, and no ref id is frozen into the
-    schema.
+    at all rather than a member saying so.
 
-    Application code resolves these via ``ref_cache.statement_balance_evidence_id``
-    and ``ref_cache.statement_balance_evidence_member`` and compares against the
-    integer ID -- never the string ``name`` -- matching the project-wide
-    ``ref-table: IDs for logic, strings for display only`` invariant.
+    **It has no ``ref`` table**, unlike its three siblings here, because
+    nothing stores it (**ruling#5086**).
     """
 
     FILE_CHAIN = "file_chain"
@@ -278,9 +337,9 @@ class StatementBalanceEvidenceEnum(enum.Enum):
 
         **Declared once, here, because the ORDER is the meaning.**  A caller
         that compared members by writing its own mapping would be a second
-        statement of the ladder, and the two would drift; the weakest-link rule
-        (:func:`app.services.statement_import.weaker_of`) is the only consumer
-        and it reads this.
+        statement of the ladder, and the two would drift.  Its reader is
+        :func:`app.services.statement_import._balance.walk_rank`, which picks the
+        balance a run of recorded days is walked from.
         """
         return _EVIDENCE_STRENGTH[self]
 

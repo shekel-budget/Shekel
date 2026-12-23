@@ -38,11 +38,15 @@ costs is an ORDERING rule the write paths must keep, and the rule is stated at
 :meth:`GenerationSchedule.calendar`.
 """
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 
 from app.exceptions import RecurrenceWindowError
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import PayCalendar
+from app.services.pay_calendar import DerivedPeriod, PayCalendar
+from app.services.recurrence import RowsComeOn
 
 
 @dataclass(frozen=True)
@@ -156,10 +160,22 @@ class GenerationSchedule:
             the seam asks of the window -- "is the period this occurrence was
             placed on one I may write into" -- and because the ANSWER a write
             needs, the period itself, already rode in on the placement.
+        comes_on: What the owner's save says of the rows this pass ADDS
+            (:class:`~app.services.recurrence.RowsComeOn`), where the pass is that
+            save: the "Starts on" day typed in it, or today where an edit typed none,
+            and the occurrences the definition named before it.  ``None`` for a pass
+            that is no such save (a paycheck recorded, an unarchive, a card's terms
+            changed), whose rows come on from their own days.  Read for a row on a
+            card alone, by the writers (:class:`~app.services.card_row_dates.RowDating`,
+            **ruling#4836** and **ruling#4837**) and by the walk that decides which
+            rows the books admit (``resolve_generation_plan``).  The door states it
+            because the rule cannot: a paycheck's repeat stores the payday hosting the
+            typed day (``recurrence_rules.starts_on``).
     """
 
     ctx: BalanceContext
     write_period_ids: frozenset[int]
+    comes_on: RowsComeOn | None = None
 
     @property
     def calendar(self) -> PayCalendar:
@@ -202,9 +218,9 @@ class GenerationSchedule:
         there UNDER-GENERATES in silence: measured on the review's probe, a
         pass resolved before two periods were recorded generated 10 rows and
         left both new paychecks empty, with no exception.  What keeps that
-        unreachable today is not this type -- it is that none of the six
-        ``for_pass`` callers creates a pay period, and all six build the pass
-        and use it in the same breath.  A caller that ever does both owes
+        unreachable today is not this type -- it is that no caller of
+        ``for_pass`` creates a pay period, and each builds the schedule and
+        uses it in the same breath.  A caller that ever does both owes
         itself a pass opened after its write, exactly as the repopulation
         paths take one from
         :func:`app.routes._period_population.populate_new_periods`.
@@ -218,6 +234,75 @@ class GenerationSchedule:
                 :meth:`~app.services.balance_at.BalanceContext.calendar`.
         """
         return self.ctx.calendar()
+
+    def writes_into(self, period: DerivedPeriod, effective_from: date | None) -> bool:
+        """Return whether a pass bounded by *effective_from* may write into *period*.
+
+        **The one statement of a pass's reach**, for the four questions asked of
+        it: which occurrences the rule names for this pass, which it names out of the
+        pass's reach (both ``recurrence_engine.resolve_generation_plan``), which rows
+        the pass may touch (``_recurrence_maintain.rows_this_pass_may_maintain``), and
+        which of those rows are left over from a paycheck it cannot fill
+        (:meth:`is_left_over`).  The first and third spelled it apart until
+        task#4809; a row selected for a paycheck the rule was not read for is a row
+        retired by mistake.
+
+        Args:
+            period: A saved period of :attr:`calendar`.
+            effective_from: The caller's bound; a paycheck that ENDED before it is
+                out of reach, and the one it falls in is not.  ``None`` applies no
+                bound.
+
+        Returns:
+            ``True`` when the pass may write a row into *period*.
+        """
+        return period.period_id in self.write_period_ids and (
+            effective_from is None or period.end_date >= effective_from
+        )
+
+    def is_left_over(
+        self, row: Transaction | Transfer, effective_from: date | None,
+    ) -> bool:
+        """Whether *row* was first funded by a paycheck this pass can no longer fill.
+
+        **ruling#4960**: "editing a bill only removes unpaid ones from paychecks it
+        can still fill, never one left over from a paycheck that has ended."  Which
+        paycheck that is, is a fact about the row's past: the one holding the day its
+        repeat FIRST gave it (``first_due_on``, **ruling#5109**), which no edit
+        changes.
+
+        **It takes no rule, and that is the point.**  An edit overwrites the repeat that
+        placed the row, and the repeat it leaves never did.  Asked of that one until
+        task#5092, checking read $800.00 and $1,000.00 where one $100.00 bill left
+        $900.00: a bill funded on or after the 5th and re-dated in the same paycheck was
+        kept beside its replacement, and one left over from Jan 30's paycheck was deleted
+        when the bill moved to the 20th.  Nor is it where the row SITS: its owner may
+        have moved it, and that is how a left-over row comes to be in this pass's reach.
+
+        **A day the saved schedule does not hold is two cases.**  Before the first payday
+        no pass ever writes, so the row is left over.  Past the schedule's end the next
+        extension writes it, so it is not.
+
+        Asked by the pass of each row its rule does not account for
+        (``recurrence_engine._pass``), and by the conflict chooser's "use" of a row the
+        owner put somewhere, which the pass must not then move
+        (:func:`~app.services.use_the_template.restored_by_use`).
+
+        Args:
+            row: A row naming a definition and answering an occurrence, so it has a due
+                date (``Transaction.due_date`` is NOT NULL, and
+                ``ck_transfers_template_row_needs_due_date`` holds a transfer's), which
+                stands for the day of a row no repeat wrote.
+            effective_from: The pass's bound (:meth:`writes_into`).
+
+        Returns:
+            ``True`` when this pass could not write the row again.
+        """
+        day = row.due_date if row.first_due_on is None else row.first_due_on
+        own = self.calendar.period_containing(day)
+        if own is None:
+            return day < self.calendar.opening_bound()
+        return not self.writes_into(own, effective_from)
 
     def __post_init__(self) -> None:
         """Refuse a window naming a period this owner's calendar does not hold.
@@ -274,18 +359,20 @@ class GenerationSchedule:
             )
 
     @classmethod
-    def for_pass(cls, ctx: BalanceContext) -> "GenerationSchedule":
+    def for_pass(
+        cls, ctx: BalanceContext, *, comes_on: RowsComeOn | None = None,
+    ) -> "GenerationSchedule":
         """Open EVERY period of *ctx*'s calendar for writing.
 
         What the create, unarchive, salary and template-edit paths mean: they
         re-drive a template across the whole schedule and let the per-period
-        claim predicate (``_recurrence_common.OccurrenceClaims``) decide what
+        claim predicate (``_occurrence_claims.OccurrenceClaims``) decide what
         is already there.
 
-        Delegates to :meth:`for_period_ids` rather than building the value
-        itself, so "the window is a set of THIS calendar's saved ids" is
-        stated once (adversarial review of plan step C2-f3c: the two bodies
-        were one construction spelled twice).
+        Builds on :meth:`for_period_ids` rather than the window itself, so "the
+        window is a set of THIS calendar's saved ids" is stated once (adversarial
+        review of plan step C2-f3c: the two bodies were one construction spelled
+        twice).
 
         Named for the PASS rather than the calendar since plan step R7d-c-1,
         which is what it now takes; the old spelling would have named an
@@ -293,6 +380,8 @@ class GenerationSchedule:
 
         Args:
             ctx: The read pass this generation runs inside.
+            comes_on: See :attr:`comes_on`.  Only a save's pass has one, so
+                :meth:`for_period_ids`' narrowed windows take none.
 
         Returns:
             The schedule, its window covering every materialised period.
@@ -304,8 +393,11 @@ class GenerationSchedule:
                 :func:`~app.services.pay_calendar.calendar_for`, whose periods
                 come from the table and are therefore all materialised.
         """
-        return cls.for_period_ids(
-            ctx, (period.period_id for period in ctx.calendar().saved()),
+        return replace(
+            cls.for_period_ids(
+                ctx, (period.period_id for period in ctx.calendar().saved()),
+            ),
+            comes_on=comes_on,
         )
 
     @classmethod

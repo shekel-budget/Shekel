@@ -5,7 +5,7 @@ Underscore-prefixed module name keeps pytest from collecting it as a
 test file.  Import functions from here in test modules that need them.
 
 The helpers live in this package's modules, one subject each, moved verbatim from the
-single module this package replaced (plan#3586).  This module imports every name they
+single module this package replaced (task#3586).  This module imports every name they
 define but the four globals the database clock rebinds as it runs, so
 ``from tests._test_helpers import X`` reads each helper where it always did.
 """
@@ -30,9 +30,8 @@ from ._clock import (
 from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
+    first_zero_balance_due,
     insert_origination_rate,
-    _sync_loan_ledger,
-    clear_loan_ledger,
     insert_trueup_event,
     insert_tracking_start_event,
     create_loan_account,
@@ -41,13 +40,14 @@ from ._loans import (
     create_loan_with_trueup,
     create_loan_with_a_late_opening_record,
 )
+from ._debts import billed_debt
 from ._accounts import (
     create_savings_account,
     create_hysa_account,
     _LEDGER_SUITE_ANCHOR_BALANCE,
     create_account_via_service,
     create_account_of_type,
-    make_balanced_entry,
+    create_custom_debt,
 )
 from ._migrations import (
     _C4C_REVISION_FILE,
@@ -61,6 +61,7 @@ from ._migrations import (
     _pay_schedule_carries_a_cadence,
     rewind_paycheck_lines_rename,
     replay_paycheck_lines_rename,
+    paycheck_line_kind_names,
     _R5A_REVISION_FILE,
     restore_rule_due_day_column,
     restore_pay_period_derived_columns,
@@ -70,7 +71,7 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
-    step_down_through_the_journal_link_drop,
+    step_down_through_the_old_credit_drop,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )
@@ -91,7 +92,7 @@ from ._users_and_eras import (
     registration_spec,
 )
 from ._transfers import (
-    seam_confirmed_view,
+    seam_confirmed_rows,
     contract_forward_references,
     seam_cash_balance_at,
     create_transfer,
@@ -106,7 +107,6 @@ from ._salary_and_entries import (
     make_salary_profile,
     make_recurring_raise,
     add_entry,
-    payback_row_of,
     mark_purchase_settled,
 )
 from ._settle_days_and_sides import (
@@ -131,12 +131,12 @@ from ._settle_days_and_sides import (
 )
 from ._rows import (
     add_txn,
-    independent_settled_figure,
     cover_bare_settled_row,
     generate_row_of,
     one_off_row_of,
     generate_transfer_of,
     _the_one_row_the_engine_writes,
+    unheld_status_id,
 )
 from ._owner_edits import (
     repriced_by_the_owner,
@@ -161,6 +161,7 @@ from ._anchors import (
     assert_pay_period_invariants,
 )
 from ._prices_and_rules import (
+    priced_alone,
     resolved_amount,
     state_template_price,
     bare_expense_template,
@@ -192,18 +193,9 @@ from ._loan_templates_and_assets import (
     make_investment_account,
 )
 from ._sql_and_locks import (
-    _FROZEN_COUNTER_COLUMNS,
-    _KIND_INJECTED_COUNTER_COLUMNS,
-    _FROZEN_FALLBACK_CONFLICT,
-    _HEAD_FALLBACK_CONFLICT,
-    _FROZEN_FALLBACK_JOIN,
-    _HEAD_FALLBACK_JOIN,
-    _inject_pass_a_kind,
-    inject_cash_backfill_kind_id,
     capture_sql_statements,
     took_advisory_lock,
     advisory_lock_keys,
-    advisory_lock_precedes,
     OWNER_LOCK_BLOCK_TIMEOUT_MS,
     owner_lock_key,
     HeldOwnerKey,
@@ -232,8 +224,8 @@ from ._payloads_and_windows import (
     pricing_over,
     derived_calendar,
     derived_window,
+    balances_grown_by_period,
     biweekly_window,
-    window_head,
     period_window,
     dashboard_section,
 )
@@ -241,7 +233,9 @@ from ._read_passes import (
     current_pay_period,
     read_pass_over_paydays,
     read_pass,
+    outstanding_set_of,
     counting_calls,
+    recording_folds,
     counting_read_passes,
     PlantedPricing,
     planted_basis,
@@ -270,5 +264,7 @@ from ._amount_bases_and_stubs import (
     make_flat_paycheck_line,
     build_pay_stub_world,
     add_test_pay_stub,
+    record_test_pay_stub_year_to_date,
+    empty_pay_stub_year_to_date,
     _stub_line_amount,
 )

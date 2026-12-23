@@ -23,7 +23,7 @@ right HTTP response, and the cross-route invariants (mfa_verify,
 ``/reauth``, mfa_confirm) all interact with ``last_totp_timestep``
 consistently.
 
-**The seed owner is made with two-factor** (plan#3600), a fresh secret
+**The seed owner is made with two-factor** (task#3600), a fresh secret
 per test (``tests._test_helpers.enable_mfa``), so each test types codes
 for the owner's own secret (:func:`_its_two_factor`).  The confirm tests
 need an account without two-factor, so they sign in as the owner after a
@@ -296,7 +296,7 @@ class TestTotpReplayPreventionAtReauth:
     captured at sign-in must not re-confirm a session in the seconds it is
     still inside its drift window.  ``/reauth`` checks codes through the one
     verifier ``/mfa/verify`` does, so a step one consumed the other refuses.
-    Until ruling plan#3604 this cross-route case was graded at
+    Until ruling#3604 this cross-route case was graded at
     ``/mfa/disable``, which is gone.
     """
 

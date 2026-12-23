@@ -1,6 +1,6 @@
 """A rule carries its unit's day-of-month flag; the database holds the ceiling and nominal day to it
 
-Plan step plan#2302, ruling plan#2748.  A per-month ceiling means something
+step#2302, ruling#2748.  A per-month ceiling means something
 only on a paycheck or weekly cadence, and a nominal day only on a monthly or
 yearly one, and until this migration only the application refused the wrong
 pairing: a restored or hand-edited row could carry either.  The previous
@@ -103,7 +103,7 @@ def _clear_what_the_unit_cannot_hold(bind: sa.engine.Connection) -> None:
         cleared = "".join(
             f" rule {row.id} ({row.unit}, {column} {row.value});" for row in rows
         )
-        print(f"plan#2302: cleared {len(rows)} {column} value(s).{cleared}")
+        print(f"step#2302: cleared {len(rows)} {column} value(s).{cleared}")
 
 
 def upgrade():

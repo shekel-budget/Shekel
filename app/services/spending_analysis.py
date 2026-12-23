@@ -21,7 +21,7 @@ defined once rather than re-implemented per surface (coding-standards rule
   in month M is attributed to M even when its funding period does not
   overlap M.  The Spending report's calendar windows read the span, and its
   pay-period arm, which no route reaches today, the period set.  **ONE
-  loader since plan step plan#2130** (ruling **plan#2218**), where two --
+  loader since step#2130** (**ruling#2218**), where two --
   this and ``query_settled_expenses_in_span`` -- differed only in that
   window, so a change to what "settled spending" selects is one edit by
   construction rather than by two that agree.  It answers the set's OWN rows
@@ -31,16 +31,16 @@ defined once rather than re-implemented per surface (coding-standards rule
   transfer-out shadow among them.
 * :func:`resolved_actual_amount` -- the settled-surprises kernel's
   plan-at-entry vs recorded-at-settle rule, a question about an item's
-  PARENT (ruling **plan#1983**): a settled parent is worth what it RECORDED
-  as having moved; an unsettled one has recorded nothing, so it asks the
-  amount model for its plan and shows zero variance BY CONSTRUCTION.  Since
-  that ruling this module tells a row and a leg apart for no FIGURE: the
-  routers ``recorded_spend`` and ``planned_spend`` (leaf
+  PARENT (**ruling#1983**): a settled parent is worth what it RECORDED
+  as having moved; an unsettled one has recorded nothing, so it reads back
+  the plan the amount model priced it at and shows zero variance BY
+  CONSTRUCTION.  Since that ruling this module tells a row and a leg apart
+  for no FIGURE: the routers ``recorded_spend`` and ``planned_spend`` (leaf
   ``balance:X-bi-6-1b``), which sent each shape to its own pair of
   producers, are deleted, and their callers ask
-  :func:`~app.services.row_valuation.settled_contribution` and
-  :func:`~app.services.cash_ledger.resolve_amount` of the item's
-  :func:`~app.services.transfer_legs.parent_of`.
+  :func:`~app.services.row_valuation.settled_contribution` of the item's
+  :func:`~app.services.transfer_legs.parent_of` and
+  :func:`~app.services.cash_ledger.amounts_by_key` of the items.
 * :func:`signed_pct` -- the guarded "signed value as a percentage of a
   base" helper (``None`` when the base is zero), shared by the surprises
   figures and the Spending hero's vs-prior / vs-average chips.
@@ -62,6 +62,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.transaction import Transaction
+from app.services.account_projection import pays_a_card
 from app.services.cash_flow_set import (
     AttributionSpan,
     CashFlowSet,
@@ -71,7 +72,6 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.pay_calendar import DerivedPeriod
-from app.services.cash_ledger import AmountBasis, resolve_amount
 from app.services.row_valuation import settled_figure
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg
 from app.utils.dates import pay_period_range_label
@@ -128,12 +128,12 @@ def query_settled_expenses(
 ) -> list[PlanItem]:
     """Load the settled expense items across the cash-flow set in *window*.
 
-    **The Spending report's scope, stated once** (plan step **plan#2130**,
-    ruling **plan#2218**): the set, the scenario, the window its caller
+    **The Spending report's scope, stated once** (**step#2130**,
+    **ruling#2218**): the set, the scenario, the window its caller
     chooses, settled, expenses only -- which
     :func:`~app.services.cash_flow_set.load_plan_items` turns into the rows'
     query and the transfers' alike.  Settled status only (Paid/Received -- so
-    Cancelled and Credit, which are not settled, are excluded), expense type
+    Cancelled, which is not settled, is excluded), expense type
     only, not deleted.  Until that step two loaders, this and
     ``query_settled_expenses_in_span``, each stated every one of those
     filters over both tables and differed only in the window, under a
@@ -169,17 +169,35 @@ def query_settled_expenses(
     names (ruling ``R-CC23``: once, from the balance line's side, when both
     endpoints are members), kept where it is the EXPENSE leg -- money that
     left, which is what spending is; the income leg on the far endpoint is
-    not spend, as the income shadow's type never was.  A card payment is
-    therefore one settled leg, on the balance account's side.  It was
+    not spend, as the income shadow's type never was.  It was
     ``Transaction.account_id == account_id``, then the paycheck-rows clause
     that carried the settled transfer-out shadow in as a row.
+
+    **A payment INTO A CARD is not spending, and is left out** (developer
+    ruling#2926, 2026-11-05: "the Spending report counts a purchase
+    once, as what was bought"; task#2932).  A purchase on the card
+    is a settled row on the card, a member of the set, so it is here at what
+    was bought and in its own category; the card's payment out of checking
+    pays that purchase off, and counting its expense leg too counted one
+    purchase twice -- ``$1,600`` for ``$800`` of groceries on the card and the
+    ``$800`` payment that paid it off (task#2890's review, its R8).  So a leg
+    whose money goes to a revolving account (:func:`_pays_a_card`) is
+    dropped: the report reads Groceries ``$800`` and nothing for the
+    payment.  A transfer to any other account -- savings, a loan -- reads as
+    it always has.  It is dropped HERE rather than in the shared loader
+    because the dashboard's bills read the same legs and a payment due to
+    the card IS a bill there; and here rather than in the reductions below
+    it, because every figure the report states -- the total, the categories,
+    the surprises and the payment timing -- reads this one list, so it is
+    the one place the report says which items are spending.  The payment
+    timing therefore counts the purchase as its bill and not the payment.
 
     **Every side's record is pre-loaded** (``side_records``).  The timeliness
     metric (:func:`payment_timeliness_from_txns`) reads every settled item's
     RECORD: a row's through its ``entries``, which the row query loads
     (``selectinload``), and a side's off its transfer's side list, loaded for
     every side in ONE statement (``transfer_legs.preload_side_records``,
-    ruling **plan#2136**), where it would otherwise cost a query per side.
+    **ruling#2136**), where it would otherwise cost a query per side.
 
     **It eager-loads ``category`` and NOT ``pay_period`` on a row**, and the
     second half of that changed at pay-calendar plan step **C2-f3d** -- in
@@ -194,9 +212,9 @@ def query_settled_expenses(
 
     **THAT CENSUS STOPPED BEING TOTAL on 2026-09-05, and it is recorded here
     rather than re-run because what changed was reachability, not the row
-    query.**  The surprises list prices a row through
-    ``cash_ledger.resolve_transaction_amount`` as of 2026-09-05 (the
-    ``/analytics/spending`` fix), and rule 4's arm --
+    query.**  The surprises list priced a row through
+    ``cash_ledger.resolve_transaction_amount`` from 2026-09-05 (the
+    ``/analytics/spending`` fix) until step#4093, and rule 4's arm --
     ``LoanPricing.derive_cash`` -> ``loan_loaders.installment_for`` -- reads a
     ``pay_period`` on every call, because that producer takes the period start
     eagerly.  **From plan step balance:X-au-f-2 it was the PARENT TRANSFER's
@@ -204,15 +222,24 @@ def query_settled_expenses(
     parent), so the chain the row query would have had to load was
     ``Transaction.transfer -> pay_period``; the count was unchanged and the
     relationship was not.  A row reached that arm only as a transfer's
-    shadow, through rule 5: plan step ``balance:X-bi-6-4d-2`` deleted the
+    shadow, through the TRANSFER rule: plan step ``balance:X-bi-6-4d-2`` deleted the
     shadows and plan step ``balance:X-bi-6-5`` the rule, so no row this
     loader loads reaches it (a transaction's dispatch holds no rule 4);
     whether the census is total again is not re-measured here.  The removal
-    is not re-litigated here, and whether the row query should adopt
-    ``amount_relationships.pricing_load_options`` -- which would re-add the
-    ``pay_period`` load C2-f3d removed -- is finding **N-296**'s, whose census
-    of unguarded batch pricing callers this reader joined.  A transfer
-    carries its pricing chain, its period among it, as every screen's does.
+    is not re-litigated here.  Whether the row query should adopt
+    pricing's option set -- which would have re-added the ``pay_period`` load
+    C2-f3d removed -- was finding **N-296**'s, whose census of unguarded
+    batch pricing callers this reader joined; ruling#4543 answered it
+    with the amount model's door, which loads what it prices, and the option
+    set went at task#4569.  A transfer
+    takes no load (task#4569): a leg reads its transfer's columns, its
+    ``lazy="joined"`` category and its record, which ``side_records``
+    pre-loads, and what its price reads, the period among it, the amount
+    model's door loads.
+    *Since step#4093 the surprises list prices the items this
+    loads as one set through the amount model's door, which loads what
+    pricing reads (ruling#4121), so neither query needs a pricing load
+    for that list's sake.*
 
     **What the removal actually costs, said conditionally because the two
     windows differ in whether they run.**  The period set is reached only
@@ -241,13 +268,14 @@ def query_settled_expenses(
         ``entries`` loaded, then the expense legs of the settled transfers,
         their records loaded.
     """
-    return load_plan_items(
+    items = load_plan_items(
         PlanScope(
             cash_flow=cash_flow,
             scenario_id=scenario_id,
             window=window,
             band=StatusBand.SETTLED,
             expenses_only=True,
+            money_on_balance=False,
         ),
         (
             joinedload(Transaction.category),
@@ -259,21 +287,49 @@ def query_settled_expenses(
             # used to read a column; production carries 29 such rows.
             selectinload(Transaction.entries),
         ),
+        (),
         side_records=True,
     )
+    return [item for item in items if not _pays_a_card(item)]
 
 
-def resolved_actual_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
+def _pays_a_card(item: PlanItem) -> bool:
+    """Return True for a transfer leg whose money goes INTO a credit card.
+
+    The Spending report's one test of "this settled expense item pays a card
+    off rather than buying anything" (task#2932;
+    :func:`query_settled_expenses` says why).  Decided by the FAR side of the
+    transfer, the account the money leaves for: the loader keeps only a
+    transfer's expense leg, the side money leaves from, so the far side is
+    its ``to_account``, and a transfer out of a card is refused at the
+    transfer doors (``transfer_service._validation``).  A row is never a
+    payment: a purchase on the card is a row, and it is what was bought.
+
+    Args:
+        item: A row or a transfer leg from the settled expense load.
+
+    The question itself is :func:`~app.services.account_projection
+    .pays_a_card`'s, which the Recurring page asks of a definition
+    (task#3530); this adds only that a row is never a payment.
+
+    Returns:
+        True when *item* is a :class:`~app.services.transfer_legs.TransferLeg`
+        whose transfer pays a card
+        (:func:`~app.services.account_projection.pays_a_card`).
+    """
+    return isinstance(item, TransferLeg) and pays_a_card(item.transfer)
+
+
+def resolved_actual_amount(parent: PlanParent, plan: Decimal) -> Decimal:
     """Return the 'actual' amount for an estimate-vs-actual comparison.
 
-    The Variance/surprises kernel's rule, a question about a PARENT (ruling
-    **plan#1983**: a caller holding a transfer leg asks its transfer,
+    The Variance/surprises kernel's rule, a question about a PARENT
+    (**ruling#1983**: a caller holding a transfer leg asks its transfer,
     :func:`~app.services.transfer_legs.parent_of`): a settled parent is
     worth what it RECORDED as having moved
     (:func:`~app.services.row_valuation.settled_figure`), and an unsettled
-    one has recorded nothing, so it reads back its own PLAN
-    (:func:`~app.services.cash_ledger.resolve_amount`) and its individual
-    variance is exactly zero.  A "surprise" is an item whose recorded figure
+    one has recorded nothing, so it reads back its own PLAN, *plan*, and its
+    individual variance is exactly zero.  A "surprise" is an item whose recorded figure
     differs from its plan.  It routed a row and a leg to their twin producers
     through ``planned_spend`` (leaf ``balance:X-bi-6-1b``) until that ruling.
 
@@ -289,11 +345,11 @@ def resolved_actual_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     a separate fact with its own home: the covering movement's
     ``figure_source_id`` (the row's ``settled_basis_id`` through ``X-bi-4a``).
 
-    **THE FALL-THROUGH ASKS THE AMOUNT MODEL since plan step X-bu, and that is
-    what makes the zero variance STRUCTURAL rather than an agreement between two
-    producers.**  It read the row's own ``estimated_amount`` column -- through
-    an ``owned_amount`` accessor from plan step X-au-c2b, and directly before
-    that -- so an unsettled row whose plan a cutover had declared DERIVED
+    **THE FALL-THROUGH IS THE AMOUNT MODEL'S ANSWER since plan step X-bu, and
+    that is what makes the zero variance STRUCTURAL rather than an agreement
+    between two producers.**  It read the row's own ``estimated_amount``
+    column -- through an ``owned_amount`` accessor from plan step X-au-c2b,
+    and directly before that -- so an unsettled row whose plan a cutover had declared DERIVED
     carries no figure and this REFUSED, while the estimate half beside it in
     ``_build_surprises`` resolved. That is finding **BAL-462**'s failure mode
     exactly, on the unsettled population instead of the settled one: same
@@ -301,45 +357,43 @@ def resolved_actual_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     this kernel's one caller filters to settled rows in SQL -- a caller
     convention, which is what BAL-462 already paid for trusting.
 
-    Both halves are now the SAME CALL on the same row and the same basis, so an
-    unsettled row's delta is zero because there is nothing for it to be
-    different from. **BAL-462's remedy said this reader "is correct and
-    stays"**; two neutral adversarial reviews of X-bu measured the surviving
-    refusal, and the developer superseded that clause on 2026-09-05 rather than
-    close the finding with the obligation recorded in prose -- which is the very
-    thing BAL-462 exists to name.
+    Both halves are the SAME FIGURE since step#4093: the caller
+    prices its items once, through the amount model's set door
+    (:func:`~app.services.cash_ledger.amounts_by_key`; ruling#4123,
+    pricing one row is private to the model), and hands this the parent's
+    plan, the very figure it compares the actual against.  So an unsettled
+    row's delta is zero because there is nothing for it to be different
+    from.  It was the same CALL on the same row and the same basis from X-bu
+    until then, this function asking the one-row form itself. **BAL-462's
+    remedy said this reader "is correct and stays"**; two neutral adversarial
+    reviews of X-bu measured the surviving refusal, and the developer
+    superseded that clause on 2026-09-05 rather than close the finding with
+    the obligation recorded in prose -- which is the very thing BAL-462
+    exists to name.
 
-    **It takes the BASIS rather than building one**, the pattern every reader of
-    a possibly-derived row follows: the plan may be a live derivation, so a
-    basis is REQUIRED and not optional, and its one caller already holds the one
-    it built for the estimate half. Passing a second basis would resolve the
-    same row against a different pass.
+    **It takes the PLAN rather than pricing one**: the plan may be a live
+    derivation, and its one caller already priced it, against the read
+    pass's basis, for the estimate half.  Pricing it again here would ask the
+    amount model a second time for a figure the caller holds, one row at a
+    time.
 
     Args:
         parent: The plan row or transfer to resolve.  Its settlement record
             is read, and ``status`` is declared ``lazy="joined"`` on both
             models so nothing here needs an explicit load.
-        basis: The read pass's
-            :class:`~app.services.cash_ledger.AmountBasis`, built once by the
-            caller.  REQUIRED rather than optional for the same reason
-            ``_build_surprises`` states it: a row whose plan is derived cannot
-            be priced without one, and an optional basis would put the refusal
-            back one branch later.
+        plan: What the amount model prices *parent* at -- the caller's
+            :func:`~app.services.cash_ledger.amounts_by_key` answer at the
+            item's key.  It is the answer for an UNSETTLED parent, which has
+            recorded nothing.
 
     Returns:
-        The comparison actual as a ``Decimal``.
-
-    Raises:
-        AmountUnresolvable: When the amount model cannot price an UNSETTLED
-            row.  A settled row never raises since plan step
-            ``balance:X-bi-4b-1``: its record is the sum of its entries.  That
-            is not the derived-plan refusal this function used to carry, which
-            plan step X-bu removed from here.
+        The comparison actual as a ``Decimal``: the record for a settled
+        parent, *plan* otherwise.
     """
     recorded = settled_figure(parent)
     if recorded is not None:
         return recorded
-    return resolve_amount(parent, basis)
+    return plan
 
 
 def calendar_window_bounds(

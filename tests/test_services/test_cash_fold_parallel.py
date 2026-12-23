@@ -42,7 +42,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     last_covered_day,
 )
-from tests.test_services.test_cash_fold import _instant
+from tests.test_services.test_cash_fold._helpers import _instant
 
 
 def _days(first_day, last_day):
@@ -97,7 +97,7 @@ def _clean_shape(db_session, seed_user, seed_periods):
         due_date=date(2026, 3, 5),
     )
     add_txn(
-        db_session, seed_user, seed_periods[5], "undated bill", "75.00",
+        db_session, seed_user, seed_periods[5], "payday bill", "75.00",
     )
     db_session.commit()
     return date(2026, 1, 2)
@@ -217,7 +217,7 @@ class TestEveryFindingIsClosedAtTheSeam:
             _instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[6], Decimal("2000.00"),
+            seed_user, seed_periods[6], Decimal("2000.00"),
             settled_on=date(2026, 4, 1), name="the transfer out",
         )
         db.session.commit()

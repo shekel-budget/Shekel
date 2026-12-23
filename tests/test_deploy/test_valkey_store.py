@@ -14,10 +14,10 @@ rate-limited request would fail.  These tests run the store as production does:
   runs it.  Not its resource caps (a rootless daemon need not delegate the cgroup controllers
   they use), and in place of its socket volume a folder of the test's own
   (:func:`_sockets_folder`), where the test, on the host, connects to the socket at the path
-  the app's store address names (ruling plan#2612), the address the app's configuration
-  holds in code (ruling plan#2633): the server listens on no network port.
-  The volume itself, as declared, is graded on its own: it admits the app's user and no
-  other.
+  the app's store address names (ruling#2612), the address the app's configuration
+  holds in code (ruling#2633): the server listens on no network port.
+  The volume itself, as declared, is graded on its own: it admits the app service's user,
+  and an older image's given the service's group, and no other.
 * The app's own limiter (Flask-Limiter on limits' moving-window strategy, BaseConfig's
   settings) drives ``/login``'s ``5 per 15 minutes`` logged in by the app's own storage
   options, as the ``shekel`` user with the server's password: each request's
@@ -68,7 +68,7 @@ from app.config import DevContainerConfig, ProdConfig
 from app.extensions import db
 from app.rate_limits import limiter
 from tests._seed_owner_fixtures import SEED_USER_EMAIL
-from tests.test_deploy._compose import REPO_ROOT, service, volume
+from tests.test_deploy._compose import REPO_ROOT, hardening_args, service, volume
 
 pytestmark = pytest.mark.docker
 
@@ -146,20 +146,7 @@ def _service_args(name: str, rules: Path, sockets: str, user: str = _VALKEY["use
             "--mount", f"type=bind,source={rules},target={_BIND['target']}{readonly}",
             "--mount", f"{sockets},target={_SOCKETS['target']}"
                        f"{',readonly' if _SOCKETS.get('read_only') else ''}"]
-    for path in _VALKEY["tmpfs"]:
-        args += ["--tmpfs", path]
-    return [*args, *_hardening(_VALKEY), _VALKEY["image"], *_VALKEY["command"]]
-
-
-def _hardening(declared: dict) -> list[str]:
-    """``docker run``'s arguments for what the service ``declared`` locks down: its read-only
-    root, its dropped capabilities and its security options."""
-    args = ["--read-only"] if declared["read_only"] else []
-    for capability in declared["cap_drop"]:
-        args += ["--cap-drop", capability]
-    for option in declared["security_opt"]:
-        args += ["--security-opt", option]
-    return args
+    return [*args, *hardening_args(_VALKEY), _VALKEY["image"], *_VALKEY["command"]]
 
 
 @dataclass(frozen=True)
@@ -719,7 +706,12 @@ def test_start_sh_refuses_a_server_the_app_could_not_log_in_to(tmp_path, case):
 (_APP_RUNS_AS,) = re.findall(r"^USER (\S+)$",
                              (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8"),
                              re.MULTILINE)
-#: A user and group that neither image runs as and the volume's options do not name.
+#: The groups the app service is given beyond its image's (its ``group_add``, ruling#5385).
+_APP_GROUPS = _APP["group_add"]
+#: The user and group an image from before ruling#5382 runs as: the image production's
+#: automatic rollback starts on the first release under these files.
+_BEFORE_5382 = "1000:1000"
+#: A user and group that no image runs as and the volume's options do not name.
 _STRANGER = "4242:4242"
 #: How long a container standing in for the app holds the socket volume, far past the test.
 _HOLD_S = 120
@@ -731,24 +723,36 @@ def _volume_options(mount: dict) -> str:
     return ",volume-nocopy" if mount.get("volume", {}).get("nocopy") else ""
 
 
-def _as_the_app(user: str, sockets: str, *command: str) -> list[str]:
-    """``docker run``'s arguments for ``command`` run as ``user`` (``uid:gid``) in the valkey
-    image, with the socket volume ``sockets`` mounted as the app service mounts it, under the
-    app service's lock-downs."""
+def _as_the_app(user: str, groups: list[str], sockets: str, *command: str) -> list[str]:
+    """``docker run``'s arguments for ``command`` run as ``user`` (``uid:gid``) and given
+    ``groups`` beyond its own, in the valkey image, with the socket volume ``sockets`` mounted
+    as the app service mounts it, under the app service's lock-downs."""
     readonly = ",readonly" if _APP_SOCKETS.get("read_only") else ""
-    return ["--user", user, "--network", "none", "--entrypoint", "",
+    added = [argument for group in groups for argument in ("--group-add", group)]
+    return ["--user", user, *added, "--network", "none", "--entrypoint", "",
             "--mount", f"type=volume,source={sockets},target={_APP_SOCKETS['target']}"
                        f"{readonly}{_volume_options(_APP_SOCKETS)}",
-            *_hardening(_APP), _VALKEY["image"], *command]
+            *hardening_args(_APP), _VALKEY["image"], *command]
 
 
-def _granted_as(user: str, sockets: str, password: str) -> tuple[int, str]:
-    """What a client run as ``user`` (:func:`_as_the_app`) says when it runs a command the
-    ``shekel`` user is granted: its exit status, and its output and errors."""
+def _granted_as(user: str, groups: list[str], sockets: str, password: str
+                ) -> tuple[int, str]:
+    """What a client run as ``user`` given ``groups`` (:func:`_as_the_app`) says when it runs
+    a command the ``shekel`` user is granted, on a list of its own, so each client that is let
+    in answers the list's new length, 1: its exit status, and its output and errors."""
     ran = _docker("run", "--rm", *_as_the_app(
-        user, sockets, "valkey-cli", "-s", str(_SOCKET), "--user", _APP_USER, "-a", password,
-        "--no-auth-warning", "lpush", "LIMITS:a", "1"))
+        user, groups, sockets, "valkey-cli", "-s", str(_SOCKET), "--user", _APP_USER,
+        "-a", password, "--no-auth-warning", "lpush", f"LIMITS:{user}", "1"))
     return ran.returncode, (ran.stdout + ran.stderr).strip()
+
+
+#: Each client the volume is graded with: who it stands for, as whom it runs and the groups
+#: it is given beyond its own.  The app as the service runs it; the image from before
+#: ruling#5382 under the same service, as production's rollback runs it; and a container that
+#: is not the app, given no group.
+_CLIENTS = {"the app": (_APP_RUNS_AS, _APP_GROUPS),
+            "an image from before ruling#5382": (_BEFORE_5382, _APP_GROUPS),
+            "a stranger": (_STRANGER, [])}
 
 
 #: The server's user as declared, and that user with a group of the stranger's in place of
@@ -758,15 +762,18 @@ _SERVER_USERS = (_VALKEY["user"], f"{_VALKEY['user']}:{_STRANGER.split(':')[1]}"
 
 @pytest.mark.parametrize("held", [False, True], ids=["fresh", "held"])
 @pytest.mark.parametrize("server_user", _SERVER_USERS)
-def test_the_socket_volume_admits_the_app_s_user_alone(server_user, held):
+def test_the_socket_volume_admits_the_app_service_alone(server_user, held):
     """The socket's folder as production makes it: ``docker-compose.yml``'s volume, made with
     the driver options it declares, mounted by the valkey service as declared.  A client run
-    as the app's user and group, with the volume mounted as the app service mounts it
-    (read-only), reaches the server and runs a granted command as ``shekel``; a client run as
-    another user and group is refused the socket.  So the volume lets the server's user make
-    its socket, hands the socket the app's group, and lets no one else in.  The same holds
-    with the server's own group a stranger's: the socket takes the volume's group, so the app
-    is admitted whatever group the valkey image gives its user.  And it holds ``held``, the
+    as the app service runs, the image's user given the service's groups, with the volume
+    mounted as the app service mounts it (read-only), reaches the server and runs a granted
+    command as ``shekel``; so does one run as an image from before ruling#5382 runs, user and
+    group 1000, given the same groups, as production's automatic rollback runs one under
+    these files; a client run as another user and group, given none, is refused the socket.
+    So the volume lets the server's user make its socket, hands the socket the group the app
+    service is given, and lets no one else in.  The same holds with the server's own group a
+    stranger's: the socket takes the volume's group, so the app is admitted whatever group
+    the valkey image gives its user.  And it holds ``held``, the
     server created while a container mounted as the app already holds the volume empty, as a
     recreate after a clean stop meets it: there docker copies the valkey image's own
     ``/run/valkey`` over the volume's root, its mode and setgid bit with it, unless the
@@ -782,16 +789,18 @@ def test_the_socket_volume_admits_the_app_s_user_alone(server_user, held):
         assert made.returncode == 0, made.stderr
         if held:
             holding = _docker("run", "--detach", "--name", holder,
-                              *_as_the_app(_APP_RUNS_AS, sockets, "sleep", str(_HOLD_S)))
+                              *_as_the_app(*_CLIENTS["the app"], sockets,
+                                           "sleep", str(_HOLD_S)))
             assert holding.returncode == 0, holding.stderr
         _started(name, ["--env", f"VALKEY_PASSWORD={password}",
                         *_service_args(name, _RULES, f"type=volume,source={sockets}"
                                        f"{_volume_options(_SOCKETS)}", server_user)])
-        answers = {user: _granted_as(user, sockets, password)
-                   for user in (_APP_RUNS_AS, _STRANGER)}
+        answers = {client: _granted_as(user, groups, sockets, password)
+                   for client, (user, groups) in _CLIENTS.items()}
     finally:
         _docker("rm", "--force", name, holder)
         _docker("volume", "rm", "--force", sockets)
     assert answers == {
-        _APP_RUNS_AS: (0, "1"),
-        _STRANGER: (1, f"Could not connect to Valkey at {_SOCKET}: Permission denied")}
+        "the app": (0, "1"),
+        "an image from before ruling#5382": (0, "1"),
+        "a stranger": (1, f"Could not connect to Valkey at {_SOCKET}: Permission denied")}

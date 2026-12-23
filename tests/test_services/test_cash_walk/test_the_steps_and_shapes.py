@@ -31,15 +31,15 @@ class TestTheWalkReadsNoClock:
     ):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
         """Freezing today at two dates yields byte-identical deltas.
 
-        A walk that read the clock would make the ledger a function of when the
-        sync happened to run -- the corruption generator plan step A3 removed
-        from the loan side (``4e46a0a8``).
+        A walk that read the clock would make the ledger a function of when it
+        is read (of when the sync ran, while the store was written) -- the
+        corruption generator plan step A3 removed from the loan side (``4e46a0a8``).
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("42.00"),
+            seed_user, period, Decimal("42.00"),
             settled_on=date(2026, 2, 1),
         )
         db.session.commit()
@@ -136,14 +136,14 @@ class TestTheStepsReconstructTheReplay:
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("100.00"),
+            seed_user, period, Decimal("100.00"),
             settled_on=date(2026, 2, 1), name="pre",
         )
         _assert_balance(
             account, Decimal("2000.00"), _instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("250.00"),
+            seed_user, period, Decimal("250.00"),
             settled_on=date(2026, 4, 1), name="post",
         )
         db.session.commit()
@@ -197,7 +197,7 @@ class TestTheStepsReconstructTheReplay:
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("30.00"),
+            seed_user, period, Decimal("30.00"),
             settled_on=date(2026, 3, 1), name="morning",
         )
         _assert_balance(
@@ -213,7 +213,7 @@ class TestTheStepsReconstructTheReplay:
         # The assertion's correction on the same day: 5000.00 - 970.00.
         assert [
             (correction.observed_on, correction.delta)
-            for correction in assertion_corrections(walk)
+            for correction in assertion_corrections(walk, None)
             if correction.observed_on == shared
         ] == [(shared, Decimal("4030.00"))]
         # And the day closes on what the user asserted, which is the property

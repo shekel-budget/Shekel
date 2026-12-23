@@ -1,4 +1,4 @@
-"""The pin is the image's full reference (ruling D11, plan#4352): the image production runs is
+"""The pin is the image's full reference (ruling D11, step#4352): the image production runs is
 named by the pin's own reference wherever the script names it, at an address that serves it no
 longer and is never asked for it, and a ``.env`` in the layout before is refused, naming the host
 steps that convert it.
@@ -18,6 +18,7 @@ from tests.test_deploy._repository import image_address
 
 from ._helpers import (
     _EARLIER_HOME,
+    _refused_before_the_pre_flight,
     _OLD,
     _OLD_DIGEST,
     _NEW,
@@ -83,16 +84,14 @@ class TestTheRunningImageIsNamedByThePin:
         assert stack.env_file.read_text(encoding="utf-8") == env_text, _said(result, calls)
         _never_asked_for_elsewhere(calls, _OLD, result)
 
-    def test_the_restore_a_refusal_prints_puts_back_the_pin_s_own_reference(self, stack):
-        """A release whose step 3 committed: the hand restore's rewrite names the pin's
+    def test_the_restore_a_refusal_prints_returns_to_the_pin_s_own_reference(self, stack):
+        """A release whose step 3 committed: the restore it names returns to the pin's
         reference, not a digest under a variable the override reads no longer."""
         result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
         calls = stack.invocations
         refusal = _refusal(result.stdout + result.stderr)
         assert stack.pin == _NEW, _said(result, calls)
-        assert (
-            f"sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE={_OLD}|' {stack.env_file}" in refusal
-        ), _said(result, calls)
+        assert f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'" in refusal, _said(result, calls)
 
     def test_the_dry_run_names_both_references(self, stack):
         """What it would deploy, from where, and what it would replace, each whole."""
@@ -129,7 +128,7 @@ class TestTheRunningImageIsNamedByThePin:
         """A capital in the address: refused before the pre-flight, the dump and the pin."""
         capitalised = "registry.example/Earlier-Home/shekel"
         result = stack.run(
-            environment={"SHEKEL_IMAGE_REPO": capitalised}, **_NO_MIGRATIONS,
+            settings={"SHEKEL_IMAGE_REPO": capitalised}, **_NO_MIGRATIONS,
         )
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
@@ -137,32 +136,28 @@ class TestTheRunningImageIsNamedByThePin:
             f"the target is not <address>@sha256:<64 hex digits>, its address in lowercase "
             f"(got '{capitalised}@{_NEW_DIGEST}')" in _flat(result.stderr)
         ), _said(result, calls)
-        assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
-        assert not [
-            call for call in calls if call.startswith(("run ", "exec ", "compose"))
-        ], _said(result, calls)
+        _refused_before_the_pre_flight(stack, result)
 
 
 #: Each way to run the script, as its arguments: a deploy, a dry run and a dump.
 _EVERY_RUN = pytest.mark.parametrize("args", [
-    ["--no-verify", _NEW_DIGEST],
-    ["--no-verify", "--dry-run", _NEW_DIGEST],
+    [_NEW_DIGEST],
+    ["--dry-run", _NEW_DIGEST],
     ["--dump-only"],
 ], ids=["deploy", "dry-run", "dump-only"])
 
 
 class TestTheLayoutBeforeIsRefused:
-    """A ``.env`` holding the digest alone, ``SHEKEL_IMAGE_DIGEST``, the pin before plan#4352.
+    """A ``.env`` holding the digest alone, ``SHEKEL_IMAGE_DIGEST``, the pin before step#4352.
 
-    Refused before anything is touched, in every run, naming the host steps that add
-    ``SHEKEL_IMAGE``.  With both lines, as between those steps (plan#4384 point 6), a dry run and a
-    dump read the pin, and a deploy is refused: the compose override before plan#4352 would start
+    Refused before anything is touched, in every run, naming the ``SHEKEL_IMAGE`` line to add.
+    With both lines, as part way through that move (ruling#4384 point 6), a dry run and a dump
+    read the pin, and a deploy is refused: the compose override before step#4352 would start
     the image the old line names, healthy, and the run would report the target deployed.
     """
 
     @_EVERY_RUN
-    def test_the_digest_alone_is_refused_naming_the_host_steps(self, stack, args):
+    def test_the_digest_alone_is_refused_naming_the_line_to_add(self, stack, args):
         """No call past the daemon check, no dump, and ``.env`` untouched."""
         env_text = f"SHEKEL_IMAGE_DIGEST={_OLD_DIGEST}\nOTHER=1\n"
         stack.env_file.write_text(env_text, encoding="utf-8")
@@ -170,10 +165,11 @@ class TestTheLayoutBeforeIsRefused:
         calls = stack.invocations
         said = _flat(result.stderr)
         assert result.returncode == 1, _said(result, calls)
-        assert "pins the image by SHEKEL_IMAGE_DIGEST, the layout before plan#4352" in said, (
+        assert "pins the image by SHEKEL_IMAGE_DIGEST, the layout before step#4352" in said, (
             _said(result, calls))
         assert (
-            "run plan#4352's host steps in docs/runbook/2_deployment.md 2.6 first" in said
+            "add SHEKEL_IMAGE=<address>@sha256:<digest> for the image production runs, as "
+            "docker inspect probe-app --format '{{.Config.Image}}' prints it" in said
         ), _said(result, calls)
         assert calls == ["info"], _said(result, calls)
         assert stack.dumps == [], _said(result, calls)
@@ -196,7 +192,7 @@ class TestTheLayoutBeforeIsRefused:
         assert stack.env_file.read_text(encoding="utf-8") == env_text, _said(result, calls)
 
     def test_a_dry_run_beside_both_lines_reads_the_pin(self, stack):
-        """The release's dry run between the host steps: the pin's reference, not the old
+        """A dry run part way through the move: the pin's reference, not the old
         line's digest at the address targets are pulled from."""
         stack.env_file.write_text(
             f"SHEKEL_IMAGE_DIGEST={_OLD_DIGEST}\nSHEKEL_IMAGE={_OLD}\n", encoding="utf-8",
@@ -208,7 +204,7 @@ class TestTheLayoutBeforeIsRefused:
         _never_asked_for_elsewhere(calls, _OLD, result)
 
     def test_a_dump_beside_both_lines_is_named_for_the_pin(self, stack):
-        """The same-day dump between the host steps: taken, and named for the pin's digest."""
+        """A dump part way through the move: taken, and named for the pin's digest."""
         stack.env_file.write_text(
             f"SHEKEL_IMAGE_DIGEST=sha256:{'c' * 64}\nSHEKEL_IMAGE={_OLD}\n", encoding="utf-8",
         )

@@ -7,7 +7,6 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.ref import Status, TransactionType
-from app.services.cash_flow_set import CashFlowSet
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 
@@ -554,7 +553,6 @@ class TestGridPeriodSubtotalCanonical:
                     amount=amt,
                     description="confirmed purchase",
                     purchased_on=current.start_date,
-                    is_credit=False,
                 )
                 db.session.add(entry)
                 db.session.flush()
@@ -632,8 +630,8 @@ class TestGridPeriodSubtotalCanonical:
         a convenience.**  The entries were dated that future period's start, and
         the retired ``period_subtotal`` counted every loaded entry whatever its
         date, so the reduction applied and the test read ``$50.00``.  The fold
-        values the reservation at the READER'S NOW (``sum_projected``'s
-        entry-date window): an entry dated after today cannot have cleared the
+        values the reservation at the READER'S NOW (the entry-date window the
+        fold's reduction then applied): an entry dated after today cannot have cleared the
         bank, so a future-dated purchase reserves nothing yet and the same
         fixture reads ``$300.00``.  Both halves of that are the shipped rule --
         ruling R-M / plan step X-c0 now REFUSES a future ``purchased_on`` at both
@@ -694,7 +692,6 @@ class TestGridPeriodSubtotalCanonical:
                     amount=amt,
                     description="confirmed purchase",
                     purchased_on=target_period.start_date,
-                    is_credit=False,
                 )
                 db.session.add(entry)
                 db.session.flush()
@@ -713,7 +710,7 @@ class TestGridPeriodSubtotalCanonical:
             # rows, so these columns ARE the ground truth the rendered HTML
             # reflects rather than a second producer that has to agree with it.
             columns = balance_at.grid_balance_view(
-                CashFlowSet.single(seed_user["account"]),
+                seed_user["account"],
                 BalanceContext.build(seed_user["user"].id),
             ).columns
             column = columns[target_period.id]
@@ -773,7 +770,8 @@ class TestGridPeriodSubtotalCanonical:
         """Static guard: grid balance computation routes through the balance-at seam.
 
         F-6 lock.  The cross-page balance-equality regression test
-        (``tests/test_integration/test_cross_page_balance_equality.py``,
+        (``tests/test_integration/test_cross_page_balance_equality/
+        test_the_cash_surfaces_agree.py``,
         Commit 11 of the main remediation) cannot catch a route-handler
         bypass of the canonical producer because its grid reader
         re-runs the seam itself rather than parsing the rendered HTML.  A

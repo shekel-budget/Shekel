@@ -667,7 +667,7 @@ def grid_below_record(
         eras: The owner's eras, validated.
         opening: The record's first payday, or a grid payday below it, as
             :func:`~._paid_days.previous_payday` hands it one the engine
-            priced below the record (task plan#3100).
+            priced below the record (task#3100).
 
     Returns:
         The earliest era and the step below the one *opening* stands for:
@@ -989,9 +989,9 @@ def _validate_semi_monthly(cadence: SemiMonthly) -> None:
 
 #: Each kind's parameter check, keyed by the value's class -- the bounds a
 #: calendar holds a cadence to, beside the grid's arithmetic table they
-#: mirror.  ``tests/test_services/test_pay_calendar_derivation.py`` holds
-#: the two key sets equal, so a kind the grid can project is never one
-#: this function forgets to bound.
+#: mirror.  ``tests/test_services/test_pay_grid_month_kinds.py`` holds the
+#: two key sets equal, so a kind the grid can project is never one this
+#: function forgets to bound.
 _PARAMETER_CHECKS = {
     FixedDays: _validate_fixed_days,
     Monthly: _validate_monthly,

@@ -4,20 +4,18 @@ receipt naming the minted row, and correcting a purchase onto the bank's figure.
 
 from decimal import Decimal
 
-import pytest
 
-from app import ref_cache
-from app.enums import LedgerAccountClassEnum, SettledDayBasisEnum, StatusEnum, TxnTypeEnum
-from app.exceptions import ValidationError
-from app.extensions import db
-from app.models.transaction import Transaction
+from app.enums import (
+    LedgerAccountClassEnum,
+    SettledDayBasisEnum,
+    StatusEnum,
+)
 from app.services import statement_match
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match._valuation import purchase_candidate
 from app.services.statement_match._landing import corrected_figure
 
 from tests.test_services.test_statement_match._builders import (
-    accepted_acts,
     a_bank_line,
     a_later_period,
     a_purchase,
@@ -27,7 +25,6 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 from tests._test_helpers import last_covered_day, resolved_amount
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _submit, _minted, _uncategorized_net, _payroll
 
@@ -172,125 +169,6 @@ class TestTheSHAPESAGroupCanTake:
         assert _minted(seed_user)[0].pay_period_id == later.id
 
 
-class TestTheACTS_OWN_WRITES_CannotMoveAMemberUnderIt:
-    """The identity holds BY CONSTRUCTION, and this is what makes that a fact.
-
-    Both adversarial reviews of 2026-08-23 found the same hole independently:
-    the two sides are measured before any settle verb runs, and settling a
-    matched PURCHASE re-derives a SIBLING CC Payback's ``estimated_amount``
-    through ``sync_entry_payback`` -- a row ``_reject_parent_and_its_own_purchase``
-    could not see, because it is the purchase's sibling under one envelope
-    rather than its parent (that guard is deleted since plan step
-    ``credit_card:CC-5-4a-5``, leaf 5c-2c-1: finding **CC-386**, ruling
-    **R-CC144**).  A first version of this step carried a comment asserting
-    no settle verb could do that, which is the claim ``_scope`` and
-    ``_resolve`` both record as MEASURED FALSE one tier up.
-    """
-
-    @staticmethod
-    def _drifted_payback(seed_user):
-        """Stage an envelope, a card entry, its drifted payback, and a debit.
-
-        **Built the way ``credit_workflow._create_payback`` builds one**:
-        ``ck_transactions_one_pricing_link`` admits at most one of
-        ``template_id`` / ``transfer_id`` / ``credit_payback_for_id``, so a
-        payback carrying a template is a row the database refuses -- and a
-        fixture the app could not produce would grade an unreachable case.
-
-        Args:
-            seed_user: The seeded user bundle.
-
-        Returns:
-            ``(debit purchase, payback)``.
-        """
-        day = seed_user["bootstrap_period"].start_date
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="300.00", is_envelope=True,
-        )
-        a_purchase(
-            seed_user, envelope, amount="50.00", description="Card",
-            purchased_on=day, is_credit=True,
-        )
-        debit = a_purchase(
-            seed_user, envelope, amount="25.00", description="Aldi",
-            purchased_on=day,
-        )
-        payback = Transaction(
-            account_id=seed_user["account"].id,
-            template_id=None,
-            user_id=seed_user['bootstrap_period'].user_id,
-            pay_period_id=seed_user["bootstrap_period"].id,
-            scenario_id=seed_user["scenario"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            name="CC Payback: Groceries",
-            category_id=seed_user["categories"]["Groceries"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            # DRIFTED off the sum of its card entries, which is what an owner
-            # correcting a projected payback to their card statement produces.
-            # Settling the debit purchase is what snaps it back to 50.00.
-            amount_ownership=AmountOwnership.own(Decimal("60.00")),
-            credit_payback_for_id=envelope.id,
-        )
-        db.session.add(payback)
-        db.session.flush()
-        return debit, payback
-
-    def test_a_group_whose_own_settle_moves_a_SIBLING_is_refused(
-        self, app, db, seed_user,
-    ):
-        """One match naming both halves of the interaction.
-
-        At submit time the two sides agree to the cent: `-25.00` of purchase
-        plus `-60.00` of payback against an `-85.00` line.  Settling the
-        purchase rewrites the payback to `-50.00`, so the members come to
-        `-75.00` and the match no longer explains the line it named.  Without
-        the post-write check this records a group that does not add up --
-        silently, because every refusal it was tested against had already
-        passed.
-        """
-        statement = an_import(seed_user)
-        day = seed_user["bootstrap_period"].start_date
-        debit, payback = self._drifted_payback(seed_user)
-        line = a_bank_line(
-            seed_user, statement, amount="-85.00", posted_on=day,
-        )
-
-        with pytest.raises(ValidationError) as caught:
-            _submit(
-                seed_user, lines=[line], transactions=[payback],
-                entries=[debit],
-            )
-
-        assert "moved one of its own rows" in str(caught.value)
-        assert "-85.00" in str(caught.value)
-        # Nothing survives the refusal: no match, and no minted row.
-        assert not accepted_acts(seed_user)
-        assert not _minted(seed_user)
-
-    def test_the_SAME_group_without_the_sibling_still_lands(
-        self, app, db, seed_user,
-    ):
-        """The control: the check refuses drift, not groups.
-
-        Without it, a check that refused everything would pass the case above
-        and be indistinguishable from one that works.
-        """
-        statement = an_import(seed_user)
-        day = seed_user["bootstrap_period"].start_date
-        debit, _ = self._drifted_payback(seed_user)
-        other = a_transaction(seed_user, name="Power", amount="60.00")
-        line = a_bank_line(
-            seed_user, statement, amount="-85.00", posted_on=day,
-        )
-
-        accepted = _submit(
-            seed_user, lines=[line], transactions=[other], entries=[debit],
-        )
-
-        assert accepted.residual is None
-        assert accepted.settled_count == 2
-
-
 class TestTheReceiptNamesIt:
     """A receipt silent about a row this act CREATED would be false.
 
@@ -349,6 +227,7 @@ class TestTheReceiptNamesIt:
 
         outcome = statement_match.apply_reviewed(
             statement_match.ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=statement_match.Consent.TICKED,
                 incomes=(),
@@ -403,6 +282,7 @@ class TestTheReceiptNamesIt:
 
         outcome = statement_match.apply_reviewed(
             statement_match.ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=statement_match.Consent.TICKED,
                 incomes=(),

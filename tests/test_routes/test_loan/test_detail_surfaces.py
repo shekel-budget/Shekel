@@ -7,10 +7,14 @@ import re
 from datetime import date, time
 from decimal import Decimal
 
+from sqlalchemy import event
+
 from app.enums import AcctTypeEnum, StatusEnum
+from app.extensions import db as _db
 from app.models.ref import AccountType
 from app.services.balance_at import BalanceContext
 from app.services import account_service, balance_at
+from app.services.loan_ledger import walk_loan_ledger
 
 from tests._test_helpers import (
     create_loan_with_trueup,
@@ -29,6 +33,47 @@ from ._helpers import (
     _add_escrow,
     _create_fresh_mortgage,
 )
+
+
+#: What each walk of a loan is loaded from, read exactly once for it: the loan's
+#: anchor facts, by the read pass for its one walk (``LoanContract.anchor_facts``,
+#: behind ``BalanceContext.loan_walk``) and by the ledger for each of its own
+#: (``load_loan_records``, behind ``walk_loan_ledger`` and ``walk_loan_ledgers``).
+_ANCHOR_FACTS_READ = "FROM budget.loan_anchor_events"
+
+
+def _walk_loads(fn):
+    """Run *fn* and count the loan walks it loaded, by their statements.
+
+    A statement counts when it reads the loan's anchor facts.  The pass's walk
+    is loaded from the pass's one read of them and the ledger's walk makes its
+    own, so the count is the number of walks loaded.
+
+    *It counted only the reads made under a frame of the walk's module until
+    plan step recurrence:R16-f* (finding **REC-559**), because the page read
+    the same table outside any walk too, for the seam's resolution.  The walk
+    and the resolution take the pass's one read now, whichever asks first, so
+    a read is a walk's without asking who made it, and a second read by
+    anything on the page counts here as well.
+
+    Args:
+        fn: A zero-argument callable to run under the count.
+
+    Returns:
+        ``(result, walks)`` -- *fn*'s return value and the walk loads counted.
+    """
+    walks = []
+
+    def _count(_conn, _cursor, statement, *_args, **_kwargs):
+        if _ANCHOR_FACTS_READ in statement:
+            walks.append(statement)
+
+    event.listen(_db.engine, "before_cursor_execute", _count)
+    try:
+        result = fn()
+    finally:
+        event.remove(_db.engine, "before_cursor_execute", _count)
+    return result, len(walks)
 
 
 class TestPaymentBreakdown:
@@ -282,6 +327,27 @@ class TestPaymentBreakdown:
         pcts = re.findall(r'data-progress-pct="([0-9.]+)"', html)
         assert sum(Decimal(p) for p in pcts) == Decimal("100.0")
 
+    def test_breakdown_names_an_overdue_month_by_its_own_installment(
+        self, auth_client, seed_user, db, seed_periods,
+    ):
+        """Feb 1 and Mar 1 unpaid on Mar 20: the bar is February's, not the day it lands.
+
+        A $250k / 6.5% / 360-month mortgage from 2026-01-01 with no recurring
+        payment, so its contract bills both installments the day after the
+        read, Mar 21 (ruling#3983).  The bar is the first of them alone:
+        interest ``250000 * 0.065 / 12 = $1,354.17`` (HALF_UP) and principal
+        ``$1,580.17 - $1,354.17 = $226.00``, under the name the schedule gives
+        that row, the Feb 1 installment it pays (ruling R-R109).
+        """
+        acct = _create_fresh_mortgage(
+            seed_user, db.session, origination_date=date(2026, 1, 1),
+        )
+        html = auth_client.get(f"/accounts/{acct.id}/loan").data.decode()
+        assert "Feb 2026 payment" in html
+        assert "Mar 2026 payment" not in html
+        card = html[html.index("Feb 2026 payment"):]
+        assert "$1,580.17" in card and "$226.00" in card and "$1,354.17" in card
+
     def test_breakdown_no_inflation_note_when_zero(
         self, auth_client, seed_user, db, seed_periods,
     ):
@@ -359,6 +425,53 @@ class TestLoanDetailMeasuredSurfaces:
         # Balance-anchor scorecard: the origination row plus the user true-up.
         assert "Balance anchors" in html
         assert "Origination" in html
+
+    def test_one_get_walks_the_loan_once(
+        self, auth_client, seed_user, db, seed_periods,
+    ):
+        """One GET of the page loads the loan's walk ONCE: the read pass's.
+
+        finding#2874: the payment history and the drift scorecard each
+        walked the loan's ledger again beside the pass's walk, so one GET
+        loaded three walks, measured at task#3081's start.  Since
+        that task both read the pass's walk, which the balance hero, the YTD
+        chips and the schedule already fold.  The page still renders both
+        tables off it: the payment table counts its one payment, and the
+        scorecard's card renders only when it holds a row.
+
+        The control walks the ledger on the same data and must count one, so
+        the count can see a walk loaded by the door the tables used to take;
+        the GET's own one is the pass's.
+        """
+        loan = create_loan_with_trueup(
+            seed_user, db.session,
+            origination_principal=Decimal("250000.00"),
+            anchor_balance=Decimal("100000.00"),
+            anchor_date=date(2026, 1, 1),
+            rate=Decimal("0.06000"),
+            origination_date=date(2023, 6, 1),
+            name="Walked Mortgage",
+        )
+        create_settled_transfer(
+            seed_user, db.session, seed_user["account"], loan,
+            seed_periods[3], amount=Decimal("1000.00"),
+            settled_on=date(2026, 3, 15),
+        )
+        db.session.commit()
+
+        resp, walks = _walk_loads(
+            lambda: auth_client.get(f"/accounts/{loan.id}/loan"),
+        )
+        assert resp.status_code == 200
+        html = resp.data.decode()
+        assert "1 confirmed" in html
+        assert "Balance anchors" in html
+        assert walks == 1
+
+        _walk, control = _walk_loads(
+            lambda: walk_loan_ledger(loan.id, seed_user["scenario"].id),
+        )
+        assert control == 1
 
     def test_a_loan_with_no_confirmed_payment_shows_no_payment_history(
         self, auth_client, seed_user, db, seed_periods,

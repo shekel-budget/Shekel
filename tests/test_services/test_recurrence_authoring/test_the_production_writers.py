@@ -38,8 +38,8 @@ class TestSalaryProfileWriter:
         """The salary template's rule resolves to every-paycheck from TODAY's paycheck.
 
         The rule's first occurrence is the later of the day the profile is
-        created and its first pay entry's payday (rulings plan#4132 and
-        plan#4245), which the cadence resolves to the payday of the paycheck
+        created and its first pay entry's payday (ruling#4132 and
+        ruling#4245), which the cadence resolves to the payday of the paycheck
         containing it.  The first pay entry is stated on today's paycheck's
         payday, the current one, which is what the create form offers, so the
         later of the two is today and the rule starts on that payday:

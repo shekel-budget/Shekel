@@ -150,8 +150,8 @@ What lives where
   ``_occurrence``'s docstring.
 * ``_definition_recurs`` -- WHETHER a definition names any occurrence
   (:func:`definition_recurs`: active, and carrying a rule).  Moved here from
-  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9`` (task
-  plan#4154) for the reason ``_row_date`` below was: the balance seam and
+  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9``
+  (task#4154) for the reason ``_row_date`` below was: the balance seam and
   ``recurring_transfer_query`` cannot import the engine, and each had spelled
   the predicate again in SQL.
 * ``_row_date`` -- the DATE a generated row carries, derived from its rule
@@ -160,6 +160,9 @@ What lives where
   ``recurrence_engine._plan`` at plan step R16-b-2 (ruling **R-R69**) so the
   balance seam can date an occurrence no row answers yet exactly as the row
   would be dated; plan step R5-b re-examines it when the stored date splits.
+* ``_card_days`` -- the day a repeating row came onto its card, as the walk reads
+  it (:class:`CardDays`, :class:`RowsComeOn`), and the one rule of what that day
+  does to the row's date (:func:`day_on_a_card`, ruling#4836 / ruling#4837).
 * ``_reading`` -- the READ door: a stored rule's authored state, its
   occurrences, and the projection onto periods.  Its own module rather than a
   line in ``_authoring`` because reading is not writing -- and because
@@ -217,6 +220,11 @@ from app.services.recurrence._bounds import (
     end_bound_from_columns,
     end_bound_from_token,
 )
+from app.services.recurrence._card_days import (
+    CardDays,
+    RowsComeOn,
+    day_on_a_card,
+)
 from app.services.recurrence._frequency import (
     Cadence,
     CadenceReading,
@@ -229,8 +237,11 @@ from app.services.recurrence._frequency import (
 from app.services.recurrence._offer import (
     AuthorableCadence,
     authorable_cadences,
+    cadences_without_a_card,
     emits_period_starts,
     fires_on_day_of_month,
+    fixed_interval,
+    follows_card_due_dates,
     is_authorable,
 )
 from app.services.recurrence._month_coordinate import (
@@ -292,11 +303,11 @@ from app.services.recurrence._reading import (
     stored_cadence,
 )
 from app.services.recurrence._resolution import (
-    RecurrenceSpec,
     ResolvedRecurrence,
     resolve,
 )
-from app.services.recurrence._row_date import compute_due_date
+from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
 from app.services.recurrence._submission import (
     UNSET,
     RecurrenceSubmission,
@@ -339,6 +350,7 @@ __all__ = [
     "Cadence",
     "CadenceOption",
     "CadenceReading",
+    "CardDays",
     "ClosesOn",
     "Closing",
     "DayOfMonth",
@@ -368,6 +380,7 @@ __all__ = [
     "RecurrenceSpec",
     "RecurrenceSubmission",
     "ResolvedRecurrence",
+    "RowsComeOn",
     "RuleReading",
     "SelectedCadence",
     "SubmittedCadence",
@@ -379,8 +392,11 @@ __all__ = [
     "can_repeat_within_month",
     "cadence_of",
     "cadence_options",
+    "cadences_without_a_card",
     "canonical_cadence",
     "compute_due_date",
+    "day_on_a_card",
+    "period_of_occurrence",
     "definition_recurs",
     "describe",
     "emits_period_starts",
@@ -388,6 +404,8 @@ __all__ = [
     "end_bound_from_token",
     "end_bound_options",
     "fires_on_day_of_month",
+    "fixed_interval",
+    "follows_card_due_dates",
     "has_ended",
     "is_authorable",
     "has_day_of_month_coordinate",

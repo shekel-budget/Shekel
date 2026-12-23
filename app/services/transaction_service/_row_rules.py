@@ -15,18 +15,20 @@ structural answer is a package with one private leaf per verb"*.  A first
 attempt at this step trimmed docstrings to 999 lines before taking that
 sentence at its word.
 
-THREE of the five are consumed by ROUTES, which is why they are published on
-the package: a screen decides whether to render an amount box from
-:func:`settles_from_entries` and :func:`repays_card_spend` and whether to
-render a delete control from :func:`deletion_refusal`, and the door behind each
-re-asks the same question anyway.  :func:`repays_tracked_purchases` decides
-which repair a withdrawn box should name.  The fifth,
-:func:`reject_unsettleable`, is the settle doors' shared guard -- the one
-refusal here that RAISES rather than returning its sentence, because no screen
-asks it.  Those two are asked of a PARENT, a row or a transfer, since ruling
-**plan#1983**'s settle fold: what a settle books is one question about a
-parent (:func:`~._settle.settle_amount`), so its branch predicate and its
-guard are too.
+TWO of the three are consumed by ROUTES, which is why they are published on
+the package: a screen decides whether to render an Actual box from
+:func:`settles_from_entries` and whether to render a delete control from
+:func:`deletion_refusal`, and the door behind each re-asks the same question
+anyway.  The third, :func:`reject_unsettleable`, is the settle doors' shared
+guard -- the one refusal here that RAISES rather than returning its sentence,
+because no screen asks it.  It and :func:`settles_from_entries` are asked of a
+PARENT, a row or a transfer, since **ruling#1983**'s settle fold: what a
+settle books is one question about a parent
+(:func:`~._settle.settle_amounts_by_key`), so its branch predicate and its
+guard are too.  Two more were the CC payback's -- whether a row is one, so
+its Estimated box was withdrawn and a typed figure refused, and which repair
+that box named -- until step#1034's task#5693 deleted them with the
+paybacks (ruling#5552).
 
 Boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, a bool or a
 raise out; no Flask import, no writes.  **Two arms READ.**  Since plan step
@@ -57,10 +59,10 @@ def settles_from_entries(parent: PlanParent) -> bool:
     it and NONE of them is this module (they were two of three until plan step
     X-au-j moved this function out of :mod:`._settle`).
     :func:`~._settle.settle_transaction` picks its branch on it;
-    :func:`~._settle.settle_amount` values the row on it; and the reconcile
-    panel decides whether to render an editable amount on it, which is ruling
-    **R-FF**: a tick is correctable exactly when the verb takes its MANUAL
-    branch.
+    :func:`~._settle.settle_amounts_by_key` values the row on it; and the
+    reconcile panel decides whether to render an editable amount on it, which
+    is ruling **R-FF**: a tick is correctable exactly when the verb takes its
+    MANUAL branch.
 
     Writing the predicate at each of those three sites is the shape this arc
     exists to remove, and the failure it produces here is specific: a panel
@@ -98,9 +100,10 @@ def settles_from_entries(parent: PlanParent) -> bool:
     reader rather than hand-rolled here).  ``tracks_purchases`` is the ONE
     accessor for a ROW's kind (rulings **R-JQ**, **R-BAL85**).
 
-    **Asked of a parent, a row or a transfer** (ruling **plan#1983**): what a
-    settle books is one question about a parent (:func:`~._settle.settle_amount`),
-    and a transfer answers it as a row does, through its ``purchases``, which
+    **Asked of a parent, a row or a transfer** (**ruling#1983**): what a
+    settle books is one question about a parent
+    (:func:`~._settle.settle_amounts_by_key`), and a transfer answers it as a
+    row does, through its ``purchases``, which
     are none (``Transfer.purchases``: a side's movement is a record, never a
     purchase).  So a transfer never takes this branch, and no caller tells the
     two tables apart to ask it.
@@ -115,92 +118,13 @@ def settles_from_entries(parent: PlanParent) -> bool:
     return bool(parent.purchases)
 
 
-def repays_card_spend(txn: Transaction) -> bool:
-    """Return whether *txn* is a CC PAYBACK, whose figure is not its own to state.
-
-    **The sibling of :func:`settles_from_entries` one column over**, published
-    for the same reason: THREE surfaces ask it and none is this module -- the
-    full-edit popover and the inline quick-edit each decide whether to render
-    an Estimated box, and the PATCH handler behind both refuses a figure
-    submitted for one anyway.  (A first census said two and missed the
-    quick-edit route, which is live behind the login gate even though
-    nothing links to it any more.)
-
-    A payback repays the card spend of the row it names, so its figure is a
-    fact about THAT row.  Both kinds make a typed one a lie, by OPPOSITE
-    mechanisms: an ENTRY-backed payback is re-stated as the source's credit sum
-    on every entry mutation (``entry_credit_workflow.sync_entry_payback``), so
-    the typed figure is silently reverted -- finding **N-252**, ``$58.40`` on
-    payback 2590, edited to ``$123.18`` against ``$181.58`` and settled there;
-    a ROW-backed one is copied once by
-    ``credit_workflow.create_cc_payback_transaction`` and repaired never, so it
-    STICKS and quietly stops matching the card.  ``is_override`` cannot carry
-    either case -- ``routes/transactions/_field_updates._apply_field_updates`` sets it
-    only for a TEMPLATE-linked row, and a payback carries no template and no transfer.
-
-    Args:
-        txn: The row.  Reads ``credit_payback_for_id`` only -- the LINK is what
-            makes a row a payback, and no relationship is loaded, so a caller
-            rendering a grid pays nothing for asking.
-
-    Returns:
-        ``True`` when the row is a CC payback.
-    """
-    return txn.credit_payback_for_id is not None
-
-
-def repays_tracked_purchases(txn: Transaction) -> bool:
-    """Return whether a payback's figure is PURCHASES rather than a whole row.
-
-    **Which REPAIR a refused hand edit should name**, and it is a real fork
-    rather than a wording choice: the two payback kinds are corrected by
-    different acts, and an adversarial design review 2026-08-20 found the
-    refusal telling both of them to do the one that only works for the first.
-
-    * an ENTRY-backed payback repays the ``is_credit`` purchases on an
-      envelope, so it is corrected by editing THOSE purchases -- the act is on
-      the source row and the payback follows through
-      ``entry_credit_workflow.sync_entry_payback``;
-    * a ROW-backed payback repays a whole transaction marked Credit, and that
-      source has no purchases at all.  Its figure was COPIED at the mark
-      (``credit_workflow.create_cc_payback_transaction``) and the source is
-      immutable while it stays Credit, so the only repair is *Undo CC* on the
-      source (``transactions.unmark_credit``, which DELETES the payback),
-      correct the source, then mark it Credit again.
-
-    Telling a row-backed payback's owner to "change the purchases it repays"
-    names an act with no target, which turns a silently wrong figure into a
-    permanently wrong one -- the failure the refusal exists to prevent, with
-    the repair removed.
-
-    **It loads the source relationship where :func:`repays_card_spend` reads
-    only a column**, which is why they are two functions rather than one: the
-    cheap one is asked of every row a grid renders, and this is asked once, of
-    a single row, when its own popover is being built.
-
-    Args:
-        txn: A payback -- a row :func:`repays_card_spend` answered ``True``
-            for.  Reads ``credit_payback_for`` and, through it,
-            ``tracks_purchases``.
-
-    Returns:
-        ``True`` when the source keeps its spend in purchases.  ``False`` for a
-        single-spend source AND for a payback whose source cannot be loaded at
-        all: the FK is ``ondelete="SET NULL"``, so an orphan is expressible,
-        and the whole-row repair is the honest instruction for one -- there are
-        no purchases to send anybody to.
-    """
-    source = txn.credit_payback_for
-    return source is not None and source.tracks_purchases
-
-
 def deletion_refusal(
     txn: Transaction, *, last_row_of_definition: "bool | None" = None,
 ) -> "str | None":
-    """Return why *txn* may not be deleted on its own, or ``None``.
+    """Return why *txn* may not be deleted, or ``None``.
 
     **A REFUSAL that returns its own sentence**, the shape
-    ``entry_service.removal_refusal`` already has one table over and for the
+    ``entry_service.closed_purchases_refusal`` has one table over and for the
     same reason: two readers ask it and one of them is a SCREEN.  The full-edit
     card renders the delete control exactly when this is ``None`` and prints
     this sentence when it is not, and the route re-asks it as the
@@ -209,42 +133,20 @@ def deletion_refusal(
     drift.  Its sibling :func:`reject_unsettleable` raises instead, because no
     screen asks that one.
 
-    **A row that is half of something else may not be deleted by itself: a CC
-    PAYBACK.**  A payback exists only because its source is marked Credit,
-    and the source stays Credit and out of the balance
-    (``ref.statuses.excludes_from_balance``) when the payback goes -- so
-    deleting one alone does not remove a plan, it removes the repayment of
-    spending the books still hold, silently.  It is the same rule, one column
-    over, as :func:`repays_card_spend`'s refusal of a hand-typed figure: a
-    payback's facts are not its own to state, and its EXISTENCE is one of
-    them.  (A transfer's twin row was the other such row, sent to
+    **A row that was half of something else was refused here twice over, and
+    neither is left.**  A transfer's twin row, sent to
     ``transfer_service.delete_transfer``, until plan step
-    ``balance:X-bi-6-4d-2`` deleted the twins; its arm went with the
-    ``transfer_id`` column at plan step ``balance:X-bi-6-5``.)
+    ``balance:X-bi-6-4d-2`` deleted the twins (its arm went with the
+    ``transfer_id`` column at plan step ``balance:X-bi-6-5``); and a CC
+    PAYBACK, whose delete alone would have left its source's card spend
+    unrepaid, until step#1034's task#5693 (no payback is left after the
+    cutover's migration, and no door writes one, ruling#5552).
 
-    **The payback refusal FORKS on which repair actually exists**, through
-    :func:`repays_tracked_purchases` -- the same fork the withdrawn Estimated
-    box already names, and it is a real one rather than a wording choice.
-    *Undo CC* is a control on a row whose OWN status is Credit, so it exists
-    for a ROW-backed payback and NOT for an entry-backed one, whose source is
-    an ordinary envelope carrying ``is_credit`` purchases.  Naming it there
-    would send the owner to a button that is not on the screen, which is
-    exactly the dead end :func:`repays_tracked_purchases`' docstring records in
-    the other direction.  **A first draft of this function named *Undo CC* for
-    both**, and the control that caught it was already in the suite --
-    ``TestTheCopyNamesTheRepairTHISPaybackHas``, written for the Estimated box
-    one step earlier.
-
-    **Deleting a payback WITH its source stays legal**, and that is the
-    distinction the word "on its own" carries: ``delete_payback_on_source_delete``
-    takes the whole live chain down inside the source's own delete, which
-    leaves nothing unrepaid.  Nothing here is asked on that path.
-
-    **A THIRD row may not be deleted, and it is refused for what its delete
+    **One row may not be deleted, and it is refused for what its delete
     would take with it** (plan step ``balance:X-bi-7b``, ruling **R-BAL23**).
     A one-off is a rule-less definition plus its placed row, and the
     definition goes with its LAST row (**R-BAL27**: with no row it defines
-    nothing) -- but ``fk_merchant_rules_template_account`` is ``ON DELETE
+    nothing) -- but ``fk_merchant_rules_template_owner`` is ``ON DELETE
     CASCADE``, so where a standing merchant rule files a merchant's bank
     spending into that definition, the bare delete would take an owner's
     stated answer with it under a dialog that named only the row.  The same
@@ -255,12 +157,11 @@ def deletion_refusal(
     that holds OTHER rows is not refused: nothing is disposed of.
 
     Args:
-        txn: The row a door or a screen is asking about.  Reads
-            ``credit_payback_for_id``, and -- only for a payback -- the source
-            relationship the repair fork needs.  One column read for every
-            ordinary row, so a card render pays nothing for asking; a
-            rule-less definition's row adds the two small reads the third arm
-            needs.
+        txn: The row a door or a screen is asking about.  Only a
+            rule-less definition's row costs a read (whether it is that
+            definition's last), and its last row a second (whether a
+            standing rule names the definition), so a card render pays
+            nothing for asking of any other row.
         last_row_of_definition: Whether deleting *txn* would leave a
             rule-less definition with no row
             (:func:`~app.services.definition_delete.is_last_row_of_its_definition`),
@@ -280,21 +181,7 @@ def deletion_refusal(
             "that merchant again on the statement screen first; then this row "
             "can go."
         )
-    if not repays_card_spend(txn):
-        return None
-    if repays_tracked_purchases(txn):
-        return (
-            "This row repays what went on the card, so it cannot be deleted "
-            "on its own -- the spending it repays would stay in your books "
-            "with nothing paying it off. Remove the card purchases it repays "
-            "instead, or take them off the card; this row follows them."
-        )
-    return (
-        "This row repays what went on the card, so it cannot be deleted on "
-        "its own -- the spending it repays would stay in your books with "
-        "nothing paying it off. Press Undo CC on the row it repays instead, "
-        "which removes this one with it."
-    )
+    return None
 
 
 def reject_unsettleable(parent: PlanParent) -> None:
@@ -306,10 +193,10 @@ def reject_unsettleable(parent: PlanParent) -> None:
     :mod:`._settle` rather than beside it: :func:`~._settle.settle_transaction`,
     which would otherwise have settled one of a transfer's twin rows silently
     while transfers had them;
-    :func:`~._settle.settle_amount`, which would otherwise price one off the
-    loan-payment seam and hand a caller a figure that module refuses to book;
-    and :func:`~._settle.settle_from_entries`, which
-    asked BOTH questions in its own words and so gave the transfer rule a
+    :func:`~._settle.settle_amounts_by_key`, which would otherwise price one
+    off the loan-payment seam and hand a caller a figure that module refuses
+    to book; and :func:`~._envelope_close.settle_from_entries`, which asked BOTH
+    questions in its own words and so gave the transfer rule a
     second, shorter spelling.  A verb owns its own preconditions; three verbs
     owning the same two own them once.
 
@@ -350,8 +237,8 @@ def reject_unsettleable(parent: PlanParent) -> None:
     read is guarded the same way, so a call refused here writes none of a
     caller's staged state.
 
-    **A TRANSFER is refused by the same rule and in the same words** (ruling
-    **plan#1983**): a deleted parent takes no money, whichever table it is
+    **A TRANSFER is refused by the same rule and in the same words**
+    (**ruling#1983**): a deleted parent takes no money, whichever table it is
     in.  ``transfer_service._settle`` held a twin, ``_reject_unsettleable``,
     until that ruling's settle fold, which named the transfer by its id --
     the one thing ruling **R-CC98** says a user is never shown.  The seam's

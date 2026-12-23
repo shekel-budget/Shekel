@@ -10,9 +10,10 @@ locks (:func:`_drive_edit_form_locks`) and a server-locked reading's preview
 (:func:`_drive_locked_reading_preview`).
 
 Split out of ``verify_recurrence_form.py`` when it passed 1,000 lines
-(plan#2680).
+(task#2680).
 """
 from _recurrence_form_kit import (
+    CARD_PAYMENTS,
     DEV_BASE_URL,
     _check,
     _leave_date,
@@ -145,7 +146,7 @@ def _drive_reading_lock(page, label: str, loan_id: str, back_to: str) -> None:
     """Check a payment-less loan takes the "repeating on" control and hands the choice back.
 
     The third of a loan destination's locks, beside "Starts on" and "Ends",
-    graded here since plan#2935: a derived first occurrence brings its own
+    graded here since task#2935: a derived first occurrence brings its own
     reading, so the control hides and posts nothing beside it.  Choosing the
     loan asks nothing of the date, which comes back with the control, so the
     reading the user chose comes back too.
@@ -190,7 +191,7 @@ def _drive_locked_reading_preview(page) -> None:
 
     A locked row states its values to the preview although its controls are
     disabled, so ``disabled`` cannot say a reading is waiting out a cadence
-    with no day of a month; its option can (plan#2935).  The row a server locks
+    with no day of a month; its option can (task#2935).  The row a server locks
     holds a reading only as a month-end loan's nominal day, and the production
     copy of 2026-11-05 has no such loan, so the drive selects whichever reading
     the row's date enables: a weekday one may be a state no server renders on
@@ -336,7 +337,8 @@ def _edit_form_ids() -> dict[str, str | None]:
     Read off the database THE APP IS POINTED AT (:data:`DEV_DATABASE`), for the
     owner the saved session belongs to: the loan-payment table's oldest
     active recurring transfer into a loan (the standing payment, pinned), an
-    active repeating transfer whose destination is NOT a loan (free to move),
+    active repeating transfer whose destination is NOT a loan (free to move:
+    never a card's own payment, whose form renders no recurrence control),
     and an active transfer into a loan that does not repeat yet (about to
     author).  The third seldom exists on a clone -- the recipe creates one
     through the create form -- so its arm prints SKIPPED rather than passing
@@ -363,7 +365,7 @@ def _edit_form_ids() -> dict[str, str | None]:
     pinned = _sql(base + f"AND to_account_id IN {loans} AND id IN {rules} "
                   "ORDER BY id LIMIT 1")
     repeating = _sql(base + f"AND to_account_id NOT IN {loans} AND id IN {rules} "
-                     "ORDER BY id LIMIT 1")
+                     f"AND id NOT IN {CARD_PAYMENTS} ORDER BY id LIMIT 1")
     one_off = _sql(base + f"AND to_account_id IN {loans} AND id NOT IN {rules} "
                    "ORDER BY id LIMIT 1")
     return {

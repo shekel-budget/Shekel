@@ -518,7 +518,7 @@ def has_mfa_material(mfa_config: MfaConfig) -> bool:
 
 
 def reset_two_factor(user: User) -> bool:
-    """Reset *user*'s two-factor: the ONE act of every reset (ruling plan#3441).
+    """Reset *user*'s two-factor: the ONE act of every reset (ruling#3441).
 
     What ``scripts/reset_mfa.py`` does for a lost authenticator and what the
     owner's "Reset two-factor" on Settings > Companions does for a companion,
@@ -527,17 +527,17 @@ def reset_two_factor(user: User) -> bool:
     passkey of the account and its add in flight
     (:func:`~app.services.passkey_service.remove_every_passkey`), and in the
     same transaction signs the user out everywhere by the one act
-    (:func:`~app.services.sign_in_service.sign_out_everywhere`, ruling
-    plan#3927), keeping no browser: every session of theirs ends and every
+    (:func:`~app.services.sign_in_service.sign_out_everywhere`,
+    ruling#3927), keeping no browser: every session of theirs ends and every
     trusted device of theirs is forgotten.  A reset is exactly when a trust
     the old authenticator vouched for must die, or a browser trusted under it
     would skip the code of the one enrolled after.  Every account must have
-    two-factor (plan#3452), so the login gate then holds the user at setup
+    two-factor (step#3452), so the login gate then holds the user at setup
     from their next sign-in, which is by password: no passkey of theirs is
     left until they add one again.
 
-    **The passkeys go because a passkey signs in on its own** (ruling
-    plan#3465): a lost phone's passkey is as much a way in as its
+    **The passkeys go because a passkey signs in on its own**
+    (ruling#3465): a lost phone's passkey is as much a way in as its
     authenticator, so a reset that kept it would leave the phone signing in.
     They are removed first, and that removal locks the account's own row
     before any other row the reset touches, as an add's keeping does.

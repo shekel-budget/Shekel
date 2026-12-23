@@ -1,12 +1,12 @@
 """
 Shekel Budget App -- Auth route package: the Security page's passkeys.
 
-Each user's own passkeys, an owner's and a companion's alike (plan#2538,
-ruling plan#3472): the Security page lists them
+Each user's own passkeys, an owner's and a companion's alike (step#2538,
+ruling#3472): the Security page lists them
 (:func:`~app.routes.auth.session_security.security`), and here they are
 added and removed.
 
-**Adding asks Face ID twice** (ruling plan#3525): once to make the passkey,
+**Adding asks Face ID twice** (ruling#3525): once to make the passkey,
 once to sign in with it, and only a passkey that so signs is kept, so it is
 listed only once the second succeeds.  The add has a page of its own,
 ``/security/passkeys/add``, and four requests, every one behind
@@ -48,13 +48,13 @@ with although the options excluded it, or one a replayed keeping finds
 already kept), nor for an answer naming no id that can be read.  The options'
 refusal (``TOO_MANY``) ends nothing and asks nothing of the page but the
 sentence.  Each refusal is committed: the service only flushes the delete of
-an add it finds expired, and a rollback would leave the dead row (ruling
-plan#3578 deletes the rest at anyone's next add).
+an add it finds expired, and a rollback would leave the dead row
+(ruling#3578 deletes the rest at anyone's next add).
 
 The state kept between the requests names the ceremony and the add's row,
 ``{"ceremony": ..., "add": <id>}``, under one session key for both of the
 add's completions.  The row is the add's one home and its once-only guard
-(ruling plan#3543), so neither a refusal nor a keeping touches the state: a
+(ruling#3543), so neither a refusal nor a keeping touches the state: a
 kept add's names a row that is gone, which completes nothing, and the next
 add the page begins replaces both the state and the row.
 
@@ -185,7 +185,7 @@ def passkey_add_options() -> Response | tuple[Response, int]:
     Returns:
         The options for ``navigator.credentials.create()``, as WebAuthn's
         JSON, or the refusal of an account holding the most passkeys it may
-        (``TOO_MANY``, ruling plan#3472) in the service's words.
+        (``TOO_MANY``, ruling#3472) in the service's words.
     """
     try:
         options, state = passkey_service.registration_options(
@@ -262,7 +262,7 @@ def passkey_add() -> Response | tuple[Response, int]:
 
 @auth_bp.route("/security/passkeys/<int:passkey_id>/remove", methods=["POST"])
 def remove_passkey(passkey_id: int) -> Response:
-    """Remove one of the signed-in user's passkeys (plan#2538).
+    """Remove one of the signed-in user's passkeys (step#2538).
 
     It no longer signs in.  A passkey of another user and an id no passkey
     holds are one 404 (:func:`~app.routes._passkeys.remove_passkey_or_404`).

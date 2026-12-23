@@ -179,7 +179,7 @@ def _claimed(root, base, card=8):
 
 
 def test_a_task_is_in_progress_while_its_cards_file_names_it_and_its_file_is_not_there(code):
-    """Ruling plan#2009: the task card 8's file ``plan/doing/8`` names is in progress until the
+    """ruling#2009: the task card 8's file ``plan/doing/8`` names is in progress until the
     tip holds its done file, written in the commit that ends its piece; the claim reads it so.
     A tip holding no such file, or one naming no task, has none in progress, and a commit's
     ``Task`` trailer alone begins nothing."""
@@ -204,7 +204,7 @@ def test_a_task_is_in_progress_while_its_cards_file_names_it_and_its_file_is_not
 
 
 def test_a_drop_deletes_the_file_so_none_is_in_progress_until_a_start(code):
-    """Ruling plan#2009: a drop deletes the card's file, so no task is in progress and none is
+    """ruling#2009: a drop deletes the card's file, so no task is in progress and none is
     marked done; a start after it begins one again."""
     root, base = code
     begun = commit_files(root, _claimed(root, base), "start plan#41", _doing(8, 41))
@@ -217,7 +217,7 @@ def test_a_drop_deletes_the_file_so_none_is_in_progress_until_a_start(code):
 
 
 def test_another_cards_work_merged_or_rebased_in_puts_nothing_in_progress(code):
-    """Plan#1991's case: card 1's claim merges card 5's branch, which began task 5, and later
+    """task#1991's case: card 1's claim merges card 5's branch, which began task 5, and later
     takes it in again by a rebase onto it; card 1's tip holds ``plan/doing/5``, which card 1
     never reads, so its own task in progress, or none, is as its own file says."""
     root, base = code
@@ -235,7 +235,7 @@ def test_another_cards_work_merged_or_rebased_in_puts_nothing_in_progress(code):
 
 
 def test_two_copies_of_a_branch_that_began_different_tasks_conflict_on_its_file(code):
-    """Ruling plan#2009: two copies of card 8's branch, each beginning another task, cannot
+    """ruling#2009: two copies of card 8's branch, each beginning another task, cannot
     merge without a conflict on ``plan/doing/8``, which git reports, so neither task is read
     as in progress beside the other; two that began the same task merge clean, naming it."""
     root, base = code
@@ -253,11 +253,11 @@ def test_two_copies_of_a_branch_that_began_different_tasks_conflict_on_its_file(
 
 
 def test_a_claims_own_commits_are_read_with_what_their_trailers_name(code):
-    """``stamps``, the one reading of a claim's commits' trailers (ruling plan#1872): each of
+    """``stamps``, the one reading of a claim's commits' trailers (ruling#1872): each of
     its own commits, a merge first, ahead of the commits it grew from, with its parents, its
     subject and the tasks its ``Task`` trailers name, each key in any case and in the message's
     order, a value naming no card left out (a number past the plan's largest among them,
-    ruling plan#4288); and no commit dev or main holds, whatever it names."""
+    ruling#4288); and no commit dev or main holds, whatever it names."""
     root, base = code
     landed = commit_files(root, base, "card 3's piece\n\nTask: plan#40", {"a.py": "a\n"})
     point_dev(root, landed)

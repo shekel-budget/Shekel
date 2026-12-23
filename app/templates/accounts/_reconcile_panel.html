@@ -1,4 +1,5 @@
-{% from "_money_macros.html" import money %}
+{% from "_balance_question.html" import balance_question_fields %}
+{% from "_money_macros.html" import money, worded %}
 {% from "_withdrawal_macros.html" import frees_lines, posted_ids, shared_match, shown_line_ids %}
 {% macro period_span(period) -%}
 {#- WHICH paycheck a block belongs to, in this panel's narrow register.
@@ -31,6 +32,46 @@
    ``reconcile_service.SharedPartner``. -#}
 {{ partner.name }}{% if partner.needs_period %} {{ period_span(partner.period) }}{% endif %}
 {%- endmacro %}
+{% macro purchase_row(purchase, panel_id, label, period=none) %}
+{# ONE rendering of a purchase's tick: in its envelope's block, and for a row
+   Credit put on the card, where the line IS the heading, so it names its paycheck
+   (``period``) as ``settle_row``'s childless arm does. #}
+<li class="list-group-item d-flex align-items-center gap-2">
+  <input class="form-check-input mt-0 flex-shrink-0" type="checkbox"
+         name="entry_ids" value="{{ purchase.entry_id }}"
+         id="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
+  <label class="form-check-label flex-grow-1 text-truncate"
+         for="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
+    <span class="text-body-secondary fs-xs me-1">
+      {{ purchase.purchased_on.strftime('%m/%d') }}
+    </span>
+    {{ label }}
+    {% if period %}
+    {{ period_span(period) }}
+    {% endif %}
+  </label>
+  <span class="font-mono flex-shrink-0">{{ money(purchase.amount) }}</span>
+</li>
+{% endmacro %}
+{% macro marked_row(payment, panel_id) %}
+{# A payment into this card already marked paid (ruling#5128), ticked because the
+   balance holds it.  The hidden field says "not in it" and the box after it "in it", so
+   an unticked box leaves the first to answer; the route reads the last one posted. #}
+{%- set control = 'reconcile-' ~ panel_id ~ '-p' ~ payment.transfer_id %}
+<li class="list-group-item d-flex align-items-center gap-2">
+  <input type="hidden" name="{{ payment.answer_field }}" value="{{ payment.unticked.posted }}">
+  <input class="form-check-input mt-0 flex-shrink-0" type="checkbox"
+         name="{{ payment.answer_field }}" value="{{ payment.ticked.posted }}"
+         id="{{ control }}" checked>
+  <label class="form-check-label flex-grow-1 text-truncate" for="{{ control }}">
+    <span class="text-body-secondary fs-xs me-1">
+      {{ payment.counted_on.strftime('%m/%d') }}
+    </span>
+    {{ payment.name }}
+  </label>
+  <span class="font-mono flex-shrink-0">{{ money(payment.amount) }}</span>
+</li>
+{% endmacro %}
 {% macro settle_row(group, panel_id, label, period=none) %}
 {# ONE rendering of a settle offer, used by BOTH arms.
 
@@ -73,9 +114,13 @@
    (``SharedMatch.FIELD``): the save counts them as named only when every one
    of the rows is ticked, so ticking one alone saves with the match kept on
    the others.
+
+   **Another amount typed over a card's payoff asks whether the balance typed for
+   the card already includes it** (ruling#5127), on its own line under the row.
 #}
 {%- set withdraws = group.settle.withdraws %}
 {%- set names_lines = (withdraws and withdraws.frees_a_line) or group.settle.shared %}
+{%- set control = 'reconcile-' ~ panel_id ~ '-' ~ group.settle.control_id %}
 {%- set caption_id = 'reconcile-' ~ panel_id ~ '-' ~ group.settle.control_id ~ '-withdraws' %}
 <li class="list-group-item">
   <div class="d-flex align-items-center gap-2">
@@ -95,9 +140,10 @@
       {% if group.settle.cash_amount is not none %}
       {# Finding N-226, widened by ruling R-FM.  An envelope books
          ``sum(entries)`` over EVERY entry, and two kinds of those do not leave
-         checking at this tick: a card purchase (it leaves through its own CC
-         Payback) and one that has ALREADY posted on its own recorded day.  Both
-         figures are the producer's; this prints them and composes neither. #}
+         this account at this tick: a purchase on another account (a card
+         swipe, a movement ON the card) and one that has ALREADY posted on its
+         own recorded day.  Both figures are the producer's; this prints them
+         and composes neither. #}
       <span class="d-block text-body-secondary fw-normal fs-xs">
         {{ money(group.settle.cash_amount) }} leaves your account now -- the rest is on a card or has already posted
       </span>
@@ -108,6 +154,7 @@
       <span class="input-group-text">$</span>
       <input type="number" step="0.01" min="0"
              class="form-control font-mono text-end"
+             id="{{ control }}-amount"
              name="{{ group.settle.amount_field }}"
              value="{{ group.settle.amount }}"
              aria-label="Amount for {{ label }}">
@@ -116,6 +163,9 @@
     <span class="font-mono flex-shrink-0">{{ money(group.settle.amount) }}</span>
     {% endif %}
   </div>
+  {% if group.settle.balance_question %}
+  {{ balance_question_fields(group.settle.balance_question, group.settle.answer_field, control ~ "-amount", control) }}
+  {% endif %}
   {% if names_lines %}
   <div class="form-text mt-1" id="{{ caption_id }}">
     {% if withdraws and withdraws.frees_a_line %}
@@ -170,10 +220,16 @@
    in ONE place, the ``settle_row`` macro above, because both arms render a
    settle offer and a rule enforced in one of two copies is not enforced.
 
+   **A card's list also shows the payments already marked paid that its balance
+   holds, each ticked** (ruling#5128, ``marked``): unticked, one
+   comes off what the card owes after that balance.  They come last, under a heading
+   of their own, because every tick above them records something and these take
+   something back.
+
    **No figure here is composed.**  Every amount is the producer's, including
    what a tick will BOOK (``settle.amount`` comes from
-   ``transaction_service.settle_amount``, not from a column), so the panel
-   cannot show one number and book another.
+   ``transaction_service.settle_amounts_by_key``, not from a column), so the
+   panel cannot show one number and book another.
 
    This is the INNER partial, rendered in two places from one file: the
    post-true-up prompt (``accounts/_reconcile_modal.html``, an out-of-band swap
@@ -191,9 +247,28 @@
                            to this account's owner and to what the asserted day
                            can settle.  Every figure is the producer's; this
                            template computes none.
+     marked             -- a ``reconcile_service.MarkedPayments``: the payments
+                           into a card already marked paid.  ``held`` are the ones
+                           its balance holds, each shown ticked, and ``left_out``
+                           is what those not in it come to.  None off a card.
      reconciled_through -- the civil day of the account's latest asserted
                            balance.  Ticking stamps this day.
-     anchor_balance     -- the balance asserted for that day, for context.
+     anchor_balance     -- the balance asserted for that day, for context, in
+                           the page's words (``liability_sign.WordedBalance``,
+                           ruling#5542): "$640.00 owed" on a card's page, the
+                           held balance on every other.
+     on_a_card          -- whether the account is a credit card.  A card's
+                           company leaves a pending charge out of the balance it
+                           shows, so an unticked purchase counts on top of the
+                           balance typed (ruling#5060): it holds no budget
+                           back, and the words below that say so are off a card's
+                           alone.
+     ticks_open_on      -- the first day whose balance can be ticked, where this
+                           one's cannot be (``Statement.ticks_open_on``: a card's
+                           balance dated by the day its books open), else None.
+                           The save refuses every tick on such a list, so its
+                           controls are disabled, no button is drawn, and the list
+                           says what to do instead.
      panel_id           -- DOM id of this partial's root, so the POST's
                            re-render swaps in place.
 #}
@@ -207,7 +282,7 @@
     {{ error }}
   </div>
   {% endif %}
-  {% if not outstanding.is_empty %}
+  {% if not outstanding.is_empty or marked.held %}
   <form hx-post="{{ url_for('accounts.record_reconciliation', account_id=account.id) }}"
         hx-target="#{{ panel_id }}"
         hx-swap="outerHTML"
@@ -215,18 +290,26 @@
     <p class="small text-body-secondary mb-3">
       Your balance for
       <strong>{{ reconciled_through.strftime('%b %-d') }}</strong> is
-      <strong>{{ money(anchor_balance) }}</strong>.
+      <strong>{{ worded(anchor_balance) }}</strong>.
+      {%- if outstanding.groups %}
       {# One line, deliberately: a route test asserts this sentence as a byte
          string to prove the prompt rides on the true-up's own response, and a
          wrapped phrase makes that assertion fail for a reason that is not
          about the prompt. #}
+      {% if ticks_open_on is not none %}
+      Not ticked:
+      {%- elif on_a_card %}
+      Tick everything your statement shows as posted:
+      {%- else %}
       Tick everything your statement shows:
+      {%- endif %}
       {%- set parts = [] %}
       {%- if outstanding.purchase_count %}
         {%- set _ = parts.append(true) %}
         <strong>{{ outstanding.purchase_count }}</strong>
         purchase{{ '' if outstanding.purchase_count == 1 else 's' }}
-        ({{ money(outstanding.purchase_total) }}) still held back
+        ({{ money(outstanding.purchase_total) }})
+        {{- ' counting on top of that balance until ticked' if on_a_card else ' still held back' }}
       {%- endif %}
       {%- if outstanding.payment_count %}
         {{- ', ' if parts else '' }}{% set _ = parts.append(true) %}
@@ -248,8 +331,25 @@
           sentence overstated the panel's own effect by $488.16.  A figure and
           its caption never disagree, and this screen is the one read beside a
           paper statement. -#}
+      {%- endif %}
     </p>
+    {% if ticks_open_on is not none %}
+    <p class="small mb-3" id="{{ panel_id }}-closed">
+      <i class="bi bi-info-circle" aria-hidden="true"></i>
+      This card's records start on {{ ticks_open_on.strftime('%b %-d') }}, so
+      nothing can be ticked on a balance for
+      {{ reconciled_through.strftime('%b %-d') }}. If that balance already held
+      one of these, type the balance again for
+      {{ ticks_open_on.strftime('%b %-d') }} or later and tick it there.
+    </p>
+    {% endif %}
 
+    {# DISABLED WHOLE, and only there: the save refuses every row on such a list,
+       and one attribute closes each arm's controls without a second rendering of
+       either. #}
+    {% if ticks_open_on is not none %}
+    <fieldset disabled aria-describedby="{{ panel_id }}-closed">
+    {% endif %}
     {% for group in outstanding.groups %}
     {% if group.section %}
     {# A block either STARTS a section or continues the previous one's, which
@@ -269,7 +369,13 @@
     {% endif %}
     {% endif %}
 
-    {% if group.purchases %}
+    {% if group.charge %}
+    {# A row Credit put on this card (ruling#5061): one line of its own, so
+       rule 1 prints it inline.  Ticked like a purchase, by its payment's id. #}
+    <ul class="list-group mb-2">
+      {{ purchase_row(group.charge, panel_id, group.name, group.period) }}
+    </ul>
+    {% elif group.purchases %}
     {# Rule 1, the WITH-children arm: a heading, then the list. #}
     <div class="mb-3">
       <div class="d-flex justify-content-between align-items-baseline gap-2 mb-1">
@@ -283,19 +389,7 @@
       </div>
       <ul class="list-group">
         {% for purchase in group.purchases %}
-        <li class="list-group-item d-flex align-items-center gap-2">
-          <input class="form-check-input mt-0 flex-shrink-0" type="checkbox"
-                 name="entry_ids" value="{{ purchase.entry_id }}"
-                 id="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
-          <label class="form-check-label flex-grow-1 text-truncate"
-                 for="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
-            <span class="text-body-secondary fs-xs me-1">
-              {{ purchase.purchased_on.strftime('%m/%d') }}
-            </span>
-            {{ purchase.description }}
-          </label>
-          <span class="font-mono flex-shrink-0">{{ money(purchase.amount) }}</span>
-        </li>
+        {{ purchase_row(purchase, panel_id, purchase.description) }}
         {% endfor %}
         {% if group.settle %}
         {# The parent's OWN tick, inside its block (ruling R-EW).  Its amount is
@@ -327,6 +421,23 @@
     </ul>
     {% endif %}
     {% endfor %}
+    {% if marked.held %}
+    <h6 class="text-uppercase text-body-secondary fs-xs fw-semibold mt-3 mb-2">
+      Already marked paid
+    </h6>
+    <p class="small text-body-secondary mb-2">
+      Shekel counts these as already in that balance. Untick any your card's website
+      doesn't show yet: it then comes off what you owe after that balance.
+    </p>
+    <ul class="list-group mb-2">
+      {% for payment in marked.held %}
+      {{ marked_row(payment, panel_id) }}
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if ticks_open_on is not none %}
+    </fieldset>
+    {% else %}
 
     <div class="d-flex justify-content-end gap-2">
       {# Dismissal is the caller's affordance (the modal has a Close button,
@@ -334,17 +445,31 @@
          that writes. #}
       <button type="submit" class="btn btn-sm btn-primary">
         <i class="bi bi-check-circle" aria-hidden="true"></i>
-        Mark ticked as settled
+        {% if marked.held %}Save{% else %}Mark ticked as settled{% endif %}
       </button>
     </div>
+    {% endif %}
   </form>
   {% else %}
   <p class="small text-body-secondary mb-0">
     <i class="bi bi-check-circle text-success" aria-hidden="true"></i>
-    Everything recorded on this account
+    {% if marked.left_out > 0 %}Everything else{% else %}Everything{% endif %} recorded on this account
     {%- if reconciled_through %} up to
     {{ reconciled_through.strftime('%b %-d') }}{% endif %}
+    {% if on_a_card -%}
+    has been matched to your card's statement.  No purchase made by then is
+    waiting to be ticked.
+    {%- else -%}
     has been matched to your bank.  Nothing is being held back twice.
+    {%- endif %}
+  </p>
+  {% endif %}
+  {% if marked.left_out > 0 %}
+  <p class="small text-body-secondary mt-3 mb-0">
+    <i class="bi bi-info-circle" aria-hidden="true"></i>
+    Your balance for {{ reconciled_through.strftime('%b %-d') }} leaves out
+    {{ money(marked.left_out) }} you marked paid. It comes off what you owe after that
+    balance.
   </p>
   {% endif %}
 </div>

@@ -1,15 +1,17 @@
-"""The seam's one definition walk (plan step C9, task plan#3939).
+"""The seam's one definition walk (plan step C9, task#3939).
 
-:func:`app.services.balance_at._definition_walk.unwritten_occurrences` is what
-a generate pass would write for one recurring definition and has not: each
+:func:`app.services.balance_at._definition_walk.unwritten_occurrences_each` is
+what a generate pass would write for each recurring definition and has not: each
 occurrence placed on the paycheck its row would live in, less any a row of the
 definition answers in any state, each dated as its row would be.  The loan's
 estimated tier walks every paycheck, saved or projected (ruling R-R64), and
-the cash tier walks projected paychecks only (ruling plan#3932).  The loan's
+the cash tier walks projected paychecks only (ruling#3932).  The loan's
 figures are graded by the loan suite (``test_loan_plan_sums_definitions.py``
 and its siblings), which this extraction must leave green; this file grades
-what the walk now does that it did not: a TRANSACTION template, and the
-projected-only walk.
+what the walk now does that it did not: a TRANSACTION template, the
+projected-only walk, and (card step#4524) a batch of definitions walked at
+once, each answered as if it were walked alone.  A case about one
+definition walks it as a batch of one.
 
 **The schedule every case reads**, the ``seed_periods`` fixture: ten saved
 biweekly paychecks from 2026-01-02 (01-02, 01-16, 01-30, 02-13, 02-27, 03-13,
@@ -27,15 +29,19 @@ from types import SimpleNamespace
 import pytest
 
 from app.extensions import db
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._definition_walk import (
     WalkedPaychecks,
-    unwritten_occurrences,
+    unwritten_occurrences_each,
 )
 from tests._test_helpers import (
     a_deleted_occurrence,
     bare_expense_template,
+    capture_sql_statements,
+    create_loan_with_a_late_opening_record,
     create_savings_account,
     generate_row_of,
     generate_transfer_of,
@@ -66,9 +72,9 @@ def _occurrences(template, paychecks):
     ctx = BalanceContext.build(template.user_id, _AS_OF)
     return [
         unwritten.occurrence
-        for unwritten in unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=paychecks,
-        )
+        for unwritten in unwritten_occurrences_each(
+            [template], ctx, through=_THROUGH, paychecks=paychecks,
+        )[0]
     ]
 
 
@@ -112,13 +118,13 @@ class TestWhichPaychecksTheWalkPlacesOn:
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
 
-        every = unwritten_occurrences(
-            template, ctx,
+        every = unwritten_occurrences_each(
+            [template], ctx,
             through=_THROUGH, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
-        )
-        projected = unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
-        )
+        )[0]
+        projected = unwritten_occurrences_each(
+            [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
+        )[0]
 
         assert [unwritten.due_date for unwritten in every] == [
             date(2026, month, 15) for month in range(1, 7)
@@ -182,6 +188,167 @@ class TestARowOfTheDefinitionAnswersItsOccurrence:
             if payday != date(2026, 1, 30)
         ]
         assert _occurrences(template, WalkedPaychecks.PROJECTED) == _PROJECTED_PAYDAYS
+
+
+class TestABatchOfDefinitions:
+    """Many definitions walked at once, each answered as if it were walked alone."""
+
+    @pytest.mark.parametrize("paychecks", list(WalkedPaychecks))
+    def test_each_definition_keeps_its_own_cadence_rows_and_books(
+        self, seed_user, seed_periods, paychecks,
+    ):
+        """Rent, Gym, a savings transfer and a loan payment in one batch.
+
+        Hand count over the thirteen paydays (ten saved, three projected),
+        each definition by what is its own:
+
+        * Rent, every paycheck, its 02-13 row deleted: twelve saved and
+          projected paydays, 02-13 not among them.
+        * Gym, monthly on the 15th, no rows: 01-15 .. 06-15, six, of which
+          only 06-15 is past the horizon (2026-05-21).
+        * Top up Savings, every paycheck, its 01-30 transfer written: twelve,
+          01-30 not among them.
+        * The payment into a loan that began 2026-03-20: the paydays after
+          that day, 03-27 .. 05-08 and the three projected.  The loan's
+          opening RECORD says 2026-05-30, which would keep 06-05 and 06-19
+          alone, and no other definition's accounts start later than
+          2026-01-01, so a batch that shared one floor would move the others.
+
+        Rent's and the transfer's answered paychecks differ, so a batch that
+        read one definition's claims for another would misplace either.  The
+        projected walk keeps each list's days past the horizon.
+        """
+        rent = a_deleted_occurrence(
+            db.session, seed_user, seed_periods[3], amount="100.00",
+        ).template
+        gym = bare_expense_template(db.session, seed_user, name="Gym")
+        make_cadence_rule(gym, MONTHLY, fires_on_day=15)
+        savings = create_savings_account(
+            seed_user, db.session, "Savings", Decimal("0.00"),
+        )
+        to_savings = make_transfer_template(db.session, seed_user, savings)
+        generate_transfer_of(to_savings, seed_periods[2])
+        loan = create_loan_with_a_late_opening_record(
+            seed_user, db.session, principal=Decimal("5000.00"),
+            originated=date(2026, 3, 20), recorded=date(2026, 5, 30),
+        )
+        to_savings.name = "Top up Savings"
+        payment = make_transfer_template(db.session, seed_user, loan)
+        db.session.commit()
+        every_payday = _SAVED_PAYDAYS + _PROJECTED_PAYDAYS
+        expected = [
+            [day for day in every_payday if day != date(2026, 2, 13)],
+            [date(2026, month, 15) for month in range(1, 7)],
+            [day for day in every_payday if day != date(2026, 1, 30)],
+            [day for day in every_payday if day > date(2026, 3, 20)],
+        ]
+        if paychecks is WalkedPaychecks.PROJECTED:
+            expected = [
+                [day for day in days if day >= _PROJECTED_PAYDAYS[0]]
+                for days in expected
+            ]
+        definitions = [rent, gym, to_savings, payment]
+
+        walked = unwritten_occurrences_each(
+            definitions, BalanceContext.build(seed_user["user"].id, _AS_OF),
+            through=_THROUGH, paychecks=paychecks,
+        )
+
+        assert [
+            [unwritten.occurrence for unwritten in occurrences]
+            for occurrences in walked
+        ] == expected
+        assert [
+            {unwritten.template_id for unwritten in occurrences}
+            for occurrences in walked
+        ] == [{definition.id} for definition in definitions]
+        # The same records, paycheck and due date included, as each
+        # definition walked alone on a pass of its own.
+        assert walked == [
+            unwritten_occurrences_each(
+                [definition],
+                BalanceContext.build(seed_user["user"].id, _AS_OF),
+                through=_THROUGH, paychecks=paychecks,
+            )[0]
+            for definition in definitions
+        ]
+
+    @staticmethod
+    def _statements_for(seed_user, first, count):
+        """Add *count* bills and *count* transfers, each into a savings account of its own.
+
+        Then walk every definition the owner has in one batch, each read
+        fresh first, as a page's own load leaves it.  Names are numbered from
+        *first*, so a second call does not repeat one.
+
+        Returns:
+            The SQL statements the walk ran.
+        """
+        for number in range(first, first + count):
+            make_expense_template(
+                db.session, seed_user, amount="10.00", name=f"Bill {number}",
+            )
+            transfer = make_transfer_template(
+                db.session, seed_user, create_savings_account(
+                    seed_user, db.session, f"Savings {number}", Decimal("0.00"),
+                ),
+            )
+            transfer.name = f"To Savings {number}"
+        db.session.commit()
+        user_id = seed_user["user"].id
+        db.session.expire_all()
+        definitions = [
+            *db.session.query(TransactionTemplate).filter_by(user_id=user_id),
+            *db.session.query(TransferTemplate).filter_by(user_id=user_id),
+        ]
+        ctx = BalanceContext.build(user_id, _AS_OF)
+        ctx.calendar()
+
+        walked, statements = capture_sql_statements(
+            lambda: unwritten_occurrences_each(
+                definitions, ctx,
+                through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
+            ),
+        )
+
+        assert [
+            [unwritten.occurrence for unwritten in occurrences]
+            for occurrences in walked
+        ] == [_PROJECTED_PAYDAYS] * len(definitions)
+        return [statement for statement, _parameters in statements]
+
+    def test_the_walk_reads_the_openings_once_and_each_table_once(
+        self, seed_user, seed_periods,
+    ):
+        """Three statements for two definitions of each kind, and three for eight.
+
+        The opening records of every account the batch moves money in, the
+        bills' rows and the transfers' rows: one statement each.  The
+        accounts are loaded with the definitions, and none of them is a loan,
+        so neither is read again.  Walked one at a time, eight bills and
+        eight transfers into eight accounts are sixteen claim reads and nine
+        openings.
+        """
+        assert len(self._statements_for(seed_user, 0, 2)) == 3
+        statements = self._statements_for(seed_user, 2, 6)
+
+        assert len(statements) == 3, statements
+        for table in ("account_openings", "transactions", "transfers"):
+            assert sum(
+                f"FROM budget.{table} " in statement for statement in statements
+            ) == 1, table
+
+    def test_one_definition_named_twice_is_refused(self, seed_user, seed_periods):
+        """A batch answers each definition once, and says which was repeated."""
+        rent = make_expense_template(db.session, seed_user, name="Rent")
+        db.session.commit()
+
+        with pytest.raises(ValueError, match=f"template {rent.id} was asked about twice"):
+            unwritten_occurrences_each(
+                [rent, rent],
+                BalanceContext.build(seed_user["user"].id, _AS_OF),
+                through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
+            )
 
 
 class TestTheTableIsClosed:

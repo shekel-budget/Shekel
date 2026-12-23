@@ -14,6 +14,7 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.utils.archive_helpers import HeldMovements
+from app.utils.db_errors import sqlstate_of
 from app.services import status_seam, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -21,6 +22,7 @@ from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
     all_periods,
     constraint_name_from,
+    create_account_of_type,
     generate_row_of,
     make_income_template,
     settlement_if_settling,
@@ -28,6 +30,21 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 from ._helpers import _create_template, _create_other_user_with_template
+
+
+#: Whose statement the answer is given on: Checking's own, or a card's, whose
+#: spending is budgeted in Checking's envelopes (task#5051).
+_EITHER_STATEMENT = pytest.mark.parametrize("on_a_card", [False, True])
+
+
+def _statement_account_id(seed_user, on_a_card):
+    """Return the account whose merchant answers with the definition."""
+    if not on_a_card:
+        return seed_user["account"].id
+    return create_account_of_type(
+        seed_user, db.session, "Credit Card", "Everyday Card",
+        anchor_balance=Decimal("0.00"),
+    ).id
 
 
 # ── Archive Tests ────────────────────────────────────────────────────
@@ -209,23 +226,19 @@ class TestTemplateHardDelete:
             assert b"permanently deleted" in resp.data
             assert db.session.get(TransactionTemplate, template_id) is None
 
+    @_EITHER_STATEMENT
     def test_MOVING_a_template_a_merchant_rule_names_is_refused(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, on_a_card,
     ):
-        """A designed refusal where there was an unhandled 500.
+        """The move would switch a stated answer off with nothing said.
 
-        Plan step ``bank_import:X-gd-2``.
-        ``fk_merchant_rules_template_account`` is composite over
-        ``(template_id, account_id)`` with no ``ON UPDATE``, so moving a
-        template between accounts orphans every rule naming it and PostgreSQL
-        raises -- an IntegrityError ``commit_or_handle_stale`` does not catch
-        and no error handler renders.  Verified against the developer's own
-        data 2026-08-26: ``UPDATE budget.transaction_templates SET account_id
-        = 10 WHERE id = 19`` is refused by that constraint.
-
-        **The 500 predates this step and the UNRECOVERABILITY does not**: the
-        owner's way out used to be withdrawing the rule, and ruling R-GS
-        removed the withdrawal.  Found by an adversarial security review.
+        Plan step ``bank_import:X-gd-2``, which found an unhandled 500 here:
+        the key held a rule's template to the rule's own account, so the
+        database refused the move with an error no handler renders.  **The
+        door is the only refusal since task#5051**, whose key
+        (``fk_merchant_rules_template_owner``) holds the owner and takes the
+        move: a rule files into envelopes on the accounts its statement's
+        spending is budgeted on, and Second Checking is not one of Checking's.
         """
         from app.models.merchant import (  # pylint: disable=import-outside-toplevel
             Merchant,
@@ -245,12 +258,13 @@ class TestTemplateHardDelete:
             )
             db.session.add(elsewhere)
             db.session.flush()
-            merchant = Merchant(account_id=origin, name="Food Lion")
+            statement_id = _statement_account_id(seed_user, on_a_card)
+            merchant = Merchant(account_id=statement_id, name="Food Lion")
             db.session.add(merchant)
             db.session.flush()
             db.session.add(MerchantRule(
                 user_id=seed_user["user"].id,
-                account_id=origin,
+                account_id=statement_id,
                 merchant_id=merchant.id,
                 template_id=template_id,
                 never_a_purchase=False,
@@ -302,12 +316,13 @@ class TestTemplateHardDelete:
                 TransactionTemplate, template_id,
             ).account_id == target
 
+    @_EITHER_STATEMENT
     def test_hard_delete_template_a_MERCHANT_RULE_names_is_archived(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, on_a_card,
     ):
         """A stated answer is not collateral of deleting the row it names.
 
-        Plan step ``bank_import:X-gd-2``.  ``fk_merchant_rules_template_account``
+        Plan step ``bank_import:X-gd-2``.  ``fk_merchant_rules_template_owner``
         is ON DELETE CASCADE, and this door gated only on settled TRANSACTIONS
         -- so permanently deleting a template destroyed every standing merchant
         rule filing into it, under a flash that mentioned only the template.
@@ -331,14 +346,13 @@ class TestTemplateHardDelete:
         with app.app_context():
             template = _create_template(seed_user)
             template_id = template.id
-            merchant = Merchant(
-                account_id=seed_user["account"].id, name="Food Lion",
-            )
+            statement_id = _statement_account_id(seed_user, on_a_card)
+            merchant = Merchant(account_id=statement_id, name="Food Lion")
             db.session.add(merchant)
             db.session.flush()
             rule = MerchantRule(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                account_id=statement_id,
                 merchant_id=merchant.id,
                 template_id=template_id,
                 never_a_purchase=False,
@@ -600,10 +614,11 @@ class TestTemplateHardDelete:
         cutover** (plan step ``balance:X-bi-7d-2``, ruling **R-BAL20**).
         ``Transaction.template_id`` was ``ON DELETE SET NULL``, so the
         surviving RECEIVED row lost its link and stood as a zero-link row
-        with its money intact; ``ck_transactions_one_pricing_link`` reads
-        ``= 1`` and the key is ``RESTRICT`` now, so the definition cannot go
-        while a row names it: the ORM nulls the survivor's link ahead of the
-        parent delete, the CHECK refuses that statement, and the WHOLE act
+        with its money intact; ``template_id`` is NOT NULL (step#1034's
+        ``b7bf7238c785``, in place of ``ck_transactions_one_pricing_link``)
+        and the key is ``RESTRICT`` now, so the definition cannot go while a
+        row names it: the ORM nulls the survivor's link ahead of the parent
+        delete, the NOT NULL refuses that statement, and the WHOLE act
         rolls back -- the settled row keeps its definition, the Projected
         row the bulk statement had deleted comes back, and the definition
         stands.  A raw ``IntegrityError`` rather than a designed refusal,
@@ -651,7 +666,9 @@ class TestTemplateHardDelete:
                     f"/templates/{template_id}/hard-delete",
                     follow_redirects=True,
                 )
-            assert constraint_name_from(exc.value) == "ck_transactions_one_pricing_link"
+            # A NOT NULL names no constraint in its error: SQLSTATE and column.
+            assert sqlstate_of(exc.value) == "23502", sqlstate_of(exc.value)
+            assert 'null value in column "template_id"' in str(exc.value)
             db.session.rollback()
             db.session.expire_all()
 

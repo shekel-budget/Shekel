@@ -53,7 +53,7 @@ never given a writer: ruling **R-R16** put the day a clamped anchor MEANT on
 the rule itself, as ``nominal_day``, under a CHECK tying its presence to
 meaning.  It leaves ``app.audit_infrastructure.AUDITED_TABLES`` in the same
 commit, so ``EXPECTED_TRIGGER_COUNT`` moves from 43 to 42 -- the number the
-container entrypoint asserts at start.
+deploy asserts.
 
 The ORDER inside :func:`upgrade` is load-bearing
 ------------------------------------------------

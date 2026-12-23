@@ -1,6 +1,6 @@
 """``auth.passkey_adds`` refuses what no writer should be trusted to avoid.
 
-Plan#2538, ruling **plan#3543**: an add of a passkey in flight waits on the
+step#2538, **ruling#3543**: an add of a passkey in flight waits on the
 server, one row per account.  Migration ``1ea44adfeec8`` makes the table.
 
 * :class:`TestTheColumns` -- the eight columns, and exactly the four of the

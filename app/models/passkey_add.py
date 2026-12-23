@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Passkey Add Model (auth schema)
 
-One account's add of a passkey, in flight (ruling plan#3543).  Adding a
-passkey is three acts (ruling plan#3525, ``app.services.passkey_service``):
+One account's add of a passkey, in flight (ruling#3543).  Adding a
+passkey is three acts (ruling#3525, ``app.services.passkey_service``):
 the device is asked to make a passkey, the registration it answers is
 checked, and the device signs in with the new passkey, which only then is
 kept.  Between the acts the add waits here, and not in the session, which in
@@ -30,7 +30,7 @@ transaction that keeps the passkey, so its answer and state replayed later,
 even after that passkey is removed, keep nothing.  A row whose challenge is
 five minutes old is refused, and deleted, when a completion reads it.  One
 never read again, an add abandoned, can complete nothing either, and is
-deleted by the next add any account begins (ruling plan#3578), its own
+deleted by the next add any account begins (ruling#3578), its own
 account's replacing it, or with its account: one row per account at most.
 
 **Nothing here is secret.**  A challenge is sent to the browser in the clear,

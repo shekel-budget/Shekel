@@ -34,11 +34,11 @@ Rules implemented:
 * ``shekel-unclassified-fenced-export`` (W9909, :mod:`.balance_seam`): the
   fail-closed classification of new public exports in the PUBLIC
   balance-ingredient packages W9910 cannot protect (``loan_ledger``,
-  ``loan_posting_service``, ``cash_ledger``, ``loan_resolver``,
-  ``loan_payment_service``, ``account_projection``, plus
-  the seam-private ``balance_at._context`` and ``balance_at._recurrence_memos``
-  (its mixin), whose publicly re-exported ``BalanceContext`` W9910 cannot see
-  methods on). Flags a PUBLIC top-level
+  ``loan_walk_reads``, ``cash_ledger``, ``loan_resolver``,
+  ``account_projection``, plus
+  the seam-private ``balance_at._context``, ``balance_at._recurrence_memos``
+  and ``balance_at._loan_memos`` (its mixins), whose publicly re-exported
+  ``BalanceContext`` W9910 cannot see methods on). Flags a PUBLIC top-level
   function or public method there classified as NEITHER a producer nor a
   deliberate non-producer. The rulings are keyed BY MODULE, so a name ruled
   harmless in one cannot exempt a same-named function added to another. A
@@ -71,22 +71,6 @@ Rules implemented:
   status analog of the balance seam's own call fence, which was deleted at plan
   step E1e once structure made it unnecessary -- the status seam has no such
   structural boundary, so this name fence stays.
-* ``shekel-ledger-model-bypass`` (W9908, :mod:`.ledger_model_fence`): flags any
-  module OUTSIDE the posting-ledger allowlist that IMPORTS a posted-ledger row
-  model (``Posting`` / ``JournalEntry`` / ``LedgerAccount``). The append-only
-  ledger is written only through ``posting_service._emit_balanced_entry`` and
-  read only through the sanctioned reader packages; a module holding a model
-  class -- or its defining module -- can query or mutate a row outside those
-  seams, the bypass class Build-Order Steps 2-5 built the seams to prevent
-  (``docs/audits/balance_architecture/``). The fence binds on the NAME axis
-  (importing ``Posting`` / ``JournalEntry`` / ``LedgerAccount`` is flagged
-  wherever it comes from -- the ``from app.models import Posting`` F-1 re-export,
-  the defining submodule, a relative path, an alias) and the MODULE axis
-  (binding a defining submodule via ``from app.models.journal_entry import
-  <anything>``, ``from app.models import journal_entry``, or ``import
-  app.models.ledger_account``, reached as ``<module>.Posting``). The import
-  analog of the W9907 write fence (and of the balance-seam read fence deleted
-  at plan step E1e).
 * ``shekel-private-module-import`` (W9910, :mod:`.package_privacy`): the
   balance arc's Phase D gate (step D-gate) -- a package's private modules are
   private. A module outside package ``P`` may not import ``P._x``, nor any
@@ -100,6 +84,13 @@ Rules implemented:
   classification alone, once the last public producer outside the seam was
   itself deleted.
 
+One model is taught rather than checked: :mod:`.sqlalchemy_hybrid` tells astroid,
+which has no model of SQLAlchemy's ``hybrid_property``, that every read of a
+hybrid is unknown rather than a bare method, so pylint no longer reports a SQL
+operator on one (``Transfer.amount_source_id.is_(None)``) as a member a method
+lacks (step#4792, ruling#5564).  :func:`register` installs it beside the
+checkers.
+
 Deliberately NOT implemented as a checker: a blanket ``float()`` ban. The
 codebase's real ``float()`` call sites are all legitimate (config timeouts that
 are genuinely floats, and documented Decimal-to-float boundaries for Chart.js
@@ -107,6 +98,8 @@ JSON serialization). A static rule cannot distinguish a precision-losing
 calculation from an end-of-pipeline serialization boundary without false
 positives, so that judgment lives in the code-reviewer subagent instead.
 """
+
+from astroid import MANAGER
 
 from .balance_seam import (
     ShekelBalanceSeamChecker,
@@ -122,28 +115,21 @@ from ._fence_rulings import (
     _KIND_CLASSIFIER_MODULES,
     _LEDGER_LINES_MODULES,
     _LOAN_LEDGER_DEFINING_MODULES,
-    _LOAN_PAYMENT_SEAM_MODULES,
     _LOAN_RESOLVER_ENGINE_MODULES,
     _RECURRING_DEFINITION_MODULES,
     _ROW_VALUATION_MODULES,
     _SEAM_PRIVATE_CONTEXT_MODULES,
 )
 from .disable_rationale import ShekelDisableRationaleChecker
-from .ledger_model_fence import (
-    _LEDGER_LEAF_MODULE_NAMES,
-    _LEDGER_MODEL_ALLOWLIST,
-    _LEDGER_MODEL_MODULES,
-    _LEDGER_MODEL_NAMES,
-    ShekelLedgerModelFenceChecker,
-)
 from .money import ShekelMoneyChecker
 from .package_privacy import ShekelPackagePrivacyChecker
 from .refname import ShekelRefNameChecker
+from .sqlalchemy_hybrid import register_hybrid_model
 from .status_bypass import _STATUS_SEAM_MODULES, ShekelTransactionStatusBypassChecker
 
 # Re-exported so the plugin's import surface is identical to the pre-split
 # single module: ``.pylintrc`` names the package in ``load-plugins`` and calls
-# ``register``; the checker unit tests import the seven checker classes and
+# ``register``; the checker unit tests import the six checker classes and
 # the module scope sets straight ``from shekel_checkers``.  The underscore-
 # prefixed sets are internal-but-tested, listed here so re-export is explicit
 # rather than an unused-import.
@@ -151,13 +137,8 @@ __all__ = [
     "_CASH_LEDGER_MODULES",
     "_FENCED_MODULE_RULINGS",
     "_KIND_CLASSIFIER_MODULES",
-    "_LEDGER_LEAF_MODULE_NAMES",
     "_LEDGER_LINES_MODULES",
-    "_LEDGER_MODEL_ALLOWLIST",
-    "_LEDGER_MODEL_MODULES",
-    "_LEDGER_MODEL_NAMES",
     "_LOAN_LEDGER_DEFINING_MODULES",
-    "_LOAN_PAYMENT_SEAM_MODULES",
     "_LOAN_RESOLVER_ENGINE_MODULES",
     "_RECURRING_DEFINITION_MODULES",
     "_ROW_VALUATION_MODULES",
@@ -166,7 +147,6 @@ __all__ = [
     "_STATUS_SEAM_MODULES",
     "ShekelBalanceSeamChecker",
     "ShekelDisableRationaleChecker",
-    "ShekelLedgerModelFenceChecker",
     "ShekelMoneyChecker",
     "ShekelPackagePrivacyChecker",
     "ShekelRefNameChecker",
@@ -179,12 +159,14 @@ def register(linter) -> None:
     """Register the Shekel checkers with the pylint ``linter`` (plugin entry point).
 
     Called by pylint when this package is named in ``.pylintrc``'s
-    ``load-plugins``. ``linter`` is the active PyLinter instance.
+    ``load-plugins``. ``linter`` is the active PyLinter instance.  It also
+    teaches astroid's manager, the one pylint builds every module with, the
+    hybrid model (:mod:`.sqlalchemy_hybrid`).
     """
+    register_hybrid_model(MANAGER)
     linter.register_checker(ShekelMoneyChecker(linter))
     linter.register_checker(ShekelRefNameChecker(linter))
     linter.register_checker(ShekelDisableRationaleChecker(linter))
     linter.register_checker(ShekelBalanceSeamChecker(linter))
     linter.register_checker(ShekelTransactionStatusBypassChecker(linter))
-    linter.register_checker(ShekelLedgerModelFenceChecker(linter))
     linter.register_checker(ShekelPackagePrivacyChecker(linter))

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from sqlalchemy import text
@@ -125,7 +126,7 @@ class TestTheDowngrade:
         with app.app_context():
             savings, van = _accounts(seed_user)
             planned = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("100.00"),
             )
             paid = create_settled_transfer(
@@ -133,7 +134,7 @@ class TestTheDowngrade:
                 amount=Decimal("80.00"),
             )
             hidden = create_transfer(
-                seed_user, db.session, seed_user["account"], van,
+                seed_user, seed_user["account"], van,
                 seed_periods[1], amount=Decimal("40.00"),
             )
             db.session.commit()
@@ -182,13 +183,16 @@ class TestTheDowngrade:
         ``category_id`` on BOTH sides (the kept to-side's stale category goes),
         ``name`` from the endpoints' current names, the day, basis and link
         from each side's record, and the rule's constants (a derived figure, no
-        template, notes or payback).  Only the four identity columns (``id``,
-        ``created_at``, ``updated_at``, ``version_id``) are the kept copy's.
+        template, notes, payback or carry).  Only the four identity columns
+        (``id``, ``created_at``, ``updated_at``, ``version_id``) are the kept
+        copy's.  The carry's link (``rolled_into_id``, task#3985) is one of the
+        constants: a twin names no definition, so
+        ``ck_transactions_carry_names_a_definition`` holds it NULL.
         """
         with app.app_context():
             savings, van = _accounts(seed_user)
             xfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("120.00"),
             )
             db.session.commit()
@@ -253,6 +257,8 @@ class TestTheDowngrade:
                 assert now["amount_source_id"] == _parent_transfer_id()
                 for column in (
                     "template_id", "credit_payback_for_id", "notes", "occurs_on",
+                    "on_card_from", "first_due_on",
+                    "rolled_into_id",
                 ):
                     assert now[column] is None, column
                 assert now["transfer_id"] == xfer.id
@@ -262,8 +268,10 @@ class TestTheDowngrade:
                 assert set(now) - set(resynced) == {
                     "name", "estimated_amount", "amount_source_id",
                     "template_id", "credit_payback_for_id", "notes",
-                    "occurs_on", "transfer_id", "transaction_type_id", "id",
-                    "created_at", "updated_at", "version_id",
+                    "occurs_on", "on_card_from", "first_due_on",
+                    "rolled_into_id", "transfer_id",
+                    "transaction_type_id", "id", "created_at", "updated_at",
+                    "version_id",
                 }, "a column this case does not grade"
                 assert now["transaction_type_id"] == kept["transaction_type_id"]
             assert kept_income["account_id"] == savings.id
@@ -282,11 +290,11 @@ class TestTheDowngrade:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             xfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
             other = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[1],
             )
             db.session.commit()
@@ -311,7 +319,7 @@ class TestTheDowngrade:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             xfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("75.00"),
             )
             db.session.commit()
@@ -365,11 +373,11 @@ class TestTheDowngrade:
         with app.app_context():
             savings, van = _accounts(seed_user)
             early = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
             late = create_transfer(
-                seed_user, db.session, seed_user["account"], van,
+                seed_user, seed_user["account"], van,
                 seed_periods[0],
             )
             db.session.commit()
@@ -410,11 +418,11 @@ class TestTheDowngrade:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             gone = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
             kept = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[1],
             )
             db.session.commit()
@@ -444,7 +452,7 @@ class TestTheDowngrade:
         with app.app_context():
             savings, van = _accounts(seed_user)
             xfer = create_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
             _db.session.commit()
@@ -494,14 +502,14 @@ class TestTheDowngrade:
         is missing; the downgrade reads it as empty and finishes (ruling
         **R-BAL261**: the undo always finishes), building two twins for every
         transfer.  Every database meets this revision with no copy now:
-        ``c956c1d83108`` drops it (ruling plan#1851) and its downgrade, which
+        ``c956c1d83108`` drops it (ruling#1851) and its downgrade, which
         the package's fixture runs first, does not re-create it.  The premise
         is asserted rather than built.
         """
         with app.app_context():
             savings, _van = _accounts(seed_user)
             xfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("35.00"),
             )
             db.session.commit()
@@ -596,7 +604,7 @@ class TestTheDowngrade:
             ids = []
             for period in seed_periods[:3]:
                 ids.append(create_transfer(
-                    seed_user, db.session, seed_user["account"], savings,
+                    seed_user, seed_user["account"], savings,
                     period,
                 ).id)
                 db.session.commit()
@@ -744,10 +752,10 @@ def test_the_revision_below_takes_what_this_downgrade_writes(
         seed_periods[1], amount=Decimal("45.00"),
     )
     gone = create_transfer(
-        seed_user, _db.session, seed_user["account"], savings, seed_periods[2],
+        seed_user, seed_user["account"], savings, seed_periods[2],
     )
     zero = create_transfer(
-        seed_user, _db.session, seed_user["account"], van, seed_periods[2],
+        seed_user, seed_user["account"], van, seed_periods[2],
     )
     _db.session.commit()
     ids = {"moved": moved.id, "hidden": hidden.id, "reverted": reverted.id,
@@ -837,10 +845,12 @@ def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
         seed_user, _db.session, "Savings", "Status Act Savings",
     )
     _db.session.commit()
-    make = create_settled_transfer if born_settled else create_transfer
+    make = (
+        partial(create_settled_transfer, seed_user, _db.session) if born_settled
+        else partial(create_transfer, seed_user)
+    )
     xfer_id = make(
-        seed_user, _db.session, seed_user["account"], savings,
-        seed_periods[0], amount=Decimal("50.00"),
+        seed_user["account"], savings, seed_periods[0], amount=Decimal("50.00"),
     ).id
     _db.session.commit()
     _downgrade()

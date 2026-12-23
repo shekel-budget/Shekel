@@ -1,6 +1,6 @@
 """A review pass over a configured loan bounds its lines at the loan's start.
 
-Card plan#2436, task plan#4085, ruling **plan#3954**: the statement-match pass
+Card step#2436, task#4085, **ruling#3954**: the statement-match pass
 asks where an account's books START (:func:`app.services.cash_ledger
 .required_books_start`), so a configured loan's lines are split and refused at
 its origination, where its movements are, and its opening RECORD bounds
@@ -28,6 +28,7 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.services.cash_ledger import account_opening_fact
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, review_set
 from tests._test_helpers import create_loan_with_a_late_opening_record
 
@@ -107,15 +108,14 @@ class TestTheSplitJudgesALoanByItsStart:
         """``awaiting_review_count`` reads the start too: 1 line of work, not 0.
 
         The badge asks the producer itself rather than off a pass, so it is
-        a second site to grade.  The calendar's first day is passed as the
-        grid passes it.
+        a second site to grade.  The calendar is passed as the grid passes
+        it.
         """
         with app.app_context():
             loan, _held, _work = _a_loan_with_two_lines(db, seed_user)
 
             assert awaiting_review_count(
-                seed_user["user"].id, loan.id,
-                seed_user["bootstrap_period"].start_date,
+                loan.id, calendar_for(seed_user["user"].id),
             ) == 1
 
 
@@ -126,7 +126,7 @@ class TestTheDoorsRefuseALoanLineByItsStart:
         self, app, db, seed_user,
     ):
         """FIRING CONTROL: the start day is inside the loan's full amount
-        (ruling plan#4040), and the refusal names that day and that amount."""
+        (ruling#4040), and the refusal names that day and that amount."""
         with app.app_context():
             loan, _held, _work = _a_loan_with_two_lines(db, seed_user)
             scope = a_scope(seed_user, account=loan)

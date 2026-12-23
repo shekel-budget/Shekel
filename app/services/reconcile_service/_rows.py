@@ -42,9 +42,9 @@ transfer arm offered a transfer's SHADOW row -- so an arm was its membership
 clause over one shared query.  The transfer arm offers the transfer's LEG now,
 loaded off ``budget.transfers`` (``transfer_legs.offerable_transfer_legs``), so
 no clause over this module's query can describe it.  What is still shared is
-the day bound (:func:`attributed_on` / :func:`lands_on_or_before`, over the
-row a leg is filed by -- its transfer), the writer, and the value naming the
-statement.  The ROW scope and loader (:func:`outstanding_scope`,
+the day bound (:func:`attributed_on` / :func:`lands_on_or_before`, over a
+row or a leg, which is filed by its transfer), the writer, and the value naming
+the statement.  The ROW scope and loader (:func:`outstanding_scope`,
 :func:`outstanding_rows`, :func:`wholly_spent_by`) stay here beside them as
 the transaction arm's, which since plan step ``credit_card:CC-5-4b`` asks them
 for TWO scopes: the rows on this account, and the rows planned on another
@@ -61,26 +61,36 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
-from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
+from app.services.balance_at import card_books_open_on, tick_day_on_a_card
 from app.services.cash_ledger import AnchorPoint
 from app.services.match_press import Press
 from app.services.stated_figure import StatedFigure
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
+from app.services.reconcile_service._zero_payment import (
+    refuse_a_zero_payment,
+)
 from app.services.settle_day import SettleDay
+from app.services.transfer_legs import TransferLeg, parent_of
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
 )
+from app.utils.books_boundary import first_movement_day
 from app.utils.log_events import BUSINESS, log_event
 
 logger = logging.getLogger(__name__)
+
+_Ticked = Transaction | TransactionEntry | TransferLeg  # what a tick can date
 
 
 @dataclass(frozen=True)
@@ -114,16 +124,18 @@ class Statement:
 
     Attributes:
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`,
-            resolved by the ROUTE and threaded (this package holds no read pass
-            of its own).  It answers two questions here: whose rows may be
+            resolved by the ROUTE and threaded (this package builds no read
+            pass).  It answers two questions here: whose rows may be
             offered or settled (:attr:`owner_id`), and which span each offered
             row is budgeted in (:func:`attributed_on`).
         account_id: The cash account whose balance was asserted.
         anchor: The governing :class:`~app.services.cash_ledger.AnchorPoint` --
             the assertion being reconciled against.  Its ``anchor_id`` is what a
             tick writes into ``reconciled_by_id``, and its ``observed_on`` is the
-            day every tick records -- as a BOUND, which :attr:`settle_day` is
-            what says (plan step **X-az**).
+            day a tick records -- as a BOUND, which :attr:`settle_day` is what
+            says (plan step **X-az**) -- but on a card, where a tick records the
+            item's own day (:meth:`settle_day_of`; task#2958, and
+            ruling#3046 for a payment into the card).
     """
 
     calendar: PayCalendar
@@ -223,7 +235,9 @@ class Statement:
 
         **The two sets are not interchangeable and the difference is an arm.**
         The source-row arms bound the ROW's own landing day, so a period that
-        starts after the statement can hold nothing they may offer.  The
+        starts after the statement can hold nothing they may offer -- but a
+        card's row or payment dated before its paycheck (:meth:`own_day`), which
+        this set leaves out until that paycheck starts (finding#3042).  The
         purchase arm bounds the ENTRY's ``purchased_on`` instead and its
         parent's period is unbounded -- a purchase made today against next
         period's envelope is a state the app can express, and it is the
@@ -244,8 +258,9 @@ class Statement:
     def observed_on(self) -> date:
         """Return the civil day this statement's balance was true for.
 
-        The bound every offer is measured against, and the day every tick
-        records its money as having moved.  Read THROUGH the assertion rather
+        The bound every offer is measured against, and the day a tick records
+        its money as having moved but on a card (:meth:`settle_day_of`).  Read
+        THROUGH the assertion rather
         than stored beside it, so the day and the statement a tick names can
         never describe different rows.
 
@@ -273,9 +288,9 @@ class Statement:
         builds**, for the reason :attr:`observed_on` is: three arms tick against
         one assertion, and three constructions of "what kind of day is this" is
         three chances for one of them to say something the other two do not.
-        The purchase arm cannot use it -- its writer is a bulk ``UPDATE`` with
-        no ORM row to hand -- and it resolves the same member there by name; the
-        two are one sentence apart in this module's own package.
+        The purchase arm's bulk ``UPDATE`` reads it too since task#2958, where
+        it resolved the same member by name.  On a card a tick records the
+        item's own day instead (:meth:`settle_day_of`).
 
         Returns:
             A :class:`~app.services.settle_day.SettleDay` over
@@ -285,6 +300,92 @@ class Statement:
             day=self.observed_on,
             basis=SettledDayBasisEnum.ASSERTED,
         )
+
+    @cached_property
+    def card_books_open_on(self) -> "date | None":
+        """Return the day this card's books opened, or ``None`` off a card.
+
+        Read once per statement: every row the panel dates asks it
+        (:meth:`own_day`), and the purchase arm's writer.
+        """
+        return card_books_open_on(db.session.get(Account, self.account_id))
+
+    @property
+    def ticks_open_on(self) -> "date | None":
+        """Return the first day whose balance this card's list can be ticked on, or ``None``.
+
+        ``None`` where this statement's own list can be, which is every one off a card.
+        The books' opening figure is the card's balance at the end of the day they open,
+        so nothing can be recorded as moved by a balance dated that day or before:
+        every tick on such a list is refused
+        (:func:`~app.services.cash_ledger.reject_movement_before_books_open`).  A card
+        added Jan 20 owing $250.00: its list for Jan 20 cannot be ticked, and one for a
+        balance typed for Jan 21 or later can.
+
+        The save refuses the same ticks on every other account, whose lists still offer
+        them (step#5081).
+
+        Returns:
+            The day after the card's books open, or ``None``.
+        """
+        opened_on = self.card_books_open_on
+        if opened_on is None or self.observed_on > opened_on:
+            return None
+        return first_movement_day(opened_on)
+
+    def own_day(self, item: "_Ticked") -> "date | None":
+        """Return the day this card dates *item* by itself, or ``None``.
+
+        A row, a purchase or a payment's leg on this card is bounded, captioned
+        and ticked by its own date (``balance_at.tick_day_on_a_card``; task#2958,
+        ruling#3046): ticked on the statement's day it moved off the
+        statement its date put it on, and a payment dated after the statement is
+        not offered, as a bill is not.  A worked-out payment's own date is the
+        one it carries, as every other row's is (ruling#4823).  A row
+        dated before a paycheck that has not started is not offered yet
+        (:attr:`offerable_period_ids`, finding#3042).
+        ``None`` off a card, for a row planned on another account (the "Paid
+        from this account" list), for an item with no date of its own (an
+        envelope's unspent budget, an undated transfer), which the card holds forward
+        by ruling R-G, and for a row or a payment dated by the card's books'
+        opening, which already holds it.  A purchase dated by then has the day
+        after, the first the card counts it from (ruling#5060).
+
+        Args:
+            item: A row, a purchase, or a leg on this account.
+
+        Returns:
+            That day, or ``None``.
+        """
+        opened_on = self.card_books_open_on
+        if opened_on is None or item.account_id != self.account_id:
+            return None
+        return tick_day_on_a_card(item, opened_on=opened_on)
+
+    def settle_day_of(self, item: "_Ticked") -> SettleDay:
+        """Return the day a tick records for *item*: its own on a card, else :attr:`settle_day`.
+
+        Its own day is the owner's date, so it is ``entered``; the link the
+        tick writes says which statement showed it.  For a payment's leg it is
+        the card's side's day, and checking's side borrows it unless it holds a
+        day of its own (ruling **R-BAL142**), so the payment is dated by its own
+        date on both accounts (ruling#3046).  Where checking's books
+        already hold that date the settle refuses it, naming the day: its one
+        writer grades every side's day before it writes
+        (``status_seam._side._reject_days_before_books``), whichever door states
+        it, so ``settle_transfer`` stating the card's day from any door is
+        refused alike (finding#3050).
+
+        Args:
+            item: A row, a purchase, or a leg on this account.
+
+        Returns:
+            The :class:`~app.services.settle_day.SettleDay`.
+        """
+        day = self.own_day(item)
+        if day is None:
+            return self.settle_day
+        return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
 
 
 @dataclass(frozen=True)
@@ -358,8 +459,8 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
     ``is_projected_clause`` composed with ``balance_contributing_clause`` is
     exactly what
     :func:`app.services.cash_ledger._facts.planned_cash_rows` narrows with.
-    The status pair inside the second is redundant by construction (Projected
-    is neither Credit nor Cancelled) and composed anyway, for the reason that
+    The status gate inside the second is redundant by construction (Projected
+    is not Cancelled) and composed anyway, for the reason that
     loader gives: one shared statement of "which rows exist at all" beats two
     hand-written filters that agree today.
 
@@ -373,7 +474,7 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
 
     Three clauses, each load-bearing, plus the scope's own:
 
-    * PROJECTED -- a settled row has already been recorded, and a Credit or
+    * PROJECTED -- a settled row has already been recorded, and a
       Cancelled row is not money this account owes.
     * contributing and not soft-deleted -- the shared gate above.
     * the parent period is one of :attr:`Statement.offerable_period_ids` --
@@ -449,7 +550,7 @@ def filed_period(statement: Statement, row: Transaction | Transfer) -> DerivedPe
     return statement.calendar.require_period(FiledRow.for_row(row))
 
 
-def attributed_on(statement: Statement, txn: Transaction | Transfer) -> date:
+def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
     """Return the day the projection lands *txn* on.
 
     Stated once because two things read it: the bound
@@ -494,21 +595,29 @@ def attributed_on(statement: Statement, txn: Transaction | Transfer) -> date:
     states: *where the precondition is carried by the QUERY, the total form is
     honest; where it rests on two reads agreeing, it is not.*
 
-    **A transfer's leg is dated by its TRANSFER** (leaf
+    **A transfer's leg is filed by its TRANSFER** (leaf
     ``balance:X-bi-6-4c-2``): a leg carries no period or due date of its own,
-    and both are the parent's, so the transfer arm hands this the transfer --
-    whose ``pay_period_id``, ``due_date``, ``id`` and ``__table__`` are what
-    this reads -- and the transfer loader's own clause on
-    :attr:`Statement.offerable_period_ids` makes the refusal just as
-    unconstructible there.  The shadow it handed before carried the same period
-    and due date by Transfer Invariant 3.
+    and both are the parent's, so its span is the one
+    ``transfer_legs.parent_of`` files it as -- the transfer, whose
+    ``pay_period_id``, ``id`` and ``__table__`` the calendar reads, as the cash
+    fold's plan files it (``balance_at._cash_plan._planned_day``) -- and the
+    transfer loader's own clause on :attr:`Statement.offerable_period_ids`
+    makes the refusal just as unconstructible there.  The shadow it was handed
+    before carried the same period and due date by Transfer Invariant 3.  **The
+    arm hands the LEG since task#3041**, where it handed the transfer: a leg is
+    what a card dates by its own date (:meth:`Statement.own_day`), and a
+    transfer cannot say which side is on this account.
+
+    **A row or a payment a card dates by itself lands on that date**
+    (:meth:`Statement.own_day`; task#2958, ruling#3046), never its
+    paycheck's clamp: the day the panel offers it by is the day a tick records,
+    so no tick records a day after its statement's.
 
     Args:
         statement: The statement being reconciled, carrying the owner's
             calendar.
-        txn: The row -- a plan row, or a leg's transfer -- whose
-            ``pay_period_id`` names its span and whose ``due_date`` it lands
-            on.
+        txn: A plan row, or a leg on this account, whose ``due_date`` it lands
+            on and whose period (a leg's is its transfer's) names its span.
 
     Returns:
         Its clamped attribution date.
@@ -519,10 +628,13 @@ def attributed_on(statement: Statement, txn: Transaction | Transfer) -> date:
             rather than silent if a future caller reaches this with a row from
             somewhere else (:func:`filed_period`).
     """
-    return filed_period(statement, txn).attribution_day(txn.due_date)
+    own = statement.own_day(txn)
+    if own is not None:
+        return own
+    return filed_period(statement, parent_of(txn)).attribution_day(txn.due_date)
 
 
-def lands_on_or_before(statement: Statement, txn: Transaction | Transfer) -> bool:
+def lands_on_or_before(statement: Statement, txn: Transaction | TransferLeg) -> bool:
     """Return whether the projection lands *txn* on or before the statement day.
 
     The Python half of the bound, and the reason it is not SQL: the landing day
@@ -537,12 +649,14 @@ def lands_on_or_before(statement: Statement, txn: Transaction | Transfer) -> boo
     whose attribution day has already passed is precisely one the projection is
     still holding forward.  Measured on production 2026-08-11, Checking at its
     latest assertion: the SQL superset admits 5 rows and this narrows them to 3.
+    A card's row or payment dated by itself is not held forward
+    (ruling#2926, ruling#3046): it is offered once that date is on or before the
+    statement's.
 
     Args:
         statement: The statement being reconciled -- its ``observed_on`` is the
             bound and its calendar dates the row.
-        txn: A row from the SQL superset, or a leg's transfer
-            (:func:`attributed_on`).
+        txn: A row from the SQL superset, or a leg (:func:`attributed_on`).
 
     Returns:
         True when the row is OVERDUE against that day.
@@ -655,7 +769,7 @@ def outstanding_rows(
 
     **The one consumer it was KEPT for is GONE, and the option is not**
     (plan step ``pay_calendar:C13-b``).  It was kept for a single line --
-    ``transaction_service._settle.settle_from_entries`` logging
+    ``transaction_service._envelope_close.settle_from_entries`` logging
     ``txn.pay_period.user_id`` -- and that line reads ``txn.user_id`` now, so
     no code this loader feeds names the relationship any more.  Three reads in
     ``loan_posting_service._payments`` moved the same way in the same step.
@@ -712,82 +826,6 @@ def outstanding_rows(
     return rows
 
 
-#: What the panel says to a ticked item whose amount box posted ``$0.00``
-#: when its money goes OUT -- a bill, an envelope, a transfer's paying side
-#: (ruling **R-CC125**, developer 2026-09-30, "Refuse it now", verbatim as
-#: picked).  It names the ROW, never an id (ruling **R-CC98**); ``{name}`` is
-#: the item's own name -- a row's, or a leg's label.
-ZERO_PAYMENT_REFUSAL = (
-    "{name}: a payment can't be $0.00. If it wasn't paid, leave it unticked "
-    "or cancel it on the grid."
-)
-
-#: The same refusal when the item's money comes IN -- a paycheck, a transfer's
-#: receiving side (ruling **R-CC136**, developer 2026-10-04, "Deposit
-#: wording", verbatim as picked): *"Bills and money going out keep your
-#: sentence. Money coming in reads 'Paycheck: a deposit can't be $0.00. If it
-#: wasn't received, leave it unticked or cancel it on the grid.'"*
-ZERO_DEPOSIT_REFUSAL = (
-    "{name}: a deposit can't be $0.00. If it wasn't received, leave it "
-    "unticked or cancel it on the grid."
-)
-
-
-def _refuse_a_zero_payment(items: dict, corrections: "dict[int, Decimal]") -> None:
-    """Refuse the press when a TICKED item's amount box posted ``$0.00``.
-
-    Ruling **R-CC125** (developer 2026-09-30, "Refuse it now", amending
-    **R-CC76**'s ``$0.00`` half at this panel): *"The panel refuses a $0.00
-    payment today, as X-db will at every button ... Nothing changes"*.  A
-    ``$0.00`` record takes a kept payment off the books
-    (``status_seam._covering._withdraw``), and ruling **R-BAL155** refuses
-    ``$0.00`` payments everywhere once plan step ``balance:X-db`` moves the
-    refusal into the status seam and deletes this copy.  Until then the
-    popovers keep their ``$0.00`` and its caption (rulings **R-CC56**,
-    **R-CC59**, **R-CC129**) and this door refuses.
-
-    **Asked of the posted box, on a ticked item only**: an unticked item's box
-    is never read, and a row settling FROM its purchases carries no box
-    (ruling **R-FF**), so an envelope's close over its purchases is untouched
-    (R-BAL155's carry-over); an empty envelope settles from its figure and
-    has a box, refused at ``$0.00`` like a bill's.  It refuses BEFORE this
-    arm settles anything; an EARLIER arm of the same press has already
-    settled and logged, and the route's ``except`` arm rolls the whole press
-    back before ``reconcile._refusal`` redraws the panel, so nothing saves
-    (the log lines stay -- the shape every refusal raised mid-press has).  A
-    row whose own figure is ``$0.00`` ticked with its prefilled box CLEARED
-    posts no figure and is not refused here: it records ``$0.00``, which
-    takes a kept payment off the books (refused as out of date when that
-    payment is matched, the page having named nothing; deleted unannounced
-    when it is not).  Production held no such row by its stored inputs on
-    2026-10-04 (482 Projected live rows holding no purchase, none with a
-    ``$0.00`` stated or template figure; a figure an engine derives -- a
-    paycheck, a derive-mode loan payment -- was not resolved), and the hole
-    is ``balance:X-db``'s to close at every door at once (ledger row
-    **BAL-596**).
-
-    **The sentence follows the item's DIRECTION** (ruling **R-CC136**): money
-    going out is refused as a payment (:data:`ZERO_PAYMENT_REFUSAL`), money
-    coming in as a deposit (:data:`ZERO_DEPOSIT_REFUSAL`), asked of the item's
-    own ``is_income`` -- a row's, or a leg's (a transfer's receiving side).
-
-    Args:
-        items: ``{tick id: item}``, what the arm loaded for the ticked ids --
-            each with a ``name`` and an ``is_income`` (a row, or a leg).
-        corrections: ``{tick id: amount}`` from the arm's amount boxes.
-
-    Raises:
-        ValidationError: Naming the first such item, in the arm's order.
-    """
-    for tick_id, item in items.items():
-        amount = corrections.get(tick_id)
-        if amount is not None and amount == 0:
-            refusal = (
-                ZERO_DEPOSIT_REFUSAL if item.is_income else ZERO_PAYMENT_REFUSAL
-            )
-            raise ValidationError(refusal.format(name=item.name))
-
-
 def record_settled(
     arm: Arm,
     statement: Statement,
@@ -803,7 +841,7 @@ def record_settled(
     rule: the arm's own settle runs, what it says about a human's figure is
     counted, and the totals are logged once.  One refusal precedes them, asked
     of this arm's ticked items before it settles any: a ticked ``$0.00`` box
-    (:func:`_refuse_a_zero_payment`, ruling **R-CC125**).
+    (:func:`~._zero_payment.refuse_a_zero_payment`, ruling **R-CC125**).
 
     **The panel's save is ONE press** (plan step ``credit_card:CC-5-4a-5``,
     rulings **R-CC76** / **R-CC127** / **R-CC135**): the caller opens it over
@@ -897,13 +935,12 @@ def record_settled(
             page did not name for the rows ticked (``PageOutOfDate``, rulings
             **R-CC127** / **R-CC135**; :meth:`~._named.NamedLines.for_ticks`).
             A 400 at the route.
-        PostingError: Propagated from the verb's ledger reconcile.  Fails loud.
     """
     if not tick_ids:
         return 0
 
     items = arm.load(statement, tick_ids)
-    _refuse_a_zero_payment(items, corrections)
+    refuse_a_zero_payment(items, corrections)
     corrected = 0
     for tick_id, item in items.items():
         # A figure out of the panel's amount box is a PERSON's statement of

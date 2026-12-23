@@ -8,7 +8,7 @@ screen)."  Every POST here is what the salary page RENDERS, read off it by
 * it records the entry, and the paychecks it covers are priced from it:
   a raise dated by the first day its paycheck pays for is held in the
   recorded pay, one dated after it still reaches that paycheck's later
-  weekdays (ruling **plan#3091**), and a paycheck before it is untouched;
+  weekdays (**ruling#3091**), and a paycheck before it is untouched;
 * it refuses, in words and writing nothing: a day that is not a payday, one
   later than the next payday (rulings **R-SAL90**, **R-SAL93**), one another
   entry holds (one entry per payday, Fix's own sentence), and pay not above
@@ -155,7 +155,7 @@ class TestRecord:
         """A 3% raise from 03-01, then $2,100.00 recorded from 03-27: the raise is in it.
 
         03-27's paycheck opens 03-08, and the raise starts before that, so the
-        recorded pay already holds it (ruling plan#3091): 03-27 and 04-10 both
+        recorded pay already holds it (ruling#3091): 03-27 and 04-10 both
         pay exactly $2,100.00, not $2,163.00 (2,100.00 x 1.03).
         """
         with app.app_context():
@@ -196,7 +196,7 @@ class TestRecord:
     ):
         """After the Record the projection prices 03-27 at $2,100.00 and badges the change.
 
-        The badge compares pay with pay (ruling plan#3091, amending R-SAL84):
+        The badge compares pay with pay (ruling#3091, amending R-SAL84):
         the entry against the $2,000.00 in force the day before its paycheck
         opens, rendered "Pay +$100.00".  Before the Record the page holds
         neither.

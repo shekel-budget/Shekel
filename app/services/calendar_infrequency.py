@@ -63,7 +63,7 @@ def badge_cadence(
     no transactions therefore cannot reach :func:`is_infrequent` at all, and
     is the only owner for whom this answers ``None``.  The type says
     "unreadable BECAUSE unread" rather than "unknown".  An ESTIMATED
-    occurrence (plan step ``pay_calendar:C9``, task plan#3945) repeats as its
+    occurrence (plan step ``pay_calendar:C9``, task#3945) repeats as its
     row would, and sits on a paycheck past the last saved one, so its owner
     has a saved period and the same guarantee.
 
@@ -109,8 +109,8 @@ def is_infrequent(
     :data:`_INFREQUENT_BELOW_PER_YEAR` times a year -- the three the retired
     enumeration listed, and the two shapes of today's closed set it got wrong;
     see that constant's comment.  False for a transaction that does not
-    ``recurs`` -- no template, or a template with no recurrence rule, the
-    last of which is how a non-recurring definition is modelled (plan step
+    ``recurs`` -- its template has no recurrence rule, which is how a
+    non-recurring definition is modelled (plan step
     R2e-3); the one accessor since plan step balance:X-bi-7a, where this
     function and :func:`badge_cadence` each spelled it inline.
 
@@ -158,7 +158,7 @@ def estimate_is_infrequent(
     """Check whether an estimated occurrence's definition fires less often than monthly.
 
     The badge :func:`is_infrequent` gives the row the occurrence would become
-    (plan step ``pay_calendar:C9``, task plan#3945): a transaction template's
+    (plan step ``pay_calendar:C9``, task#3945): a transaction template's
     by its rule, and a transfer template's never, as its leg never repeats.
 
     Args:

@@ -8,11 +8,22 @@ call before mutating ``status_id`` on a Transaction or Transfer.
 Transaction workflow
 --------------------
 
-  projected -> done | received | credit | cancelled
+  projected -> done | received | cancelled
   done -> projected (revert mistakes)
   received -> projected (revert mistakes)
-  credit -> projected (unmark credit)
   cancelled -> projected (reactivate cancelled item)
+
+**Credit is no status** (step#1034, ruling#5810): a Credit press puts a row on
+the card as Paid with its movement there (ruling#2887, ruling#2888,
+``transaction_service.mark_as_credit``), and Credit is the word such a row is
+DRAWN with (``grid_view_service.drawn_status``).  It was one until then.  The
+edge into it went first, at task#3057 (finding#2133): it outlived the press,
+and the Status dropdown offered it, so a Save picking Credit set the bare
+status, no payback and no movement, and the row's money left checking's
+projection.  The edge out of it, ``credit -> projected``, was the old rows':
+each one's Undo CC deleted its CC Payback.  step#1034's migrations put every
+such row on the card (ruling#5552) and then took Credit out of
+``ref.statuses``, so no row can hold it.
 
 Transfer workflow
 -----------------
@@ -24,18 +35,14 @@ transition map rather than sharing the transaction one:
   done -> projected (revert mistakes)
   cancelled -> projected (reactivate)
 
-Credit is excluded because the credit/auto-payback workflow is
-expense-only (``mark_as_credit`` refuses transfers outright); a
-transfer pushed into Credit would be balance-excluded on both
-accounts with no compensating payback -- it would silently vanish
-from both projections.  Received is excluded because it is a display
-convention for regular income transactions; the transfer service
-settles both shadows with Done (``transfer_service.settle_transfer``,
-the verb the grid's leg and the transfers page both call since plan
-step balance:X-bi-6-1 deleted the shadow branch).  Before the split,
-the shared map let a crafted PATCH (the shadow path or the direct
-transfer PATCH -- both schemas accept any integer ``status_id``) move a
-transfer into either state.
+Received is excluded because it is a display convention for regular
+income transactions; the transfer service settles both shadows with Done
+(``transfer_service.settle_transfer``, the verb the grid's leg and the
+transfers page both call since plan step balance:X-bi-6-1 deleted the
+shadow branch).  Before the split, the shared map let a crafted PATCH (the
+shadow path or the direct transfer PATCH -- both schemas accept any integer
+``status_id``) move a transfer into Received, or into Credit while it was a
+status.
 
 NO STATE IS BOTH REACHABLE AND ABSORBING
 ----------------------------------------
@@ -48,16 +55,19 @@ dropdown).  The conjunction is the defect, and each half alone is not:
 
 * an absorbing state a row can ENTER is a trapdoor.  It removes the owner's
   ability to CORRECT the row while leaving their ability to DESTROY it --
-  ``transaction_service.deletion_refusal`` names a transfer shadow and a CC
-  payback and no status at all, so the delete control on the same card removed
-  an archived row and reversed its postings.  A lock whose only permitted
+  ``transaction_service.deletion_refusal`` named a transfer shadow and a CC
+  payback then, and no status at all, so the delete control on the same card
+  removed an archived row and reversed its postings.  A lock whose only permitted
   mutation is deletion protects nothing;
 * an absorbing state NOTHING can enter is a RETIRED VOCABULARY ITEM, and that
-  is a legitimate shape this project has already ruled for.  ``credit_card``
-  locked ruling 5 (2026-07-19, *do not reopen*) makes ``Credit`` exactly that at
-  step ``CC3b``: ``projected`` loses its edge to ``credit`` in the same commit
-  that makes ``credit: {credit}`` terminal, so the surviving rows are frozen
-  history and no door can create another.
+  is a legitimate shape this project has ruled for.  ``credit_card`` locked
+  ruling 5 (2026-07-19) made ``Credit`` exactly that at step ``CC3b``:
+  ``projected`` losing its edge to ``credit`` in the same commit that made
+  ``credit: {credit}`` terminal, so the surviving rows were frozen history.
+  ruling#2888 overrode it: Credit stays as the way a purchase goes on the
+  card, drawn and never stored, and step#1034 (CC3b's card) converted the
+  surviving rows rather than freezing them, so ``credit`` left the map and
+  then the status list (above), and the shape was never built.
 
 So the law this module holds is the CONJUNCTION, and
 ``TestNoStateIsBothReachableAndAbsorbing`` grades it that way rather than
@@ -68,12 +78,14 @@ Field immutability -- what the archive was actually reached for -- is
 ``Status.is_immutable`` and :func:`finalised_edit_rejection`, which already lock
 Paid and Received.
 
-**WHAT CC3b STILL OWES.** Deleting the archive removed today's instance of the
-destroy-but-not-correct asymmetry and NOT its mechanism: ``deletion_refusal``
-still names no status.  While every state can reach ``projected`` that costs
-nothing, because any row can be reverted and corrected.  A terminal ``Credit``
-re-arms it on frozen card history, so CC3b owes either a ``deletion_refusal``
-arm naming it or a stated reason the asymmetry is acceptable there.
+**WHAT CC3b OWED, and why it is discharged.** Deleting the archive removed
+today's instance of the destroy-but-not-correct asymmetry and NOT its
+mechanism: ``deletion_refusal`` still names no status.  While every state can
+reach ``projected`` that costs nothing, because any row can be reverted and
+corrected.  A terminal ``Credit`` would have re-armed it on frozen card
+history, so CC3b owed a ``deletion_refusal`` arm naming it or a stated reason.
+No terminal state was built (above): every state in both maps reaches
+``projected``, so the asymmetry has no instance.
 
 Identity transitions (for example projected -> projected, done -> done)
 are always legal so an idempotent re-submission of a state-changing
@@ -111,8 +123,9 @@ stated twice and kept in step by hand.  Every call site spelled it
 correctly and every one of them could have got it wrong; the transaction
 default made the wrong answer the silent one, since a transfer's
 ``status_id`` passed without the kwarg would have been graded against the
-map that admits Credit and Received -- the two states this module's
-transfer map exists to exclude.
+TRANSACTION map, which admitted Credit and Received -- the two states this
+module's transfer map exists to exclude.  (The transaction map admits Received
+alone of the two since step#1034; the transfer map admits neither.)
 
 Plan step X-aj1 (``docs/audits/balance_architecture/README.md``, ruling
 **R-DN**).  The balance arc's Section 8 states the rule this applies: an
@@ -138,10 +151,11 @@ paying for:
   ``_validation.assert_restorable`` asked :func:`allowed_transitions` of a
   drifted twin (ruling R-DO), until plan step ``balance:X-bi-6-4d-2``
   stopped keeping a twin's status.
-* ``app/routes/transactions/mutations.py`` -- the PATCH handler's
-  error-precedence pre-check, which deliberately duplicates the seam's
-  own verification so an illegal transition reports its own message
-  before any other guard speaks.
+* ``app/services/transaction_service/_status_rules.py:verify_requested_status``
+  -- the PATCH handler's error-precedence pre-check (its gate,
+  ``app/routes/transactions/_gates.py``), which deliberately duplicates the
+  seam's own verification so an illegal transition reports its own message
+  before any other guard speaks, worded as the row is drawn (task#3057).
 * ``app/routes/transfers/forms.py`` / ``app/routes/transactions/forms.py``
   -- the two status dropdowns' pre-hint.
 
@@ -177,7 +191,7 @@ logger = logging.getLogger(__name__)
 # other entity's rules (ruling R-DN).  A model absent from this map is a
 # programming error and :func:`_context_for` says so loudly rather than
 # defaulting -- fail closed, because the transaction map is the PERMISSIVE one
-# and a silent default would admit Credit and Received onto a transfer.
+# and a silent default would admit Received onto a transfer.
 _ROW_CONTEXTS = {
     Transaction: "transaction",
     Transfer: "transfer",
@@ -244,26 +258,21 @@ def _build_transitions():
     projected = ref_cache.status_id(StatusEnum.PROJECTED)
     done = ref_cache.status_id(StatusEnum.DONE)
     received = ref_cache.status_id(StatusEnum.RECEIVED)
-    credit = ref_cache.status_id(StatusEnum.CREDIT)
     cancelled = ref_cache.status_id(StatusEnum.CANCELLED)
 
     return {
         "transaction": {
             # Projected can move to any active workflow state and absorbs
             # idempotent re-submission via the projected -> projected entry.
-            projected: {projected, done, received, credit, cancelled},
+            # A Credit press settles the row as Paid on the card, so it takes
+            # the ``done`` edge (the module docstring).
+            projected: {projected, done, received, cancelled},
             # Paid expenses can be reverted or re-marked.  The third edge
             # here was ``settled`` -- the archive -- deleted with the status
             # at plan step X-am; see the module docstring.
             done: {done, projected},
             # Received income mirrors the Paid expense transitions.
             received: {received, projected},
-            # Credit can only revert to Projected -- both revert paths
-            # (the dedicated unmark_credit workflow and the PATCH status
-            # edit) delete the auto-generated payback row through the
-            # shared credit_workflow cleanup helper.  No direct -> Done
-            # jump.
-            credit: {credit, projected},
             # Cancelled rows can be reactivated to Projected.  No direct
             # transitions to Done / Received -- the user must reproject
             # first so the audit trail records both the reactivation and
@@ -271,10 +280,9 @@ def _build_transitions():
             cancelled: {cancelled, projected},
         },
         "transfer": {
-            # No Credit (the credit workflow is expense-only and refuses
-            # transfers) and no Received (a display convention for
-            # regular income rows; transfers settle with Done) -- see
-            # the module docstring's transfer workflow section.
+            # No Received (a display convention for regular income
+            # transactions; transfers settle with Done) -- see the module
+            # docstring's transfer workflow section.
             projected: {projected, done, cancelled},
             done: {done, projected},
             cancelled: {cancelled, projected},
@@ -288,8 +296,10 @@ def allowed_transitions(row):
     The template-facing half of the state machine (grid audit D2, ruled
     2026-07-11): the action cards' status dropdowns disable options this
     set excludes, so the user is pre-hinted instead of discovering an
-    illegal transition through a 400.  :func:`verify_transition` remains
-    the enforcement seam -- this helper is display guidance only, and a
+    illegal transition through a 400.  The transaction popover reads it
+    through ``transaction_service.offerable_status_ids``, which drops the
+    settled status the row's type does not take.  :func:`verify_transition`
+    remains the enforcement seam -- this helper is display guidance only, and a
     crafted request that ignores it is still rejected there.
 
     Args:
@@ -338,8 +348,8 @@ def verify_transition(row, new_status_id):
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer` being transitioned.
-            Its class selects the workflow -- transfers exclude Credit
-            and Received; see the module docstring -- and labels the
+            Its class selects the workflow -- transfers exclude
+            Received; see the module docstring -- and labels the
             exception message so the route layer can surface a precise
             400 to the user.  Its ``status_id`` is the current state.
         new_status_id: Integer PK of the proposed status.
@@ -403,7 +413,7 @@ def finalised_edit_rejection(current_status, new_status, context="transaction"):
     except Projected) must not have its money / period / category /
     due-date fields silently rewritten through the manual edit routes --
     the same lock the recurrence engine
-    (:mod:`app.services._recurrence_common`), carry-forward
+    (:mod:`app.services._recurrence_maintain`), carry-forward
     (:mod:`app.services.carry_forward_service`), and
     ``transaction_service.settle_from_entries`` already enforce against
     *programmatic* mutation.  Without it, an owner (or a replayed stale
@@ -453,7 +463,7 @@ def lock_lifts(current_status, new_status) -> bool:
     """Return whether a request moving *current_status* to *new_status* UNLOCKS the row.
 
     **The lock's lift, stated once** (plan step ``balance:X-bi-7c``, ruling
-    **R-BAL58**): a finalised row (``is_immutable`` -- Paid, Received, Credit,
+    **R-BAL58**): a finalised row (``is_immutable`` -- Paid, Received,
     Cancelled) is unlocked by the request that reverts it to a mutable status,
     which is the clause :func:`finalised_edit_rejection` admits the "revert
     and correct" edit on.  The PATCH handler asks it to ORDER its acts:
@@ -463,8 +473,9 @@ def lock_lifts(current_status, new_status) -> bool:
     rows only, ``definition_edit.unruled_live_rows``), and one that settles
     edits first.  A first build of that order asked the SETTLED band
     (``balance_predicates.enters_settled_band``'s inverse), which is
-    narrower than the lock: un-cancelling and un-crediting lift it too, and a
-    re-category beside either took the old order (found by 7c-1's
+    narrower than the lock: un-cancelling lifts it too (and un-crediting an
+    old Credit row did, until step#1034), and a re-category beside either
+    took the old order (found by 7c-1's
     adversarial review).
 
     Args:

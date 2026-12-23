@@ -5,7 +5,6 @@ for an unresolvable account or scenario (F-2 / Commit 11).
 from datetime import date
 from decimal import Decimal
 
-from app.services.cash_flow_set import CashFlowSet
 from app.exceptions import BaselineMissingError
 from app.enums import StatusEnum
 
@@ -31,7 +30,7 @@ class TestBalanceContributingPredicate:
     that drops the predicate from the SQL filter in
     ``calendar_items.query_transactions_for_range`` fails loud with a concrete
     arithmetic divergence rather than a silent display regression.  C10-2
-    sees that directly since ruling plan#2262 deleted the Python re-check in
+    sees that directly since ruling#2262 deleted the Python re-check in
     ``_assign_transactions_to_days``, which hid the SQL filter from it; C10-4,
     which stubbed both statements of the predicate to see it, went with the
     re-check, as did its leg twin in ``TestATransferIsALegOfItsParent``.
@@ -75,21 +74,21 @@ class TestBalanceContributingPredicate:
             names = sorted(e.name for e in result.day_entries[5])
             assert names == ["Paid Bill", "Projected Bill"]
 
-    def test_c10_2_cancelled_and_credit_excluded(
+    def test_c10_2_cancelled_excluded(
         self, app, seed_user, seed_periods, db,
     ):
-        """F-3 / W-065 C10-2: Cancelled + Credit excluded from day total.
+        """F-3 / W-065 C10-2: Cancelled excluded from day total.
 
-        Same day as C10-1 plus a Cancelled $100 expense and a Credit
-        $50 expense.  Hand arithmetic: 500 (Projected) + 200 (Paid)
-        = 700.00; the Cancelled and Credit rows are filtered out by
-        ``balance_contributing_clause`` (their status carries
-        ``excludes_from_balance=True``) and never reach the day
-        assignment, so they neither inflate totals nor appear as
-        day entries.
+        Same day as C10-1 plus a Cancelled $100 expense.  Hand arithmetic:
+        500 (Projected) + 200 (Paid) = 700.00; the Cancelled row is
+        filtered out by ``balance_contributing_clause`` (its status carries
+        ``excludes_from_balance=True``) and never reaches the day
+        assignment, so it neither inflates totals nor appears as a day
+        entry.  A $50 Credit row stood beside it until step#1034: no row
+        stores Credit since (ruling#5552).
 
         A pre-Commit-10-follow-up calendar would have included all
-        four rows in ``day_entries[5]``; their amount contribution
+        three rows in ``day_entries[5]``; the Cancelled row's contribution
         collapses to zero via ``effective_amount`` so totals stay at
         700.00, but the visible-entries regression is the user-facing
         defect F-3 names.  This test locks both the arithmetic AND
@@ -112,11 +111,6 @@ class TestBalanceContributingPredicate:
                 due_date=date(2026, 1, 5),
                 status=StatusEnum.CANCELLED,
             )
-            _add_transaction(
-                db.session, seed_user, p0, "Credit Bill", "50.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.CREDIT,
-            )
             db.session.commit()
 
             result = calendar_service.get_month_detail(
@@ -125,20 +119,20 @@ class TestBalanceContributingPredicate:
                 month=1,
                 user_settings=None,
             )
-            # F-3 / W-065: 500 + 200 = 700.00; Cancelled + Credit excluded.
+            # F-3 / W-065: 500 + 200 = 700.00; Cancelled excluded.
             assert result.total_expenses == Decimal("700.00")
             # Day cell shows only the two contributing rows.
             assert len(result.day_entries[5]) == 2
             names = sorted(e.name for e in result.day_entries[5])
             assert names == ["Paid Bill", "Projected Bill"]
 
-    def test_c10_3_grid_period_subtotal_excludes_cancelled_and_credit(
+    def test_c10_3_grid_period_subtotal_excludes_cancelled(
         self, app, seed_user, seed_periods, db,
     ):
-        """F-3 / W-065 C10-3: Cancelled and Credit never reach the grid column.
+        """F-3 / W-065 C10-3: Cancelled never reaches the grid column.
 
         Same fixture as C10-2 (Projected $500 + Paid $200 +
-        Cancelled $100 + Credit $50 on Jan 5).
+        Cancelled $100 on Jan 5).
 
         **Ruling R-K changed what a subtotal COUNTS, and this test's figure
         moved with it** (plan step X-c2b2; the read moved to the shipped
@@ -157,14 +151,14 @@ class TestBalanceContributingPredicate:
             Settled $200 (actual 200.00), no credit entries
               -> its covering movement                    200.00
             Cancelled $100 -> neither projected nor settled  0.00
-            Credit $50     -> neither projected nor settled  0.00
                                                           -------
             expense                                        700.00
 
-        So the exclusion this test locks is the CANCELLED / CREDIT pair, which
-        R-K did not touch: they are excluded from the projected half by
-        ``is_projected`` and from the settled half by the settled-status
-        narrowing in SQL.  The old "locked Choice-2 divergence" between the
+        So the exclusion this test locks is CANCELLED's, which R-K did not
+        touch: it is excluded from the projected half by ``is_projected``
+        and from the settled half by the settled-status narrowing in SQL.
+        CREDIT's was locked beside it until step#1034, no row storing
+        Credit since (ruling#5552).  The old "locked Choice-2 divergence" between the
         calendar day total (700.00, C10-2) and this column is gone -- both count
         the settled row now.  That agreement is this FIXTURE's, not a general
         identity: every row here sits in one period on one day, while the
@@ -188,19 +182,14 @@ class TestBalanceContributingPredicate:
                 due_date=date(2026, 1, 5),
                 status=StatusEnum.CANCELLED,
             )
-            _add_transaction(
-                db.session, seed_user, p0, "Credit Bill", "50.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.CREDIT,
-            )
             db.session.commit()
 
             column = balance_at.grid_balance_view(
-                CashFlowSet.single(seed_user["account"]),
+                seed_user["account"],
                 BalanceContext.build(seed_user["user"].id),
             ).columns[p0.id]
             # 500.00 reservation + 200.00 confirmed cash leg; the Cancelled
-            # $100 and the Credit $50 contribute nothing to either half.
+            # $100 contributes nothing to either half.
             assert column.expense == Decimal("700.00")
             assert column.income == Decimal("0.00")
 

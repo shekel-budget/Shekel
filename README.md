@@ -8,7 +8,7 @@ paycheck and projecting balances forward over a ~2-year horizon.
 
 **Two ways to run Shekel:**
 
-- **Docker (recommended):** Download five files, create a volume, run `docker compose up`. No Python
+- **Docker (recommended):** Download six files, create a volume, run `docker compose up`. No Python
   or PostgreSQL install needed. See [Quick Start (Docker)](#quick-start-docker).
 - **From source:** Clone the repo, set up Python, use Docker for databases. See
   [Developer Setup (from source)](#developer-setup-from-source).
@@ -42,13 +42,20 @@ the output for an error before going on:
 ```bash
 docker pull ghcr.io/shekel-budget/shekel:latest
 REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/shekel-budget/shekel:latest)
-mkdir -p deploy/nginx-bundled deploy/valkey
+mkdir -p deploy/nginx-bundled deploy/valkey deploy/postgres
 curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/docker-compose.yml"
 curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/.env.example"
 curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
 curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/users.acl"
 curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/start.sh"
+curl -f -o deploy/postgres/provision_roles.sh "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/postgres/provision_roles.sh"
+chmod +x deploy/postgres/provision_roles.sh
 ```
+
+`deploy/postgres/provision_roles.sh` is the database container's first-boot script, which makes the
+database's two logins: the owner, which runs the deploy, and the web server's. `curl` saves it
+without its executable bit, which the `chmod` puts back: the database image runs an executable
+script, but reads any other into its own shell.
 
 ### 3. Configure Environment
 
@@ -60,18 +67,20 @@ Edit `.env` and set these values:
 
 | Variable | Required | Description |
 |---|---|---|
-| `POSTGRES_PASSWORD` | Yes | Choose a strong database password. |
+| `POSTGRES_PASSWORD` | Yes | The database superuser's, which stays in the database container. Run `openssl rand -hex 24` and paste the output. |
 | `SECRET_KEY` | Yes | Run `openssl rand -hex 32` and paste the output. |
+| `OWNER_ROLE_PASSWORD` | Yes | The database owner's, the login the deploy runs as. Run `openssl rand -hex 24` and paste the output. |
 | `APP_ROLE_PASSWORD` | Yes | The app's least-privilege database role. Run `openssl rand -hex 24` and paste the output. |
 | `SHEKEL_VALKEY_PASSWORD` | Yes | The rate limiter's store. Run `openssl rand -hex 24` and paste the output. |
 | `PASSKEY_ORIGIN` | Yes | The address you open Shekel at, as the browser's address bar shows it with no path: `http://localhost` for this Quick Start, with the port when `NGINX_PORT` is not 80 (`http://localhost:8080`). Every passkey is bound to it. `.env.example` holds the line commented out; uncomment it. |
 | `TOTP_ENCRYPTION_KEY` | Yes | Every account must set up two-factor (TOTP) before it reaches any page, and two-factor needs this key: without it no one can use the app. See [MFA Setup](#mfa-setup). |
 | `REGISTRATION_ENABLED` | No | Set to `true` to enable the `/register` endpoint. Default in production: `false` (see [Security](#security)). |
-| `SEED_USER_EMAIL` | No | Login email, `admin@shekel.local` in `.env.example`. While it is set, the first boot creates this user and the two rows below are required. **Remove from `.env` after the first successful boot** (see [Security](#security)). |
-| `SEED_USER_PASSWORD` | With `SEED_USER_EMAIL` | Login password, at least 12 characters. The app refuses to start with `.env.example`'s `ChangeMe!2026`. **Remove from `.env` after the first successful boot** (see [Security](#security)). |
+| `SEED_USER_EMAIL` | No | Login email, `admin@shekel.local` in `.env.example`. While it is set, the first boot's deploy creates this user and the two rows below are required. **Remove from `.env` after the first successful boot** (see [Security](#security)). |
+| `SEED_USER_PASSWORD` | With `SEED_USER_EMAIL` | Login password, at least 12 characters. The deploy refuses to seed `.env.example`'s `ChangeMe!2026`. **Remove from `.env` after the first successful boot** (see [Security](#security)). |
 | `SEED_USER_LAST_PAYDAY` | With `SEED_USER_EMAIL` | The day the seeded owner was last paid, ISO `YYYY-MM-DD`. No default -- Shekel budgets by paycheck and will not invent one. Must fall within one pay cadence of the first boot. |
 | `SEED_USER_CADENCE_DAYS` | No | Days between the seeded owner's paydays. Default: `14`. |
 | `SEED_USER_NUM_PERIODS` | No | How many pay periods to generate ahead. Default: `52`. |
+| `SHEKEL_IMAGE` | No | The image the app and the deploy run. Default: `ghcr.io/shekel-budget/shekel:latest`, the newest release. To stay on one release, set it to that release's `ghcr.io/shekel-budget/shekel@sha256:<digest>` (see [Updating](#updating)). |
 
 ### 4. Create the Database Volume and Start
 
@@ -84,13 +93,17 @@ docker volume create shekel-prod-pgdata
 docker compose up -d
 ```
 
-First startup takes 1-2 minutes while the database is initialized. Check progress with:
+First startup takes 1-2 minutes. The database's first boot makes its logins, then the deploy runs in
+the one-shot `migrate` service (the schema, the reference data, the seeded user) and exits, and only
+then does the app start. Check progress with:
 
 ```bash
-docker compose logs -f app
+docker compose logs -f migrate app
 ```
 
-Look for `=== Starting Application ===` to confirm the app is running.
+Look for `=== Shekel Deploy complete ===` from `migrate`, then `=== Starting Application ===` from
+`app`. `docker compose ps -a` shows `shekel-prod-migrate` as `Exited (0)` once the deploy has
+passed; every later `docker compose up` runs it again before the app.
 
 ### 5. Log In
 
@@ -122,23 +135,57 @@ together, so an update takes both. From your `shekel` directory:
 
 1. Run the block of [step 2](#2-download-configuration-files) that pulls the image and downloads the
    files again.
+
 2. Once, for an install from before the rate limiter moved from Redis to Valkey: if `.env` names
    `SHEKEL_REDIS_PASSWORD`, rename it to `SHEKEL_VALKEY_PASSWORD`, keeping its value. The app now
    names its store itself, the bundled Valkey, so if `.env` sets `RATELIMIT_STORAGE_URI`, delete the
    line: nothing reads it, and a store of your own is no longer supported.
-3. Once, for an install from before passkeys: add `PASSKEY_ORIGIN` to `.env`, as
+
+3. Once, for an install from before the deploy moved into the `migrate` service: its database has no
+   owner login yet. Add `OWNER_ROLE_PASSWORD` to `.env` (step 3's table), then make the database
+   container again with its new settings and run its provisioning script in it, which makes the
+   owner's login and hands it every table, changing no row:
+
+   ```bash
+   docker compose up -d --wait db
+   docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
+   ```
+
+4. If `.env` still sets `SEED_USER_EMAIL`, remove the `SEED_USER_` lines, as [Security](#security)
+   step 5 says. An update from a release whose app ran as uid 1000 (below) makes a new
+   `app-state-65520` volume, which holds no record of the first user's seed, so the seed runs again:
+   it creates no user, as yours exists, but a `SEED_USER_PASSWORD` under 12 characters, or
+   `.env.example`'s, stops the update.
+
+5. Once, for an install from before passkeys: add `PASSKEY_ORIGIN` to `.env`, as
    [step 3](#3-configure-environment)'s table says. The app refuses to start without it, naming it.
-4. Start the new release:
+
+6. Start the new release:
 
    ```bash
    docker compose pull && docker compose up -d --remove-orphans
    ```
 
-If a `docker-compose.override.yml` of yours pins the app image by digest, put the new release's
-digest there first (`deploy/README.md`, "Updating the digest") and name that pinned image in step
-1's block in place of `ghcr.io/shekel-budget/shekel:latest`. `--remove-orphans` removes each
-container whose service the new `docker-compose.yml` no longer names, as it removes
-`shekel-prod-redis` once Valkey replaces it. Database migrations run automatically on startup.
+If `.env` pins the image by digest (`SHEKEL_IMAGE`, step 3's table), put the new release's digest
+there first (`deploy/README.md`, "Updating the pin") and name that pinned image in step 1's block in
+place of `ghcr.io/shekel-budget/shekel:latest`. A `docker-compose.override.yml` that pins the app's
+`image:` pins the app alone: the `migrate` service, which runs the deploy, keeps `latest`, so the
+deploy could migrate the database for another release than the app serves. Move such a pin into
+`SHEKEL_IMAGE` and delete the override's `image:` line. `--remove-orphans` removes each container
+whose service the new `docker-compose.yml` no longer names, as it removes `shekel-prod-redis` once
+Valkey replaces it. Database migrations run in the deploy, in the `migrate` service, which every
+`docker compose up` runs before it starts the app.
+
+If `docker volume ls` still lists `shekel-prod_static_files`, `shekel-prod_shekel-prod-app-state` or
+`shekel-prod_valkey-socket` once the update runs, they are an earlier release's. The app ran as uid
+1000 then, the number most Linux machines give their first login account, and now runs as 65520,
+which none hands out. A volume that holds files keeps its owner, and every volume keeps the settings
+it was made with, so the release makes three new ones whose names end `-65520`. The old ones hold
+nothing it reads, and `docker compose down -v` does not remove them; remove them by name:
+
+```bash
+docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shekel-prod_valkey-socket
+```
 
 ### Stopping and Removing
 
@@ -158,7 +205,9 @@ docker volume rm shekel-prod-pgdata
 
 | Symptom | Fix |
 |---|---|
-| `POSTGRES_PASSWORD` error on startup | Set `POSTGRES_PASSWORD` in your `.env` file. |
+| `POSTGRES_PASSWORD`, `OWNER_ROLE_PASSWORD` or `APP_ROLE_PASSWORD` error on startup | Set it in your `.env` file (step 3's table). |
+| `bind source path does not exist` naming `deploy/postgres/provision_roles.sh` | The database's provisioning script was not downloaded. Run the block of [step 2](#2-download-configuration-files) again, its `chmod` included. |
+| The app container stays `Created` and never starts | The deploy failed, so the app was never started. Run `docker compose logs migrate`: its last lines name the step that failed. A database from before the `migrate` service has no owner login until [Updating](#updating) step 3 runs. |
 | `SECRET_KEY` error on startup | Set `SECRET_KEY` in your `.env` file. Run `openssl rand -hex 32` to generate one. |
 | `PASSKEY_ORIGIN` error on startup | Set `PASSKEY_ORIGIN` in your `.env` file to the address you open Shekel at, such as `http://localhost`, with no path and no trailing slash. |
 | `shekel-prod-pgdata ... not found` on first run | Run `docker volume create shekel-prod-pgdata` before `docker compose up`. |
@@ -167,11 +216,13 @@ docker volume rm shekel-prod-pgdata
 | Nginx fails with "mount ... not a directory" | `deploy/nginx-bundled/nginx.conf` was missing when the stack started, so Docker made a directory in its place. Remove it with `rmdir deploy/nginx-bundled/nginx.conf` (with `sudo` if Docker runs as root), then run the block of [step 2](#2-download-configuration-files) that downloads the files again from your `shekel` directory. |
 | App does not start or shows blank page | Run `docker compose logs app` and check for error messages. |
 | Container keeps restarting | Run `docker compose logs app` -- a missing required variable or database connection issue is the most common cause. |
-| Container marked unhealthy during first startup | First-time initialization (schema creation, migrations, seeding) can take over 60 seconds. The healthcheck `start_period` allows 120 seconds before failures count. Wait and check `docker compose logs -f app`. |
+| Container marked unhealthy during first startup | The app starts only after the deploy, which on a first boot builds the schema and seeds; its healthcheck `start_period` allows 120 seconds before failures count. Wait and check `docker compose logs -f migrate app`. |
 | `curl` not found inside the container | The slim image does not include curl. Use Python instead: `docker compose exec app python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health').read().decode())"` |
-| `Can't locate revision identified by ...` | The GHCR image may be older than your database. Update to the latest release ([Updating](#updating)). |
+| `Can't locate revision identified by ...` in `docker compose logs migrate` | The GHCR image may be older than your database. Update to the latest release ([Updating](#updating)). |
 | `VALKEY_PASSWORD is not set` in `docker compose logs app` | Your `docker-compose.yml` is older than the image, so it does not hand the app the rate limiter's password. Follow [Updating](#updating) from step 1. |
-| Signing in fails, and `docker compose logs app` names `redis:6379` | Your configuration files are newer than the image, as when a `docker-compose.override.yml` pins an older digest: an image from before the switch to Valkey looks for a Redis the files no longer start. Follow [Updating](#updating) from step 1. |
+| `the web server was handed a database credential it must not hold` in `docker compose logs app` | Your `docker-compose.yml` is older than the image: it hands the app the database superuser's password, and has no `migrate` service to run the deploy. Follow [Updating](#updating) from step 1. If the two are from the same release, your `docker-compose.override.yml` gives the app a variable the message lists: remove it there. |
+| Signing in fails, and `docker compose logs app` names `redis:6379` | Your configuration files are newer than the image, as when `SHEKEL_IMAGE` pins an older digest: an image from before the switch to Valkey looks for a Redis the files no longer start. Follow [Updating](#updating) from step 1. |
+| `static file copy to /var/www/static failed` in `docker compose logs app`, after a `cp: ... Permission denied` line | Your configuration files are newer than the image, as when `SHEKEL_IMAGE` pins an older digest: an image from before the app ran as uid 65520 cannot write the `static-files-65520` volume. Follow [Updating](#updating) from step 1. |
 
 ### Deployment Architecture
 
@@ -187,8 +238,9 @@ In bundled mode the repo's `docker-compose.yml` mounts `deploy/nginx-bundled/ngi
 bundled `shekel-prod-nginx` container. Nothing under `deploy/nginx-shared/` is read.
 
 In shared mode the bundled `shekel-prod-nginx` is parked in the `disabled` profile by
-`deploy/docker-compose.prod.yml`, so only `db`, `valkey`, and `app` start. The shared Nginx (defined
-and managed outside this stack) reaches the app over an external `homelab` Docker network.
+`deploy/docker-compose.prod.yml`, so only `db`, `valkey`, the one-shot `migrate` and `app` start.
+The shared Nginx (defined and managed outside this stack) reaches the app over an external
+`shekel-frontend` Docker bridge, which the app shares with that Nginx alone.
 
 For full details and the file layout under `deploy/`, see [`deploy/README.md`](deploy/README.md).
 
@@ -216,9 +268,10 @@ cp deploy/docker-compose.prod.yml docker-compose.override.yml
 docker compose up -d
 ```
 
-The override joins the app container to an external `homelab` network and parks the bundled Nginx
-service in the `disabled` profile. Replace `homelab` in `deploy/docker-compose.prod.yml` if your
-shared network has a different name.
+The override joins the app container to an external `shekel-frontend` bridge and parks the bundled
+Nginx service in the `disabled` profile. Create that bridge and attach your central Nginx to it
+before the first `up`, as [`deploy/README.md`](deploy/README.md)'s shared mode says: compose will
+not create it, and Gunicorn believes forwarded headers only from the subnet the override names.
 
 **2. Add a server block to your central Nginx.** A reference vhost is in
 `deploy/nginx-shared/conf.d/shekel.conf`. The minimal version is:
@@ -232,19 +285,21 @@ server {
         proxy_pass         http://shekel-prod-app:8000;
         proxy_set_header   Host $host;
         proxy_set_header   X-Real-IP $remote_addr;
-        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        # The address Nginx saw, alone: an appended header keeps
+        # whatever the client sent in front of it.
+        proxy_set_header   X-Forwarded-For $remote_addr;
         proxy_set_header   X-Forwarded-Proto $scheme;
         proxy_read_timeout 120;
     }
-
-    location /static/ {
-        # Optional: serve static files directly if you mount the
-        # static_files volume into your Nginx container.
-        # Otherwise, Gunicorn serves them (slightly slower but simpler).
-        proxy_pass http://shekel-prod-app:8000;
-    }
 }
 ```
+
+The app serves its own static files (CSS, JavaScript, images) through that one `location`: the
+override mounts no static-files volume on the app, so there is none for your Nginx to serve them
+from. An Nginx set up to serve `/static/` from the `shekel-prod_static_files` volume, as an earlier
+version of this section offered, serves an earlier release's files from now on, as nothing copies
+into that volume any more: remove that mount and its `location`, then the volume itself
+(`docker volume rm shekel-prod_static_files`).
 
 **3. Start and verify:**
 
@@ -253,7 +308,7 @@ server {
 docker compose up -d
 
 # Confirm the app container joined the shared network:
-docker network inspect homelab --format '{{range .Containers}}{{.Name}} {{end}}'
+docker network inspect shekel-frontend --format '{{range .Containers}}{{.Name}} {{end}}'
 # Should include "shekel-prod-app"
 
 # Test the health endpoint from inside the container:
@@ -322,18 +377,28 @@ If you expose Shekel outside your local network, take these additional steps:
 1. **Verify public registration is disabled.** `REGISTRATION_ENABLED` defaults to `false` in
    production (set in `docker-compose.yml` and enforced by `ProdConfig`). Confirm with
    `docker exec shekel-prod-app env | grep REGISTRATION_ENABLED` -- the value should be `false`.
+
 2. **Every account uses two-factor.** The app holds each account, yours too, at two-factor setup at
    its first sign-in until it has set it up, and no account can turn it off. This requires
    `TOTP_ENCRYPTION_KEY` to be set (see [MFA Setup](#mfa-setup) below).
+
 3. **Verify HTTPS.** Cloudflare Tunnel and Tailscale handle TLS automatically. If using a different
    method, ensure your reverse proxy terminates HTTPS.
-4. **Change the default seed password immediately** if you used the default `ChangeMe!2026`.
-5. **Scrub seed credentials from `.env` after the first successful boot.** Remove the
-   `SEED_USER_EMAIL` and `SEED_USER_PASSWORD` lines from `.env`, then run
-   `docker compose up -d --force-recreate app` so Docker's stored `Container.Config.Env` no longer
-   carries the password. The seed user already exists in the database; the env values are no longer
-   needed. Verify with `docker exec shekel-prod-app env | grep -c SEED_USER_PASSWORD` -- the count
-   should be `0`.
+
+4. **Set your own seed password before the first boot.** The deploy refuses to seed `.env.example`'s
+   published `ChangeMe!2026`, so the first boot stops until `SEED_USER_PASSWORD` holds another.
+
+5. **Scrub seed credentials from `.env` after the first successful boot.** Only the deploy, the
+   `migrate` service, is given them. Remove the `SEED_USER_EMAIL` and `SEED_USER_PASSWORD` lines
+   from `.env`, then run `docker compose up -d`, which makes the `migrate` container again without
+   them, so Docker's stored `Container.Config.Env` no longer carries the password. The seed user
+   already exists in the database; the env values are no longer needed. Verify that the count is
+   `0`:
+
+   ```bash
+   docker inspect shekel-prod-migrate --format '{{range .Config.Env}}{{println .}}{{end}}' \
+       | grep -c '^SEED_USER_PASSWORD=.'
+   ```
 
 ### General Recommendations
 
@@ -360,10 +425,11 @@ docker exec shekel-prod-app python -c \
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Paste the output into your `.env` file as `TOTP_ENCRYPTION_KEY=<key>`, then restart the app:
+Paste the output into your `.env` file as `TOTP_ENCRYPTION_KEY=<key>`, then make the app container
+again with it (a `restart` keeps the environment the container was made with):
 
 ```bash
-docker compose restart app
+docker compose up -d app
 ```
 
 Each account then sets up two-factor at its next sign-in: the app holds it at the setup page until
@@ -397,7 +463,7 @@ git clone https://github.com/shekel-budget/Shekel.git
 cd Shekel
 
 # Create .venv and install exactly what uv.lock pins: the runtime packages plus
-# the test, lint and build tools (no new package without the developer's approval)
+# the test, lint and build tools (a new package follows the policy in CLAUDE.md)
 uv sync --locked
 source .venv/bin/activate
 ```
@@ -414,8 +480,12 @@ Edit `.env` and set at minimum:
 SECRET_KEY=<any random string for dev>
 ```
 
-The default `DATABASE_URL` in `.env.example` points to `localhost:5432`, which matches the dev
-Docker database started in the next step. There is no `TEST_DATABASE_URL` to set:
+Then replace `REPLACE-ME-WITH-THE-OWNER-ROLE-PASSWORD` in `DATABASE_URL` with the dev database
+owner's password, `OWNER_ROLE_PASSWORD` in `docker-compose.dev.yml`. That URL logs in as
+`shekel_owner`, the database owner, at `localhost:5432`, the dev Docker database started in the next
+step. Every host run uses it (`flask db upgrade`, `flask run`, the scripts), so a host migration
+runs as the deploy does and every table it makes is the owner's: a migration run as any other login
+makes tables the next deploy cannot alter (ruling#3608). There is no `TEST_DATABASE_URL` to set:
 `./scripts/test.sh` exports the test DSNs at the throwaway cluster it starts for each run.
 
 ### 4. Start the Dev Database
@@ -427,6 +497,19 @@ docker compose -f docker-compose.dev.yml up -d db
 This starts one PostgreSQL container:
 
 - `shekel-dev-db` on port 5432 (development database)
+
+On an empty volume its first boot runs the provisioning script,
+`deploy/postgres/provision_roles.sh`, which makes the owner's and the web server's logins. A dev
+database made before that script existed has no owner login, so the owner cannot log in until the
+script runs once. The `up -d db` above makes the container again with the two password variables it
+reads; then run:
+
+```bash
+docker exec shekel-dev-db /docker-entrypoint-initdb.d/10-provision-roles.sh
+```
+
+Run it again after a production copy is restored into the dev database. Run again with the same
+passwords, it changes nothing.
 
 **There is no test database to start.** `./scripts/test.sh` creates a throwaway postgres container
 of its own for every run and removes it afterwards, so the suite needs nothing running beforehand.
@@ -482,7 +565,7 @@ unix socket, and removes it afterwards. A bare `pytest` has no database to reach
 ./scripts/test.sh --cov=app --cov-report=term-missing
 
 # Run specific test files (fast feedback during development)
-./scripts/test.sh tests/test_services/test_cash_fold.py -v
+./scripts/test.sh tests/test_services/test_cash_fold/test_the_planned_tier.py -v
 ./scripts/test.sh tests/test_routes/test_grid/test_view.py -v
 ```
 
@@ -495,6 +578,9 @@ Do not wrap the wrapper in `timeout`: it forwards INT, TERM and HUP to pytest an
 container down, and an outer `timeout`'s SIGKILL escalation defeats both.
 
 ### Database Migrations
+
+Each command runs as the login `.env`'s `DATABASE_URL` names, the database owner (Developer Setup,
+step 3), so the tables a migration makes are the owner's, as the deploy's are.
 
 ```bash
 # After changing models, generate a new migration
@@ -525,7 +611,8 @@ The core interaction loop the app supports:
 3. **Mark paycheck received** -- click income row, mark as received, enter actual.
 4. **Carry forward unpaid** -- click "Carry Fwd" on past periods with unpaid items.
 5. **Mark cleared expenses** -- set done with actual amounts as they post.
-6. **Mark credit card** -- expenses charged to CC become payback items next period.
+6. **Mark credit card** -- expenses charged to CC go on the card, and the card's payment next period
+   pays it off.
 7. **Check projections** -- scan future balances for any danger zones.
 
 ---
@@ -552,8 +639,6 @@ Last evaluated: 2026-03-23
 | --                       | Production Readiness Audit     | Complete    | IDOR fixes, ownership guards, pool config, docs     |
 | **Status key:** Complete | In Progress                    | Not Started | Deferred                                            |
 
-See [docs/project_roadmap_v5.md](docs/project_roadmap_v5.md) for the project roadmap.
-
 ---
 
 ## Project Structure
@@ -577,6 +662,7 @@ shekel/
 ├── deploy/                      # Version-controlled deployment configs
 │   ├── nginx-bundled/           #   Bundled-mode Nginx config (default)
 │   ├── nginx-shared/            #   Shared-mode Nginx + vhost (homelab)
+│   ├── postgres/                #   The database's logins script (provision_roles.sh)
 │   └── docker-compose.prod.yml  #   Compose override that selects shared mode
 ├── cloudflared/                 # Cloudflare Tunnel configuration
 ├── .github/workflows/           # CI (lint + test) and Docker image publishing
@@ -587,7 +673,7 @@ shekel/
 ├── docker-compose.dev.yml       # Development Docker Compose (dev DB + test DB)
 ├── Dockerfile                   # Multi-stage production container
 ├── gunicorn.conf.py             # Gunicorn WSGI server configuration
-├── entrypoint.sh                # Container startup (DB init, migrate, seed)
+├── entrypoint.sh                # The web server's startup (secrets, static files, gunicorn)
 ├── .python-version              # The Python version uv, CI and the Dockerfile follow
 ├── pyproject.toml               # Python dependencies and the ranges each may move in
 ├── uv.lock                      # Every package's exact version and sha256

@@ -1,8 +1,8 @@
-"""Adding a passkey from the Security page (plan#2538, task plan#3486).
+"""Adding a passkey from the Security page (step#2538, task#3486).
 
 Adding asks the device twice, each at a tap of its own: to make the passkey,
-then to sign in with it, and only a passkey that so signs is kept (ruling
-plan#3525), so it is listed only once the second succeeds.  The add has a page
+then to sign in with it, and only a passkey that so signs is kept
+(ruling#3525), so it is listed only once the second succeeds.  The add has a page
 of its own behind the re-confirm, and every one of its requests is behind it
 too.  Each case runs the add as ``passkey.js`` does: it reads the page's add
 form, asks the add's options at the URL the form names (:func:`ask_options`),
@@ -290,7 +290,7 @@ class TestAdding:
             select(Passkey).where(Passkey.user_id == user_id)
         ).scalar_one()
         assert passkey.name == "Work phone"
-        # Kept by its sign-in (ruling plan#3525): its first use is its adding.
+        # Kept by its sign-in (ruling#3525): its first use is its adding.
         assert passkey.last_used_at == passkey.created_at
         user = db.session.get(User, user_id)
         db.session.refresh(user)

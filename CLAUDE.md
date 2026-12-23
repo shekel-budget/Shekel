@@ -17,39 +17,56 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
 
 1. **No shortcuts, workarounds or band-aids.** No stubbed `pass` or `TODO`, no hardcoded values, no
    broad `except Exception`. Fix the root cause: an override parameter or a wrapper that routes
-   around a wrong computation is a refusal to fix it. If the root cause is out of scope, say so and
-   stop; never ship the workaround silently.
+   around a wrong computation is a refusal to fix it. If the root cause is out of scope, file it as
+   a card your step needs (`quill block step#N --by step#R`); never ship the workaround.
 2. **Read before you write.** Read the whole file before changing it; never rely on memory or on a
    planning document's line numbers.
-3. **No guessing.** If uncertain, read the code or ask; never assume what a function returns, what
-   columns a table has or what state an object is in. Ask first on ambiguous financial logic.
+3. **No guessing.** If uncertain, read the code and Josh's records (copies of production's data, his
+   statements and exports); never assume what a function returns, what columns a table has or what
+   state an object is in. Ask him only for a fact they cannot show (rule 8's first kind).
 4. **Never ignore a problem.** A failing test, bug, lint error or logic flaw you find, whether you
-   caused it or not, is either fixed or stopped on and reported in full. Never dismiss one as
+   caused it or not, is either fixed or filed as a card that states it in full. Never dismiss one as
    pre-existing, and never call one unrelated without investigating and reporting it.
 5. **Never modify a test to make it pass.** If a test fails after your change, your code is wrong:
-   its financial assertions were computed by hand. The one exception is the developer confirming the
-   expected behavior has changed.
-6. **Stay in scope.** Change only code the task needs. Report out-of-scope issues, as cards, but do
-   not fix them without approval: unscoped changes are unreviewed changes.
+   its financial assertions were computed by hand. An expected value changes only when the expected
+   behaviour has, by a record made before the change that moves it: Josh's ruling where that change
+   makes his real balances or payments come out differently than they do today (rule 8's first
+   kind), a Decision (rule 8) anywhere else. Each changed value is worked by hand from that record
+   and graded by the card's adversarial review. A failure no earlier ruling or Decision explains
+   means the code is wrong.
+6. **Stay in scope.** Change only code the task needs. File out-of-scope issues as cards, and fix
+   them there: unscoped changes are unreviewed changes.
 7. **Trace impact before changing an interface.** Before changing a function signature, return
    value, model property or column, grep the whole codebase for its callers, consumers and template
    references, and update every one.
-8. **Ask before a design decision.** Where several approaches are valid, map the full option space
-   and recommend the most-correct from-scratch design firmly; a financial fork gets a worked numeric
-   example per option before the question. Correctness outranks time and effort: never propose an
-   option because it is quicker. A card's fix is a proposal, and the root cause decides. An
-   unanswered design question is a stop, never a fork to take alone.
+8. **Decide, record, and ask only four kinds.** The lane holding a step decides each design choice
+   by the root cause and the best from-scratch design, to the standard `/design-forks` holds: the
+   full option space, and the most correct design chosen, never the quickest. A card's fix is a
+   proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
+   case, is decided the same way, and any text he reads is in clear plain language (R-BAL207). A
+   coordinator or planner session never decides design (R-BAL335). Each decision is a comment on its
+   card headed "Decision" (the problem, the options, the choice, why), posted before the work that
+   rests on it, and the card's adversarial review grades it. Only four kinds of question reach Josh
+   (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money means, and
+   where his real balances or payments would come out differently than they do today; (2) a change
+   to a screen he uses today; (3) risk and cost: release timing, production data and config, a
+   package outside his policy, loosening security, spending beyond a goal's estimate; (4) a goal's
+   scope. A ruling of his binds until he changes it only where it answered one of these; a Decision
+   may depart from any other, naming it (ruling#5832). A fact his records show is no question (rule
+   3); any other question of these kinds is always asked, never settled by research. The lane
+   holding its step asks it, as `/design-forks` says, and it is a stop for that step alone.
 9. **Show your work.** Show the actual terminal output of tests and lint, not a summary, so the
    developer can verify every claim.
 10. **Understand before you change.** Before changing a function over 20 lines, be able to say what
-    it does and why; if you cannot, ask. Never rewrite a function from scratch unless asked.
+    it does and why; if you cannot, trace it until you can. Never rewrite a function from scratch
+    unless its card's spec or a recorded Decision calls for it.
 11. **Debug, do not abandon.** Read the full traceback and fix the specific bug; never throw away a
     correct approach because its first implementation had a bug.
 12. **Write complete code.** No placeholder comments ("repeat for the remaining cases"): every line,
     every branch, every mapping entry.
-13. **No gold-plating.** Build exactly what was asked: no speculative abstraction, no flexibility
-    nobody asked for, no handling of impossible cases. Propose a simpler approach before building
-    the complex one. If 200 lines could be 50, rewrite it.
+13. **No gold-plating.** Build exactly what the card needs: no speculative abstraction, no
+    flexibility nobody asked for, no handling of impossible cases. Where a simpler approach is as
+    correct as the complex one, build the simpler. If 200 lines could be 50, rewrite it.
 14. **One source of truth for any value.** A value is derived or stored, and each kind has one home.
     Derived: one walk, one producer, and every caller reaches it. Two spellings that agree today are
     still two spellings (a fifth spelling of one interest expression agreed over 200,000 random
@@ -60,14 +77,16 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
     one value with two homes and a maintenance contract, and the remedy is to delete a home rather
     than keep them in step. An invariant that cannot be violated because there is nothing to violate
     is worth more than one a reconciler enforces. So the goal of every arc is a defect made
-    unrepresentable and its fence (a checker, an allowlist, a reconciler) deleted; the fences ruled
-    kept are in `docs/audits/fence_census_2026-10-11.md`, and deleting one is the developer's call.
+    unrepresentable and its fence (a checker, an allowlist, a reconciler) deleted. No fence is kept:
+    each stands only until the structural fix that makes its defect unrepresentable, and goes with
+    it (ruling#5824). `docs/audits/fence_census_2026-10-11.md` names the step that ends each one the
+    fence census had kept, and holds the test that tells a fence from a structure.
 
 ## Multi-session operation
 
 Several sessions work this repo at once, each in its own worktree (`~/projects/shekel-*`), and none
-coordinates the others. Begin implementation work with `/charter`, present a design decision with
-`/design-forks`, and stop at a boundary with `/handoff`.
+coordinates the others. Begin implementation work with `/charter`, decide a design choice or ask one
+of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/handoff`.
 
 - **The tracker says what to do next.** All live work is cards in the plan server, Shekel's tracker
   on this machine, read and written only through its client, the installed `quill` (Commands), and
@@ -86,15 +105,24 @@ coordinates the others. Begin implementation work with `/charter`, present a des
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull
   request from `main` into `dev` through `dev`'s queue.
 - **A stop leaves its note on the task the next session starts** (`/handoff`), and that session's
-  whole prompt is `Resume plan#T`.
+  whole prompt is `Resume task#T`.
+- **A card's id names its kind**: `step#N`, `finding#N`, `ruling#N`, `question#N` or `task#N`, one
+  numbering across them all, in comments, commit subjects, pull request text and cards alike. An id
+  naming the wrong kind is refused. `plan#N`, how a card was named until 2026-12-21, is read for
+  good (git's history holds it) and never written, but in the `Task:` trailer and `plan/doing/N`,
+  which the commit hook reads.
 - **A session that stops to wait on the developer's answer alerts first**: a PushNotification naming
   the session and the question, in a call of its own, then the question in a later call (calls in
   one block run in no set order). An enqueue the auto-mode classifier refuses is such a question,
   never something to route around.
 - **Never `pkill` shared tooling**: kill by PID after reading `/proc/<pid>/cwd` to confirm whose
   process it is.
-- **Data**: production data at `/opt/docker/shekel` may be read and copied, but production is never
-  written outside the deploy pipeline. Dev and throwaway databases take full CRUD.
+- **Data**: production data may be read and copied, from the database and from its dumps in
+  `/var/lib/shekel/dumps`, but production is never written outside the deploy pipeline. Dev and
+  throwaway databases take full CRUD.
+- **Production changes by two commands**, `sudo shekel-install` (its files) and `sudo shekel-deploy`
+  (its image). `sudo` asks a session for no password on either, and that is no permission: a session
+  runs one only on the developer's word for that run (ruling#5295).
 - **A security audit**, anything recording a security finding or production's security setup, is
   written in the private repository `/opt/docker/git/shekel-audits.git` on this machine
   (`~/projects/shekel-audits`), never in this tree, so an open finding is never public; cite one as
@@ -120,7 +148,7 @@ flask run                                  # fallback: a host process, outside t
 ./scripts/test.sh tests/path/test_file.py::test_name -v
 
 # Lint: the gate CI runs
-pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
+pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
 
 # Migrations
 flask db migrate -m "description"
@@ -129,16 +157,16 @@ flask db upgrade
 # The tracker, through the installed quill, the plan server's client (--help lists every
 # command, and each command's --help its flags)
 quill next                 # the next step to build
-quill claim plan#N         # claim card N: branch card/N, checked out
-quill show plan#N          # a card, its comments and its git history
+quill claim step#N         # claim card N: branch card/N, checked out
+quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
-quill start plan#T         # begin task T
-quill task-file plan#T     # task T's file, committed with its last piece
-quill pr plan#N --title T --body-file B   # N's pull request into dev
+quill start task#T         # begin task T
+quill task-file task#T     # task T's file, committed with its last piece
+quill pr step#N --title T --body-file B   # N's pull request into dev
 
 # A new lane, from a checkout's root in a new terminal: a worktree ~/projects/shekel-NAME at
-# origin/dev with its own venv, and a session in it whose first act claims plan#N
-.venv/bin/python -m tools.quill.lane NAME [plan#N]
+# origin/dev with its own venv, and a session in it whose first act claims step#N
+.venv/bin/python -m tools.quill.lane NAME [step#N]
 ```
 
 ## Architecture
@@ -160,9 +188,18 @@ invariants 4 and 5.
 **Reference tables: IDs for logic, strings for display only.** Never compare against string `name`
 columns in Python or Jinja; the rule and its gates are in `.claude/rules/coding.md`.
 
-**No new package without approval.** Dependencies are declared in `pyproject.toml` and locked in
-`uv.lock`. Ask before `uv add` or `uv lock`: the edit hook flags a change to either file only after
-the edit is made, and never sees a `uv` command.
+**A new package follows Josh's policy** (ruling#5823). Dependencies are declared in `pyproject.toml`
+and locked in `uv.lock`. A session adds a package, a test, lint or build tool too, without asking,
+recorded as a Decision on its card (rule 8), when all of these hold: it is needed (neither the
+standard library nor a package the lock holds does the job as correctly, and a security check comes
+from a maintained library, never written by hand); it is maintained (a release in the last 12
+months, an open-source licence, a maintainer or organisation behind it); it is small (it brings at
+most 2 other packages into the lock, and holds back no package the lock already holds); it is pinned
+like the rest (a range in `pyproject.toml`, every file by its hash in `uv.lock`); and, if the image
+installs it, it makes no network call while the app runs and needs no new service, secret or system
+package. Anything else is asked (rule 8's third kind). Check the policy before `uv add` or
+`uv lock`: the edit hook flags a change to either file only after the edit is made, and never sees a
+`uv` command.
 
 **Production is Docker (Gunicorn, Nginx, Cloudflare Tunnel) on bare-metal Arch Linux**: no Ubuntu
 packages, no exposed ports, no systemd, in any file that builds or runs it.

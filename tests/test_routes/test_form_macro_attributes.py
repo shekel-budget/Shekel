@@ -21,17 +21,19 @@ mappings are graded where an owner meets them, and a sweep asserts no
 escaped attribute syntax survives inside any ``<input`` or ``<select`` tag.
 The pages are the census of who renders a field macro (an adversarial review
 of this step took it): ``settings/_general.html``, ``_companion.html``,
-``_pay_periods_form.html``, ``_pay_periods_manage.html``,
-``analytics/_tax_checkpoint_card.html`` and ``auth/register.html`` (its
-select only); every other importer takes ``form_card`` alone, and a page
-without a macro on it would pass the sweep while grading nothing.
+``_pay_periods_form.html``, ``_pay_periods_manage.html`` and
+``auth/register.html`` (its select only); every other importer takes
+``form_card`` alone, and a page without a macro on it would pass the sweep
+while grading nothing.  ``analytics/_tax_checkpoint_card.html`` was one, its
+YTD money boxes graded here, until step#2637 deleted the checkpoint form
+(ruling#5247); ``render_input_group``'s remaining caller, the general
+settings page, is graded below through its rate box.
 """
 import re
 
 import pytest
 
 from app.services.pay_period_batch import PERIOD_BATCH_MAX, PERIOD_BATCH_MIN
-from tests._test_helpers import make_salary_profile
 
 #: The tell of an attribute whose SYNTAX went through autoescape: an equals
 #: sign followed by the entity for a double quote.  A quote a user typed into
@@ -146,36 +148,6 @@ class TestTheCallersRenderParseableAttributes:
         for tag in counts:
             assert f' min="{PERIOD_BATCH_MIN}"'.encode() in tag
             assert f' max="{PERIOD_BATCH_MAX}"'.encode() in tag
-
-    def test_the_tax_checkpoint_money_boxes_accept_cents(
-        self, app, db, auth_client, seed_user,
-    ):
-        """The YTD boxes carry ``step="0.01"``, so a figure with cents submits.
-
-        The consequence the defect statement names: ``render_input_group``
-        wrote ``step=&#34;0.01&#34;``, the browser fell back to a step of 1,
-        and a pay stub's ``$1,234.56`` failed its own validity check.  The
-        card renders only for an owner with a salary profile.
-        """
-        with app.app_context():
-            # The tab computes a tax report before it renders the card, so
-            # the owner needs an active profile (the shipped tax law prices
-            # it) -- the taxes-tab route tests' own recipe.  An HTMX request,
-            # because a direct GET renders the analytics shell and loads the
-            # tab later.
-            make_salary_profile(seed_user, db.session)
-            db.session.commit()
-            page = auth_client.get(
-                "/analytics/taxes", headers={"HX-Request": "true"},
-            ).data
-            boxes = [
-                t for t in _tags(page, b"input")
-                if b'name="ytd_' in t and b'type="number"' in t
-            ]
-            assert len(boxes) == 5, "the checkpoint card did not render"
-            for tag in boxes:
-                assert b' step="0.01"' in tag
-                assert ESCAPED_ATTRIBUTE not in tag
 
     @pytest.mark.parametrize("path", [
         "/settings?section=general",

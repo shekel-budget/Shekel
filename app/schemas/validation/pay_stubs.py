@@ -53,9 +53,16 @@ class PayStubSchema(BaseSchema):
     ``printed_gross`` and ``printed_net`` are the gross and net the stub
     prints, each typed once as a CHECK and never stored (rulings **R-SAL99**
     and **R-SAL42**); ``base_pay`` is above zero like the column
-    (``ck_pay_stubs_positive_base_pay``).  The edit form's ``version_id`` is
-    not here: the edit route reads it FIRST, before any field, so a stale form
-    is turned away even when its fields are invalid.
+    (``ck_pay_stubs_positive_base_pay``).  ``ytd_gross``, the year-to-date
+    gross printed beside the gross (step#2637), is stored; it loads as
+    ``None`` when blank, because whether it may be blank is the service's
+    refusal (ruling#5249: required on every save), worded by name like a
+    missing tax's, and its bounds against the stub's other figures are the
+    service's too (:mod:`app.services.pay_stub_year_to_date`).
+
+    The edit form's ``version_id`` is not here: the edit route reads it
+    FIRST, before any field, so a stale form is turned away even when its
+    fields are invalid.
     """
 
     @pre_load
@@ -74,11 +81,15 @@ class PayStubSchema(BaseSchema):
         required=True, places=2, as_string=True,
         validate=_NON_NEGATIVE_MONETARY,
     )
+    ytd_gross = fields.Decimal(
+        allow_none=True, places=2, as_string=True,
+        validate=_NON_NEGATIVE_MONETARY,
+    )
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
 
 
 class PayStubFigureSchema(BaseSchema):
-    """Validates ONE stub figure: a paycheck line's amount, or a tax's.
+    """Validates ONE stub figure: a paycheck line's amount, or a tax's or its year to date.
 
     ``$0.00`` is a real figure (a federal line fully offset by credits), so
     the bound is ``>= 0`` like the three child tables' CHECKs.
@@ -96,15 +107,15 @@ class PayStubLineSchema(PayStubFigureSchema):
     Ruling **R-SAL58**, "Stub records its kind": the kind the stub prints the
     line under, which the entry form pre-sets to the paycheck line's own and
     the owner changes only where the stub prints it under another heading.
-    Whether the id names one of the five kinds is the service's NOT-FOUND, as
-    a one-off's is.
+    Whether the id names one of the kinds is the service's NOT-FOUND, as a
+    one-off's is.
     """
 
     paycheck_line_kind_id = RowId(required=True)
 
 
 class PayStubOneOffSchema(PayStubFigureSchema):
-    """Validates one one-off row: a name, one of the five kinds, an amount.
+    """Validates one one-off row: a name, one of the paycheck-line kinds, an amount.
 
     Fork 8b, "Keep it as a one-off".  The name is stored trimmed; a blank one
     is refused here as the table refuses it (``ck_pay_stub_one_offs_name_not_blank``).
@@ -136,7 +147,7 @@ class PayStubUseAsPaySchema(BaseSchema):
       :class:`~app.schemas.validation.TransactionUpdateSchema` for the
       contract), so the base written is the base the owner saw;
     * ``entry_version_id`` -- the counter of the pay amount a Fix corrects
-      (ruling **plan#3962**), posted only by a Fix's button.  Its presence
+      (**ruling#3962**), posted only by a Fix's button.  Its presence
       is which of the two the page offered; the door refuses a press whose
       offer has since become the other.
     """

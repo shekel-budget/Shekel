@@ -34,8 +34,7 @@ class TransactionUpdateSchema(BaseSchema):
 
     ``name`` and ``category_id`` stay here.  A one-off's are its
     DEFINITION's and the door lands them there
-    (``routes/transactions/_field_updates``); a transfer shadow's and a CC
-    payback's are their own; a generated row's are its
+    (``routes/transactions/_field_updates``); a generated row's are its
     definition's too, and a crafted PATCH still writes the row's copy, which
     the next regeneration rewrites -- the same shape the due-date gate
     closed for that field and no step has yet closed for these two.
@@ -146,8 +145,9 @@ class TransactionUpdateSchema(BaseSchema):
     # record only through ``transaction_service.apply_requested_status``,
     # never the ``setattr`` loop (``_SEAM_OWNED_FIELDS``).  The row's OWNER
     # gates it, never the caller (ruling **R-CC11**); a foreign id is the
-    # door's 404.  Rendered only when the owner's cash-flow set offers a
-    # choice (ruling **R-CC34**), so a one-account form posts nothing here
+    # door's 404.  Rendered only when "Paid from" offers a choice
+    # (``movement_account.paid_from_accounts``, ruling#3227; drawn
+    # only for two or more, ruling **R-CC34**), so a one-account form posts nothing here
     # and ``_normalize_empty_inputs`` drops an empty select.
     tender_account_id = RowId()
     # The bank lines the popover's withdrawal captions NAMED (plan step
@@ -168,10 +168,10 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     land there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**,
     **R-BAL36**).  Until the family's cutover (``balance:X-bi-7d-2``, ruling
     **R-BAL73**) it was loaded for every non-recurring row: a legacy
-    link-less one-off stated its flags in cells of its own, and a transfer
-    shadow or a CC payback rode along.  Those cells are gone, a shadow and a
-    payback have no definition, and both now load the row schema, which
-    declares no flag.
+    link-less one-off stated its flags in cells of its own.  Those cells are
+    gone, and every row names a definition (``Transaction.recurs`` says
+    why), so every other row is a recurring definition's and loads the row
+    schema, which declares no flag.
 
     The flags carry deliberately NO load_default: the quick-edit and inline
     PATCH forms render no flag control, and without a default a PATCH that
@@ -244,7 +244,7 @@ class InlineTransactionCreateSchema(BaseSchema):
 
     The same definition-plus-row split :class:`TransactionCreateSchema`
     describes, minus the due date the cell's forms do not offer (the row
-    takes its paycheck's start, ruling **R-BAL22**).
+    takes the day ``one_off.due_date_for`` gives one with none stated).
     Unlike TransactionCreateSchema, the name field is OPTIONAL: the
     quick-create form offers it so an ad-hoc row can be named at the
     Tier-1 entry point (grid audit A5), and the route falls back to the
@@ -371,6 +371,33 @@ class MarkDoneSchema(BaseSchema):
     # card -- the owner's withdraw silently by ruling **R-CC56**, and a
     # companion's may free no line (ruling **R-CC130**) -- and from the
     # reconcile panel, which loads only ``settled_amount`` here.
+    # ``allow_none`` is presence: :class:`ShownIds` says why.
+    shown_lines = ShownIds(allow_none=True)
+
+
+class CreditPressSchema(BaseSchema):
+    """What the popover's Credit press posts: the day, the card, the lines it named.
+
+    task#3056.  The day it puts the row on the card, typed or left
+    as the popover showed it (``transaction_service.credit_day``); the card,
+    when the owner has two or more to pick from; and the bank lines its
+    caption named (ruling **R-CC127**).  Each is absent from a press that
+    shows none -- the C key and the palette's Credit, which post nothing --
+    and the door then reads the row's own day and its one card.  An empty
+    box is absent too, never a cleared day.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Drop an empty box: a press that named no day or no card."""
+        return _normalize_empty_inputs(self, data)
+
+    # The day the money went on the card, posted under the name the popover's
+    # "Money moved on" box posts, because it is that fact (ruling R-ED).  Not
+    # ``allow_none``: an empty box loads as absent, as the box does there.
+    settled_on = fields.Date()
+    # The card named; gated by the verb as "Paid from" gates one.
+    card_account_id = RowId()
     # ``allow_none`` is presence: :class:`ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
 

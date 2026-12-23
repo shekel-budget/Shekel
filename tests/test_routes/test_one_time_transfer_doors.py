@@ -13,7 +13,7 @@ and the discardable count promised it back after a truncate that no rule would
 write.  ``TransferTemplate.recurs`` / ``Transfer.recurs`` / ``Transfer.is_placed``
 are the accessors every such site reads now (``PaycheckLine.recurs`` beside
 them, R-BAL97), and the transaction twin of each door is pinned in
-``tests/test_routes/test_one_off_row_doors.py``.
+``tests/test_routes/test_one_off_row_doors/``.
 
 Pinned per door, each beside its recurring or ad-hoc control so the arms are
 graded against each other and not against a shape the app never writes:
@@ -108,7 +108,8 @@ def _one_time(auth_client, seed_user, savings, period, *, name="Once Payment",
               amount="500.00"):
     """Place a one-time transfer through the create form's DEFAULT selection.
 
-    The app's one producer of the shape (``_materialize_one_time_transfer``):
+    The app's one producer of the shape
+    (``one_time_transfer.place_one_time_transfer``, behind the form):
     a rule-less definition stating *amount*, and its single transfer in
     *period*, due on the paycheck's start.
     """
@@ -483,6 +484,30 @@ class TestTheRestate:
                 Decimal("525.00"),
             ]
             assert newest_price(xfer.template) == Decimal("525.00")
+
+    def test_a_typed_zero_is_refused_and_the_price_stands(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """`$0.00` typed over the `$500.00` definition: 422, and the price is still `$500.00`.
+
+        task#3699: on this arm the door's refusal is the only one the app
+        has, as ``routes/transfers/_gates._reject_a_typed_amount_of_nothing``
+        says; the restate would meet a CHECK, which nothing on this path
+        catches.
+        """
+        with app.app_context():
+            savings = _savings(seed_user)
+            xfer = _one_time(
+                auth_client, seed_user, savings, _future(seed_periods_today)[0],
+            )
+            resp = _submit(auth_client, xfer, amount="0.00")
+            assert resp.status_code == 422, resp.data
+            assert "amount: Must be greater than 0." in resp.data.decode()
+            db.session.expire_all()
+            assert [v.amount for v in amount_versions(xfer.template)] == [
+                Decimal("500.00"),
+            ]
+            assert newest_price(xfer.template) == Decimal("500.00")
 
     def test_a_transfer_the_old_flip_detached_is_re_attached_by_its_next_figure(
         self, app, auth_client, seed_user, seed_periods_today,

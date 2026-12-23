@@ -12,7 +12,7 @@ from enum import Enum
 from app.exceptions import AuthError
 
 
-#: The most passkeys one account may hold (ruling plan#3472).
+#: The most passkeys one account may hold (ruling#3472).
 MAX_PASSKEYS = 10
 
 _TRY_AGAIN = "That passkey could not be checked. Please try again."

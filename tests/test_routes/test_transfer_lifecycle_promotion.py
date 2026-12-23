@@ -210,8 +210,8 @@ class TestArchivePromotesTheNextOldest:
         the standing payment is inactive with its projected rows retired.
 
         NEGATIVE CONTROL: delete the ``sync_loan_payment_start_or_refuse``
-        call from ``lifecycle._archive`` and the promoted start stays the
-        owner's -- the hole this leaf closes.
+        call from ``_transfer_lifecycle.archive_transfer_definition`` and the
+        promoted start stays the owner's -- the hole this leaf closes.
         """
         with app.app_context():
             loan = _mortgage(seed_user)
@@ -245,8 +245,8 @@ class TestArchivePromotesTheNextOldest:
         Until the review this door moved the rule and left the rows, so the
         grid and the Recurring surface disagreed until the next edit.
 
-        NEGATIVE CONTROL: pass ``rows_follow=False`` from ``_archive`` and
-        the 15th rows stay.
+        NEGATIVE CONTROL: pass ``rows_follow=False`` from
+        ``archive_transfer_definition`` and the 15th rows stay.
         """
         with app.app_context():
             loan = _mortgage(seed_user)
@@ -323,8 +323,9 @@ class TestArchivePromotesTheNextOldest:
         same probe against ``b58df005`` answered ``StaleDataError`` (measured
         while this leaf was built).
 
-        NEGATIVE CONTROL: replace ``flush_or_handle_stale`` in ``_archive``
-        with a bare ``db.session.flush()`` and this is a 500.
+        NEGATIVE CONTROL: replace ``flush_or_handle_stale`` in
+        ``archive_transfer_definition`` with a bare ``db.session.flush()`` and
+        this is a 500.
         """
         import app.routes.transfers.lifecycle as lifecycle  # pylint: disable=import-outside-toplevel
 
@@ -527,7 +528,8 @@ class TestHardDeletePromotesOnBothArms:
         (``archive_helpers.transfer_template_has_paid_history``), forced
         ``True`` the way the hard-delete defense-in-depth case forces it
         ``False``: what this case grades is that the fallback arm reaches
-        ``_archive`` and its promotion, not how history is detected.
+        ``archive_transfer_definition`` and its promotion, not how history is
+        detected.
         """
         with app.app_context():
             loan = _mortgage(seed_user)
@@ -589,14 +591,14 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
     def test_an_every_paycheck_second_transfer_starts_on_the_first_paycheck_after_origination(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
-        """Ruling plan#4233: a loan's start bounds its recurring payments as every account's books do.
+        """ruling#4233: a loan's start bounds its recurring payments as every account's books do.
 
         An every-paycheck rule dates its rows at the START of their paycheck
         (``compute_due_date`` rule 3).  A start typed the day after the
         loan's origination (2026-04-16) passes the door's typed-date refusal
         (ruling **R-R81**), and the paycheck holding it starts 2026-04-10,
         before the loan exists.  A configured loan's books open on its
-        origination (ruling plan#3954), and the walk drops an occurrence
+        origination (ruling#3954), and the walk drops an occurrence
         whose row would land on or before the books of an account it moves
         money in (ruling **R-PC85**), so the 04-10 row is never made: the
         edit saves, its rows are the 04-24 and 05-08 paychecks', and the one
@@ -604,7 +606,7 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
         money is what the ruling worked: Checking pays $50 on 04-24 and
         05-08 and nothing on 04-10.
 
-        Until plan#4087 the walk's floor was the loan's opening record, a
+        Until task#4087 the walk's floor was the loan's opening record, a
         day it does not maintain; the walk kept the 04-10 occurrence and
         ``transfer_service`` refused that row ("before it originates",
         ruling **R-C**), so the edit was refused whole.
@@ -663,7 +665,7 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
         """The service's refusal of a transfer out of a loan, met at the regeneration.
 
         ``transfer_service`` refuses a transfer OUT of an amortizing loan
-        (``_validation._reject_unmodeled_source``), and the update door asks
+        (``_validation.reject_unmodeled_source``), and the update door asks
         nothing of a source's kind before its regeneration, so a recurring
         transfer whose source the edit moves onto the mortgage first meets
         the refusal in that pass, where moving the 05-15 row's source
@@ -674,7 +676,7 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
         is where it was.  The rule starts after the origination so that no
         row falls on or before the loan's books and only the service
         refuses.  A source moved onto a credit card reaches its sibling
-        refusal the same way (measured while plan#4235 was built).
+        refusal the same way (measured while task#4235 was built).
 
         NEGATIVE CONTROL: replace ``regenerate_or_refuse`` in
         ``templates._regenerate_and_commit_template`` with the bare chooser

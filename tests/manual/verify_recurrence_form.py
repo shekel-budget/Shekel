@@ -77,12 +77,14 @@ request and paychecks (:func:`_drive_weekday_reading`).
 **By default it writes nothing.**  Every check reads the form's own DOM; the
 crafted POSTs in the refusal pass are all expected to be REFUSED, and the pass
 asserts that no template and no recurrence rule was persisted by any of them.
-**``VERIFY_WRITE=1`` adds one pass that writes** (plan#2680): a third-Tuesday
-definition saved through each real form and read back from the rule, its
-rows, the Recurring page and the edit form, then deleted through the app's own
-permanent-delete doors (:func:`_drive_weekday_round_trip`).  It is refused
-against the shared ``shekel``, as the line form's write pass is.  Run against a
-clone either way.
+**``VERIFY_WRITE=1`` adds two passes that write**: a third-Tuesday definition
+saved through each real form and read back from the rule, its rows, the
+Recurring page and the edit form, then deleted through the app's own
+permanent-delete doors (task#2680, :func:`_drive_weekday_round_trip`); and a
+card's own payment saved as its edit form opened, its card, repeat and rows
+read back unchanged (task#3317, :func:`_drive_card_destination`).  Both are
+refused against the shared ``shekel``, as the line form's write pass is.  Run
+against a clone either way.
 
 Preconditions:
   * the containerized dev app is up and answering on ``DEV_BASE_URL``
@@ -100,12 +102,15 @@ Exit code 0 when every check passes, 1 on a failure, 2 when the preconditions
 are not met.  It is paced: the dev app runs the real Valkey limiter (30/minute
 on each page per signed-in browser, prod behaviour), and a burst meets 429s.
 
-**Its drives live in three sibling modules** since plan#2680 split this
+**Its drives live in three sibling modules** since task#2680 split this
 script at 1,000 lines: ``_recurrence_form_kit.py`` (the shared instrument:
 where the app answers, the check record and the ``FormData`` readers, which
 ``verify_line_cadence_form.py`` reads too), ``_recurrence_form_cadence.py``
 (the drives run once per form kind) and ``_recurrence_form_loans.py`` (the
-transfer form's loan locks).  This file runs them, and holds the refusal pass.
+transfer form's loan locks).  ``_recurrence_form_due_date_drive.py`` grades what
+a card does to the transfer form (plan step credit_card:CC-6): the repeat on
+each statement's due date, the extra-payment sentence and the form of the
+card's own payment.  This file runs them, and holds the refusal pass.
 """
 import sys
 import time
@@ -119,6 +124,7 @@ from _recurrence_form_cadence import (
     _drive_opening_bound,
     _drive_visibility,
 )
+from _recurrence_form_due_date_drive import _drive_card_destination
 from _recurrence_form_kit import (
     DEV_BASE_URL,
     MARK,
@@ -305,6 +311,7 @@ def main() -> int:
         # its definition can never be a loan payment.
         _drive_loan_destination_lock(page)
         _drive_edit_form_locks(page)
+        _drive_card_destination(context, page)
         _drive_refusals(context, page)
         # After the refusals: their pass counts every recurrence rule, and
         # this one makes rules (and deletes them).

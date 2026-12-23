@@ -1,9 +1,9 @@
 """
 Shekel Budget App -- Known Device Service
 
-One browser, one record, one cookie (plan#2772, ruling plan#2994).  A finished
+One browser, one record, one cookie (step#2772, ruling#2994).  A finished
 sign-in writes the record; a trust is one fact on it, and skips only the
-two-factor code, never the password (plan#2173, ruling plan#2406).  This module
+two-factor code, never the password (step#2173, ruling#2406).  This module
 owns the record's acts: read what a browser's token is worth (or, before any
 lock, only which users its tokens name known records of, or which record one
 names, by its id), record a finished
@@ -18,17 +18,17 @@ hashed is :mod:`app.utils.bearer_tokens`'s alone.
 trust less than :data:`~app.utils.sign_in_lifetimes.TRUST_LIFETIME` old and not
 before its user's ``trusts_ended_at``.  Ending a trust is that comparison
 and nothing else: the one sign-out-everywhere act
-(``app.services.sign_in_service.sign_out_everywhere``, ruling plan#3927), the
+(``app.services.sign_in_service.sign_out_everywhere``, ruling#3927), the
 column's one writer, ends every trust of that user without a write here.  A
 device trusted at the very instant of the act is not before it, and survives.
-Being known reads no such act, by ruling plan#2997, so that none of them can
+Being known reads no such act, by ruling#2997, so that none of them can
 leave the owner's browsers refused by a lock a stranger holds shut.
 
 **The clock is the process's**, ``datetime.now(timezone.utc)``, read once per
 act: the same clock the sign-in's record and every sign-out-everywhere act
 use.  A finished sign-in's instant is its caller's, handed to
 :func:`record_sign_in`, because the sign-in's own record is written from the
-same instant (ruling plan#3069).
+same instant (ruling#3069).
 
 Architecture:
   - No Flask imports.  Takes plain ids and strings, returns rows or the token.
@@ -182,11 +182,11 @@ def known_to(tokens: Mapping[int, str]) -> frozenset[int]:
 
     ``/login``'s first question, asked before the account is found and before
     any lock: a browser known to the account typed checks its password under
-    the owner's lock, and a stranger checks with none held (ruling plan#3110),
+    the owner's lock, and a stranger checks with none held (ruling#3110),
     so a made-up cookie never makes a stranger take the lock.  It asks of
     every device cookie the browser sent, in one statement that takes no
-    email, so the email typed never changes the work it does (ruling
-    plan#3130).  Each cookie is judged by the clause :func:`find_browser`
+    email, so the email typed never changes the work it does
+    (ruling#3130).  Each cookie is judged by the clause :func:`find_browser`
     judges one by (:func:`_the_known_browsers`).
 
     The answer is user ids, never a record: the record the sign-in acts on is
@@ -215,7 +215,7 @@ def known_browser_id(user_id: int, token: str | None) -> int | None:
     """Return the id of the record *token* names for *user_id*, loading no record.
 
     What a signed-in request's rate limits count against: its known browser's
-    own budget, by this id, else its account's (ruling plan#3108).  The id
+    own budget, by this id, else its account's (ruling#3108).  The id
     comes from the record, never from the token, so a made-up cookie names
     nothing and buys no budget of its own.  The cookie is judged by the
     clause :func:`find_browser` judges it by (:func:`_the_known_browsers`).
@@ -271,7 +271,7 @@ def record_sign_in(
     token, a new last sign-in and no wrong passwords counted; any other browser
     gets a new row.  So a stolen copy of a cookie stops working at the real
     browser's next sign-in.  The token changes but a trust does not: the code
-    was typed when it was typed, and ruling plan#2406 counts its thirty days
+    was typed when it was typed, and ruling#2406 counts its thirty days
     from then, so only *trust* moves ``trusted_at``.
 
     The row is read here, not handed in, because a code step's commit has ended
@@ -293,7 +293,7 @@ def record_sign_in(
             purge are judged at.  Required, with no default reading the
             clock, because the session's sign-in stamp must be written from
             this same instant: one a moment later would outlive the record
-            by the gap (ruling plan#3069).
+            by the gap (ruling#3069).
         trust: Whether the user typed a code and asked to be trusted.
 
     Returns:
@@ -322,11 +322,11 @@ def record_re_confirm(user_id: int, token: str | None) -> str | None:
     """Record a finished re-confirm on this browser, and return its new token.
 
     The browser's record keeps its row, its last sign-in and any trust, with a
-    new token and no wrong guesses counted (ruling plan#3070): so a stolen copy
+    new token and no wrong guesses counted (ruling#3070): so a stolen copy
     of the cookie stops working the moment the owner re-confirms, as it does at
     their next sign-in.  The thirty days do not move: a browser stays known
-    for thirty days from its last sign-in (ruling plan#2995), the session ends
-    thirty days after its sign-in (ruling plan#3069), and a re-confirm is not
+    for thirty days from its last sign-in (ruling#2995), the session ends
+    thirty days after its sign-in (ruling#3069), and a re-confirm is not
     a sign-in.
 
     The row is read here, not handed in, for the reason :func:`record_sign_in`
@@ -354,9 +354,9 @@ def _renew(device: KnownDevice) -> str:
     """Give *device* a new token and clear its count; return the token.
 
     What a finished sign-in and a finished re-confirm both do to a browser's
-    record, stated once (ruling plan#3070): the old token names nothing from
-    here on, and the browser's row of wrong guesses is broken (ruling
-    plan#2996).
+    record, stated once (ruling#3070): the old token names nothing from
+    here on, and the browser's row of wrong guesses is broken
+    (ruling#2996).
 
     Args:
         device: The record to renew, read under the owner's lock in this
@@ -379,7 +379,7 @@ def count_failed_attempt(device: KnownDevice, threshold: int) -> bool:
     The browser's own count, never its account's: a guess counted here cannot
     lock the account, and leaves the account's count as it was.  Reaching
     *threshold* deletes the record, so the browser is a stranger again and
-    every other browser of the user is untouched (ruling plan#2996): its
+    every other browser of the user is untouched (ruling#2996): its
     cookie then names nothing, and :func:`find_browser` answers ``None`` for a
     token no record holds.  The count runs "in a row" because only a finished
     sign-in (:func:`record_sign_in`) or re-confirm (:func:`record_re_confirm`)
@@ -453,7 +453,7 @@ def device_named_by(
 def forget_trust(user_id: int, device_id: int) -> None:
     """Forget *user_id*'s trust of a device; the browser stays known.
 
-    Only the trust goes, by ruling plan#2997, because forgetting takes no
+    Only the trust goes, by ruling#2997, because forgetting takes no
     password: if it made the browser a stranger, a thief with a live session
     could press it, lock the account with wrong passwords, and keep the owner
     out with no way to throw them out.  The next sign-in there asks for the

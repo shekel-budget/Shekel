@@ -47,7 +47,7 @@ DISPLAY_TIMEZONE = ZoneInfo("America/New_York")
 # FOUR tables mirror them for writers that never see a schema:
 # ``ck_template_amount_versions_effective_date_range``,
 # ``ck_recurrence_rules_starts_on_range``, since plan step balance:X-bh-2
-# ``ck_pay_schedule_history_opens_range``, and since plan#2331
+# ``ck_pay_schedule_history_opens_range``, and since step#2331
 # ``ck_credit_card_params_effective_date_range`` (a card's dated terms, which
 # hold flat backwards as a template's amounts do).  The count is restated
 # rather than left at "two", which is what it read until X-bh-2 added the
@@ -111,9 +111,9 @@ def display_today() -> date:
 
     The calendar date it is right now on the user's clock, for surfaces that
     select a civil WINDOW (a tax/calendar year, a "this month") by the user's
-    timezone rather than the server's UTC day.  Storage and the resolver's
-    replay boundary stay UTC (``date.today()``); this is the presentation-layer
-    "now".
+    timezone rather than the server's UTC day.  Storage and a read pass's
+    default as-of (``BalanceContext.build``) stay UTC (``date.today()``); this
+    is the presentation-layer "now".
 
     It keeps a display-tz-attributed figure in the SAME civil year as the
     analytics Taxes tab -- which already derives its year this way
@@ -192,28 +192,27 @@ def anchor_chronology_key(
     X-an-b, closing finding **N-196**):
 
     * :func:`app.services.loan_loaders.load_loan_anchor_facts` sorts its facts by
-      this, so the list every reader receives is already in chronological order;
-    * :func:`app.services.loan_resolver.select_latest_anchor` takes the ``max()``
-      of it, so the resolver seeds from the greatest whatever order it is handed;
+      this, so the list every reader receives is already in chronological order,
+      and the walk resets the running balance at each anchor in that order;
     * :func:`app.services.loan_loaders.load_standing_loan_assertions` (plan
       step recurrence:R23) sorts the stored statements by it, and both the
       loader above and the anchor write door's duplicate rule (ruling
       **R-EQ**) read that list.
 
-    They must name the SAME row -- the walk resets the running balance at each
-    anchor in turn, so the last one it sees decides the posted balance, while the
-    resolver's seeds the replayed one.  Before this function they were two inline
-    tuples, and the tuples had drifted: neither carried the row id, and
-    ``max()`` returns the FIRST maximal element where the walk applies the LAST,
-    so a tie named opposite rows.
+    *A third consumer, ``loan_resolver.select_latest_anchor``, took the
+    ``max()`` of it until task#4165 deleted it with its last reader.
+    It and the walk had to name the SAME row -- the walk's last anchor decided
+    the posted balance, the resolver's seeded the replayed one -- and before
+    this function they were two inline tuples that had drifted: neither carried
+    the row id, and ``max()`` returns the FIRST maximal element where the walk
+    applies the LAST, so a tie named opposite rows.*
 
-    **It lives HERE because its two callers cannot share a module**: the
-    resolver is a runtime model-free leaf (``loan_resolver/_periods.py`` takes a
-    ``TYPE_CHECKING``-only import to stay one) and ``loan_loaders`` imports
-    models and ``db`` while declaring itself a leaf that imports "never another
-    loan service".  So neither can import the other, and a key spelled in both
-    would be two statements kept in step by hope.  This module is stdlib-only
-    and both already depend on it.
+    **It lives HERE because its callers could not share a module**, and that
+    reason went with the resolver's caller: the resolver is a runtime
+    model-free leaf (``loan_resolver/_periods.py`` takes a ``TYPE_CHECKING``-only
+    import to stay one), so neither it nor ``loan_loaders``, which imports
+    models and ``db``, could import the other.  Both of its callers since
+    task#4165 are ``loan_loaders``' own sorts.
 
     **All three terms, and why none is optional.**  ``anchor_date`` is the
     business day the assertion is ABOUT.  ``created_at`` orders two assertions
@@ -792,6 +791,29 @@ def day_label(value: date) -> str:
     return value.strftime("%m/%d")
 
 
+def day_pair_labels(first: date, second: date) -> tuple[str, str]:
+    """Return two days' NARROW labels, with their years where the years differ.
+
+    **The year rule of the narrow register, stated once** for the two readers
+    that print a pair of days: :func:`pay_period_label`, whose pair is a span,
+    and the Reconcile page's MATCH pane, whose pair is the purchase date the
+    books hold and the one a match would write over it (finding#4861).  A
+    move from December to January read as ``12/30 to 01/02`` does not say
+    which way it goes.
+
+    Args:
+        first: The day printed first.
+        second: The day printed second.
+
+    Returns:
+        ``("07/13", "07/16")``, or ``("12/30/26", "01/02/27")`` where the two
+        are in different years.
+    """
+    if first.year != second.year:
+        return first.strftime("%m/%d/%y"), second.strftime("%m/%d/%y")
+    return day_label(first), day_label(second)
+
+
 def pay_period_label(start_date: date, end_date: date) -> str:
     """Return a pay period's human label (``"02/21 - 03/06"``).
 
@@ -834,12 +856,7 @@ def pay_period_label(start_date: date, end_date: date) -> str:
         The label, with a two-digit year on both halves when the period
         crosses a year boundary and no year at all when it does not.
     """
-    if start_date.year != end_date.year:
-        return (
-            f"{start_date.strftime('%m/%d/%y')} - "
-            f"{end_date.strftime('%m/%d/%y')}"
-        )
-    return f"{day_label(start_date)} - {day_label(end_date)}"
+    return " - ".join(day_pair_labels(start_date, end_date))
 
 
 def pay_period_range_label(start_date: date, end_date: date) -> str:

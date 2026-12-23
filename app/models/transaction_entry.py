@@ -113,9 +113,7 @@ class TransactionEntry(
                            account has asserted a balance for
                            (``AccountAnchorHistory.observed_on``) -- ruling
                            R-DH (d), evaluated at READ time.  Meaningful only
-                           for debit entries; a credit purchase never touches
-                           checking (it flows through its CC Payback sibling),
-                           so the reservation ignores this column for one.
+                           for debit entries.
                            CHECK ``settled_on >= purchased_on``: money cannot
                            leave the account before it was spent.  No upper
                            bound -- any "at most N days ahead" rule would be an
@@ -129,8 +127,6 @@ class TransactionEntry(
                            ``settled_on`` by a BICONDITIONAL check, so the two
                            are born and released together.  Plan step **X-az**,
                            :class:`app.enums.SettledDayBasisEnum`.
-        credit_payback_id -- FK to the CC Payback transaction created for
-                             this entry (SET NULL on payback deletion).
         covers_settlement -- Whether this movement IS its parent's settlement
                            record: the covering movement the status seam
                            writes when a bill, a paycheck, a transfer leg or
@@ -181,11 +177,11 @@ class TransactionEntry(
     (the entries less this mark) rather than ``entries`` (ruling
     **R-BAL68**); the family readers below are the ones that keep the
     whole collection.  Every family reader of this table -- the fold, the
-    posting writer, the statement matcher's pricing -- is kind-blind and
+    ledger's movement rule, the statement matcher's pricing -- is kind-blind and
     sums by ruling **R-FM**'s identity over POSTED movements, so a covered
     bill's own leg nets to zero and its dated movement carries the money,
-    and an un-dated one carries nothing; the posting writer branches only on
-    the COUNTER leg, booking a transfer shadow's movement against the owner's
+    and an un-dated one carries nothing; the movement rule branches only on
+    the COUNTER leg, booking a transfer leg's movement against the owner's
     Transfers-in-transit account rather than a category (ruling **R-BAL45**'s
     shape C, built at plan step ``balance:X-bi-6-3``).
     The bill / envelope distinction is the plan item's KIND, kept on its
@@ -204,10 +200,6 @@ class TransactionEntry(
     __tablename__ = "transaction_entries"
     __table_args__ = (
         db.Index("idx_transaction_entries_txn_id", "transaction_id"),
-        db.Index(
-            "idx_transaction_entries_txn_credit",
-            "transaction_id", "is_credit",
-        ),
         # **A purchase worth nothing is not a purchase, and that is the WHOLE
         # of what this table has to say about the amount** (ruling
         # **bank_import:R-II**, migration ``b8e4c1f7a903``).  It was
@@ -255,7 +247,7 @@ class TransactionEntry(
         # exists only because PostgreSQL requires a UNIQUE over exactly the
         # referenced columns before a composite foreign key may target them.
         # The same construction, for the same reason, as
-        # ``uq_transactions_id_account``.
+        # ``uq_transactions_id_user``.
         db.UniqueConstraint(
             "id", "account_id", name="uq_transaction_entries_id_account",
         ),
@@ -351,22 +343,6 @@ class TransactionEntry(
         db.CheckConstraint(
             "(settled_on IS NULL) = (settled_day_basis_id IS NULL)",
             name="ck_transaction_entries_settle_day_basis_pairing",
-        ),
-        # A CARD purchase never touches checking -- it leaves through its own CC
-        # Payback sibling -- so this link, which is scoped to the ENVELOPE's
-        # account, could only ever claim that the checking statement showed it.
-        # False by construction, and unwritable rather than merely unoffered.
-        # Plan step ``credit_card:CC-5-1`` made the card's OWN representation
-        # storable -- a movement whose ``account_id`` names the card, which
-        # clears on the card's statement -- written by the purchase door since
-        # ``CC-5-2`` and by the settle verb's tender since ``CC-5-3``, while
-        # the cheat's door (``create_entry`` with
-        # ``is_credit``) still writes a flagged line on checking until
-        # ``CC-7`` retires it; ``CC-7`` deletes the flag, this CHECK and the
-        # cheat together once no line carries the flag.
-        db.CheckConstraint(
-            "reconciled_by_id IS NULL OR is_credit IS FALSE",
-            name="ck_transaction_entries_card_purchase_clears_nowhere",
         ),
         # AT MOST ONE settlement record per row (plan step **X-bi-3a**): the
         # seam writes exactly one covering movement per manual-branch settle,
@@ -513,10 +489,11 @@ class TransactionEntry(
     income_transfer_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read
-    # on this account by the fold (``cash_ledger._movement_scope._on_account``),
-    # the posted ledger (``ledger_lines.purchase_target``) and the anchor
-    # self-heal (which reads it off the legs posted on this account's linked
-    # row, plan task plan#2613), whatever account its parent row names.
+    # on this account by the fold (``cash_ledger._movement_scope._on_account``)
+    # and the worked-out ledger (``ledger_lines.purchase_target``), whatever
+    # account its parent row names.  (The stored ledger's anchor self-heal read
+    # it off the legs posted on this account's linked row from
+    # task#2613 until task#3133 deleted it.)
     # ``ON DELETE RESTRICT``, as ``transactions.account_id`` is: a record of
     # money that moved through an account does not vanish with
     # the account (ruling **R-CC32**), and this single-column key is the
@@ -581,13 +558,6 @@ class TransactionEntry(
     # replace ``settled_on`` beside it: that is WHEN the money moved, this is
     # WHICH statement was seen to show it, and a statement legitimately shows a
     # line that moved days earlier.
-    is_credit = db.Column(
-        db.Boolean, nullable=False, default=False, server_default="false",
-    )
-    credit_payback_id = db.Column(
-        db.Integer,
-        db.ForeignKey("budget.transactions.id", ondelete="SET NULL"),
-    )
     # WHETHER THIS MOVEMENT IS ITS PARENT'S SETTLEMENT RECORD (plan step
     # **X-bi-3a**).  Server default false: every existing row is a purchase,
     # and a purchase door never states it -- only the status seam writes true.
@@ -661,16 +631,32 @@ class TransactionEntry(
     # joins to 17).  Its readers are the transfer endpoint move, which
     # assigns it, and the grid's account chip and the entry list's account
     # name (plan step ``credit_card:CC-5-2``), which read ``.name`` only for
-    # a movement off its row's account -- an identity-map hit for a member
-    # of the owner's cash-flow set, which the page's resolver has loaded
-    # (measured: a card swipe adds no statement to the grid render), and
-    # one load per distinct account per render otherwise.
+    # a movement off its row's account -- an identity-map hit for an active
+    # cash account or card of the owner's, which the page's
+    # ``movement_account.owner_accounts`` read has loaded (measured: a card
+    # swipe adds no statement to the grid render), and one load per
+    # distinct account per render otherwise.
     account = db.relationship("Account", foreign_keys=[account_id])
-    user = db.relationship("User", lazy="joined")
-    credit_payback = db.relationship(
-        "Transaction", foreign_keys=[credit_payback_id],
-        lazy="select",
+    # The bank-line act naming this movement, as its member, or ``None``: at
+    # most one (``uq_statement_match_members_entry``).  The member's own
+    # ``entry`` reversed, joined on the same composite key so the account is
+    # in the JOIN, and ``viewonly`` for that relationship's reason: the
+    # match's writer states the member's columns.  Its reader is the undo of
+    # a transfer the Transfer button made (``statement_match._made_transfers
+    # ._other_side_act``, ruling#5259), which asks whether the transfer's
+    # other side is still matched; the act's loader brings it with the act.
+    match_member = db.relationship(
+        "StatementMatchMember",
+        primaryjoin=(
+            "and_(TransactionEntry.id"
+            " == foreign(StatementMatchMember.transaction_entry_id),"
+            " TransactionEntry.account_id"
+            " == foreign(StatementMatchMember.account_id))"
+        ),
+        uselist=False,
+        viewonly=True,
     )
+    user = db.relationship("User", lazy="joined")
 
     def __repr__(self):
         return f"<TransactionEntry '{self.description}' ${self.amount} ({self.id})>"

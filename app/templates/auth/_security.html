@@ -2,12 +2,12 @@
 {% from "auth/_passkey.html" import passkey_summary %}
 {% from "auth/_trusted_device.html" import device_summary %}
 
-{# The Security page's body (auth/security.html; ruling plan#3435): one
+{# The Security page's body (auth/security.html; ruling#3435): one
    form_card per concern (Change Password / Two-Factor Authentication /
    Passkeys / Trusted Devices / Sessions), replacing the bare h5 + hr + fields anatomy
    (polish audit P-ST3; the missing Active Sessions separator was P-ST6).
    gap-3 spaces the stack.  Every user's, whatever their role: a companion
-   changes her own password here too (ruling plan#3437). #}
+   changes her own password here too (ruling#3437). #}
 <div class="d-flex flex-column gap-3">
 
   {% call form_card("Change Password", "bi-key") %}
@@ -78,9 +78,9 @@
   {% include "auth/_two_factor_card.html" %}
   {% endcall %}
 
-  {# Passkeys (plan#2538): the route hands the user's own, most recently
+  {# Passkeys (step#2538): the route hands the user's own, most recently
      added first, and passkey_summary draws each.  A passkey signs in beside
-     the password and code, which stay (ruling plan#3541).  Adding one asks
+     the password and code, which stay (ruling#3541).  Adding one asks
      the re-confirm, on its own page; removing one asks none, as forgetting
      a trusted device asks none. #}
   {% call form_card("Passkeys", "bi-person-lock") %}
@@ -118,7 +118,7 @@
   </a>
   {% endcall %}
 
-  {# Trusted devices (plan#2173, ruling plan#2406): the route hands each
+  {# Trusted devices (step#2173, ruling#2406): the route hands each
      live device as a row to display, and device_summary draws it. #}
   {% call form_card("Trusted Devices", "bi-laptop") %}
   <p class="text-muted small">
@@ -126,8 +126,8 @@
     code. A device stays trusted for {{ trust_days }} days after the code was
     typed on it.
     {# What forgets every device, for the reader's role: no account can turn
-       two-factor off (ruling plan#3604), and a companion's devices are also
-       forgotten when the owner resets her two-factor (ruling plan#3441) or
+       two-factor off (ruling#3604), and a companion's devices are also
+       forgotten when the owner resets her two-factor (ruling#3441) or
        sets her a new password from Settings > Companions, which act on a
        companion alone. #}
     {% if current_user.role_id == COMPANION_ROLE_ID %}
@@ -162,7 +162,7 @@
   </div>
   {% else %}
   {# Two-factor is on: the login gate holds an account without it at setup,
-     so this page never renders for one (plan#3452). #}
+     so this page never renders for one (step#3452). #}
   <p class="small mb-0">
     No trusted devices. When you type a two-factor code at sign-in, tick
     &quot;Trust this device for {{ trust_days }} days&quot; to skip the code on

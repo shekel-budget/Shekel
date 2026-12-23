@@ -1,4 +1,4 @@
-"""A new passkey signs in once before it is kept (ruling plan#3525).
+"""A new passkey signs in once before it is kept (ruling#3525).
 
 The registration's completion asks the device to sign in with the new passkey
 the way a sign-in does, naming no passkey, and only that sign-in keeps it:
@@ -105,7 +105,7 @@ class TestTheSignInAsked:
     def test_the_add_holds_the_new_passkey_and_the_state_names_it(self, user, clock):
         """The add's row moves on to the sign-in: its challenge, the completion's moment, and the
         passkey's id, key, counter and name, the key the keeping will verify by.  The state the
-        route keeps names the ceremony and the row, as plain JSON, and none of it (ruling plan#3543).
+        route keeps names the ceremony and the row, as plain JSON, and none of it (ruling#3543).
         """
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -210,7 +210,7 @@ class TestTheNewPasskeyMustSign:
     def test_a_key_the_device_cannot_sign_for_is_never_kept(self, user, clock):
         """The registration carried a key that loads, but not the key the device signs with.
 
-        The case ruling plan#3525 exists for: no check at registration can
+        The case ruling#3525 exists for: no check at registration can
         tell, and kept, it would close the password sign-in for a passkey
         that never signs in.
         """
@@ -373,7 +373,7 @@ class TestTheChallenge:
 
 
 class TestOneAddsStateCompletesNoOther:
-    """Two adds begun: the newer replaces the older (ruling plan#3543), whose state keeps nothing."""
+    """Two adds begun: the newer replaces the older (ruling#3543), whose state keeps nothing."""
 
     def test_the_other_adds_passkey_is_refused(self, user, clock):
         """State of the first add, answer by the second's passkey to the second's sign-in.
@@ -410,7 +410,7 @@ class TestKeptOnce:
     """The keeping's own statement is the answer that binds: one credential, one row, ten at most."""
 
     def test_the_same_sign_in_completed_twice_keeps_one(self, user, clock):
-        """A second submit of the answer with its state: the add was used (ruling plan#3543)."""
+        """A second submit of the answer with its state: the add was used (ruling#3543)."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
         response = authenticator.get(options)
@@ -431,7 +431,7 @@ class TestKeptOnce:
     ):
         """Kept, removed, then the add's answer and state sent again within five minutes.
 
-        The replay plan#3533's review measured (its ``PROBE4``): with the add
+        The replay task#3533's review measured (its ``PROBE4``): with the add
         in the state alone, this kept the removed passkey again.
         """
         authenticator = SoftwareAuthenticator()
@@ -466,7 +466,7 @@ class TestKeptOnce:
         """Registered at nine; a tenth written meanwhile; the eleventh's sign-in refuses.
 
         No add can keep a tenth while this one is in flight (a newer add
-        replaces it, ruling plan#3543), so the tenth is written directly
+        replaces it, ruling#3543), so the tenth is written directly
         (:func:`written_directly`): the count at the keeping binds whatever
         wrote it.
         """

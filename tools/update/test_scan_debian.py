@@ -1,10 +1,10 @@
 """The daily image scan's read of the Debian the image runs (:mod:`tools.update.scan`, its
-paragraph on what it saw; ruling plan#4063): dpkg's status file read as dpkg writes it, and the
+paragraph on what it saw; ruling#4063): dpkg's status file read as dpkg writes it, and the
 refusal of a scan whose distro is not the release the image's os-release names, or whose
 catalog's Debian packages are not those dpkg lists as installed; and each installed package's
-source package, as its stanza's ``Source`` names it (ruling plan#4166), and the refusal of a
+source package, as its stanza's ``Source`` names it (ruling#4166), and the refusal of a
 scan whose catalog reads a package as built from another source, or at another version of it
-(rulings plan#4163, plan#4180).  ``recorded/status`` is a
+(ruling#4163, ruling#4180).  ``recorded/status`` is a
 trimmed copy of a real status file: the stanzas of the four Debian packages the recorded
 catalog lists (``recorded/catalog.json``), each whole, at the versions it lists them, from an
 image the Dockerfile built 2026-11-13; ``recorded/os-release`` is that image's os-release.
@@ -94,7 +94,7 @@ def test_a_distro_at_the_image_s_release_is_read_whatever_its_point_release(vers
 ], ids=["another_release", "a_release_it_opens", "a_release_opening_it", "another_distro",
         "none_recognized", "no_version", "a_version_no_string"])
 def test_a_scan_that_did_not_read_the_release_the_image_runs_is_refused(distro, said):
-    """Ruling plan#4063's case: Grype naming another release, a release whose digits merely
+    """ruling#4063's case: Grype naming another release, a release whose digits merely
     open with or open the image's, another distro, or none, would match not the records of the
     release the image runs, and the scan is refused, naming both."""
     scanned = json.loads(RECORDED.read_text(encoding="utf-8"))
@@ -139,7 +139,7 @@ def _versioned(name: str, version: str) -> dict:
      "in it, but not installed as dpkg lists it: perl 5.40.1-6+deb13u1"),
 ], ids=["a_package_missing", "a_package_at_another_version", "a_package_dpkg_does_not_list"])
 def test_a_catalog_whose_debian_packages_are_not_dpkg_s_is_refused(catalog, release, said):
-    """Ruling plan#4063's case: the catalog's Debian packages are the set dpkg lists installed
+    """ruling#4063's case: the catalog's Debian packages are the set dpkg lists installed
     exactly, or the scan is refused, naming each package one set holds and the other lacks: one
     missing, one at another version (named in both), and one dpkg does not list installed."""
     with pytest.raises(scan.NotAScan, match=(
@@ -279,7 +279,7 @@ def test_a_report_whose_status_file_dpkg_does_not_write_is_refused():
 
 def test_a_scan_of_an_image_reporting_another_release_is_refused_before_uv_runs(monkeypatch):
     """The scan itself refuses what the image's python reports differing from what Grype read
-    (ruling plan#4063), before the lock's set is worked out: its read, the probe's report, the
+    (ruling#4063), before the lock's set is worked out: its read, the probe's report, the
     scanner's answer and its catalog, is the recorded scan's, but for the release reported."""
     report = scan.reported(_report(release={"ID": "debian", "VERSION_ID": "14"}))
     monkeypatch.setattr(scan, "_rootless", lambda: "unix:///run/user/1000/docker.sock")
@@ -299,7 +299,7 @@ def test_a_scan_of_an_image_reporting_another_release_is_refused_before_uv_runs(
 ], ids=["another_name_at_another_version", "its_own_name_at_another_version"])
 def test_a_stanza_s_source_is_the_name_it_names_whatever_version_follows(package, old, new,
                                                                           source):
-    """Ruling plan#4166: a ``Source`` names the source package, then, where the source's version
+    """ruling#4166: a ``Source`` names the source package, then, where the source's version
     is not the package's, that version in parentheses (Debian Policy 5.6.1), which the source
     the card names does not hold: the source is the name alone, the package's own where the
     stanza names that, as a rebuild of the source at a later binary version does."""
@@ -332,13 +332,13 @@ def test_a_source_that_cannot_be_listed_is_refused():
 
 def test_the_release_s_sources_are_each_installed_package_s():
     """The release's sources map each package dpkg lists installed to the source its stanza
-    names, or its own name (ruling plan#4166): the map the scan's result carries."""
+    names, or its own name (ruling#4166): the map the scan's result carries."""
     assert _RUNS.sources == {"libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl",
                              "perl": "perl"}
 
 
 def test_a_stanza_s_source_version_is_read_where_it_names_one():
-    """Ruling plan#4180: an installed package is listed with the version its ``Source`` names
+    """ruling#4180: an installed package is listed with the version its ``Source`` names
     the source at, the package's own where it names none, as Grype searches Debian's records
     at it (measured 2026-11-14: ``libacl1 2.3.2-2+b1``, its ``Source`` ``acl (2.3.2-2)``,
     searched as ``acl 2.3.2-2``)."""
@@ -416,7 +416,7 @@ _PERL_AT = _with_status("Package: perl\n", "Package: perl\nSource: perl (5.40.1-
         "another_source_version", "a_source_version_dpkg_names_none_of"])
 def test_a_catalog_reading_a_package_s_source_otherwise_than_dpkg_is_refused(status, catalog,
                                                                              recorded, read):
-    """Rulings plan#4163, plan#4180: Grype searches a Debian package's records under the source
+    """ruling#4163, ruling#4180: Grype searches a Debian package's records under the source
     it read it as built from, at that source's version, so a catalog reading either otherwise
     than the stanza names it, the package's own name and version standing in for each the
     stanza or the catalog names none of, is refused, naming the package as dpkg records it and
@@ -440,7 +440,7 @@ def test_a_catalog_reading_each_source_as_dpkg_records_it_is_read(status, catalo
     """A source, and its version, read as the stanza names them, the real shapes of
     ``libacl1``'s and ``bash``'s (measured 2026-11-14), are read; so is a catalog naming a
     package's own name, or its own version, where its stanza names none, as Grype then searches
-    the same records (ruling plan#4180)."""
+    the same records (ruling#4180)."""
     _seen(None, catalog, scan_seen.Release("debian", "13", scan_seen.installed(status)))
 
 

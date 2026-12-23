@@ -220,7 +220,7 @@ class TestEmergencyFundCommittedBaseline:
     ):
         """The historical operand counts only checking-account expenses.
 
-        DH-#29: ``_recent_settled_expenses_monthly`` is scoped to the
+        DH-#29: ``_recent_expenses_monthly`` is scoped to the
         same checking accounts as the committed floor, so a settled
         expense on a NON-checking account (here a Savings account) no
         longer inflates the emergency-fund denominator.  The floor is $0
@@ -478,10 +478,10 @@ class TestEmergencyFundCommittedBaseline:
         hold -- was skipped by a defensive branch and the floor read
         ``$0.00``.  That branch read the column this step stops reading.  The
         floor prices a definition by the rule that prices its rows now
-        (``obligations_aggregator.todays_price``, ruling plan#2693), and the
+        (``obligations_aggregator.todays_price``, ruling#2693), and the
         nearest state a definition can reach -- a price series left EMPTY by
         a writer that went around the one write door -- is one its rows
-        refuse (``cash_ledger.stated_price``).  Skipping it would understate
+        refuse (``cash_ledger.stated_prices``).  Skipping it would understate
         what the owner is committed to with nothing on the page saying so,
         the disposition plan step R7a-2b removed from this same total for a
         rule the app cannot read.

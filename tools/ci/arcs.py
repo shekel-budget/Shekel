@@ -23,8 +23,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 #: Each arc, by the slug its tracker label carries, with that label's colour beside it, so
-#: no arc's colour hangs on its place in a list (ruling plan#2219: each label's colour is
-#: its own).  ``tooling`` is ruling plan#2179's, so ``balance`` is no catch-all; its scope is
+#: no arc's colour hangs on its place in a list (ruling#2219: each label's colour is
+#: its own).  ``tooling`` is ruling#2179's, so ``balance`` is no catch-all; its scope is
 #: ``docs/plans/implementation_plan_tooling.md``'s, and its colour the developer's.
 ARC_COLORS = {
     "balance": "0e8a16",

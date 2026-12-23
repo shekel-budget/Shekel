@@ -1,9 +1,9 @@
 """Shekel Budget App -- Adversarial Tests: a known browser's own code and re-confirm tries.
 
-Plan#2772, ruling **plan#3023**.  ``/mfa/verify`` checks at most five codes in
+step#2772, **ruling#3023**.  ``/mfa/verify`` checks at most five codes in
 fifteen minutes from one counter.  Every browser that is not known shares its
 account's, so moving between addresses or browsers buys a stranger no more
-guesses (plan#2170).  A browser that has finished a sign-in in the last thirty
+guesses (step#2170).  A browser that has finished a sign-in in the last thirty
 days spends its own five instead, so someone holding the password but not the
 phone, who spends the account's five, cannot refuse the owner's code there.
 Beside both, every POST spends its address's five.
@@ -23,17 +23,17 @@ The account's own counter, by itself, is
 ``tests/test_routes/test_every_guess_counts.py``
 (``TestTheCodeFormIsLimitedByThePendingAccount``).
 
-Re-confirm spends its tries by the same rule, from counters of its own (ruling
-**plan#3071**, :class:`TestAKnownBrowserHasItsOwnReConfirmTries`): someone
+Re-confirm spends its tries by the same rule, from counters of its own
+(**ruling#3071**, :class:`TestAKnownBrowserHasItsOwnReConfirmTries`): someone
 holding a copy of the owner's session, but not the browser's cookie, is a
 stranger there, and spends the account's five.  A session answers only at the
 address and browser it signed in from (``session_protection = "strong"``), so
 a copy is used from the owner's address, and re-confirm has no address limit
 that could answer instead of the counters.
 
-Every shared account is made with two-factor (plan#3600), and the owner's
+Every shared account is made with two-factor (task#3600), and the owner's
 signed-in browser is one it trusts (``tests._limited_app.signed_in_browser``,
-ruling plan#3621), so it signs in with no code and every code of the step is
+ruling#3621), so it signs in with no code and every code of the step is
 the test's: a code test, and a right re-confirm, type the owner's own
 (``two_factor_secret_of``).  The two tests whose browsers sign in with the
 password alone, as before two-factor was on, reset the account's first
@@ -239,7 +239,7 @@ class TestAKnownBrowserHasItsOwnTries:
     def test_two_known_browsers_each_have_their_own_tries(self, rate_app, seed_user):
         """One known browser spends its five; the account's other known browser is still checked.
 
-        Each browser has its own five (ruling plan#3023), not one counter that
+        Each browser has its own five (ruling#3023), not one counter that
         every known browser of the account shares.  Both signed in before
         two-factor was on, so neither spent a try.  The first's five wrong
         codes, each from a new address, are checked and its sixth is refused;
@@ -341,7 +341,7 @@ class TestAKnownBrowserHasItsOwnTries:
         """Signed in with a code pending, a known browser still has five codes checked.
 
         Signed in, the browser's tries and the code form's own limit count by
-        one key, its record's (ruling plan#3108): the tries' counters carry a
+        one key, its record's (ruling#3108): the tries' counters carry a
         scope of their own, so each POST spends one of each.  As one counter,
         each POST would spend two, and the third would be refused.  No flow
         of the app leaves a session signed in with a code pending, so the
@@ -417,7 +417,7 @@ def _wrong_passwords_checked(browser, count):
 
 
 class TestAKnownBrowserHasItsOwnReConfirmTries:
-    """Re-confirm's five per counter: a known browser's own, else the account's (ruling plan#3071).
+    """Re-confirm's five per counter: a known browser's own, else the account's (ruling#3071).
 
     The owner's sign-in was at ``/login``, so it spent none of re-confirm's
     tries: each door's counters are its own.

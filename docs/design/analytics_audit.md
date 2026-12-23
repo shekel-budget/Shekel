@@ -61,7 +61,7 @@ accident).
   scope" over `resolve_analytics_account` until then). Calendar and Spending both read the
   paycheck's items across the owner's cash-flow SET -- checking and its cards: the set's own rows
   through `cash_flow_set.own_rows_clause` and, since `balance:X-bi-6-1b`, one LEG per transfer the
-  set touches, both from the one loader `cash_flow_set.load_plan_items` since plan#2130 (each
+  set touches, both from the one loader `cash_flow_set.load_plan_items` since step#2130 (each
   screen's scope stated once in a `PlanScope`; it was `set_transfer_legs_in_periods` beside each row
   query, and the Spending report's calendar-span arm with its own join; before that
   `paycheck_rows_clause`, which carried a transfer's near shadow row and was deleted with its last

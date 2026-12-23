@@ -1,7 +1,6 @@
 """The DC-* checks: a self transfer, an active template on an inactive account, two rows answering
 one occurrence, a user with no settings or no baseline scenario, a deduction aimed at another
-user's account, an un-dated movement under a live leg, and a settled row whose money the cash
-fold cannot see.
+user's account, and a settled row whose money the cash fold cannot see.
 """
 
 from decimal import Decimal
@@ -12,13 +11,10 @@ from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.user import User
-from app.enums import StatusEnum
 from app.services.auth_service import hash_password
 from app.services import account_service
 from tests._test_helpers import (
     cover_bare_settled_row,
-    create_account_of_type,
-    create_settled_transfer,
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
     make_expense_template,
@@ -51,10 +47,14 @@ class TestDataConsistency:
         ``balance:X-bi-6-3`` with the one the posting writer stopped raising
         (Transfer Invariant 1, a pair missing a shadow) and went at
         ``balance:X-bi-6-4d-2`` with the twin rows it counted (rulings
-        **R-BAL166**, **R-BAL258**).
+        **R-BAL166**, **R-BAL258**).  DC-10 (an un-dated movement holding a
+        live journal leg) went at task#3077 with the deploy's
+        ledger hooks: no reader reads the stored legs it graded.  DC-04 (CC
+        payback chains) went at step#1034's task#5586: no CC Payback row is
+        left to chain (ruling#5552).
         """
         results = check_data_consistency(db.session)
-        assert len(results) == 10
+        assert len(results) == 8
         # Critical checks must pass on clean data.
         critical_results = [r for r in results if r.severity == "critical"]
         assert all(r.passed for r in critical_results), (
@@ -523,131 +523,6 @@ class TestDataConsistency:
         dc09 = next(r for r in results if r.check_id == "DC-09")
         assert not dc09.passed
         assert dc09.detail_count == 1  # 1 deduction targeting another user's account
-
-    def test_dc10_detects_an_un_dated_movement_holding_a_live_leg(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """DC-10 grades what a caller of the BARE status seam would leave.
-
-        Plan step ``balance:X-bi-3e-2``: a revert un-dates the covering
-        movement and keeps it, and the ledger is the DOOR's -- the family
-        reconcile after the seam reverses the movement's legs.  So the state
-        this arm exists for is planted by the seam ALONE: settle through the
-        verb (the movement posts), revert through ``apply_status_change``
-        with no reconcile.  The arm fires on that movement and passes once the
-        door's reconcile runs -- the same row, both directions, so the check
-        is graded firing and not merely quiet.
-        """
-        # pylint: disable=import-outside-toplevel  -- the module convention.
-        from app import ref_cache
-        from app.services import posting_service, status_seam, transaction_service
-
-        txn = generate_row_of(
-            make_expense_template(
-                db.session, seed_user, amount="148.32",
-                name="Electric", category_key="Rent",
-            ),
-            seed_periods[0],
-        )
-        transaction_service.settle_transaction(txn)
-        db.session.flush()
-        (movement,) = txn.covering_movements
-        assert movement.settled_on is not None
-        dc10 = next(
-            r for r in check_data_consistency(db.session) if r.check_id == "DC-10"
-        )
-        assert dc10.passed, "a DATED movement's live leg is not a finding"
-
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
-        assert movement.settled_on is None
-
-        dc10 = next(
-            r for r in check_data_consistency(db.session) if r.check_id == "DC-10"
-        )
-        assert not dc10.passed
-        assert dc10.severity == "critical"
-        # One row per live ledger account: the cash leg and its category leg.
-        assert {row["entry_id"] for row in dc10.details} == {movement.id}
-        assert {row["net"] for row in dc10.details} == {
-            Decimal("-148.32"), Decimal("148.32"),
-        }
-        assert all(row["covers_settlement"] is True for row in dc10.details)
-
-        posting_service.sync_transaction_postings(txn)
-        db.session.flush()
-        dc10 = next(
-            r for r in check_data_consistency(db.session) if r.check_id == "DC-10"
-        )
-        assert dc10.passed
-        assert movement.settled_on is None, "the movement is still un-dated and kept"
-
-    def test_dc10_names_a_transfer_sides_record_by_its_transfer(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A transfer side's un-dated record is reported under its TRANSFER, on both sides.
-
-        Plan step ``balance:X-bi-6-4d-2``: a side's record hangs off the
-        transfer (ruling **R-BAL88**), so its ``transaction_id`` is ``NULL``
-        and the finding names the transfer instead -- it named the record's
-        shadow row until then.  Planted around the doors and COMMITTED, so DC-10
-        reads a state the database stores: a paid transfer set back to
-        Projected with both sides' records un-dated in the same save (a revert's
-        shape, ruling **R-BAL61**) while their journal legs stay, which is
-        what a revert leaves when nothing reconciles the ledger after it.  Its
-        first plant un-dated the to-side alone under the PAID transfer and read
-        DC-10 before committing: a state the side-band rule refuses at COMMIT.
-        """
-        # pylint: disable=import-outside-toplevel  -- the module convention.
-        import sqlalchemy
-        from app import ref_cache
-        from app.models.transaction_entry import TransactionEntry
-
-        savings = create_account_of_type(
-            seed_user, db.session, "Savings", "DC-10 Savings",
-        )
-        db.session.commit()
-        transfer = create_settled_transfer(
-            seed_user, db.session, seed_user["account"], savings,
-            seed_periods[0], amount=Decimal("250.00"),
-        )
-        db.session.commit()
-        records = (
-            db.session.query(TransactionEntry)
-            .filter(sqlalchemy.or_(
-                TransactionEntry.expense_transfer_id == transfer.id,
-                TransactionEntry.income_transfer_id == transfer.id,
-            ))
-            .all()
-        )
-        assert len(records) == 2, "one record on each side"
-
-        def dc10():
-            return next(
-                r for r in check_data_consistency(db.session)
-                if r.check_id == "DC-10"
-            )
-
-        assert dc10().passed
-
-        db.session.execute(sqlalchemy.text(
-            "UPDATE budget.transfers SET status_id = :projected WHERE id = :id"
-        ), {"projected": ref_cache.status_id(StatusEnum.PROJECTED), "id": transfer.id})
-        db.session.execute(sqlalchemy.text(
-            "UPDATE budget.transaction_entries "
-            "SET settled_on = NULL, settled_day_basis_id = NULL, "
-            "reconciled_by_id = NULL "
-            "WHERE expense_transfer_id = :id OR income_transfer_id = :id"
-        ), {"id": transfer.id})
-        db.session.commit()
-        fired = dc10()
-        assert not fired.passed
-        assert {
-            (row["entry_id"], row["transaction_id"], row["transfer_id"])
-            for row in fired.details
-        } == {(record.id, None, transfer.id) for record in records}
 
     def test_dc11_detects_a_settled_row_the_fold_cannot_see(
         self, app, db, seed_user, seed_periods,

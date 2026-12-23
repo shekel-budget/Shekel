@@ -96,7 +96,7 @@ class TestDockerfileDigestPin:
         cannot read a file, so this is where the image is held to it.  The
         build itself also refuses a mismatch (``UV_PYTHON_DOWNLOADS=never``
         leaves uv no interpreter to fetch), and ci.yml's ``image`` job builds
-        the image before every merge (task plan#2366), so a mismatch is a red
+        the image before every merge (task#2366), so a mismatch is a red
         build there too; this check is the one naming the two files to move
         together.
         """
@@ -132,7 +132,7 @@ class TestDockerfileDigestPin:
         version tag and its digest (:data:`UV_STAGE_PATTERN`).
 
         A digest pin alone (:meth:`test_no_floating_tag_only_from`) passes a uv image from
-        any registry.  Until task plan#2484 the install action's own reading of this line
+        any registry.  Until task#2484 the install action's own reading of this line
         refused one; BuildKit, which reads it there now, refuses none.
         """
         found = _uv_stages(text)
@@ -178,7 +178,7 @@ class TestDockerfileOpenSSLUpgrade:
         package F-025 names, as a command of a RUN instruction of their own
         (:func:`_upgrades_openssl`, which reads its words, not whether the shell reaches it).
 
-        Since ruling plan#2443 the upgrade is the image's only OpenSSL control.  The
+        Since ruling#2443 the upgrade is the image's only OpenSSL control.  The
         runtime stage carries its own libssl3t64 (postgresql-client needs it), which an
         upgrade in the builder alone would leave at the base image's.  A comment naming the
         command is no RUN instruction, and a command that only names it runs nothing.
@@ -219,7 +219,7 @@ class TestDockerfileInstallsTheLock:
     ``pip install -r requirements.txt``): with no pip invoked in the build
     and none seeded into ``/opt/venv``, that CVE has no build-time pip to
     reach, which the old control only narrowed.  The runtime stage deletes
-    the base image's own pip with ``rm`` (rulings plan#2443, plan#2446), and
+    the base image's own pip with ``rm`` (ruling#2443, ruling#2446), and
     ci.yml's ``image`` job checks the built image holds none.
     """
 
@@ -319,7 +319,7 @@ class TestDockerfileInstallsTheLock:
         ``--locked`` refuses a lock that no longer matches pyproject.toml,
         and ``require-build-hashes`` refuses a source build whose tools no
         hash covers (pyproject.toml's ``build-constraint-dependencies``,
-        ruling plan#2494), in this sync (task plan#2550).
+        ruling#2494), in this sync (task#2550).
         """
         exact = ["uv", "sync", "--locked", "--compile-bytecode", "--no-install-project",
                  "--no-default-groups", "--group", "server"]
@@ -337,7 +337,7 @@ class TestDockerfileInstallsTheLock:
             f"``{' '.join(exact)}``; the image would not be held to "
             "uv.lock's versions and hashes (ruling balance:R-BAL294)."
         )
-        sync = "RUN uv sync --locked"
+        sync = "    uv sync --locked"
         assert text.count(sync) == 1
         assert not syncs(text.replace(sync, "# " + sync).replace(
             "\n        --no-default-groups --group server\n", "\n"))
@@ -347,7 +347,7 @@ class TestDockerfileInstallsTheLock:
         assert requires_hashes(pyproject), (
             "pyproject.toml no longer sets ``require-build-hashes = true`` "
             "under ``[tool.uv]``; a source build could install a build tool "
-            "no hash covers (ruling plan#2494)."
+            "no hash covers (ruling#2494)."
         )
         assert pyproject.count(BUILD_HASHES_SETTING) == 1
         assert not requires_hashes(pyproject.replace(BUILD_HASHES_SETTING, ""))
@@ -363,7 +363,7 @@ class TestDockerfileInstallsTheLock:
         ci.yml's ``image`` job finds its packages exactly the lock's
         runtime and server set, and finds no file by uv's names in the
         built image, so neither a uv the builder copied into the venv nor
-        the uv package passes (task plan#2543).
+        the uv package passes (task#2543).
         """
         runtime = _stages(text)[-1]
         assert _taken_from_elsewhere(runtime) == [self.VENV_COPY], (
@@ -380,9 +380,12 @@ class TestDockerfileInstallsTheLock:
         "copy --from=uv /uv /usr/local/bin/uv",
         "RUN --mount=type=bind,from=uv,source=/uv,target=/mnt/uv cp /mnt/uv /usr/local/bin/",
         "RUN --mount=type=cache,id=uvx,target=/c cp /c/uv /usr/local/bin/uv",
+        "RUN --mount=type=secret,id=uv,target=/mnt/uv cp /mnt/uv /usr/local/bin/uv",
+        "RUN --mount=type=secret,id=uv,env=UV --mount type=cache,id=uvx,target=/c true",
         "ADD https://example.com/uv /usr/local/bin/uv",
     ], ids=["the uv stage", "the uv image", "the builder's uv", "a stage by its index",
-            "lowercase", "a RUN mount", "a cache mount shared by its id", "an ADD"])
+            "lowercase", "a RUN mount", "a cache mount shared by its id", "a secret's file",
+            "a mount beside a variable's", "an ADD"])
     def test_the_runtime_check_refuses_each_way_it_reads_of_taking_uv(
             self, text: str, line: str) -> None:
         """Each line added to the real runtime stage after its venv copy is refused."""
@@ -438,24 +441,35 @@ class TestDockerfilePreservesC34Invariants:
             "the volume inherits shekel ownership on first mount."
         )
 
+    #: The app's uid and gid, ruling#5382's: a number no common Linux hands out, so the app's
+    #: processes are never a login account's on the host (it was 1000, the developer's).
+    APP_ID = 65520
+
     def test_runs_as_unprivileged_shekel_user(self, text: str) -> None:
-        """``USER 1000:1000`` appears so Gunicorn runs as the
-        unprivileged shekel user, created at that fixed uid/gid.
-        Required for the C-35 cap_drop ALL + no-new-privileges
-        hardening to remain effective.  Numeric rather than by name
-        since the 2026-09-19 dependency refresh (hadolint DL3066): a
-        runtime enforcing run-as-non-root can verify a number without
-        the image's passwd file, and the developer confirmed the
-        expected text changed.
+        """The image runs as the shekel user, created at ruling#5382's fixed uid and gid, and
+        the ``USER`` line, the ``groupadd`` and the ``useradd`` all name that one number.
+
+        Non-root is required for the C-35 cap_drop ALL + no-new-privileges hardening to remain
+        effective.  Numeric rather than by name since the 2026-09-19 dependency refresh
+        (hadolint DL3066): a runtime enforcing run-as-non-root can verify a number without the
+        image's passwd file.  The number was 1000 until ruling#5382, the developer's change of
+        what this test expects.
         """
-        assert "USER 1000:1000" in text, (
-            "Dockerfile no longer drops to the shekel user (uid 1000); "
-            "the C-35 cap_drop ALL hardening assumes the process is "
-            "already non-root.  Restore ``USER 1000:1000`` before EXPOSE."
+        assert re.findall(r"^USER (\S+)$", text, re.MULTILINE) == [
+            f"{self.APP_ID}:{self.APP_ID}"], (
+            f"Dockerfile's one USER line is not ``USER {self.APP_ID}:{self.APP_ID}`` "
+            "(ruling#5382); the C-35 cap_drop ALL hardening assumes the process is "
+            "already non-root."
         )
-        assert "useradd --create-home --uid 1000 --gid 1000 shekel" in text, (
-            "The shekel user is no longer created at the fixed uid 1000 "
-            "that ``USER 1000:1000`` names; the two lines must agree."
+        # A RUN's continued lines joined, so each command reads as one line.
+        commands = text.replace("\\\n", " ")
+        assert re.search(rf"\bgroupadd\b[^\n]*--gid {self.APP_ID} shekel\b", commands), (
+            f"The shekel group is not created at gid {self.APP_ID}, which USER names."
+        )
+        assert re.search(rf"\buseradd\b[^\n]*--uid {self.APP_ID} --gid {self.APP_ID}\b"
+                         r"[^\n]*\bshekel$", commands, re.MULTILINE), (
+            f"The shekel user is not created at uid and gid {self.APP_ID}, which USER "
+            "names; the lines must agree."
         )
 
     def test_healthcheck_present(self, text: str) -> None:
@@ -479,7 +493,7 @@ class TestDockerfileRequiresPsycopgC:
     into an import failure, so an image without psycopg-c cannot start
     rather than running slower unnoticed.  ci.yml's ``image`` job builds the
     image before every merge and refuses one that does not run the C
-    implementation (task plan#2366), but an image that holds psycopg-c runs it
+    implementation (task#2366), but an image that holds psycopg-c runs it
     with this line or without it, so that job cannot see the line dropped:
     this text assertion is what holds it.
     """
@@ -506,12 +520,12 @@ class TestDockerfilePinsTheAppsTimezone:
     The app still reads the process clock as its civil day in places
     (``date.today()``), and the base image's default zone is UTC, so an image
     without the pin turns the user's day over at 19:00 New York in winter and
-    20:00 in summer (parity audit finding M01; rulings plan#3807, plan#3811).
+    20:00 in summer (parity audit finding M01; ruling#3807, ruling#3811).
     The zone is the one
     ``app.utils.dates.DISPLAY_TIMEZONE`` names, read here rather than spelled
     a second time, so a move of the app's zone that leaves this line behind
-    fails.  The clock rework, plan#1068, deletes the pin and this class once
-    each user's own zone answers every civil-day read (ruling plan#3857).
+    fails.  The clock rework, step#1068, deletes the pin and this class once
+    each user's own zone answers every civil-day read (ruling#3857).
     """
 
     def test_the_runtime_stage_sets_tz_to_the_display_timezone(self) -> None:

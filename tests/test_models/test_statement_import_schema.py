@@ -27,8 +27,8 @@ The shapes under test, and what each would cost if writable:
   a sentence the door states in Python and the schema must state
   independently.  *The two CHECKs on the stored counts went with the counts*
   (ruling **R-IY**), and the external-id uniqueness is a key again, on a
-  table of its own (``uq_line_source_ids_account_source_external``, plan
-  step plan#2232, graded in ``test_line_source_id_schema``).
+  table of its own (``uq_line_source_ids_account_source_external``,
+  step#2232, graded in ``test_line_source_id_schema``).
 """
 
 from datetime import date
@@ -435,8 +435,8 @@ class TestTheImportsOwnCheckConstraints:
 
         *``ck_statement_imports_line_count_positive`` refused this until
         plan step ``bank_import:X-f6b-1``*, when the count it read was
-        deleted as derivable: a sync over a window the bank returned no line
-        for still declares that window.
+        deleted as derivable: a file showing no line still declares its
+        window.
         """
         row = _an_import(db, seed_user)
 

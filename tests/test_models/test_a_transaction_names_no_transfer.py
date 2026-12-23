@@ -1,14 +1,20 @@
 """
 Shekel Budget App -- migration ``c956c1d83108``: a transaction names no transfer.
 
-Plan step ``balance:X-bi-6-5``'s first leaf, card plan#1844 (rulings
-**R-BAL86**, plan#1843).  The revision drops ``budget.transactions.transfer_id``
+Plan step ``balance:X-bi-6-5``'s first leaf, card step#1844 (rulings
+**R-BAL86**, ruling#1843).  The revision drops ``budget.transactions.transfer_id``
 with its key, its two indexes and ``ck_transactions_names_no_transfer``,
 re-cuts ``ck_transactions_one_pricing_link`` to two terms, deletes the
 ``parent_transfer`` amount source, refusing while a stored row declares it,
-and drops ``82f7b7ed4332``'s twin copy (ruling plan#1851).
-The cases read the schema at head, drive the downgrade and the upgrade, and
-grade what the catalog and the reference table hold after each.
+and drops ``82f7b7ed4332``'s twin copy (ruling#1851).
+The cases read the schema the revision leaves, drive the downgrade and the
+upgrade, and grade what the catalog and the reference table hold after each.
+
+**Below step#1034's column drop** (``below_the_old_credit_drop``, every case):
+migration ``b7bf7238c785`` dropped ``credit_payback_for_id`` and with it the
+two-term CHECK this revision cuts, making ``template_id`` NOT NULL in its
+place, so each case first steps down through it to the schema this revision
+and every one above it up to ``078c307c3932`` kept.
 """
 
 from decimal import Decimal
@@ -31,6 +37,8 @@ from tests._test_helpers import (
 )
 
 _MIGRATION = load_migration_module("c956c1d83108_a_transaction_names_no_transfer.py")
+
+pytestmark = pytest.mark.usefixtures("below_the_old_credit_drop")
 
 #: The revision below, whose upgrade keeps the copy this one drops.
 _TWINS_DELETED = load_migration_module("82f7b7ed4332_a_transfer_is_one_row.py")
@@ -74,8 +82,9 @@ _BELOW = {
     "twin_copy": False,
 }
 
-#: What head holds: none of them, and the two-term CHECK.
-_HEAD = {
+#: What the revision leaves, and every revision up to ``078c307c3932`` kept:
+#: none of them, and the two-term CHECK.
+_ABOVE = {
     "column": [],
     "constraints": {"ck_transactions_one_pricing_link": _TWO_TERMS},
     "indexes": {},
@@ -168,14 +177,14 @@ class TestTheRevision:
 class TestTheSchemaEachWay:
     """Head holds none of the column's objects; the downgrade restores each."""
 
-    def test_head_holds_no_transfer_column(self, app, db):  # pylint: disable=unused-argument
-        """The test template is built at head: no column, no key, two terms, one source.
+    def test_above_it_holds_no_transfer_column(self, app, db):  # pylint: disable=unused-argument
+        """The template, built at head and stepped down to ``078c307c3932``: no column, no key, two terms, one source.
 
         Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
         database the catalog is read from.
         """
         with app.app_context():
-            assert _schema() == _HEAD
+            assert _schema() == _ABOVE
 
     def test_the_downgrade_restores_each_piece_and_the_upgrade_drops_it(
         self, app, db,  # pylint: disable=unused-argument
@@ -193,24 +202,19 @@ class TestTheSchemaEachWay:
             run_migration_callable(_MIGRATION.downgrade, _db.session)
             assert _schema() == _BELOW
             run_migration_callable(_MIGRATION.upgrade, _db.session)
-            assert _schema() == _HEAD
+            assert _schema() == _ABOVE
 
 
 class TestTheReCutCheckStillRefuses:
-    """``= 1`` over two terms: a row with no link and a row with both are refused."""
+    """``= 1`` over two terms: a row with no link is refused."""
 
-    @pytest.mark.parametrize(
-        "assignment",
-        ["template_id = NULL", "credit_payback_for_id = id"],
-        ids=["no-link", "two-links"],
-    )
-    def test_a_row_not_priced_through_exactly_one_relation(
-        self, app, seed_user, seed_periods, assignment,
-    ):
-        """A one-off's row names its definition; stripping it or adding a payback link is refused.
+    def test_a_row_priced_through_no_relation(self, app, seed_user, seed_periods):
+        """A one-off's row names its definition; stripping it is refused.
 
         The control for the re-cut: ``DROP COLUMN`` alone would have dropped
-        the whole CHECK, and both statements would then be stored.
+        the whole CHECK, and the statement would then be stored.  A row
+        naming a definition and a payback too was the second case until
+        step#1034 deleted the payback (ruling#5552).
         """
         with app.app_context():
             txn = add_txn(
@@ -219,7 +223,7 @@ class TestTheReCutCheckStillRefuses:
             _db.session.commit()
             with pytest.raises(exc.IntegrityError) as raised:
                 _db.session.execute(
-                    text(f"UPDATE budget.transactions SET {assignment} WHERE id = :id"),
+                    text("UPDATE budget.transactions SET template_id = NULL WHERE id = :id"),
                     {"id": txn.id},
                 )
             _db.session.rollback()
@@ -283,11 +287,11 @@ class TestTheUpgradeRefuses:
             _generated_transfer(seed_user, seed_periods)
             run_migration_callable(_MIGRATION.downgrade, _db.session)
             run_migration_callable(_MIGRATION.upgrade, _db.session)
-            assert _schema() == _HEAD
+            assert _schema() == _ABOVE
 
 
 class TestTheTwinCopyIsDropped:
-    """Ruling plan#1851: the upgrade drops ``82f7b7ed4332``'s copy, kept twins and all."""
+    """ruling#1851: the upgrade drops ``82f7b7ed4332``'s copy, kept twins and all."""
 
     def test_a_copy_holding_kept_twins_is_dropped(
         self, app, seed_user, seed_periods,
@@ -311,7 +315,7 @@ class TestTheTwinCopyIsDropped:
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
                 run_migration_callable(_MIGRATION.upgrade, _db.session)
-            assert _schema() == _HEAD
+            assert _schema() == _ABOVE
             assert (
                 "system.transfer_twin_purge dropped with its 2 kept twin(s)"
                 in printed.getvalue()
@@ -328,5 +332,5 @@ class TestTheTwinCopyIsDropped:
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
                 run_migration_callable(_MIGRATION.upgrade, _db.session)
-            assert _schema() == _HEAD
+            assert _schema() == _ABOVE
             assert "no copy to drop" in printed.getvalue()

@@ -1,4 +1,4 @@
-"""The plan half: which still-Projected transfers yield a leg, how the cash fold, the one reduction
+"""The plan half: which still-Projected transfers yield a leg, how the cash fold, the plan door
 and the contribution feeds read the transfer, and a transfer settled with no record counted by
 neither half of the cash fold.
 
@@ -10,18 +10,22 @@ neither, until plan step ``balance:X-bi-6-4d-2`` deleted drift A's four cases (r
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.models.settled_figure import SettledFigure
 from app.models.transfer import Transfer
+from app.services.balance_at import ProjectionLevers
 from app.services.balance_at._asset_contributions import _recorded_contributions
 from app.services.balance_at._cash_fold import assembled_fold
-from app.services.cash_ledger import planned_cash_rows, resolve_amount, sum_projected
-from app.services.recorded_contributions import load_transfer_contributions_for_account
+from app.services.balance_at._levers import LeversInForce
+from app.services.balance_at._recorded_transfers import recorded_transfers_in
+from app.services.cash_ledger import amounts_by_key, planned_cash_rows, planned_deltas
+from app.services.recorded_contributions import transfer_linked_account_ids
 from app.services.transfer_legs import (
     TransferLeg,
     leg_of,
-    parent_of,
     planned_transfer_legs,
 )
 from app.services.transfer_service import delete_transfer
@@ -53,7 +57,7 @@ class TestTransferLegs:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -91,11 +95,11 @@ class TestTransferLegs:
             )
             _cancelled_transfer(seed_user, checking, savings, seed_periods[2])
             deleted = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
+                seed_user, checking, savings, seed_periods[3],
                 amount=_AMOUNT,
             )
             live = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[4],
+                seed_user, checking, savings, seed_periods[4],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -137,7 +141,7 @@ class TestTheCashFoldReadsTheParent:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -162,7 +166,7 @@ class TestTheCashFoldReadsTheParent:
             checking_before = _balance_on(checking, scenario, before)
             savings_before = _balance_on(savings, scenario, before)
             create_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -208,7 +212,7 @@ class TestTheCashFoldReadsTheParent:
             opening = _balance_on(checking, scenario, parents_day)
             savings_opening = _balance_on(savings, scenario, parents_day)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=_AMOUNT, due_date=parents_day,
             )
             db.session.commit()
@@ -238,7 +242,7 @@ class TestTheCashFoldReadsTheParent:
             savings = _savings(seed_user)
             for period in seed_periods[2:5]:
                 create_transfer(
-                    seed_user, db.session, checking, savings, period,
+                    seed_user, checking, savings, period,
                     amount=_AMOUNT,
                 )
             db.session.commit()
@@ -260,8 +264,12 @@ class TestTheCashFoldReadsTheParent:
             assert len(reads) == 1, reads
 
 
-class TestSumProjectedOverLegs:
-    """The ONE reduction values a leg on the side its account is on."""
+class TestThePlanDoorOverLegs:
+    """The plan door values a leg as its parent, in the direction of its side.
+
+    ``sum_projected``'s cases until task#4541 (ruling#4568),
+    which moved its per-item rule into ``planned_deltas``.
+    """
 
     def test_an_income_and_an_expense_leg_reduce_on_their_own_sides(
         self, app, db, seed_user, seed_periods,
@@ -270,28 +278,28 @@ class TestSumProjectedOverLegs:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
             basis = basis_for(checking, seed_user["scenario"])
 
-            income, expense = sum_projected(
-                [leg_of(transfer, savings.id), leg_of(transfer, checking.id)],
-                basis,
-            )
+            arriving = leg_of(transfer, savings.id)
+            leaving = leg_of(transfer, checking.id)
 
-            assert (income, expense) == (_AMOUNT, _AMOUNT)
-            assert resolve_amount(
-                parent_of(leg_of(transfer, savings.id)), basis,
-            ) == _AMOUNT
+            assert planned_deltas([arriving, leaving], basis) == {
+                arriving: _AMOUNT, leaving: -_AMOUNT,
+            }
+            assert amounts_by_key(
+                [leg_of(transfer, savings.id)], basis,
+            ) == {(transfer.id, savings.id): _AMOUNT}
 
     def test_a_leg_of_a_parent_that_is_not_projected_is_skipped(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The reduction re-checks the PARENT's status, as it does a row's.
+        """The door re-checks the PARENT's status, as it does a row's.
 
-        The loader admits only still-Projected parents; the reduction does not
+        The loader admits only still-Projected parents; the door does not
         trust it, exactly as it re-applies ``is_projected`` to every row it is
         handed, so the two cannot disagree about which legs are in the plan.
         """
@@ -304,14 +312,36 @@ class TestSumProjectedOverLegs:
             )
             db.session.commit()
 
-            assert sum_projected(
-                [leg_of(settled, checking.id)],
-                basis_for(checking, seed_user["scenario"]),
-            ) == (Decimal("0.00"), Decimal("0.00"))
+            leg = leg_of(settled, checking.id)
+
+            assert planned_deltas(
+                [leg], basis_for(checking, seed_user["scenario"]),
+            ) == {leg: Decimal("0.00")}
+
+
+def _recorded(basis, account):
+    """Return the balance seam's recorded contributions, per payday, as stored.
+
+    With no lever set nothing is replaced and nothing settled early, so the
+    second half of the producer's answer is empty whatever day it reads from.
+    """
+    totals, settled_early = _recorded_contributions(
+        recorded_transfers_in(account.id, basis),
+        LeversInForce(levers=ProjectionLevers(), now=_AS_OF),
+    )
+    assert settled_early == {}
+    return totals
+
+
+def _linked(basis, account, period):
+    """Return which of *account* a transfer filed under *period* pays into."""
+    return transfer_linked_account_ids(
+        basis.scenario_id, [account.id], [period.id],
+    )
 
 
 class TestTheContributionFeedsReadTheParent:
-    """Sites 3 and 4: the investment feeds' projected half is the parent's."""
+    """Sites 3 and 4: what a transfer puts into an investment account is the parent's."""
 
     def test_a_projected_contribution_is_the_parents_amount_unconfirmed(
         self, app, db, seed_user, seed_periods,
@@ -322,23 +352,18 @@ class TestTheContributionFeedsReadTheParent:
                 seed_user, db.session, period, Decimal("1000.00"), name="401k",
             )
             create_transfer(
-                seed_user, db.session, seed_user["account"], account, period,
+                seed_user, seed_user["account"], account, period,
                 amount=_AMOUNT,
             )
             db.session.commit()
             basis = basis_for(account, seed_user["scenario"])
 
-            feed = load_transfer_contributions_for_account(
-                basis, account.id, [period.id],
-            )
-            recorded = _recorded_contributions(basis, account.id)
-
             assert [
-                (r.account_id, r.payday, r.amount, r.is_confirmed)
-                for r in feed.records
+                (r.transfer.to_account_id, r.payday, r.amount, r.is_settled)
+                for r in recorded_transfers_in(account.id, basis)
             ] == [(account.id, period.start_date, _AMOUNT, False)]
-            assert feed.linked_account_ids == frozenset({account.id})
-            assert recorded == {period.start_date: _AMOUNT}
+            assert _linked(basis, account, period) == frozenset({account.id})
+            assert _recorded(basis, account) == {period.start_date: _AMOUNT}
 
     def test_a_cancelled_contribution_links_the_account_and_counts_nothing(
         self, app, db, seed_user, seed_periods,
@@ -353,21 +378,19 @@ class TestTheContributionFeedsReadTheParent:
             db.session.commit()
             basis = basis_for(account, seed_user["scenario"])
 
-            feed = load_transfer_contributions_for_account(
-                basis, account.id, [period.id],
-            )
+            assert recorded_transfers_in(account.id, basis) == ()
+            assert _linked(basis, account, period) == frozenset({account.id})
+            assert _recorded(basis, account) == {}
 
-            assert feed.records == []
-            assert feed.linked_account_ids == frozenset({account.id})
-            assert _recorded_contributions(basis, account.id) == {}
-
+    @pytest.mark.parametrize("moved", [Decimal("240.00"), Decimal("260.00")])
     def test_a_settled_contribution_is_its_record_confirmed(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, moved,
     ):  # pylint: disable=unused-argument
         """The RECORD half is the to-side's record, confirmed, at what it recorded.
 
-        $240.00 where the plan says $250.00.  The record half was the
-        to-side's shadow row when this case was written.
+        $240.00 where the plan says $250.00, and $260.00, the direction that
+        uses MORE of the year's limit than was planned.  The record half was
+        the to-side's shadow row when this case was written.
         """
         with app.app_context():
             period = seed_periods[2]
@@ -376,21 +399,16 @@ class TestTheContributionFeedsReadTheParent:
             )
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], account, period,
-                amount=_AMOUNT, settled_amount=Decimal("240.00"),
+                amount=_AMOUNT, settled_amount=moved,
             )
             db.session.commit()
             basis = basis_for(account, seed_user["scenario"])
 
-            feed = load_transfer_contributions_for_account(
-                basis, account.id, [period.id],
-            )
-
-            assert [(r.amount, r.is_confirmed) for r in feed.records] == [
-                (Decimal("240.00"), True),
-            ]
-            assert _recorded_contributions(basis, account.id) == {
-                period.start_date: Decimal("240.00"),
-            }
+            assert [
+                (r.amount, r.is_settled)
+                for r in recorded_transfers_in(account.id, basis)
+            ] == [(moved, True)]
+            assert _recorded(basis, account) == {period.start_date: moved}
 
 
 class TestATransferClosedAtZeroIsCountedByNeitherHalf:
@@ -452,7 +470,7 @@ class TestATransferClosedAtZeroIsCountedByNeitherHalf:
             checking_before = _balance_on(checking, scenario, day)
             savings_before = _balance_on(savings, scenario, day)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=_AMOUNT,
             )
             db.session.commit()

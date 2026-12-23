@@ -6,7 +6,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.services.cash_flow_set import CashFlowSet
 from app.extensions import db
 from app.utils.dates import display_today
 from tests._test_helpers import (
@@ -270,13 +269,15 @@ class TestCheckingDetail:
             assert b"6 months" not in resp.data
             assert b"1 year" not in resp.data
 
-    def test_checking_detail_excludes_credit_transactions(
+    def test_checking_detail_excludes_cancelled_transactions(
         self, app, auth_client, seed_user,
     ):
-        """Credit-status transactions are excluded from the projected balance.
+        """Cancelled transactions are excluded from the projected balance.
 
-        A credit expense should not reduce the checking balance because
-        credit transactions are not paid from checking.
+        A cancelled expense should not reduce the checking balance because
+        no money moves for it.  Asked of a row stored in Credit until
+        step#1034: no row stores Credit since (ruling#5552), and Cancelled
+        is the stored status the balance excludes.
         """
         with app.app_context():
             scenario = seed_user["scenario"]
@@ -290,13 +291,13 @@ class TestCheckingDetail:
             acct = self._create_checking_account(seed_user, periods)
             db.session.flush()
 
-            credit_status = db.session.query(Status).filter_by(name="Credit").one()
+            cancelled_status = db.session.query(Status).filter_by(name="Cancelled").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
-            # Create a credit expense in the first post-anchor period.
+            # Create a cancelled expense in the first post-anchor period.
             row = one_off_row_of(
                 periods[1],
-                name="Credit Card Groceries",
+                name="Cancelled Groceries",
                 amount=Decimal("1000.00"),
                 user_id=periods[1].user_id,
                 account_id=acct.id,
@@ -304,16 +305,16 @@ class TestCheckingDetail:
                 transaction_type_id=expense_type.id,
                 category_id=category.id,
             )
-            row.status_id = credit_status.id
+            row.status_id = cancelled_status.id
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
             assert resp.status_code == 200
 
-            # The credit expense should NOT reduce the balance.
+            # The cancelled expense should NOT reduce the balance.
             # Projections should still show $5,000 (flat from anchor).
             assert b"$5,000" in resp.data
-            # Verify the balance was NOT reduced by the credit expense.
+            # Verify the balance was NOT reduced by the cancelled expense.
             assert b"$4,000" not in resp.data
 
     @pytest.mark.server_clock
@@ -327,8 +328,9 @@ class TestCheckingDetail:
         civil day for a late-evening-Eastern event).  The expected string is
         computed from the anchor's ``created_at`` via ``to_display_date`` --
         NOT ``date.today()``, which reads the PROCESS timezone and would
-        diverge from the Eastern caption in a UTC CI runner during the
-        late-evening-Eastern window.  Deriving both sides from the same
+        diverge from the Eastern caption in CI, which runs
+        ``TZ=Pacific/Kiritimati``, for eighteen hours out of every
+        twenty-four.  Deriving both sides from the same
         ``created_at`` also makes the assertion immune to a midnight race.
         The distinct-date (event vs period start) case is pinned in
         ``TestCashDetailContext.test_anchor_as_of_is_event_date_not_period_start``.
@@ -376,7 +378,7 @@ class TestCheckingDetailCanonicalProducer:
 
           - Real checking anchor 614.29 on the current pay period.
           - One Projected envelope expense ``estimated_amount = 500.00``
-            in the same period (so ``sum_projected`` applies).
+            in the same period (so the entries-aware reservation applies).
           - Three CLEARED debit entries 20.00 + 15.71 + 10.00 = 45.71.
             No credit, no uncleared.
 
@@ -440,7 +442,7 @@ class TestCheckingDetailCanonicalProducer:
             # PLAIN, so the two agree by construction -- which is exactly the
             # condition that made the previous spelling look harmless.
             grid_current_balance = balance_at.grid_balance_view(
-                CashFlowSet.single(account),
+                account,
                 BalanceContext.build(seed_user["user"].id),
             ).columns[current_period.id].balance
 
@@ -691,13 +693,14 @@ class TestCheckingDetailCanonicalProducer:
         F-6 lock, sibling of
         ``test_grid_balance_computation_routed_through_resolver``.
         The cross-page balance-equality regression test
-        (``tests/test_integration/test_cross_page_balance_equality.py``,
-        Commit 11 of the main remediation) cannot catch a route-handler
-        bypass of the canonical producer because its /accounts reader
-        re-runs ``balance_at.cash_balance_map`` itself rather than parsing
-        the rendered HTML.  A regression that swaps the detail route for a
-        hand-rolled balance loop would drift silently through that lock.  This
-        static guard closes the gap.
+        (``tests/test_integration/test_cross_page_balance_equality/
+        test_the_cash_surfaces_agree.py``, Commit 11 of the main remediation)
+        reads this page's balance off the rendered ``data-current-balance``
+        hook (its L6 route-render reader, since 9b35483c9), so it catches a
+        route that renders a figure other than the seam's, but only on its
+        five parameter cases.  A regression that swaps the detail route for a
+        hand-rolled balance loop agreeing with the seam on those five would
+        drift silently through that lock.  This static guard closes the gap.
 
         The single ``cash_detail`` route reads plain cash balances via the
         cash-flow entry ``balance_at.cash_balance_map`` and interest-bearing

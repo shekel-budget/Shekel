@@ -170,7 +170,7 @@ class TestProdConfig:
         was already in place pre-C-02 but is asserted here so a future
         refactor cannot silently drop one of the four settings without
         breaking this test.  F-017's REMEMBER_COOKIE_* flags went with
-        "Remember me" at plan#2173 (ruling plan#2406): the app issues
+        "Remember me" at step#2173 (ruling#2406): the app issues
         no remember-me cookie for them to harden.
 
         These are class-level attributes, not instance attributes, so
@@ -207,7 +207,7 @@ class TestProdConfig:
     def test_prodconfig_refuses_to_build_without_a_passkey_origin(
         self, monkeypatch, given
     ):
-        """ProdConfig refuses an unset or empty PASSKEY_ORIGIN by name (plan#3488).
+        """ProdConfig refuses an unset or empty PASSKEY_ORIGIN by name (task#3488).
 
         Unset is the environment naming none; empty is a bundled install
         whose ``.env`` names none, which ``docker-compose.yml``'s
@@ -287,7 +287,7 @@ class TestProdConfig:
 
 
 class TestCreateAppBuildsTheConfiguration:
-    """``create_app`` builds its configuration, so ProdConfig's refusals run (finding plan#2652).
+    """``create_app`` builds its configuration, so ProdConfig's refusals run (finding#2652).
 
     It once handed ``from_object`` the class itself, which copies attributes
     and instantiates nothing, so no boot ran ``ProdConfig.__init__``: measured
@@ -318,7 +318,7 @@ class TestCreateAppBuildsTheConfiguration:
             create_app("production")
 
     def test_a_missing_passkey_origin_stops_the_production_boot(self, monkeypatch):
-        """Every other setting valid and no origin: ``create_app`` raises, naming it (plan#3488).
+        """Every other setting valid and no origin: ``create_app`` raises, naming it (task#3488).
 
         The deploy's own boot, entrypoint step 3's ``create_app``, so a
         release whose host files name no origin stops there and

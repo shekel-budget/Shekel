@@ -10,6 +10,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.ref import TransactionType
 from app.utils.dates import display_today
 
+from tests._cards import add_card
 from tests._test_helpers import create_account_of_type, one_off_row_of
 
 from ._helpers import _add_entry, _create_other_user_txn
@@ -125,20 +126,6 @@ class TestListEntries:
             # Edit form uses hx-patch for submission.
             assert b"hx-patch" in resp.data
 
-    def test_credit_entry_shows_cc_badge(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
-        """Credit entries display a CC badge in the entry list."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            _add_entry(txn, seed_user, "40.00", "Amazon", is_credit=True)
-
-            resp = auth_client.get(f"/transactions/{txn.id}/entries")
-            assert resp.status_code == 200
-            assert b"CC" in resp.data
-            assert b"bg-warning-subtle" in resp.data
-
     def test_out_of_period_entry_shows_warning(
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
@@ -194,8 +181,15 @@ class TestCreateEntry:
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
     ):
-        """POST with is_credit=on creates a credit entry."""
+        """POST with the CC tick files the purchase ON the owner's card.
+
+        task#2930, ruling#2888: the form's tick (posted as
+        ``is_credit``, loaded as ``on_card``) files the purchase on the one
+        card, and the list chips the card.
+        """
         with app.app_context():
+            card = add_card(seed_user, "Visa")
+            db.session.commit()
             txn = seed_entry_template["transaction"]
             resp = auth_client.post(
                 f"/transactions/{txn.id}/entries",
@@ -203,7 +197,7 @@ class TestCreateEntry:
                     "amount": "80.00",
                     "description": "Amazon",
                     "purchased_on": "2026-01-06",
-                    "is_credit": "on",
+                    "is_credit": "true",
                 },
             )
             assert resp.status_code == 200
@@ -211,14 +205,14 @@ class TestCreateEntry:
             entry = db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,
             ).one()
-            assert entry.is_credit is True
-            assert b"CC" in resp.data
+            assert entry.account_id == card.id
+            assert b'title="On Visa"' in resp.data
 
     def test_create_minimum_fields(
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
     ):
-        """POST with only required fields uses default is_credit=False."""
+        """POST with only required fields files the purchase on its row's account."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             resp = auth_client.post(
@@ -234,7 +228,7 @@ class TestCreateEntry:
             entry = db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,
             ).one()
-            assert entry.is_credit is False
+            assert entry.account_id == txn.account_id
             assert entry.amount == Decimal("25.50")
 
     def test_validation_error_zero_amount(
@@ -695,11 +689,12 @@ class TestASignIsPICKEDAndNeverTyped:
 class TestTheAddFormNamesAnAccount:
     """POST ``account_id`` (plan step ``credit_card:CC-5-2``, ruling **R-CC15**).
 
-    The form posts the control only when the owner has a card to choose
-    (ruling **R-CC34**), so the payloads above, which post none, are the
-    byte-identical case.  Here the field is posted: the card is written, a
-    foreign account answers the security response rule's 404 as a designed
-    fragment, and the ``CC`` box beside the card is the door's refusal at 400.
+    The form posts the control only when the owner has another cash account
+    to choose (rulings **R-CC34**, ruling#3227), so the payloads above, which
+    post none, are the byte-identical case.  Here the field is posted: Savings
+    is written, a foreign account answers the security response rule's 404 as
+    a designed fragment, and the ``CC`` box beside the card is the door's
+    refusal at 400.
     Through ``CC-5-1`` no ``NotFoundError`` could reach this route's handler
     at all, so the status it now answers is asserted rather than assumed.
     """
@@ -711,12 +706,14 @@ class TestTheAddFormNamesAnAccount:
             anchor_balance=Decimal("-500.00"),
         )
 
-    def test_a_swipe_posted_on_the_card_is_stored_on_the_card(
+    def test_a_purchase_posted_paid_from_savings_is_stored_on_savings(
         self, app, auth_client, seed_user, seed_periods, seed_entry_template,
     ):
-        """The written purchase names the card; its row stays on checking."""
+        """The written purchase names Savings; its row stays on checking."""
         with app.app_context():
-            card = self._card(seed_user)
+            savings = create_account_of_type(
+                seed_user, db.session, "Savings", "Rainy Day",
+            )
             db.session.commit()
             txn = seed_entry_template["transaction"]
             resp = auth_client.post(
@@ -725,7 +722,7 @@ class TestTheAddFormNamesAnAccount:
                     "amount": "60.00",
                     "description": "Kroger",
                     "purchased_on": "2026-01-05",
-                    "account_id": str(card.id),
+                    "account_id": str(savings.id),
                 },
             )
             assert resp.status_code == 200
@@ -733,7 +730,7 @@ class TestTheAddFormNamesAnAccount:
             entry = db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,
             ).one()
-            assert entry.account_id == card.id
+            assert entry.account_id == savings.id
             assert entry.transaction.account_id == seed_user["account"].id
 
     def test_another_owners_account_is_404_as_a_designed_fragment(
@@ -768,7 +765,12 @@ class TestTheAddFormNamesAnAccount:
     def test_the_cc_box_beside_the_card_is_refused(
         self, app, auth_client, seed_user, seed_periods, seed_entry_template,
     ):
-        """Ruling **R-CC35**: the box stays, and the door refuses it beside the card."""
+        """The CC tick beside "Paid from" naming the card is refused: two controls, one fact.
+
+        Ruling **R-CC35** kept the box; task#2930 made it the tick
+        that files the purchase on the card, so it beside an account other than
+        the row's is still refused, by the same sentence.
+        """
         with app.app_context():
             card = self._card(seed_user)
             db.session.commit()
@@ -780,11 +782,14 @@ class TestTheAddFormNamesAnAccount:
                     "description": "Kroger",
                     "purchased_on": "2026-01-05",
                     "account_id": str(card.id),
-                    "is_credit": "on",
+                    "is_credit": "true",
                 },
             )
             assert resp.status_code == 400
             assert b"not both" in resp.data
+            # The way out it names is one the form has: "Paid from" lists no
+            # card (ruling#3227; task#5095).
+            assert "back to the first account in its list" in resp.get_data(as_text=True)
             assert db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,
             ).count() == 0

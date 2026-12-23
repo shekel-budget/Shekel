@@ -598,15 +598,17 @@ class TestGenerateForTemplate:
 class TestThePlacedPeriodsBound:
     """``ending_on_or_after`` bounds a period's END, never its START.
 
-    **The predicate three production surfaces share** -- the Recurring
-    surface's next-date column, the form's occurrence preview, and this
-    module's own ported assertions all reach it through
-    :func:`~app.services.recurrence.placed_periods`, and the generation seam
-    applies the identical comparison to its ``effective_from``.  Nothing
-    asserted it: a neutral review mutated the comparison to ``start_date`` in
-    all four places and 3,714 tests stayed green, because the only test that
-    passed a bound passed a PERIOD BOUNDARY, where the two readings select
-    identically.
+    **The predicate two production surfaces share** -- the Recurring surface's
+    next-date column through
+    :func:`~app.services.recurrence.placed_occurrences`, and the form's
+    occurrence preview through its projection,
+    :func:`~app.services.recurrence.placed_periods`, which this package's
+    :func:`_matched_periods` reads too -- and the generation seam applies the
+    identical comparison to its ``effective_from``.  Nothing asserted it when
+    plan step R4b-2 wrote it: a neutral review mutated the comparison to
+    ``start_date`` everywhere it stood and 3,714 tests stayed green, because
+    the only test that passed a bound passed a PERIOD BOUNDARY, where the two
+    readings select identically.
 
     The distinction is real money.  A bound falling INSIDE a period means "from
     here forward", and the period the user is standing in still holds rows they
@@ -662,7 +664,7 @@ class TestThePlacedPeriodsBound:
         assert len(kept) == len(placed) - 4
 
     def test_no_bound_keeps_every_placed_period(self, biweekly_periods):
-        """``None`` applies no bound -- the default every read surface uses."""
+        """``None``, the default, applies no bound."""
         placements = self._monthly_placements(biweekly_periods)
 
         assert placed_periods(placements) == [

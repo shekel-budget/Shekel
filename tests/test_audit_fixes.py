@@ -14,7 +14,9 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from tests._test_helpers import cadence_payload, one_off_row_of, state_template_price
+from tests._test_helpers import (
+    cadence_payload, one_off_row_of, priced_alone, state_template_price,
+)
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.models.category import Category
@@ -26,7 +28,7 @@ from app.services.auth_service import hash_password
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services import account_service
-from app.services.cash_ledger import derived_amount_basis, resolve_transfer_amount
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
 from app.models.amount_ownership import AmountOwnership
 
@@ -129,31 +131,15 @@ def _create_savings_account(user_id):
 class TestEffectiveAmountDecimal:
     """A row's settled contribution and a transfer's resolved amount are ``Decimal``.
 
-    Over a Credit and a Cancelled row and a Cancelled and a Projected transfer.
+    Over a Cancelled row and a Cancelled and a Projected transfer: a Credit
+    row's case stood here until step#1034, no row storing Credit since
+    (ruling#5552).
     Named for the ``effective_amount`` properties, which are deleted: a row is
     valued by ``row_valuation.settled_contribution`` and a transfer's amount is
-    resolved by ``cash_ledger.resolve_transfer_amount``.
+    resolved by ``cash_ledger._amount_source._resolve_transfer_amount``, asked through the set
+    door, ``amounts_by_key``, with the transfer a set of one since
+    step#4093 (ruling#4123: callers price a set).
     """
-
-    def test_transaction_credit_returns_decimal(self, app, db, seed_user, seed_periods):
-        """A Credit row's settled contribution is a ``Decimal`` zero."""
-        credit_status = db.session.query(Status).filter_by(name="Credit").one()
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test Credit",
-            amount=Decimal("100.00"),
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Rent"].id,
-        )
-        txn.status_id = credit_status.id
-        db.session.flush()
-
-        assert isinstance(settled_contribution(txn), Decimal)
-        assert settled_contribution(txn) == Decimal("0")
 
     def test_transaction_cancelled_returns_decimal(self, app, db, seed_user, seed_periods):
         """A Cancelled row's settled contribution is a ``Decimal`` zero."""
@@ -180,7 +166,7 @@ class TestEffectiveAmountDecimal:
 
         Retargeted at plan step X-au-c2: ``Transfer.effective_amount`` is
         deleted, and the rule that answers what a transfer's amount is now is
-        ``cash_ledger.resolve_transfer_amount``.  It does NOT zero a Cancelled
+        ``cash_ledger._amount_source._resolve_transfer_amount``.  It does NOT zero a Cancelled
         row -- the status gate is a question about contribution, asked by
         ``balance_predicates`` -- so what this case pins is the TYPE, which is
         what its name always claimed.
@@ -202,8 +188,9 @@ class TestEffectiveAmountDecimal:
         db.session.flush()
 
         basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
-        assert isinstance(resolve_transfer_amount(xfer, basis), Decimal)
-        assert resolve_transfer_amount(xfer, basis) == Decimal("200.00")
+        amount = priced_alone(amounts_by_key, xfer, basis)
+        assert isinstance(amount, Decimal)
+        assert amount == Decimal("200.00")
 
     def test_transfer_active_returns_decimal(self, app, db, seed_user, seed_periods):
         """An active transfer resolves to its own amount, as a Decimal."""
@@ -224,8 +211,9 @@ class TestEffectiveAmountDecimal:
         db.session.flush()
 
         basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
-        assert isinstance(resolve_transfer_amount(xfer, basis), Decimal)
-        assert resolve_transfer_amount(xfer, basis) == Decimal("200.00")
+        amount = priced_alone(amounts_by_key, xfer, basis)
+        assert isinstance(amount, Decimal)
+        assert amount == Decimal("200.00")
 
 
 # ── Section 2: IDOR -- Transfer Account Ownership ────────────────────

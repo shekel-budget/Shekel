@@ -1,7 +1,7 @@
 """The Security page lists the trusted devices, each one forgettable.
 
-Plan#2173, task plan#2411, ruling **plan#2406**.  It was Settings > Security
-until ruling plan#3435 made Security a page of its own (``/security``), which
+step#2173, task#2411, **ruling#2406**.  It was Settings > Security
+until ruling#3435 made Security a page of its own (``/security``), which
 is the page these tests read.  The Security page shows a
 "Trusted Devices" card: each live device of the signed-in user, named by its
 browser, with the day it was trusted and the day it expires in the display
@@ -16,13 +16,13 @@ its thirty-second step, so each test that signs in through the code form does
 so once.  Devices a test needs beyond the one a real sign-in trusts are made
 through the service, as the trust itself would make them.
 
-**The seed owner is made with two-factor** (plan#3600), and the shared
-sign-in's browser is one it trusts (ruling plan#3621), so ``auth_client``'s own
+**The seed owner is made with two-factor** (task#3600), and the shared
+sign-in's browser is one it trusts (ruling#3621), so ``auth_client``'s own
 browser is in the owner's list.  A test that reads the list therefore signs in
 on a browser of its own with the owner's code and without trusting it
 (:func:`_firefox_signed_in_with_a_code`), which the list leaves out.  An
 account without two-factor never reaches the page: the login gate holds it at
-setup (plan#3452), so the card has no empty state for one.
+setup (step#3452), so the card has no empty state for one.
 """
 
 import logging
@@ -40,7 +40,7 @@ from tests._trusted_devices import (
 from tests._two_factor_sign_in import code_now, two_factor_secret_of
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, SEED_USER_PASSWORD
 
-#: The Security page, a page of its own since ruling plan#3435.
+#: The Security page, a page of its own since ruling#3435.
 _SECURITY_PAGE = "/security"
 
 #: The day format the page shows, the ``local_datetime`` filter's default,
@@ -239,7 +239,7 @@ class TestTheTrustLength:
         """
         browser = _a_browser_trusting_nothing(app, seed_user["user"].id)
         # Where the Security page reads the constant: its own route since
-        # ruling plan#3435 moved the page out of Settings.
+        # ruling#3435 moved the page out of Settings.
         monkeypatch.setattr(
             "app.routes.auth.session_security.TRUST_LIFETIME", timedelta(days=7),
         )
@@ -272,8 +272,8 @@ class TestForgetting:
 
         assert response.status_code == 302
         assert response.headers["Location"].endswith(_SECURITY_PAGE)
-        # The trust goes and the row stays: the browser is still known (ruling
-        # plan#2997).
+        # The trust goes and the row stays: the browser is still known
+        # (ruling#2997).
         assert len(_device_ids_of(user_id)) == 1
         after = browser.get(_SECURITY_PAGE).get_data(as_text=True)
         assert "Device forgotten." in after
@@ -289,7 +289,7 @@ class TestForgetting:
         "Alike" is the two pages with their CSRF tokens blanked: each token is
         signed with the second it is minted in, so two requests that fall in
         different seconds carry different tokens whatever the route does
-        (finding plan#3244; it refused two merge-queue runs on 2026-11-10).
+        (finding#3244; it refused two merge-queue runs on 2026-11-10).
         """
         user_id = seed_user["user"].id
         mine = trust(user_id, FIREFOX_LINUX)

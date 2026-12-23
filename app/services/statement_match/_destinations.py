@@ -16,7 +16,7 @@ changed on the way across except one field the step's first leaf added
 row this does not return cannot be reached by crafting a request, and a row
 it does return cannot be refused by the write door for being out of scope --
 the property ``reconcile_service`` is built on and
-:func:`~._candidates.matched_subjects` narrows per act.
+:func:`~._claims.matched_subjects` narrows per act.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain
 data in, frozen dataclasses out, no Flask import, no clock read.
@@ -30,6 +30,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services import entry_service
 from app.utils.balance_predicates import balance_contributing_clause
 
 from ._creations import PurchaseDestination
@@ -41,7 +42,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
 
 def destinations_for(
-    account_id: int, calendar: "PayCalendar",
+    account_ids: "Sequence[int]", calendar: "PayCalendar",
 ) -> "list[PurchaseDestination]":
     """Return every budget line a bank line could become a purchase against.
 
@@ -61,9 +62,14 @@ def destinations_for(
 
     Scope, and what each clause is:
 
-    * on THIS account, and its pay period is one the OWNER'S CALENDAR holds --
-      a statement is one bank's record of one account.  Ownership through the
-      paycheck; ``C13-b`` REFUSED ``Transaction.user_id``.  **The ids come
+    * on one of the accounts this statement's spending is BUDGETED on
+      (:attr:`~._accounts.PassAccounts.budget_ids`, task#5051), and
+      its pay period is one the OWNER'S CALENDAR holds.  It read *on THIS
+      account, a statement is one bank's record of one account* until then,
+      which is true of the MOVEMENT and not of the envelope: a card's swipe
+      moves money on the card and comes out of an envelope on Checking, and
+      ``create_entry`` admits it there (ruling **R-CC37**).  Ownership through
+      the paycheck; ``C13-b`` REFUSED ``Transaction.user_id``.  **The ids come
       from the calendar
       rather than from a correlated subquery on ``pay_periods.user_id``, and
       that is what makes the span lookup below total** (pay-calendar plan step
@@ -84,21 +90,20 @@ def destinations_for(
       in is not a purchase;
     * it CONTRIBUTES to a balance and is not soft-deleted
       (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Credit or Cancelled row records no cash, so a purchase filed under one
+      Cancelled row records no cash, so a purchase filed under one
       would post nothing (ruling **R-FM**);
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
-      clause** (:func:`~app.services.entry_service._doors
-      ._reject_settled_addition`, the same predicate over the same fact since
-      plan step ``balance:X-bi-4b-1``; both read the row's ``settled_basis_id``
-      through ``X-bi-4a``): under no movement a new purchase raises what the
-      row cost by exactly its own amount and is a movement of its own, so it
-      is recorded; under a covering movement the purchase's movement would
-      post beside the one that already carries the close (ruling **R-BAL80**)
-      -- measured on a production clone through ``X-bi-3e``, when the row's
-      own leg subtracted it from a gross that never held it: `-163.95` became
-      `+203.67` while the anchor true-up moved `$0.00`.  The rows' ``entries``
-      travel with the scan for it (``selectinload``), as
+      clause**, asked of the purchase doors' own rule
+      (:func:`~app.services.entry_service.closed_purchases_refusal`): under no
+      movement a new purchase raises what the row cost by exactly its own
+      amount and is a movement of its own, so it is recorded; under a
+      covering movement the purchase's movement would post beside the one
+      that already carries the close (ruling **R-BAL80**) -- measured on a
+      production clone through ``X-bi-3e``, when the row's own leg subtracted
+      it from a gross that never held it: `-163.95` became `+203.67` while the
+      anchor true-up moved `$0.00`.  The rows' ``entries`` travel with the scan
+      for it (``selectinload``), as
       :func:`~._candidates._transaction_candidates` loads them: a predicate in
       the comprehension must not cost a query per row.
 
@@ -146,7 +151,7 @@ def destinations_for(
     the money clause above refuses.
 
     Args:
-        account_id: The cash account the statement is for.
+        account_ids: The accounts the statement's spending is budgeted on.
         calendar: The owner's
             :class:`~app.services.pay_calendar.PayCalendar`, built by the read
             pass.  **It IS the ownership scope**, which is why no ``owner_id``
@@ -190,7 +195,7 @@ def destinations_for(
             selectinload(Transaction.entries),
         )
         .filter(
-            Transaction.account_id == account_id,
+            Transaction.account_id.in_(account_ids),
             balance_contributing_clause(),
             Transaction.pay_period_id.in_(spans.keys()),
         )
@@ -239,7 +244,7 @@ def takes_a_purchase(txn: Transaction) -> bool:
     return (
         txn.tracks_purchases
         and not txn.is_income
-        and (not txn.status.is_settled or not txn.covering_movements)
+        and entry_service.closed_purchases_refusal(txn) is None
     )
 
 

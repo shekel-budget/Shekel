@@ -21,6 +21,8 @@ from decimal import Decimal
 
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.services.card_figures import CreditUsed
+from app.services.card_terms import set_terms
 from app.services.savings_dashboard_service._types import (
     ArchivedAccount,
     ArchivedDebt,
@@ -30,6 +32,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_cash_transaction,
 )
+from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 
 def _car_loan(seed_user, session):
@@ -83,14 +86,16 @@ class TestAConfiguredLoanReportsTheHeldSign:
                 assert held_map[period_id] == -owed_in_period
                 assert batch_map[period_id] == -owed_in_period
 
-    def test_the_liability_view_reports_what_the_loan_owes(
+    def test_the_forward_view_reports_what_the_loan_holds(
         self, app, db, seed_user, seed_periods,
     ):
-        """``liability_owed_at_dates`` reads owed: positive for a loan owing.
+        """``forward_balances`` reads held: negative for a loan owing.
 
         Handed the loan's HELD balance as its today figure (what the hero
-        sums), it answers what the loan owes at today and at a forward date --
-        the positive figures ``positions`` states.
+        sums), it answers what the loan holds at today and at a forward date --
+        minus the owed figures ``positions`` states.  It answered the owed
+        figures themselves as ``liability_owed_at_dates`` until
+        task#4146 (ruling#4141).
         """
         with app.app_context():
             loan = _car_loan(seed_user, db.session)
@@ -99,13 +104,12 @@ class TestAConfiguredLoanReportsTheHeldSign:
             later = date(ctx.as_of.year + 1, ctx.as_of.month, 1)
             owed_by_date = balance_at.positions(loan, ctx, [ctx.as_of, later])
 
-            owed = balance_at.liability_owed_at_dates(
-                [loan], ctx, [ctx.as_of, later],
-                {loan.id: -owed_by_date[ctx.as_of]},
+            held = balance_at.forward_balances(
+                {loan: -owed_by_date[ctx.as_of]}, ctx, [ctx.as_of, later],
             )[loan.id]
 
-            assert owed == [owed_by_date[ctx.as_of], owed_by_date[later]]
-            assert owed[0] > owed[1] >= Decimal("0.00")
+            assert held == [-owed_by_date[ctx.as_of], -owed_by_date[later]]
+            assert held[0] < held[1] <= Decimal("0.00")
 
 
 class TestACardHoldingACreditIsACreditOnEveryNetWorthSurface:
@@ -150,12 +154,18 @@ class TestACardHoldingACreditIsACreditOnEveryNetWorthSurface:
             # And FORWARD: the card's fold holds its credit flat (no rows), so
             # at every future Horizon sample the band is what the loan is
             # projected to owe minus fifty -- the splice's projected half,
-            # which read the credit as fifty owed under ``abs``.
-            future = horizon["dates"][1:]
-            assert future, "the Horizon has no future sample to grade"
-            loan_forward = balance_at.positions(loan, ctx, list(future))
+            # which read the credit as fifty owed under ``abs``.  Each sample
+            # is valued at the end of the pay period holding its year end
+            # (ruling#4139, the developer's rule-5 confirmation for
+            # moving this oracle off the year end), so the loan is read there.
+            valued_on = [
+                ctx.calendar().span_containing(label).end_date
+                for label in horizon["dates"][1:]
+            ]
+            assert valued_on, "the Horizon has no future sample to grade"
+            loan_forward = balance_at.positions(loan, ctx, valued_on)
             assert horizon["composition"]["liability"][1:] == [
-                loan_forward[on] - Decimal("50.00") for on in future
+                loan_forward[on] - Decimal("50.00") for on in valued_on
             ]
 
             # Net worth is the plain sum of every held balance: the assets,
@@ -219,7 +229,7 @@ class TestAnArchivedDebtShowsWhatItOwesToday:
             )
             db.session.flush()
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[7], Decimal("200.00"),
+                seed_user, seed_periods[7], Decimal("200.00"),
                 account=visa, name="Purchase",
             )
             visa.is_active = False
@@ -267,7 +277,7 @@ class TestAnArchivedDebtShowsWhatItOwesToday:
 
 
 class TestATileTracesWhatADebtOwes:
-    """The tile's sparkline and projected caption speak the tile's own words."""
+    """The tile's sparkline and its caption speak the tile's own words."""
 
     def test_a_loans_sparkline_falls_as_what_it_owes_falls(
         self, app, db, seed_user, seed_periods,
@@ -290,19 +300,27 @@ class TestATileTracesWhatADebtOwes:
             assert all(point > Decimal("0.00") for point in series)
             assert series[0] > series[-1]
 
-    def test_a_cards_projected_caption_is_what_it_is_projected_to_owe(
+    def test_a_cards_caption_states_what_it_owes_against_its_limit(
         self, app, db, seed_user, seed_periods_52,
     ):
-        """A Visa holding ``-1,000.00`` projects ``1,000.00`` owed at each horizon.
+        """A Visa holding ``-1,000.00`` uses ``1,000.00`` of a ``$5,000.00`` limit.
 
-        On a year of pay periods (``seed_periods_52``), so the tile's horizons
-        fall inside the calendar and the caption has a figure to show.
+        Its caption is its credit used and its next payment since ruling#5672
+        (step#1035), in place of the horizon it projected: 1,000 / 5,000 =
+        20.00%, and 5,000 - 1,000 = $4,000.00 left.  Read with the held figure,
+        the card would use none of its limit and have $6,000.00 left.  On a
+        year of pay periods (``seed_periods_52``), so a paycheck holds today
+        and the tile's horizons would fall inside the calendar: none is
+        projected.
         """
         with app.app_context():
             visa = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Visa",
                 anchor_balance=Decimal("-1000.00"),
             )
+            set_terms(visa.id, visa.user_id, _TERMS_FROM, {
+                **_terms(5, 27), "credit_limit": Decimal("5000.00"),
+            })
             db.session.commit()
 
             visa_ad = next(
@@ -312,8 +330,8 @@ class TestATileTracesWhatADebtOwes:
                 if ad.account.id == visa.id
             )
 
-            assert visa_ad.projected, "the card projects no horizon to caption"
-            assert visa_ad.shown_projected == {
-                label: -held for label, held in visa_ad.projected.items()
-            }
-            assert set(visa_ad.shown_projected.values()) == {Decimal("1000.00")}
+            assert visa_ad.projected == {}
+            assert visa_ad.card.credit_used == CreditUsed(
+                limit=Decimal("5000.00"), owed=Decimal("1000.00"),
+                left=Decimal("4000.00"), percent=Decimal("20.00"),
+            )

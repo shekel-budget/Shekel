@@ -1,10 +1,10 @@
 """Perform the reconcile's non-card acts through the app's own doors, on a production copy.
 
-Plan step **balance:X-bk-2** (plan#1192), its task plan#2414, on rulings **plan#2343** (the card
-days are plan#2348's), **plan#2359** (a Checking row on neither export never moved),
-**plan#2426** (a row a Capital One charge could be is card spending) and **plan#2433** (the
-April Van Loan match waits on step plan#2436).  The ACT SHEET
-(``tests/manual/reconcile_act_sheet.py``, plan#2372) says what each act is; this performs every
+Plan step **balance:X-bk-2** (step#1192), its task#2414, on **ruling#2343** (the card
+days are step#2348's), **ruling#2359** (a Checking row on neither export never moved),
+**ruling#2426** (a row a Capital One charge could be is card spending) and **ruling#2433** (the
+April Van Loan match waits on step#2436).  The ACT SHEET
+(``tests/manual/reconcile_act_sheet.py``, task#2372) says what each act is; this performs every
 one of them that is not the card step's, as the owner does, through the pages the owner
 presses, in the order the doors force:
 
@@ -16,8 +16,8 @@ presses, in the order the doors force:
    than left waiting; none of the five TIMING lines.  The sheet records what it filed.
 2. **The matches**, on the Reconcile page (:func:`_match`): each TIMING pair, the row the page
    itself proposes for SECU's line once the import has recorded it, then each TRANSFER line
-   but the one ruling plan#2433 holds back (:data:`reconcile_post_state.HELD_BACK`).  **Each
-   through the MATCH pane the owner's browser loads** (:func:`_open_card`, task plan#2455),
+   but the one ruling#2433 holds back (:data:`reconcile_post_state.HELD_BACK`).  **Each
+   through the MATCH pane the owner's browser loads** (:func:`_open_card`, task#2455),
    the line's own pay period, searched by the line's figure where the row is not in it; and
    OK'd as the card offers it, by the OK on its summary or, on a card with none (every
    Transfers card), by the Match button at the opened card's foot
@@ -27,19 +27,19 @@ presses, in the order the doors force:
 3. **The never-moved rows** (:func:`_cancel`, :func:`_delete`): each row cancelled, which is
    TWO presses of its full edit, Status to Projected and then the card's Cancel button, because
    the cancel door takes only a Projected row and every one of these is Paid; and each envelope
-   line deleted by its X.  **The line list renders no X under a Paid envelope**
-   (``purchases_closed`` in ``grid/_transaction_entries.html``), and the sheet's lines can
-   sit under one, so on ruling **plan#2439** such a line is removed as that list's own notice
+   line deleted by its X.  **The line list rendered no X under a Paid envelope**
+   when these acts ran (it does since ruling#4901), and the sheet's lines can
+   sit under one, so on **ruling#2439** such a line is removed as that list's own notice
    says: Status to Projected, the X, the card's Paid button, then "Money moved on" set back to
    the day the envelope carried.  Measured 2026-10-31 on copies of the acts-1-16 restore: the
    round trip moves no other line, re-dates only the envelope's own settle day, and with the
    day typed back ends exactly where a DELETE of the line alone does, but for an envelope a
-   balance check closed, whose day then reads as typed with no link (ruling plan#2892).
+   balance check closed, whose day then reads as typed with no link (ruling#2892).
    **A Projected row's
    card shows those two doors as BUTTONS**, and its Status selector only under "More options"
    (:func:`_press_on_card`), so the run presses the buttons the owner sees.
 
-The CARD items, and the act ruling plan#2433 holds back, are named on the sheet, and no act
+The CARD items, and the act ruling#2433 holds back, are named on the sheet, and no act
 touches them: their state is read into the snapshot before the first act and graded after
 the last, and a difference stops the run.
 
@@ -55,8 +55,8 @@ page answers a refused card with a 200 and a receipt saying so (measured 2026-10
 April Van Loan match).
 
 **After the last act it grades the POST-STATE** (:func:`reconcile_post_state
-.post_state_problems`, task plan#2416): every act's own arm again, the untouched items
-against the snapshot, and plan#1192's DONE TEST -- every books day Checking's disagreement
+.post_state_problems`, task#2416): every act's own arm again, the untouched items
+against the snapshot, and step#1192's DONE TEST -- every books day Checking's disagreement
 list still calls apart is apart by exactly the card items and the held-back act the sheet
 names on it, and every other books day agrees.
 
@@ -69,11 +69,11 @@ reads the database and the app's services, never a page.
 **Every figure goes to the PERFORMANCE SHEET** (ruling **R-BAL249**), a file outside every
 checkout (:func:`door_rehearsal.new_file`), saved even when a run stops; this file states
 structure only -- ids, the one held-back act, the order.  **So does where each act is on
-screen**, a ``FIND`` line per act (task plan#2371, the runbook
+screen**, a ``FIND`` line per act (task#2371, the runbook
 ``docs/audits/balance_architecture/bank_reconcile_runbook.md``): a row's full edit and an
 envelope's lines are fragments only a click on the grid opens, so the sheet names the grid
 column and the row as the grid prints it, with the headers above it that tell it from a
-payback row of the same label (task plan#2452), and a match names the Reconcile tab, what to
+payback row of the same label (task#2452), and a match names the Reconcile tab, what to
 type in the pane's search where it must, the row in the words the pane prints, and the press
 that OKs the card.
 
@@ -106,16 +106,16 @@ which refuses to start without either, and it serves no request, so it never log
 rate-limit store the password is for (measured 2026-11-14: refused at boot without it, and the
 check complete with a placeholder).
 
-**``--held-back`` performs the one act ruling plan#2433 held back, and nothing else** (step
-plan#2436, which lets a set-up loan's books open on its origination, ruling plan#3954): SECU's
+**``--held-back`` performs the one act ruling#2433 held back, and nothing else**
+(step#2436, which lets a set-up loan's books open on its origination, ruling#3954): SECU's
 line matched to its settled transfer through the same MATCH pane and OK as every other match
 (:func:`_match`), on a copy every other act is already performed on.  So it imports nothing and
 cancels nothing, and refuses a copy on which that one act's pre-state has moved
 (:func:`reconcile_post_state.match_markers`) rather than one on which any act's has; its
 snapshot holds the card items alone; and it grades that act's own post-state
 (:func:`reconcile_post_state.held_back_problems`): the match, both sides of the transfer on the
-bank's day, the card items, and step plan#2436's done test, the act's two days agreeing on the
-disagreement list.  It runs the ``app/`` that carries step plan#2436, since production's before
+bank's day, the card items, and step#2436's done test, the act's two days agreeing on the
+disagreement list.  It runs the ``app/`` that carries step#2436, since production's before
 it refuses the act; ``--check --held-back`` grades production after the owner performs it, as
 ``--check`` grades the other acts.  The act sheet and the export are the ones the other acts
 were performed from.
@@ -517,7 +517,7 @@ def _say_where_on_the_grid(run: Run, txn_id: int) -> None:
     fall in another (``_transaction_full_edit.html``'s day box says why), so
     the column is read rather than inferred from the sheet's day.  **The row
     is named as the grid prints it** (:class:`reconcile_pages.GridRows`), read
-    off the grid page whose FIRST column is the row's (task plan#2452): the
+    off the grid page whose FIRST column is the row's (task#2452): the
     act sheet's name for a row is its own, where the grid prints a recurring
     row's template name and strips a payback's prefix.  **The FIND names that
     page**, because the headers above a row are the page's: stepping back
@@ -564,8 +564,8 @@ def _cancelled(run: Run, txn_id: int) -> None:
 def _closed_on(txn_id: int) -> "date | None":
     """Return the day envelope *txn_id* closed on, or ``None`` while it is open.
 
-    Closed is the settled band, the predicate the line list withdraws its X on
-    (``purchases_closed`` in ``grid/_transaction_entries.html``).
+    Closed is the settled band, the predicate the line list withdrew its X on
+    when these acts ran (**ruling#4901** gives it back).
     """
     txn = db.session.get(Transaction, txn_id)
     return txn.settled_on if txn.status.is_settled else None
@@ -574,7 +574,7 @@ def _closed_on(txn_id: int) -> "date | None":
 def _delete(run: Run, number: int, row: dict, gone: "frozenset[int]") -> None:
     """Delete one never-moved envelope line by its X, reopening a closed envelope around it.
 
-    A closed envelope's list renders no X, so on ruling **plan#2439** the
+    A closed envelope's list rendered no X, so on **ruling#2439** the
     owner reopens it in its full edit, presses the X, closes it again, and
     types back the day it closed on, which the re-close would otherwise move
     to the day of the act.
@@ -627,14 +627,14 @@ def _named_untouched(sheet: Sheet, acts_sheet: dict, held: "list[dict]") -> None
     """Print what no act touches: the held-back match, if *held* names it, and the card items."""
     if held:
         sheet.say("")
-        sheet.say("## Not performed: held back by ruling plan#2433")
+        sheet.say("## Not performed: held back by ruling#2433")
     for pair in held:
         sheet.say(f"- {named(pair['line'])} to transfer {pair['transfer_id']} "
                   f"({named(pair['row']) if pair['row'] else 'Projected'}): waits on "
                   f"{HELD_BACK[pair['transfer_id']]}")
     sheet.say("")
-    sheet.say(f"## Not performed: {len(acts_sheet['card'])} card item(s), left for plan#2348 "
-              "(ruling plan#2343)")
+    sheet.say(f"## Not performed: {len(acts_sheet['card'])} card item(s), left for step#2348 "
+              "(ruling#2343)")
     for item in acts_sheet["card"]:
         movement = item.get("row") or item["line"]
         sheet.say(f"- {item['kind']}: {named(movement)}")
@@ -823,7 +823,7 @@ def _check(args: argparse.Namespace, performed: Performed) -> None:
 def main() -> None:
     """Parse the arguments; rehearse the acts on a copy, or ``--check`` a performed one.
 
-    Every act, or with ``--held-back`` the one ruling plan#2433 held back, alone.
+    Every act, or with ``--held-back`` the one ruling#2433 held back, alone.
     """
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--clone", required=True,
@@ -841,8 +841,8 @@ def main() -> None:
                         help="grade a copy the owner PERFORMED the acts on, read-only, "
                         "instead of rehearsing them")
     parser.add_argument("--held-back", action="store_true",
-                        help="the act ruling plan#2433 held back, alone, on a copy every other "
-                        "act is performed on (step plan#2436)")
+                        help="the act ruling#2433 held back, alone, on a copy every other "
+                        "act is performed on (step#2436)")
     args = parser.parse_args()
     if args.check and args.sheet is not None:
         parser.error("--check writes nothing: no --sheet")

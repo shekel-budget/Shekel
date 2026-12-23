@@ -2,8 +2,10 @@
 ``tests/test_routes/test_savings.py``, moved verbatim by ``tools/split``.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
+from html import unescape
 
 from app.extensions import db
 from app.models.savings_goal import SavingsGoal
@@ -27,15 +29,11 @@ def _create_savings_account(
             $5,000.00).  Pass an explicit value when the test
             assertion depends on a non-default anchor; this routes
             through ``account_service.create_account`` so the dated
-            ``AccountAnchorHistory`` SoT (E-19, Commit 4) and the
-            cache columns agree from t0.  Required by Commit 6:
-            ``cash_ledger.resolve_anchor`` reads history, so
-            mutating only the cache columns after creation no longer
-            propagates to ``/savings``.
-        anchor_period_id: Pay period to anchor the new account
-            against.  ``None`` falls back to
-            ``account_service.resolve_anchor_period_id`` (the
-            user's earliest pay period at create time).
+            ``AccountAnchorHistory`` SoT (E-19, Commit 4) holds it from
+            t0.  Required by Commit 6: ``cash_ledger.resolve_anchor``
+            reads history, so mutating only the cache columns after
+            creation stopped propagating to ``/savings`` (the columns
+            went with ruling R-EH).
 
     Returns:
         Account: the new savings account, COMMITTED.  Committed rather than
@@ -88,13 +86,49 @@ def _create_small_loan(seed_user, name="Test Loan",
     Routes through the ONE shared loan builder
     (:func:`tests._test_helpers.create_loan_account`), whose defaults are this
     loan: an Auto Loan originated 2026-01-01 with payment_day 1, so remaining
-    months is comfortably positive (~21 from April 2026).  The factory opens
-    the loan's genesis posting ledger in the same transaction as its
-    ``LoanParams``, exactly as ``loan.create_params`` does in production; the
-    hand-rolled block this replaced never did, so these cards rendered a loan
-    in a state production cannot produce.
+    months is comfortably positive (~21 from April 2026).  The factory writes
+    the loan as ``loan.create_params`` does in production.  *The hand-rolled
+    block this replaced never opened the stored ledger's genesis postings,
+    which the factory did until task#3132, so these cards rendered a
+    loan in a state production could not produce.*
     """
     return create_loan_account(
         seed_user, db.session, name=name, principal=principal,
         rate=rate, term=term,
+    )
+
+
+# ── A card's tile (step#1035, ruling#5672) ─────────────────────────────
+
+#: A card tile's credit-used meter: its fill's percent, and whether it is drawn
+#: over the limit.
+_METER = re.compile(
+    r'<div class="progress progress-h-8 acct-cell__credit'
+    r'(?P<over> acct-cell__credit--over)?"[^>]*>\s*'
+    r'<div class="progress-bar" data-progress-pct="(?P<pct>[^"]+)">',
+)
+
+
+def _card_tile(html, card_id):
+    """A card's tile on the savings page: its meter and its caption's words.
+
+    Args:
+        html: The savings page.
+        card_id: The card, whose tile links its own page
+            (``/accounts/<id>/card``).
+
+    Returns:
+        ``(meter, caption)``: *meter* is ``(percent as drawn, over the
+        limit)``, or ``None`` with no meter between the figure and the
+        caption; *caption* is every word of the tile's caption, tags dropped
+        and space collapsed.
+    """
+    start = html.index(f'href="/accounts/{card_id}/card"')
+    cap = html.index('<div class="acct-cell__cap">', start)
+    meter = _METER.search(html, start, cap)
+    words = re.sub(r"<[^>]+>", " ", html[cap:html.index("</div>", cap)])
+    return (
+        None if meter is None
+        else (meter.group("pct"), meter.group("over") is not None),
+        " ".join(unescape(words).split()),
     )

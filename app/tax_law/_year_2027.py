@@ -8,11 +8,11 @@ module carries Rev. Proc. 2025-32's own head-of-household boundary ($201,750,
 corrected from the single filer's $201,775 at plan step salary:X-at-7, finding
 **salary:SAL-577**).
 
-**2027 states no withholding figure** (ruling plan#3213: a year states one only
+**2027 states no withholding figure** (ruling#3213: a year states one only
 where its withholding documents print other figures than the return's).  On
 2026-11-10 neither prints one: the Pub 15-T draft irs.gov posts is still 2026's,
 and the draft Form W-4 (2027), created 2026-06-10, shows placeholders for its
-Step 3 child credit and its standard deductions.  Step plan#3353 re-checks
+Step 3 child credit and its standard deductions.  step#3353 re-checks
 against both when the IRS posts them final.
 
 **North Carolina's 2027 rate is fixed by statute, not by a revenue trigger.**
@@ -21,7 +21,7 @@ S.L. 2026-41 sec. 44.1(a) (approved 2026-07-07) rewrote N.C.G.S.
 trigger rows for the 2027 through 2034 tax years from subsection (a1), so no
 revenue test can move 2027's rate.  North Carolina's standard and child
 deductions are the unindexed tables in :mod:`app.tax_law._north_carolina`,
-graded there; step plan#3349 re-checks them against the 2027 Form D-401
+graded there; step#3349 re-checks them against the 2027 Form D-401
 instructions when NCDOR posts them.
 """
 
@@ -52,6 +52,9 @@ SOURCES = (
     "Carolina flat rate 3.49% in 2027)",
     "N.C.G.S. 105-153.5(a)(1) and (a1) (North Carolina standard and child "
     "deductions)",
+    "NCDOR NC-30, 2027 Income Tax Withholding Tables and Instructions for "
+    "Employers, Sections 13 and 27 (North Carolina withholding: 3.59%, "
+    "$12,750 or $19,125, $2,500 an NC-4 allowance)",
 )
 
 _FEDERAL = {

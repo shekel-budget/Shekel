@@ -1,6 +1,6 @@
 """Migration ``3748145b83e3`` carries each account's count and lock, both ways.
 
-Plan#2772, rulings **plan#3110** and **plan#3115**.  The revision moves a
+step#2772, **ruling#3110** and **ruling#3115**.  The revision moves a
 stranger's wrong-guess count and lock off ``auth.users`` into
 ``auth.guess_records``, named by the email's keyed digest, and its downgrade
 puts them back on the account's row.  The test template is built at head from

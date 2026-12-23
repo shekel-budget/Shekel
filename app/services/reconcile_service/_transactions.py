@@ -17,12 +17,15 @@ NULL``), what one is WORTH, and what a tick MEANS for it.
 account relation** (ruling **R-CC44**).  :data:`ARM` offers the rows ON this
 account.  :data:`SETTLEMENT_ARM` offers a row planned on ANOTHER account whose
 payment was recorded on this one and then reopened -- a bill planned on
-Checking, marked paid from the card, reopened to edit, its payment KEPT on the
-card with no date (rulings **R-CC42**, **R-BAL61**) -- under the panel's "Paid
-from this account" section (ruling **R-CC111**).  They share this module
+Savings, marked paid from Checking, reopened to edit, its payment KEPT on
+Checking with no date (rulings **R-CC42**, **R-BAL61**) -- under the panel's
+"Paid from this account" section (ruling **R-CC111**).  A bill put on the card
+and reopened takes its payment home (ruling#3104), so a card lists a BILL
+only by finding#3105's way -- one planned on the card, reopened, its
+definition moved to Checking -- and a refund received into it as before.  They share this module
 because the package cuts by SETTLE VERB and they have one: the same row kind,
 ticked through the same :func:`_settle_one`, priced by the same
-``settle_amount``, with the same amount box (ruling **R-CC110**) and the same
+``settle_amounts_by_key``, with the same amount box (ruling **R-CC110**) and the same
 form fields (ruling **R-CC116**).  What differs is WHICH rows, how a row
 READS (its label, :func:`_settlement_label`), and which statement a tick's
 link reaches -- the payment and not the row, which ``status_seam.
@@ -31,14 +34,15 @@ record_clearing`` works out from the statement's own account.
 **Its settle is a service verb, and that is the difference from the purchase
 arm.**  A purchase settles by stamping one column and moves no status, so that
 arm's writer is a bulk ``UPDATE``.  A transaction settles through the status
-seam, an amount rule and a posting reconcile -- so this writer dispatches to
+seam and an amount rule (and a posting reconcile, until task#3097)
+-- so this writer dispatches to
 ``transaction_service.settle_transaction`` per row, which is the verb the
 grid's Mark Paid calls (ruling **R-FA**).  Two doors restating one money rule
 is this arc's own root cause 1.
 
 **Nothing here decides what a tick BOOKS, whether the panel may offer a box for
 it, or whether a submitted figure is a CORRECTION.**  All three are the verb's,
-published as ``transaction_service.settle_amount`` and
+published as ``transaction_service.settle_amounts_by_key`` and
 ``transaction_service.settles_from_entries``, and ANSWERED BY THE ACT for the
 third: ``settle_transaction`` returns whether it booked a human's figure, so the
 count and the write cannot disagree.  A panel showing a
@@ -92,12 +96,10 @@ def _cash_amount(txn: Transaction, booked: Decimal) -> "Decimal | None":
     """Return what the STATEMENT shows for *txn*, or ``None`` when it is *booked*.
 
     Finding **N-226**, widened by ruling **R-FM**.  An envelope settles at
-    ``sum(entries)`` over EVERY entry it holds, and THREE kinds of those never
-    leave checking at the tick:
+    ``sum(entries)`` over EVERY entry it holds, and TWO kinds of those never
+    leave checking at the tick (a third, a purchase the old CC flag marked,
+    went at step#1034, which put each on the card: finding#2975):
 
-    * a CARD purchase marked by the flag, which leaves later through its own
-      CC Payback sibling -- which is exactly why the purchase arm refuses to
-      OFFER one;
     * a purchase whose money moved through ANOTHER account than the row's
       (plan step ``credit_card:CC-5-2``, ruling **R-CC15**) -- the card's
       statement shows it and the purchase arm offers it THERE; and
@@ -111,32 +113,30 @@ def _cash_amount(txn: Transaction, booked: Decimal) -> "Decimal | None":
 
     **It prints both rather than changing what a tick books**, which is the
     only correct direction: ``actual_amount`` legitimately IS total spend, the
-    posted ledger already leaves both terms out (a card purchase is a movement
-    that moves nothing and a dated purchase posts on its own day,
-    ``cash_ledger.movement_cash_leg``), and moving the booked figure would make
+    cash ledger already leaves both terms out of this account (a purchase on
+    another account is a movement THERE, and a dated purchase posts on its
+    own day), and moving the booked figure would make
     the panel disagree with the grid and the analytics.
 
     Both terms are the cash ledger's own, taken as ONE published sum
     (``cash_ledger.off_statement_sum``) rather than as two additions restated
     here: one rule, one statement, so a change to what either means cannot
-    leave the panel saying the old thing.  Its other caller is the statement
-    matcher's corrected figure for a line (``_landing.corrected_figure``),
-    which asks the same question of a bank line.
+    leave the panel saying the old thing.  This is its one caller since the
+    statement matcher's corrected figure dropped it (finding **BAL-523**).
 
     Args:
         txn: The row being offered, with ``entries`` loaded.
-        booked: What a tick would book (``transaction_service.settle_amount``).
+        booked: What a tick would book
+            (``transaction_service.settle_amounts_by_key``).
 
     Returns:
-        ``booked`` minus the card entries, the purchases whose money moved
-        through another account (plan step ``credit_card:CC-5-2``: a card
-        swipe recorded in a checking envelope) and the already-posted
-        purchases on this account, when the row holds any, else ``None`` --
-        which is every bill, every deposit and every envelope whose purchases
-        are all debits on its own account and all outstanding.
-        Production carries 18 card entries in history and ZERO on a Projected
-        envelope, so the card term is latent; the posted term is LIVE, on 2 of
-        the 9 posted purchases (`$45.85`) measured 2026-08-14.
+        ``booked`` minus the purchases whose money moved through another
+        account (plan step ``credit_card:CC-5-2``: a card swipe recorded in a
+        checking envelope) and the already-posted purchases on this account,
+        when the row holds any, else ``None`` -- which is every bill, every
+        deposit and every envelope whose purchases are all on its own account
+        and all outstanding.  The posted term was LIVE on 2 of production's 9
+        posted purchases (`$45.85`) measured 2026-08-14.
     """
     not_on_this_statement = cash_ledger.off_statement_sum(txn)
     if not not_on_this_statement:
@@ -206,7 +206,9 @@ def _settle_one(
             records the money as having moved on, rather than the seam's
             default of the user's today -- and on the ``asserted`` basis, because
             what the owner asserted is a BALANCE for that day and the money was
-            inside it (plan step **X-az**).  **Its ACCOUNT is where the tick
+            inside it (plan step **X-az**).  On a card a row it counts from its
+            own date records that date, ``entered``
+            (:meth:`~._rows.Statement.settle_day_of`, task#2958).  **Its ACCOUNT is where the tick
             books, by the scopes' construction** (ruling **R-CC15**: a
             statement-driven settle books on the statement's own account).
             The tick names NO tender since plan step
@@ -263,7 +265,8 @@ def _settle_one(
         (finding **N-231**), which is the shape they can no longer be.
     """
     corrected = transaction_service.settle_transaction(
-        txn, submitted=submitted, settle_day=statement.settle_day, press=press,
+        txn, submitted=submitted, settle_day=statement.settle_day_of(txn),
+        press=press,
     )
     # WHICH statement showed this row (ruling **R-FL**), recorded HERE rather
     # than inside ``settle_transaction`` -- and that placement is the rule.  The
@@ -332,7 +335,7 @@ def _own_clauses(statement: _rows.Statement) -> tuple:
     """
     return (
         Transaction.account_id == statement.account_id,
-        ~status_seam.payment_recorded_elsewhere_clause(statement.account_id),
+        ~status_seam.payment_recorded_elsewhere_clause(),
     )
 
 
@@ -487,7 +490,11 @@ def outstanding_transactions(
             (plan step X-au-j, finding **N-295**).  Every offer built its own until
             then, so K offered PAYCHECKS ran the paycheck engine K times over
             the owner's whole pay-period set -- which is finding **N-228** one
-            tier up, named by ``amount_basis``'s own docstring.
+            tier up, named by ``amount_basis``'s own docstring.  The scope's
+            rows are priced against it as ONE set
+            (``transaction_service.settle_amounts_by_key``,
+            step#4093), which loads what it prices first, where each offer
+            asked the one-row form and lazy-loaded its definition's inputs.
 
     Returns:
         ``{transaction_id: OutstandingTransaction}``, insertion-ordered by
@@ -523,6 +530,7 @@ def outstanding_transactions(
     nothing, and ticking both in one press was refused (finding **CC-384**).
     """
     rows = ARM.load(statement, None)
+    booked = transaction_service.settle_amounts_by_key(rows.values(), basis)
     pending = match_withdrawal.pending_alone_and_together({
         txn_id: txn.covering_movements
         for txn_id, txn in rows.items()
@@ -530,7 +538,7 @@ def outstanding_transactions(
         and txn.covering_movements
     })
     offers = {
-        txn_id: _offer(statement, txn, basis, kind=_offer_kind(txn))
+        txn_id: _offer(statement, txn, booked[txn_id], kind=_offer_kind(txn))
         for txn_id, txn in rows.items()
     }
     for txn_id, each in pending.items():
@@ -630,6 +638,7 @@ def outstanding_settlements(
     rows = SETTLEMENT_ARM.load(statement, None)
     if not rows:
         return []
+    booked = transaction_service.settle_amounts_by_key(rows.values(), basis)
     on_card = is_revolving(db.session.get(Account, statement.account_id))
     return [
         OutstandingGroup(
@@ -641,7 +650,9 @@ def outstanding_settlements(
             # **R-CC113**) and books on the payment's own account, so no
             # tick here takes a payment out of its matches: the offer keeps
             # its default, naming no line.
-            settle=_offer(statement, txn, basis, kind=OfferKind.SETTLEMENT),
+            settle=_offer(
+                statement, txn, booked[txn.id], kind=OfferKind.SETTLEMENT,
+            ),
             # Resolved by the assembler once the order is known.
             section=None,
         )
@@ -680,7 +691,7 @@ def _settlement_label(txn: Transaction, *, on_card: bool) -> str:
 
 
 def _offer(
-    statement: _rows.Statement, txn: Transaction, basis: AmountBasis,
+    statement: _rows.Statement, txn: Transaction, booked: Decimal,
     *, kind: OfferKind,
 ) -> OutstandingTransaction:
     """Return the offer this arm makes for one row, in either scope.
@@ -690,8 +701,11 @@ def _offer(
             the offer (:func:`~._rows.attributed_on`).
         txn: A row in scope, with ``entries``, ``pay_period`` and ``template``
             loaded.
-        basis: The panel's :class:`~app.services.cash_ledger.AmountBasis`,
-            threaded from :func:`outstanding_transactions` (plan step X-au-j).
+        booked: What a tick on *txn* would book: its entry in
+            ``transaction_service.settle_amounts_by_key`` of the scope's rows,
+            asked ONCE per reader for the whole list (step#4093,
+            ruling#4123: callers price a set) against the panel's basis
+            (plan step X-au-j), where each offer asked the one-row form.
         kind: The SECTION the scope puts it in -- :func:`_offer_kind` on
             :data:`ARM`'s scope, ``SETTLEMENT`` on :data:`SETTLEMENT_ARM`'s
             (plan step ``credit_card:CC-5-4b``).  Everything else is the row's
@@ -701,14 +715,13 @@ def _offer(
     Returns:
         Its :class:`OutstandingTransaction`, naming no line its tick frees:
         that is the reader's to add (:func:`outstanding_transactions`, which
-        reads every row's in one pass).  ``amount`` is resolved once and
-        passed to :func:`_cash_amount` rather than resolved twice: the two
-        figures are the same number seen two ways, and asking the verb again
-        would be a second answer to one money question.  ``closes_envelope``
+        reads every row's in one pass).  ``amount`` is *booked*, passed to
+        :func:`_cash_amount` rather than resolved twice: the two figures are
+        the same number seen two ways, and asking the verb again would be a
+        second answer to one money question.  ``closes_envelope``
         is :func:`_offer_kind`'s own answer, so on :data:`ARM`'s scope it
         and ``kind`` are one classification read once each.
     """
-    booked = transaction_service.settle_amount(txn, basis)
     return OutstandingTransaction(
         key=txn.id,
         attributed_on=_rows.attributed_on(statement, txn),

@@ -11,8 +11,9 @@ end through the doors the app has -- the filing door an import runs
 measured is the row the app writes and the rule it rewrites.
 
 The two 7b-3 forks the developer ruled 2026-09-16 are graded beside their
-own doors: R-BAL43 in ``tests/test_routes/test_one_off_row_doors.py`` and
-``test_one_off.py``, R-BAL44 in
+own doors: R-BAL43 in
+``tests/test_routes/test_one_off_row_doors/test_the_figure_and_the_act_order.py``
+and ``test_one_off.py``, R-BAL44 in
 ``test_carry_forward_service/test_a_leftover_row_is_dated.py``.
 """
 from datetime import timedelta
@@ -37,7 +38,6 @@ from app.services.statement_match import (
     PlacementKind,
     PurchaseCreation,
     RuleView,
-    create_purchase_from_line,
     file_new_swipes,
     parse_place_token,
     place_token,
@@ -50,15 +50,16 @@ from app.services.statement_match._sentence import for_placement
 from tests._test_helpers import resolved_amount
 
 from ._builders import (
+    add_purchase,
     a_bank_line,
     a_later_period,
     a_one_off_envelope,
     a_rule,
     a_scope,
-    an_answers,
     an_envelope,
     an_import,
     the_merchant_id,
+    the_accounts,
 )
 
 
@@ -161,7 +162,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
                 if line.line.posted_on == later_day
             )
             assert placement.kind is PlacementKind.PLACE
-            assert placement.placed.template_id == definition.id
+            assert placement.definition.template_id == definition.id
             assert placement.select_value == place_token(definition.id)
 
             filing = file_new_swipes(a_scope(seed_user), second.id)
@@ -268,10 +269,9 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             )
             db.session.flush()
 
-            create_purchase_from_line(
+            add_purchase(
+                seed_user,
                 PurchaseCreation(line_id=line.id, transaction_id=recurring.id),
-                a_scope(seed_user), MintedEnvelopes.none_yet(), an_answers(seed_user),
-                applied_by_rule=False,
             )
             db.session.flush()
 
@@ -296,13 +296,12 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             db.session.flush()
 
             from app.services.statement_match import NewEnvelope  # pylint: disable=import-outside-toplevel
-            create_purchase_from_line(
+            add_purchase(
+                seed_user,
                 PurchaseCreation(
                     line_id=line.id,
                     new_envelope=NewEnvelope(name="Gifts", category_id=category.id),
                 ),
-                a_scope(seed_user), MintedEnvelopes.none_yet(), an_answers(seed_user),
-                applied_by_rule=False,
             )
             db.session.flush()
 
@@ -328,10 +327,9 @@ class TestThePlaceArmAtTheCreateDoor:
             )
             db.session.flush()
 
-            recorded = create_purchase_from_line(
+            recorded = add_purchase(
+                seed_user,
                 PurchaseCreation(line_id=line.id, template_id=definition_id),
-                a_scope(seed_user), MintedEnvelopes.none_yet(), an_answers(seed_user),
-                applied_by_rule=False,
             )
             db.session.flush()
 
@@ -361,18 +359,20 @@ class TestThePlaceArmAtTheCreateDoor:
             )
             db.session.flush()
             minted = MintedEnvelopes.none_yet()
-            scope, answers = a_scope(seed_user), an_answers(seed_user)
+            scope = a_scope(seed_user)
 
-            one = create_purchase_from_line(
+            one = add_purchase(
+                seed_user,
                 PurchaseCreation(line_id=first.id, template_id=definition_id),
-                scope, minted, answers, applied_by_rule=False,
+                scope=scope, minted=minted,
             )
             minted.remember(
                 PurchaseCreation(line_id=first.id, template_id=definition_id), one,
             )
-            two = create_purchase_from_line(
+            two = add_purchase(
+                seed_user,
                 PurchaseCreation(line_id=second.id, template_id=definition_id),
-                scope, minted, answers, applied_by_rule=False,
+                scope=scope, minted=minted,
             )
             db.session.flush()
 
@@ -399,12 +399,11 @@ class TestThePlaceArmAtTheCreateDoor:
             db.session.flush()
 
             with pytest.raises(ValidationError, match="already holds a row"):
-                create_purchase_from_line(
+                add_purchase(
+                    seed_user,
                     PurchaseCreation(
                         line_id=line.id, template_id=existing.template_id,
                     ),
-                    a_scope(seed_user), MintedEnvelopes.none_yet(),
-                    an_answers(seed_user), applied_by_rule=False,
                 )
 
     @pytest.mark.parametrize(
@@ -454,10 +453,9 @@ class TestThePlaceArmAtTheCreateDoor:
             db.session.flush()
 
             with pytest.raises(ValidationError, match="not a one-off envelope"):
-                create_purchase_from_line(
+                add_purchase(
+                    seed_user,
                     PurchaseCreation(line_id=line.id, template_id=template_id),
-                    a_scope(seed_user), MintedEnvelopes.none_yet(),
-                    an_answers(seed_user), applied_by_rule=False,
                 )
 
     def test_two_arms_named_at_once_are_refused(self, app, db, seed_user):
@@ -470,13 +468,12 @@ class TestThePlaceArmAtTheCreateDoor:
             )
             db.session.flush()
             with pytest.raises(ValidationError, match="exactly one place"):
-                create_purchase_from_line(
+                add_purchase(
+                    seed_user,
                     PurchaseCreation(
                         line_id=line.id, transaction_id=existing.id,
                         template_id=existing.template_id,
                     ),
-                    a_scope(seed_user), MintedEnvelopes.none_yet(),
-                    an_answers(seed_user), applied_by_rule=False,
                 )
 
 
@@ -492,7 +489,7 @@ class TestTheTemplatePlacement:
             a_rule(seed_user, "Amazon", template_id=existing.template_id)
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
             assert existing.template_id in view.placeable_templates
 
             placement = placements_for(
@@ -526,7 +523,7 @@ class TestTheTemplatePlacement:
             a_rule(seed_user, "Amazon", template_id=template.id)
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
             assert template.id not in view.placeable_templates
 
             placement = placements_for(
@@ -555,7 +552,7 @@ class TestTheTemplatePlacement:
             )
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
             assert view.placed_periods[existing.template_id] == frozenset(
                 {existing.pay_period_id},
             )
@@ -574,7 +571,7 @@ class TestTheTemplatePlacement:
             a_rule(seed_user, "Amazon", template_id=existing.template_id)
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
 
             placement = placements_for(merchant_id, view, [], period_id=None)
 

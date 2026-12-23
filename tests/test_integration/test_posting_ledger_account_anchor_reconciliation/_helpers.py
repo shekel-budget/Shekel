@@ -15,11 +15,8 @@ from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import account_posting_service
 from app.utils.balance_predicates import settled_status_ids
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import account_net, trial_balance
-from tests._stored_ledger import entries_violating_balance
 from tests._test_helpers import create_settled_cash_transaction, observed_day_of
 from app.services.row_valuation import settled_contribution
 
@@ -29,7 +26,7 @@ from app.services.row_valuation import settled_contribution
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# plan step plan#2913).  The source side below re-derives each account's effect
+# step#2913).  The source side below re-derives each account's effect
 # from ``transactions`` / the transfers' side records / ``account_anchor_history``
 # with independently-written code, and both are also pinned to hand-computed
 # literals.
@@ -55,9 +52,9 @@ def _latest_assertion(account_id: int) -> tuple[date, Decimal]:
     Reads ``account_anchor_history`` directly -- the row with the max
     ``(observed_on, created_at, id)``, exactly the row
     ``cash_ledger.resolve_anchor`` picks -- so the "latest anchor" the invariant
-    references is taken from the source of truth, not the
-    ``current_anchor_balance`` cache the writer also maintains (which a bug
-    could desync).
+    references is taken from the source of truth (the
+    ``current_anchor_balance`` cache that once stood beside it went with
+    ruling R-EH).
 
     **All THREE keys are load-bearing and this oracle ordered on only two until
     plan step X-f1.**  ``observed_on`` is the BUSINESS day the balance was true
@@ -112,21 +109,18 @@ def _independent_source_effect(txn) -> Decimal:
     """Return a settled cash transaction's signed, debit-positive effect.
 
     The per-source truth the linked ledger must reflect: an ordinary cash
-    transaction contributes ``effective - Sigma(credit entries)`` signed ``+``
-    for income / ``-`` for an expense.  ``effective`` is the model property
-    (``actual`` over ``estimated``).  Independent of the posting builder (it
-    never imports ``_signed_cash_leg``); the linked leg for *txn* equals this.
+    transaction contributes ``effective`` signed ``+`` for income / ``-`` for
+    an expense.  ``effective`` is the model property (``actual`` over
+    ``estimated``).  It subtracted the purchases carrying the old CC flag
+    until step#1034 put each on the card it was bought on.  Independent of the worked-out read (it
+    reads nothing of ``ledger_lines``); the linked line for *txn* equals this.
     A transfer side's effect is its transfer's settled figure on its
     record's day, read by :func:`_independent_transfer_side_effects` (it was
     its shadow's settled figure here until plan step
     ``balance:X-bi-6-4d-2``, and its record's until that step's 4d-4 half;
     ruling R-BAL167 class 4).
     """
-    credit_sum = sum(
-        (entry.amount for entry in txn.entries if entry.is_credit),
-        Decimal("0"),
-    )
-    effect = settled_contribution(txn) - credit_sum
+    effect = settled_contribution(txn)
     return effect if txn.is_income else -effect
 
 
@@ -149,7 +143,7 @@ def _independent_transfer_side_effects(
     state the database refuses, so a missing day is REFUSED here as
     :func:`_source_settled_day` refuses one.  The transfer's status and the
     side links are read by this oracle's own SQL, never through
-    ``transfer_legs``, the producer the posting writer joins: the record hangs
+    ``transfer_legs``, the producer the worked-out ledger joins: the record hangs
     off the transfer since plan step ``balance:X-bi-6-4d-2``, and this read
     the side's shadow's status, day and figure until then (ruling R-BAL167
     class 4).
@@ -245,9 +239,7 @@ def _independent_post_assertion_source_effect(
 # ---------------------------------------------------------------------------
 
 
-def _assert_account_anchors_reconcile(
-    scenario_id: int, known_parity_differences: tuple = (),
-) -> None:
+def _assert_account_anchors_reconcile(scenario_id: int) -> None:
     """Assert every non-loan LINKED ledger reconciles ABSOLUTELY in *scenario_id*.
 
     For each of the scenario owner's non-loan real accounts, the worked-out net
@@ -256,12 +248,7 @@ def _assert_account_anchors_reconcile(
     EVERY such account, not only the ones a given test hand-computes.  Amortizing
     loans are excluded: their absolute invariant couples on the amortization
     split and is the loan oracle's job.  The trial balance is a global self-check
-    on the read.  Two arms grade the store and go with it: its per-entry balance,
-    and that the ledger worked out from the records equals the stored one to the
-    cent per (chart row, paycheck, day) (plan task plan#2527), every account's
-    opening and true-ups included.  A case whose fixture wrote a record past every
-    writer names the cells that leaves the store behind on in
-    *known_parity_differences* (``tests._ledger_parity.assert_ledger_parity``).
+    on the read.
     """
     scenario_owner_id = (
         _db.session.query(Scenario.user_id)
@@ -296,9 +283,7 @@ def _assert_account_anchors_reconcile(
             f"{latest_anchor} + post-assertion source effect {effect} in "
             f"scenario {scenario_id}"
         )
-    assert entries_violating_balance() == []
     assert trial_balance(_db.session) == Decimal("0")
-    assert_ledger_parity(_db.session, scenario_id, known_parity_differences)
 
 
 # ---------------------------------------------------------------------------
@@ -326,13 +311,14 @@ def _origin_instant(account) -> datetime:
 def _assert_balance_at(account, balance, created_at) -> AccountAnchorHistory:
     """Append a true-up ``AccountAnchorHistory`` row at a controlled instant.
 
-    Mirrors ``anchor_service.stage_anchor_true_up`` (the history row plus the
-    ``current_anchor_balance`` cache write) but pins ``created_at`` explicitly
-    so the civil-day partition under test is exact -- the one non-production
-    affordance, the same the C5 unit suite uses.  Anchors against the account's
-    current anchor period; flushes.  The caller drives the reconcile
-    (``sync_account_anchor_postings_all_scenarios``) afterward, exactly as the
-    true-up chokepoint does.
+    Mirrors ``anchor_service.stage_anchor_true_up`` (the history row) but pins
+    ``created_at`` explicitly so the civil-day partition under test is exact --
+    the one non-production affordance, the same the C5 unit suite uses.
+    Flushes.  The row is the whole of the act: the worked-out ledger books the
+    true-up from it when read.  *Until task#3132 a caller then drove
+    the stored ledger's reconcile
+    (``sync_account_anchor_postings_all_scenarios``), here or through the
+    ``_true_up_at`` helper that paired the two.*
     """
     row = AccountAnchorHistory(
         account_id=account.id,
@@ -351,35 +337,16 @@ def _assert_balance_at(account, balance, created_at) -> AccountAnchorHistory:
     return row
 
 
-def _true_up_at(account, balance, created_at) -> None:
-    """Assert a controlled true-up and reconcile it (the chokepoint's two steps).
-
-    The deterministic stand-in for ``anchor_service.apply_anchor_true_up``: it
-    stages the history row + cache (:func:`_assert_balance_at`) at a PINNED
-    ``created_at`` and then drives the SAME all-scenarios reconcile the true-up
-    chokepoint calls.  Pinning the instant is what makes the civil-day partition
-    exact -- ``apply_anchor_true_up`` stamps ``created_at = now()``, which cannot
-    be placed between two synthetic settles; the C5 unit suite uses the same
-    affordance for the same reason.  The chokepoint itself is covered end to end
-    by ``test_account_posting_service.py``; this oracle validates the resulting
-    ledger against an independent second opinion.
-    """
-    _assert_balance_at(account, balance, created_at)
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
-
-
 def _settle_expense(seed_user, account, amount, settled_on):
     """Settle an expense on *account* on a pinned civil DAY; return it.
 
-    ``settled_on`` is the day the cash moved, pinned so the posted entry and the
-    walk's attribution agree, as in production.  Placed in the seed bootstrap
+    ``settled_on`` is the day the cash moved, pinned so the ledger's line and the
+    walk's attribution fall on one day, as in production.  Placed in the seed bootstrap
     period; the walk attributes by the settle DAY, so the period placement is
     immaterial.  It took an instant (or ``None``, for the period-start fallback)
     until plan step X-f1 removed both the derivation and the fallback.
     """
     return create_settled_cash_transaction(
-        seed_user, _db.session, seed_user["bootstrap_period"],
+        seed_user, seed_user["bootstrap_period"],
         Decimal(str(amount)), account=account, settled_on=settled_on,
     )

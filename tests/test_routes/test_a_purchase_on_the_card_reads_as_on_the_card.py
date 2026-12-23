@@ -346,12 +346,12 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
     def test_a_purchase_on_the_cards_own_row_is_not_on_cc(
         self, app, auth_client, seed_user,
     ):
-        """Groceries on the Visa, a purchase on the Visa: the row says the card, once.
+        """Groceries on the Visa, a purchase on the Visa: no CC anywhere.
 
         The edit form draws no tick on a row that lives on a card
         (``movement_account.tick_cards``), so a badge here would mark a
-        purchase CC that its own edit form cannot un-tick; the row's chip is
-        what says it is the card's.  Arithmetic: 800.00 - 60.00 = 740.00.
+        purchase CC that its own edit form cannot un-tick.
+        Arithmetic: 800.00 - 60.00 = 740.00.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -395,7 +395,7 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
 
         The Amex purchase is on a card other than its row's account, so the
         list badges it and the cell counts it; the Visa purchase is on its
-        row's account, which the row's chip names once, so neither does.
+        row's account, so neither does.
         The cell's figure is the sum of what the list badges, one predicate
         for both (``movement_account.on_a_card``).  Arithmetic: 50.00 + 30.00
         = 80.00 spent, 800.00 - 80.00 = 720.00 remaining, 30.00 on CC.

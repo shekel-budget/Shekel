@@ -594,8 +594,11 @@ def _page_account_override() -> int | None:
     and the census is this paragraph** (the re-review of CC-4-2 asked for
     it; re-taken at step#6210): the one fragment that reaches
     :func:`fragment_balance_line` is the transfer cell
-    (:func:`render_transfer_cell`), issued only from ``/grid``, where
-    ``?account_id=`` IS the balance line.  ``/analytics/calendar`` reads an
+    (:func:`render_transfer_cell`).  No page draws that cell (step#6222): a
+    transfer door answers with it when the press names no side, or one that
+    is no longer an end of the transfer, and those presses are made from
+    ``/grid``, where ``?account_id=`` IS the balance line.
+    ``/analytics/calendar`` reads an
     ``account_id`` with the SAME meaning since plan step CC-4-3 -- the balance
     line within the set -- and issues no such fragment; the dashboard reads
     the set with no ``account_id`` of its own and issues no cell fragment (its

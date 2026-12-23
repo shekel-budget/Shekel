@@ -100,12 +100,6 @@ def _inline_list(html, txn_id, prefix="tp"):
     return html[start:html.index("</form>", start) + len("</form>")]
 
 
-def _cell(html, txn_id):
-    """The desktop cell of one row, to its ``</td>``."""
-    start = html.index(f'id="txn-cell-{txn_id}"')
-    return html[start:html.index("</td>", start)]
-
-
 def _card_header(html, txn_id, prefix="tp"):
     """The mobile card's header, before its expansion (and its entry list)."""
     start = html.index(f'id="card-{prefix}-{txn_id}"')
@@ -371,8 +365,7 @@ class TestThePickerRendersOnEverySurface:
             (checking_id, True, "Checking"),
             (savings_id, False, "Rainy Day"),
         ]
-        # No balance line on this page, so no row chip -- the picker is a
-        # different question and has an answer here.
+        # The card's header names no account (ruling#6211); its picker does.
         assert _CHIP not in _card_header(html, row_id)
 
     def test_the_companions_refresh_carries_the_owners_picker_too(

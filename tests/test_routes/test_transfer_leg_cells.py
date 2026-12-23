@@ -256,7 +256,7 @@ class TestAPaymentToTheOtherCardSeenFromACard:
     def test_the_payment_is_the_checking_leg_on_card_as_grid_and_moves_none_of_its_totals(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Card A's grid draws checking's leg of the payment, and its totals do not move.
+        """Card A's grid draws checking's leg of the payment, unnamed, and its totals do not move.
 
         The leg is the FROM side's (checking's), never A's (the transfer has
         no side on A) nor B's income leg.  A's totals are what moves on A
@@ -293,6 +293,7 @@ class TestAPaymentToTheOtherCardSeenFromACard:
             assert f'id="{leg_dom_id(xfer_id, account_id)}"' not in html
         cell = _cell(html, leg_id)
         assert "Transfer to Card B: $165.00 -- Projected" in cell
+        assert "Checking" not in cell
         assert f'data-leg-account-id="{checking_id}"' in cell
         assert _summary(html) == _summary(before.get_data(as_text=True))
         # From checking's own line the same payment shows once, from checking,

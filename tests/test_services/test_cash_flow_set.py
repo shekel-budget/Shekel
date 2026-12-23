@@ -201,7 +201,7 @@ class TestResolveCashFlowSet:
         """``?account_id=<savings>`` keeps the savings grid exactly as it was.
 
         The set collapses to that one account: no card row on the savings
-        grid, no "On other accounts" term, no chip.
+        grid, no "On other accounts" term.
         """
         with app.app_context():
             savings = create_savings_account(

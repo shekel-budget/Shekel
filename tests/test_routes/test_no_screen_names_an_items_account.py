@@ -7,17 +7,20 @@ did, by a badge, on each item whose money was on another account than the one
 whose balance the screen shows.
 
 **How it is held: by the bytes, not by a spelling.**  Each screen is rendered, the
-owner's accounts are renamed, and each is rendered again: every item's markup must
-be the same bytes.  So a name brought back by any markup, from any producer, fails
-here.  The purchase list inside an item names the account each purchase is on
-(ruling R-CC15) and is the control: the rename does change it.
+owner's accounts are renamed, and each is rendered again: the markup of every item
+below must be the same bytes, so its account's name fails here whatever markup or
+producer brings it.  The purchase list inside an item names the account each
+purchase is on (ruling R-CC15): it is cut out of each phone card, and is the
+control, which the rename does change.
 
-**The world** is every shape that drew the badge, on :mod:`tests._money_moved`'s
-calendar with the day held at Jan 10, seen from checking and from the card: a bill
-on the card, a checking envelope bought in part on it, a checking bill paid whole
-on it, a bill on Savings paid from checking, and a monthly bill on the card
-estimated past the last saved paycheck.  It holds no transfer, since a transfer's
-side is NAMED for the account across from it; the second case is those.
+**The items**, on :mod:`tests._money_moved`'s calendar with the day held at Jan 10,
+seen from checking and from the card: bills and envelopes on checking, on the card
+and on Savings whose money is, or moved, on another of the three, and a monthly
+bill on the card estimated past the last saved paycheck.  None is a transfer, whose
+side is NAMED for the account across from it: the last case holds a payment to the
+card, seen from checking, and ``test_transfer_leg_cells`` one seen from another
+card (ruling R-CC38).  The companion's page is
+``test_grid/test_accounts_and_cards``'s.
 """
 
 import re
@@ -71,6 +74,12 @@ def _world(auth_client, seed_user, seed_periods, monkeypatch):
     money_moved.swiped_in_an_open_envelope(world)
     money_moved.put_on_the_card(world)
     money_moved.savings_bill_paid_from_checking(world)
+    world.paid(world.bill("Internet", "60.00", account=card), world.checking)
+    world.paid(world.bill("Haircut", "25.00"), savings)
+    world.buy(
+        world.envelope("90.00", name="Hobbies", account=card), "40.00",
+        account_id=str(world.checking.id),
+    )
     return world
 
 
@@ -97,13 +106,19 @@ def _between(html, start, end):
 
 
 def _phone_cards(html):
-    """Every phone card in *html*, less what a tap opens: the purchase list is in there."""
-    cards = re.findall(
-        r'<div class="mobile-card-wrapper".*?(?=<div class="collapse mobile-card-expansion")',
-        html, flags=re.DOTALL,
+    """*html*'s phone cards, all a tap opens among it, less each one's purchase list.
+
+    The list is the one part that names accounts.  It runs to the card's row of
+    buttons, which every card holding a list draws after it.
+    """
+    lists = html.count('<div id="entry-list-')
+    rest, cut = re.subn(
+        r'<div id="entry-list-.*?(?=<div class="d-flex gap-2 px-3 py-2 bg-surface-raised)',
+        "", html, flags=re.DOTALL,
     )
-    assert len(cards) == html.count('class="mobile-card-wrapper"') > 0
-    return "".join(cards)
+    assert cut == lists
+    assert 'class="mobile-card-wrapper"' in rest
+    return rest
 
 
 def _grid_parts(html):
@@ -155,17 +170,32 @@ def _screens(world):
 #: What each surface must be drawing for its bytes to say anything: each item with
 #: its figure.  The bill on Savings is on the calendar alone, seen from checking.
 _DRAWN = {
-    "desktop": ("Phone", "$45", "Groceries", "165 / $500", "Dining", "$75", _CC_MARK),
-    "this period": ("Phone", "$45", "Groceries", "$165 / $500", "Dining", "$75", _CC_MARK),
-    "plan": ("Phone", "$45", "Groceries", "$500", "Dining", "$75", _CC_MARK),
+    "desktop": (
+        "Phone", "$45", "Groceries", "165 / $500", "Dining", "$75", _CC_MARK,
+        "Internet", "$60", "Haircut", "$25", "Hobbies", "40 / $90",
+    ),
+    "this period": (
+        "Phone", "$45", "Groceries", "$165 / $500", "Dining", "$75", _CC_MARK,
+        "Internet", "$60", "Haircut", "$25", "Hobbies", "$40 / $90",
+        "$335 left", "Mark Phone as paid",
+    ),
+    "plan": (
+        "Phone", "$45", "Groceries", "$500", "Dining", "$75", _CC_MARK,
+        "Internet", "$60", "Haircut", "$25", "Hobbies", "$90",
+    ),
     "cell Phone": ("Phone", "$45"),
     "cell Groceries": ("Groceries", "165 / $500"),
     "cell Dining": ("Dining", "$75", _CC_MARK),
-    "days 1": ("Phone", "$45", "Groceries", "$500", "Dining", "$75"),
-    "day detail 1": ("Phone", "$45.00", "Groceries", "$500.00", "Dining", "$75.00", "Credit"),
+    "days 1": ("Groceries", "$500", "Hobbies", "$90", "Dining", "$75"),
+    "day detail 1": (
+        "Phone", "$45.00", "Groceries", "$500.00", "Dining", "$75.00", "Credit",
+        "Internet", "$60.00", "Haircut", "$25.00", "Hobbies", "$90.00",
+    ),
     "days 6": ("Water", "$30"),
     "day detail 6": ("Water", "$30.00"),
-    "street": ("Phone", "$45.00", "Groceries", "$165.00 / $500.00"),
+    "street": (
+        "Phone", "$45.00", "Groceries", "$165.00 / $500.00", "Hobbies", "$40.00 / $90.00",
+    ),
 }
 
 
@@ -232,7 +262,7 @@ def test_what_a_press_on_the_grid_answers_names_no_account(world):
 def test_a_transfers_side_holds_the_accounts_name_in_its_own_name_alone(
     auth_client, seed_user, seed_periods, monkeypatch,
 ):
-    """The card's payment is "Transfer to Visa" from checking, and "Visa" is nowhere else.
+    """The card's payment is "Transfer to Visa" from checking; neither account is named else.
 
     A side is named for the account across from it, which is its name and not a
     badge; the grid's row label is that name less "Transfer to".  An undated
@@ -248,14 +278,14 @@ def test_a_transfers_side_holds_the_accounts_name_in_its_own_name_alone(
         amount=Decimal("25.00"), due_date=None,
     )
     db.session.commit()
-    client, htmx = world.client, {"HX-Request": "true"}
+    htmx = {"HX-Request": "true"}
 
-    calendar = _body(client.get(
+    calendar = _body(world.client.get(
         "/analytics/calendar?view=month&year=2026&month=1", headers=htmx,
     ))
-    street = _body(client.get("/dashboard/pulse", headers=htmx))
+    street = _body(world.client.get("/dashboard/pulse", headers=htmx))
     surfaces = {
-        **_grid_parts(_body(client.get("/grid?periods=2&offset=0"))),
+        **_grid_parts(_body(world.client.get("/grid?periods=2&offset=0"))),
         "calendar": calendar[calendar.index('<div class="calendar-grid'):],
         "shelf": street[street.index('<div class="street__shelf">'):],
     }
@@ -263,4 +293,6 @@ def test_a_transfers_side_holds_the_accounts_name_in_its_own_name_alone(
     for surface, html in surfaces.items():
         rest, drawn = _OWN_NAME.subn(r"\1", html)
         assert drawn, surface
-        assert "Visa" not in rest, (surface, rest[max(rest.find("Visa") - 200, 0):][:300])
+        for name in ("Visa", "Checking"):
+            at = rest.find(name)
+            assert at < 0, (surface, name, rest[max(at - 200, 0):at + 100])

@@ -52,8 +52,8 @@ the worked example they share. The rulings made after them are named below the f
 
 - **ruling#6211, no account chip.** The grid, the dashboard and the calendar name no account on an
   item. It ends `R-CC16`'s clause "a row on another account carries an account chip" (3.3) and the
-  movement's chip that `CC-5` added to it. The CC mark stays on a row paid whole on the card, and
-  the purchase list still names the account each purchase is on.
+  movement's chip that `CC-5` added to it. The CC mark stays on a row paid whole on the card. The
+  purchase list still names the account each purchase is on, which the question did not ask about.
 
 **Ruled after those first five**, to 2026-12-21, by what each overrides here. step#1033 owns them
 all, and the tracker's answer (`quill show`) outranks this list, which stops at that day:

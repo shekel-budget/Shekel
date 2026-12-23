@@ -8,7 +8,7 @@
 [Unit]
 Description=Shekel's scheduled checks on Gitea: a failed run told to the plan
 # When Gitea or the plan answers nothing, or what was read cannot be kept, the push reaches Josh
-# instead (/opt/docker/scripts/notify-failure@).
+# instead (the homelab's own alert).
 OnFailure=notify-failure@%n.service
 After=network-online.target
 Wants=network-online.target

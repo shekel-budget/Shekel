@@ -4,7 +4,8 @@ Each passkey shows its name, the day it was added and the day it last signed
 in, both in the display time zone, and a Remove that asks no re-confirm, as
 forgetting a trusted device asks none.  Removing raises the "was this you?"
 banner.  An owner's and a companion's are each their own.  Every Remove is
-posted as the page renders its form (:func:`rendered_form_controls`).
+posted as the page renders its form (:func:`rendered_form_controls`).  The page
+also names every passkey its user holds, for ``passkey.js`` to tell the device.
 
 The passkeys are added through the service's own three acts, at moments the
 case names (:func:`~tests._passkeys.add`), and used by its sign-in, so their
@@ -25,7 +26,7 @@ from app.utils.security_events import SecurityEventKind
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
 from tests._companions import text_of
 from tests._form_controls import rendered_form_controls
-from tests._passkeys import ORIGIN, Clock, add, add_committed
+from tests._passkeys import ORIGIN, RP_ID, Clock, add, add_committed, b64url
 
 #: A passkey added at 03:30 on 2 March, UTC: still 1 March in New York
 #: (EST, UTC-5), so a page that showed the UTC day would show the 2nd.
@@ -57,6 +58,32 @@ class _Removes(HTMLParser):
         action = attributes.get("action") or ""
         if tag == "form" and action.startswith("/security/passkeys/") and action.endswith("/remove"):
             self.forms[action] = attributes.get("data-confirm")
+
+
+class _Accepted(HTMLParser):
+    """The Security page's ``data-passkeys-accepted`` elements.
+
+    Attributes:
+        values: Each one's value, as the browser reads it.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.values = []
+
+    def handle_starttag(self, tag, attrs):
+        """Read each element's attribute, where it has one."""
+        value = dict(attrs).get("data-passkeys-accepted")
+        if value is not None:
+            self.values.append(value)
+
+
+def _accepted(page):
+    """Return what *page* tells the device: its one such element, read as passkey.js reads it."""
+    accepted = _Accepted()
+    accepted.feed(page)
+    (value,) = accepted.values
+    return json.loads(value)
 
 
 def _security_page(client):
@@ -173,6 +200,42 @@ class TestTheList:
         )
 
 
+class TestWhatTheDeviceIsTold:
+    """The page names the user's own passkeys, for passkey.js to tell the device."""
+
+    def test_an_owners_page_names_his_passkeys_and_no_one_elses(
+        self, auth_client, seed_user, seed_companion,
+    ):
+        """The site's host, his user handle and both his ids, newest added first."""
+        user_id = seed_user["user"].id
+        _, first = add_committed(seed_user["user"])
+        _, second = add_committed(seed_user["user"])
+        add_committed(seed_companion["user"])
+
+        page, _ = _security_page(auth_client)
+
+        assert _accepted(page) == {
+            "rpId": RP_ID,
+            # The handle: the id as 8 big-endian bytes.
+            "userId": b64url(user_id.to_bytes(8, "big")),
+            "allAcceptedCredentialIds": [
+                b64url(second.credential_id), b64url(first.credential_id),
+            ],
+        }
+        assert "/static/js/passkey.js" in page
+
+    def test_the_page_a_remove_lands_on_no_longer_names_it(self, auth_client, seed_user):
+        """The last one removed: the device is told the account accepts none."""
+        passkey_id, _ = add_committed(seed_user["user"])
+        page, _ = _security_page(auth_client)
+        assert len(_accepted(page)["allAcceptedCredentialIds"]) == 1
+
+        _remove(auth_client, page, passkey_id)
+
+        after, _ = _security_page(auth_client)
+        assert _accepted(after)["allAcceptedCredentialIds"] == []
+
+
 class TestRemoving:
     """Remove deletes the user's own passkey, raises the banner, and asks no re-confirm."""
 
@@ -191,7 +254,10 @@ class TestRemoving:
         assert _ids_of(user_id) == [kept_id]
         assert _banner_of(user_id) == SecurityEventKind.PASSKEY_REMOVED.value
         after = auth_client.get("/security").get_data(as_text=True)
-        assert "Passkey removed. It no longer signs you in." in after
+        assert (
+            "Passkey removed. It no longer signs you in. If your password manager "
+            "still offers it, delete it there too."
+        ) in after
         assert "A passkey was removed from your account." in after
         assert [
             (record.user_id, record.passkey_id, record.passkey_user_id)

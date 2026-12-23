@@ -27,10 +27,12 @@ internet address as the password form's are.  Every refusal tells the person
 one plain sentence (:class:`~app.services.passkey_service.PasskeyRefused`)
 that names nothing about the account: with no live ceremony every answer is
 refused before any account is looked up, and with one, a passkey no account
-holds and one that does not verify read alike.  What the sentence cannot
-hide is time: a passkey that exists takes its owner's lock and has its
-signature checked, which tells someone who already holds its id that it is
-still registered, and nothing else.
+holds and one that does not verify read alike.  So the advice for a passkey
+that was removed from Shekel and that a password manager still offers
+(:data:`_IF_REMOVED`) follows every such refusal, whichever it was.  What the
+sentence cannot hide is time: a passkey that exists takes its owner's lock and
+has its signature checked, which tells someone who already holds its id that
+it is still registered, and nothing else.
 
 The landing page is the password form's.  ``/login``'s form posts without
 the query, so no sign-in honours a ``next`` today, and this one passes none:
@@ -109,6 +111,14 @@ _RE_CONFIRM_STATE_KEY = "_passkey_re_confirm_state"
 #: ``passkey.js`` writes it.
 _CREDENTIAL_FIELD = "credential"
 
+#: What a refused sign-in adds: a passkey removed from Shekel stays in the
+#: password manager that holds it, which goes on offering it.  Said of every
+#: answer refused, not only of a passkey no account holds, which would tell a
+#: stranger which passkeys exist.
+_IF_REMOVED = (
+    "If it was removed from Shekel, delete it from your password manager too."
+)
+
 
 @auth_bp.route("/login/passkey/options", methods=["POST"])
 def passkey_sign_in_options():
@@ -170,7 +180,9 @@ def passkey_sign_in():
             refusal=refused.refusal.value, user_id=user_id,
             ip=request.remote_addr,
         )
-        flash(str(refused), "danger")
+        # A ceremony that lapsed says nothing of the passkey that answered it.
+        lapsed = refused.refusal is PasskeyRefusal.EXPIRED
+        flash(str(refused) if lapsed else f"{refused} {_IF_REMOVED}", "danger")
         return redirect(url_for("auth.login"))
     passkey_id = passkey.id
     # The strangers' record is neither asked nor cleared (ruling#3469),

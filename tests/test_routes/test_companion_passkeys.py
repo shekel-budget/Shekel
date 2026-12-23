@@ -192,7 +192,10 @@ class TestTheOwnerRemovesOne:
 
         assert response.status_code == 302
         after = landed_on_companions(auth_client.get(response.headers["Location"]))
-        assert "Passkey removed. It no longer signs Companion User in." in text_of(after)
+        assert (
+            "Passkey removed. It no longer signs Companion User in. If their password "
+            "manager still offers it, they can delete it there too."
+        ) in text_of(after)
         assert _ids_of(companion_id) == [kept_id]
         assert _ids_of(owner_id) == [owners_id]
         assert [

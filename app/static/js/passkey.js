@@ -96,6 +96,10 @@
  *     <div data-passkey-add-sign-in hidden>   the second, holding
  *       <button data-action="passkey-add-sign-in">
  *     <div data-passkey-message hidden>
+ *
+ * The Security page has no passkey form, only an element whose
+ * data-passkeys-accepted names every passkey the account holds, which this
+ * module tells the device each time the page opens (reportAccepted).
  */
 
 (function () {
@@ -363,6 +367,31 @@
       // The device could not be told: it keeps offering the passkey, and a
       // sign-in with it is refused as one no account holds.
       return null;
+    });
+  }
+
+  /**
+   * Tell the device every passkey Shekel accepts for the signed-in account.
+   *
+   * PublicKeyCredential.signalAllAcceptedCredentials() lets the device or its
+   * password manager hide each other passkey it holds for the account: one
+   * removed here, by the budget's owner or by a two-factor reset.  Not every
+   * browser has it, and nothing waits on it: Safari 26's was reported never
+   * to answer (WebKit bug 298951).
+   *
+   * @param {HTMLElement} element  The element whose data-passkeys-accepted is
+   *   the call's argument, as JSON.
+   */
+  function reportAccepted(element) {
+    if (!supported() ||
+        typeof PublicKeyCredential.signalAllAcceptedCredentials !== "function") {
+      return;
+    }
+    PublicKeyCredential.signalAllAcceptedCredentials(
+      JSON.parse(element.dataset.passkeysAccepted)
+    ).catch(function () {
+      // The device could not be told: it keeps offering the passkey, and the
+      // page a Remove lands on says to delete it there.
     });
   }
 
@@ -923,6 +952,10 @@
     var adds = document.querySelectorAll("form[data-passkey-add]");
     for (let i = 0; i < adds.length; i++) {
       initAdd(adds[i]);
+    }
+    var accepted = document.querySelector("[data-passkeys-accepted]");
+    if (accepted !== null) {
+      reportAccepted(accepted);
     }
   }
 

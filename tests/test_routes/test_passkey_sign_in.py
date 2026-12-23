@@ -62,7 +62,10 @@ from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 #: The sentence every refusal but a lapsed ceremony's says: one for a passkey
 #: no account holds, one that does not verify, one of a disabled account, so
 #: the answer names nothing about the account.
-_TRY_AGAIN = "That passkey could not be checked. Please try again."
+_TRY_AGAIN = (
+    "That passkey could not be checked. Please try again. If it was removed from "
+    "Shekel, delete it from your password manager too."
+)
 
 #: The sentence a sign-in with no ceremony in flight says.
 _TOO_LONG = "That took too long. Please try again."

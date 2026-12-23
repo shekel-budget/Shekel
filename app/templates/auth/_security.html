@@ -84,6 +84,9 @@
      the re-confirm, on its own page; removing one asks none, as forgetting
      a trusted device asks none. #}
   {% call form_card("Passkeys", "bi-person-lock") %}
+  {# Every passkey the account holds, none included, for passkey.js to tell
+     the device: a password manager that heeds it stops offering the rest. #}
+  <div data-passkeys-accepted='{{ accepted_passkeys|tojson }}' hidden></div>
   <p class="text-muted small">
     A passkey signs you in with Face ID, Touch ID or your device's passcode,
     with no password or code to type. Signing in with your password still

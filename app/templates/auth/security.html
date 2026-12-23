@@ -22,4 +22,7 @@
 <script src="{{ url_for('static', filename='vendor/zxcvbn/zxcvbn.js') }}"></script>
 <script src="{{ url_for('static', filename='js/password_strength.js') }}"></script>
 <script src="{{ url_for('static', filename='js/password_toggle.js') }}"></script>
+{# Tells the device which passkeys Shekel still accepts (_security.html's
+   data-passkeys-accepted). #}
+<script src="{{ url_for('static', filename='js/passkey.js') }}"></script>
 {% endblock scripts %}

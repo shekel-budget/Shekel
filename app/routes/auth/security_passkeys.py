@@ -273,5 +273,9 @@ def remove_passkey(passkey_id: int) -> Response:
         A redirect to the Security page.
     """
     remove_passkey_or_404(current_user, passkey_id)
-    flash("Passkey removed. It no longer signs you in.", "success")
+    flash(
+        "Passkey removed. It no longer signs you in. If your password manager "
+        "still offers it, delete it there too.",
+        "success",
+    )
     return redirect(url_for("auth.security"))

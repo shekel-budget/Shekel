@@ -858,7 +858,8 @@ def companion_remove_passkey(companion_id: int, passkey_id: int) -> Response:
     remove_passkey_or_404(companion, passkey_id)
     flash(
         f"Passkey removed. It no longer signs "
-        f"{companion.display_name or companion.email} in.",
+        f"{companion.display_name or companion.email} in. If their password "
+        f"manager still offers it, they can delete it there too.",
         "success",
     )
     return redirect(url_for("settings.show", section="companions"))

@@ -8,7 +8,7 @@
 # pre-commit, and the /standards command all run pylint from the root.
 # init-hook runs before load-plugins for exactly this.  homelab-apply's
 # modules, forge/host, go on the end of the path, so production's package's
-# test (packages/homelab-shekel), which builds the package through
+# test and the forge's (packages/), which build each package through
 # homelab-apply's build, and the build of production's image (forge/app-image),
 # which uses some of them, import them by their flat names (`import build`) as
 # each one's conftest.py puts them on pytest's path.  At the end, a name they share

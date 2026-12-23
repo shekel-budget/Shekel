@@ -38,7 +38,7 @@ drives it.
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from _recurrence_form_cadence import _choose_placement
+from _recurrence_form_cadence import COVERING, _choose_placement
 from _recurrence_form_kit import (
     DEV_BASE_URL,
     POST_SPACING_SECONDS,
@@ -535,7 +535,7 @@ def _drive_preview(page, kind: str, units: dict[str, str]) -> None:
     page.locator("#recurrence_unit").select_option(units["months"])
     _settle(page)
     _set_interval(page, 1)
-    _choose_placement(page, 0)
+    _choose_placement(page, COVERING)
     page.fill("#starts_on", THIRD_TUESDAY)
     _settle(page)
 
@@ -771,7 +771,7 @@ def _drive_weekday_round_trip(context, page) -> None:
         page.locator("#recurrence_unit").select_option(units["months"])
         _settle(page)
         _set_interval(page, 1)
-        _choose_placement(page, 0)
+        _choose_placement(page, COVERING)
         page.fill("#starts_on", THIRD_TUESDAY)
         _settle(page)
         _choose_reading(page, "from_start")

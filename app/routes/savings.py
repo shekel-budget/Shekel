@@ -299,8 +299,8 @@ def _goal_form_context(goal=None):
         income_units.
     """
     accounts = _goal_form_accounts(goal)
-    goal_modes = GoalMode.query.order_by(GoalMode.id).all()
-    income_units = IncomeUnit.query.order_by(IncomeUnit.id).all()
+    goal_modes = GoalMode.query.all()
+    income_units = IncomeUnit.query.all()
     return {
         "goal": goal,
         "accounts": accounts,
@@ -319,7 +319,7 @@ def _goal_form_accounts(goal):
         goal: The SavingsGoal being edited, or None for a create.
 
     Returns:
-        The accounts to list, the goal's own first when it is not active.
+        The accounts to list, the goal's own among them when it is not active.
     """
     active = account_service.list_active_accounts(current_user.id)
     if goal is None:
@@ -328,7 +328,7 @@ def _goal_form_accounts(goal):
         return [goal.account]
     savings = [acct for acct in active if not is_liability_account(acct)]
     if goal.account not in savings:
-        savings.insert(0, goal.account)
+        savings.append(goal.account)
     return savings
 
 

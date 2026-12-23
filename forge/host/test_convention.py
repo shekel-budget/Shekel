@@ -118,10 +118,10 @@ def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
                             f'packages = ["homelab-beta"]\n')
     asked = []
 
-    def recording(command: list[str], environment: dict[str, str]) -> list[str]:
+    def recording(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
         """The build run as the test, noting which packages it is asked to build."""
         asked.append(command[command.index("homelab-apply-build") + 1:])
-        return directly(command, environment)
+        return directly(command, environment, network)
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match="is not the first 7 or more characters"):
             apply(commit, host(tmp_path, sources, machine, path, recording))

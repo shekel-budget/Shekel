@@ -66,6 +66,7 @@ class TestProdComposeSecretsBlock:
             "postgres_password",
             "app_role_password",
             "owner_role_password",
+            "postgres_exporter_password",
             "totp_encryption_key",
             "valkey_password",
         ],
@@ -220,6 +221,7 @@ class TestProdComposeMergedConfig:
             "postgres_password",
             "app_role_password",
             "owner_role_password",
+            "postgres_exporter_password",
             "totp_encryption_key",
         ):
             expected = f"file: {REPO_ROOT / 'secrets' / secret}"
@@ -286,7 +288,8 @@ class TestProdComposeMergedConfig:
         assert {name: secret["file"] for name, secret in merged["secrets"].items()} == {
             name: str(stack / "secrets" / name)
             for name in ("secret_key", "postgres_password", "app_role_password",
-                         "owner_role_password", "totp_encryption_key", "valkey_password")
+                         "owner_role_password", "postgres_exporter_password",
+                         "totp_encryption_key", "valkey_password")
         }
 
 

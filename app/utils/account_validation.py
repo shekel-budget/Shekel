@@ -152,7 +152,7 @@ def _visible_account_types(user_id):
         user_id: ``auth.users.id`` of the current owner.
 
     Returns:
-        list[AccountType] -- ordered by ``name`` for stable rendering.
+        list[AccountType] -- in no order: the dropdown sorts what it draws.
         Includes the seeded built-ins (each ``AcctTypeEnum`` member)
         plus every row whose ``user_id`` matches the caller.
     """
@@ -162,7 +162,6 @@ def _visible_account_types(user_id):
             AccountType.user_id.is_(None),
             AccountType.user_id == user_id,
         ))
-        .order_by(AccountType.name)
         .all()
     )
 

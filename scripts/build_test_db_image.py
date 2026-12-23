@@ -27,8 +27,8 @@ silently wrong image:
 
 1. THE SAVED CLUSTER MUST SIT OUTSIDE THE IMAGE'S DECLARED VOLUME, and outside
    the memory it was built in.  The upstream image declares ``VOLUME
-   /var/lib/postgresql`` and defaults ``PGDATA`` to
-   ``/var/lib/postgresql/18/docker``, inside it -- and ``docker commit`` does
+   /var/lib/postgresql`` and defaults ``PGDATA`` to its major's
+   ``/var/lib/postgresql/19/docker``, inside it -- and ``docker commit`` does
    not capture a mount's contents, a volume's or a tmpfs's.  Committing a
    container built the default way yields an image with an EMPTY cluster and no
    error anywhere.  Measured: a marker database created before the commit was
@@ -108,10 +108,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# Where the postgres build the suite runs on is pinned: production's own line
-# (:func:`base_image`).
-_COMPOSE = "docker-compose.yml"
-_COMPOSE_POSTGRES = re.compile(r"^ *image: *(postgres:\S+@sha256:[0-9a-f]{64}) *$", re.M)
+# Pylint: ``wrong-import-position`` -- it needs the repo root added just above.
+# Standard library only, so ``--print-tag`` still is (ruling#5637).
+from scripts import postgres_pin  # pylint: disable=wrong-import-position
 
 _IMAGE_REPO = "shekel-test-db"
 # The baked template's name.  ONE spelling in this file: ``_verify_image``
@@ -292,17 +291,18 @@ def _run(
 
 def base_image() -> str:
     """The postgres build the template is baked on, and every run's cluster boots: the one
-    production runs, read from ``docker-compose.yml``, where alone it is pinned.  A copy of
-    the pin here was one nothing moved, and the suite tested a build production did not run.
+    production runs, read from ``docker-compose.yml``, where alone it is pinned, by the line's
+    one reader (``scripts/postgres_pin.py``).  A copy of the pin here was one nothing moved,
+    and the suite tested a build production did not run.
 
     Raises:
         BuildError: When that file pins no postgres image by digest, or more than one.
     """
-    pinned = _COMPOSE_POSTGRES.findall((_REPO_ROOT / _COMPOSE).read_text(encoding="utf-8"))
-    if len(pinned) != 1:
-        raise BuildError(f"{_COMPOSE} pins {len(pinned)} postgres images by digest, not one, "
-                         "so which build the suite runs on is not known")
-    return pinned[0]
+    compose = (_REPO_ROOT / postgres_pin.COMPOSE).read_text(encoding="utf-8")
+    try:
+        return postgres_pin.pinned_image(compose)
+    except postgres_pin.PinError as exc:
+        raise BuildError(str(exc)) from exc
 
 
 def cache_key() -> str:

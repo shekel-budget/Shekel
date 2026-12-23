@@ -1,7 +1,8 @@
 #!/bin/bash
 # Shekel Budget App -- the shell scripts' one home of what they ask a
 # container: "is it running?", "does this custom-format dump decode in its
-# pg_restore?", and, of an image, "does it hold this program?".
+# pg_restore?", of an image, "does it hold this program?", and of a database's
+# image and server, "which PostgreSQL major is each?".
 # SOURCE this file; do not execute it.
 #
 # "Is it running?" is asked by deploy/shekel-deploy.sh of the database before
@@ -28,6 +29,19 @@
 # "Does the image hold this program?" is asked of the migrate service's
 # entrypoint, which an image from before card step#2166 lacks, by
 # deploy/shekel-deploy.sh before it moves the pin.
+#
+# "Which PostgreSQL major?" is asked of the image a stack's compose files pin
+# and of the server it runs, by deploy/shekel-deploy.sh, which moves the data
+# when they differ (deploy/_shekel_deploy_major.sh), and by its restore and
+# scripts/restore.sh, which refuse then: each ends by starting the stack, and
+# an image cannot open another major's files.
+
+# The logins' provisioning script, where every compose file mounts it in the
+# database's container: the image's first-boot hook, and what puts the logins
+# and the owner of every object right after a dump is loaded
+# (deploy/postgres/provision_roles.sh).  A path of the stack, not a setting.
+# shellcheck disable=SC2034 # read by the scripts that source this file
+PROVISION_ROLES="/docker-entrypoint-initdb.d/10-provision-roles.sh"
 
 # 0 when docker reports the named container running; 1 when it reports it
 # stopped, cannot find it, or cannot be asked.
@@ -63,4 +77,33 @@ dump_decodes() {
 image_holds_program() {
     local ref="$1" path="$2"
     docker run --rm --pull never --entrypoint /bin/sh "${ref}" -c "test -x '${path}'"
+}
+
+# compare_pg_majors IMAGE CONTAINER USER: set PINNED_PG_MAJOR to the
+# PostgreSQL major the image holds, its PG_MAJOR, and RUNNING_PG_MAJOR to that
+# of the server running in the container; 1, having said why on stderr, when
+# either cannot be read.  Both are measured, never taken from an image's tag.
+PINNED_PG_MAJOR=""
+RUNNING_PG_MAJOR=""
+compare_pg_majors() {
+    local image="$1" container="$2" user="$3" environment version
+    local names_major=$'\nPG_MAJOR=([0-9]+)\n'
+    PINNED_PG_MAJOR=""
+    RUNNING_PG_MAJOR=""
+    environment=$(docker image inspect \
+        --format '{{range .Config.Env}}{{println .}}{{end}}' "${image}") || return 1
+    if ! [[ $'\n'"${environment}"$'\n' =~ $names_major ]]; then
+        echo "the image ${image} names no PostgreSQL major (PG_MAJOR) in its environment" >&2
+        return 1
+    fi
+    PINNED_PG_MAJOR="${BASH_REMATCH[1]}"
+    version=$(docker exec "${container}" psql -U "${user}" -d postgres --no-psqlrc -tAc \
+        "SHOW server_version_num") || return 1
+    # The number is the major followed by four digits: 180006 is 18.6.
+    if ! [[ "${version}" =~ ^([0-9]+)[0-9]{4}$ ]]; then
+        echo "${container}'s server gave '${version}' as its server_version_num" >&2
+        return 1
+    fi
+    # shellcheck disable=SC2034 # an output of this function, as PINNED_PG_MAJOR is, read by the scripts that source this file
+    RUNNING_PG_MAJOR="${BASH_REMATCH[1]}"
 }

@@ -19,8 +19,7 @@ from decimal import Decimal
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
-from app import ref_cache
-from app.enums import EmployerContributionTypeEnum, RecurrenceUnitEnum
+from app.enums import RecurrenceUnitEnum
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -80,19 +79,8 @@ def dashboard(account_id):
     )
     # #38: the employer-contribution-type <select> renders one option
     # per ref row (value = id), so the template never compares the
-    # type name as a string.  ``default_*`` is the id pre-selected when
-    # the account has no params row yet (the create case), so the
-    # template defaults to NONE by id rather than a name literal.
-    ctx["employer_contribution_types"] = (
-        EmployerContributionType.query
-        .order_by(EmployerContributionType.id)
-        .all()
-    )
-    ctx["default_employer_contribution_type_id"] = (
-        ref_cache.employer_contribution_type_id(
-            EmployerContributionTypeEnum.NONE,
-        )
-    )
+    # type name as a string.
+    ctx["employer_contribution_types"] = EmployerContributionType.query.all()
     return render_template("investment/dashboard.html", **ctx)
 
 

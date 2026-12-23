@@ -435,8 +435,7 @@ def _cash_detail_context(account: Account, ctx: BalanceContext) -> dict:
     # step balance:X-i3 -- see :func:`_interest_params`.
     params = _interest_params(account) if is_interest else None
     compounding_frequencies = (
-        CompoundingFrequency.query.order_by(CompoundingFrequency.id).all()
-        if is_interest else []
+        CompoundingFrequency.query.all() if is_interest else []
     )
 
     balances, interest_by_period, anchor = _cash_projection(

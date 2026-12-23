@@ -108,7 +108,7 @@ class TestResolveCashFlowSet:
             assert cash_flow.member_ids == (checking.id,)
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_active_cards_join_the_set_after_the_primary_in_picker_order(
+    def test_active_cards_join_the_set_after_the_primary_in_one_stable_order(
         self, app, db, seed_user,
     ):
         """Two cards, ordered by ``(sort_order, id)``; an inactive one and a loan stay out."""

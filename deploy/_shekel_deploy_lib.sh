@@ -10,11 +10,12 @@
 # `usage`, the run up to the dump-only run, and the functions it runs before
 # this file is loaded or beside what each serves: `_cannot_load`, `_untrusted`,
 # `trusted` and `trusted_tree`, which check this file before it is loaded;
-# `docker`, beside the path it runs; and `sweep_part_file`, with the `trap ...
-# EXIT` that runs it.  The refusals a failed deploy ends with, when it will not
-# re-pin the previous image, are _shekel_deploy_refusals.sh's, and the deploy's
-# run from its target to its end is _shekel_deploy_run.sh's, both beside this
-# file.  The functions read the settings and the run's state from the script's
+# `docker`, beside the path it runs; and `sweep_part_file` and `end_run`, with
+# the traps that run them.  The refusals a failed deploy ends with, when it will
+# not re-pin the previous image, are _shekel_deploy_refusals.sh's, the deploy's
+# run from its target to its end is _shekel_deploy_run.sh's, and the database's
+# move to another PostgreSQL major is _shekel_deploy_major.sh's, each beside
+# this file.  The functions read the settings and the run's state from the script's
 # globals, so they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 
@@ -56,19 +57,18 @@ read_env_pin() {
 write_env_pin() {
     # In-place rewrite preserving file perms (.env is root's, mode 600).
     # Handed a reference that has passed REFERENCE_SHAPE, so it holds no `|`,
-    # `&` or backslash: sed's replacement puts it in place verbatim.
-    local new="$1"
-    local tmp
-    tmp=$(mktemp "${ENV_FILE}.XXXXXX")
-    trap 'rm -f "$tmp"' RETURN
-    sed "s|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${new}|" "$ENV_FILE" >"$tmp"
-    if ! grep -qxF "SHEKEL_IMAGE=${new}" "$tmp"; then
-        rm -f "$tmp"
-        die "failed to rewrite SHEKEL_IMAGE in $ENV_FILE (line missing?)"
+    # `&` or backslash: sed's replacement puts it in place verbatim.  1, saying
+    # so and with the pin as it was, when it cannot.
+    local new="$1" tmp
+    if tmp=$(mktemp "${ENV_FILE}.XXXXXX") \
+        && sed "s|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${new}|" "$ENV_FILE" >"$tmp" \
+        && grep -qxF "SHEKEL_IMAGE=${new}" "$tmp" \
+        && chmod --reference="$ENV_FILE" "$tmp" && mv "$tmp" "$ENV_FILE"; then
+        return 0
     fi
-    chmod --reference="$ENV_FILE" "$tmp"
-    mv "$tmp" "$ENV_FILE"
-    trap - RETURN
+    rm -f "$tmp"
+    log "ERROR: failed to rewrite SHEKEL_IMAGE in $ENV_FILE (line missing?)" >&2
+    return 1
 }
 
 # shellcheck disable=SC2154 ## _self is the script's: the file running,
@@ -311,6 +311,12 @@ pull_image() {
     fi
 }
 
+stack_compose() {
+    # stack_compose <argument>...: `docker compose` of the stack's files, read
+    # as compose finds them in the stack's folder.
+    (cd "$SHEKEL_DIR" && docker compose "$@")
+}
+
 hold_image() {
     # hold_image <reference>: return once this machine's docker holds the
     # image, pulling it when it does not (`pull_image`).
@@ -335,7 +341,7 @@ hold_stack_images() {
     local -a images
     # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
     # status is the program's own: errexit being off inside it masks nothing.
-    if ! listed=$(cd "$SHEKEL_DIR" && docker compose config --images "$COMPOSE_SERVICE"); then
+    if ! listed=$(stack_compose config --images "$COMPOSE_SERVICE"); then
         die "docker compose could not list the images the compose files in
    ${SHEKEL_DIR} start (its error is above).  Nothing has been changed."
     fi
@@ -410,11 +416,12 @@ check_installed_files() {
     # installed files are those of the commit the image was built from
     # (`installed_files_differ`), so a dry run reports it.  When they are not,
     # `warn` says how and goes on, and anything else refuses, with nothing
-    # changed: either way naming the install of that commit's files when the
-    # image names one.  A deploy refuses, since it runs the target under the
-    # files of the target's own commit; a rollback, by hand or automatic,
-    # warns, since it returns to an image that ran under its own commit's
-    # files (ruling#5295, ruling#5433).
+    # changed, naming the install of that commit's files when the image names
+    # one.  A deploy refuses, since it runs the target under the files of the
+    # target's own commit; a rollback, by hand or automatic, warns, since it
+    # returns to an image that ran under its own commit's files (ruling#5295,
+    # ruling#5433).  Whether to install those turns on the major they pin, so a
+    # warning's install is named by `say_install`, once the majors are known.
     local reference="$1" said line
     # shellcheck disable=SC2310 ## a predicate: its answer is the branch.
     if ! installed_files_differ "$reference"; then
@@ -423,11 +430,11 @@ check_installed_files() {
         return 0
     fi
     said="$FILES_DIFFER"
-    if [ -n "$INSTALL_COMMIT" ]; then
-        said+=$'\n'"The install that puts that commit's files in place:"
-        said+=$'\n'"  sudo shekel-install ${INSTALL_COMMIT}"
-    fi
     if [ "$2" != warn ]; then
+        if [ -n "$INSTALL_COMMIT" ]; then
+            said+=$'\n'"The install that puts that commit's files in place:"
+            said+=$'\n'"  sudo shekel-install ${INSTALL_COMMIT}"
+        fi
         die "production's installed files are not those of the commit
    ${reference} was built from: ${said//$'\n'/$'\n'   }
    A deploy runs its target under the files of the target's own commit
@@ -623,7 +630,8 @@ preflight_layout() {
     # which its entrypoint refuses, so its `up` would replace the app serving
     # now with one that never starts.  `config` renders the files as `up`
     # would and starts nothing; its own error, on stderr, reaches the terminal.
-    if ! services=$(cd "$SHEKEL_DIR" && docker compose config --services); then
+    # shellcheck disable=SC2310,SC2311 ## one program, whose status is the branch.
+    if ! services=$(stack_compose config --services); then
         die "docker compose could not read the compose files in ${SHEKEL_DIR}
    (its error is above).  Nothing has been changed."
     fi
@@ -713,7 +721,7 @@ stop_failed_container() {
     fi
     previous=$(docker image inspect --format '{{.Id}}' "$old_ref" 2>/dev/null || true)
     if [ -n "$previous" ] && [ "$running" = "$previous" ]; then
-        log "${CONTAINER_NAME} runs ${old_short}, the release before; left running."
+        log "${CONTAINER_NAME} runs ${old_short}, the release before; left as it is."
         return 0
     fi
     log "stopping ${CONTAINER_NAME} (running ${new_short} or another image than ${old_short}, or ${old_short}'s ID could not be read) so the failed release is not left serving ..."
@@ -873,7 +881,7 @@ save_failed_container_log() {
 
 append_container_log() {
     # Append one container's log to FAILED_LOG_PATH under a header naming the
-    # image it ran: on the compose path `compose up` may have failed before
+    # image it ran: the release's `compose up` may have failed before
     # recreating a container, and then its log is the PREVIOUS image's, which
     # the header makes visible.  Bounded, so a hung daemon cannot hold the
     # rollback.  A log that cannot be read leaves only its header and a line
@@ -927,9 +935,9 @@ wait_healthy() {
 
 compose_up() {
     # Start what the pin names, fetching nothing: every image it starts is held
-    # before the pin is written (`hold_stack_images`), and an `up` that waited
-    # on a registry could be stopped at no safe point.
-    (cd "$SHEKEL_DIR" && docker compose up -d --pull never "$COMPOSE_SERVICE")
+    # before the pin is written (`hold_stack_images`), and to stop an `up` that
+    # waited on a registry would be to fail the release.
+    stack_compose up -d --pull never "$COMPOSE_SERVICE"
 }
 
 runs_release() {

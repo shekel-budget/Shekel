@@ -146,8 +146,8 @@
           <div class="col-md-2">
             <label class="form-label">Type</label>
             <select name="raise_type_id" class="form-select form-select-sm" required>
-              {% for rt in raise_types %}
-              <option value="{{ rt.id }}">{{ rt.name|title }}</option>
+              {% for rt in raise_types|sort(attribute='name') %}
+              <option value="{{ rt.id }}" {{ 'selected' if rt.id == RAISE_TYPE_MERIT }}>{{ rt.name|title }}</option>
               {% endfor %}
             </select>
           </div>

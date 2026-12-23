@@ -1,0 +1,12 @@
+# gitea-backup.timer -- gitea-backup.service, each night.
+[Unit]
+Description=Nightly backup of Shekel's forge (01:40 local)
+Documentation=file:///usr/lib/homelab-forge/backup.sh
+
+[Timer]
+# After the tracker's backup (01:30, up to 5 min late) and before the night's snapshots (from
+# 02:00), so each night's copy is in them. Persistent=true runs a missed night at the next boot.
+OnCalendar=*-*-* 01:40:00
+Persistent=true
+RandomizedDelaySec=5min
+Unit=gitea-backup.service

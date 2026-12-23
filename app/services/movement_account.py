@@ -192,7 +192,7 @@ def owner_accounts(owner_id: int) -> OwnerAccounts:
 
 
 def paid_from_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
-    """Return the accounts "Paid from" lists for *txn*, in picker order.
+    """Return the accounts "Paid from" lists for *txn*, its own first.
 
     **The ONE spelling of "which accounts may this row's money have moved
     through"** (ruling#3227, task#3232): the row's own account,

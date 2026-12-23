@@ -8,12 +8,12 @@ holds no Priority until the developer sets one, which the board's Now page asks 
 board drafted and the developer's rulings on it left as it stands here. Until he sets one,
 `quill next` takes the card after every one a Priority ranks, whatever was suggested.
 
-**Urgent is no Priority and is never suggested** (ruling#5774): it is an alarm raised on a step,
-beside the Priority the step holds or is suggested. A session raises one on one of the three tests
-below, or because the developer told it to
-(`quill raise step#N --test date|hole|amount|josh --why SENTENCE`), and his phone is told. He raises
-any step himself, for any reason, from the board (ruling#6087). The raised step goes before every
-other, and he alone demotes it.
+**Urgent is never suggested, and a session never sets it as a Priority** (ruling#5774). A session
+raises a step as Urgent on one of the three tests below, or because the developer told it to
+(`quill raise step#N --test date|hole|amount|josh --why SENTENCE`), and his phone is told. The
+developer picks Urgent for any step, for any reason, in the same Priority box on the board as High,
+Medium and Low (ruling#6087, ruling#6178). An Urgent step goes before every other, and he alone
+takes it out, by picking another Priority.
 
 A step filed at the top level also names one of his goals, which `quill goals` lists, or the Backlog
 (`--goal GOAL`, `--backlog`).

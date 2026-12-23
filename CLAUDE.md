@@ -117,6 +117,10 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   never something to route around.
 - **Never `pkill` shared tooling**: kill by PID after reading `/proc/<pid>/cwd` to confirm whose
   process it is.
+- **The main checkout, `~/projects/Shekel`, stays clean on `main`, and only `/release` moves it**:
+  every worktree's edit hooks run its venv, and a release runs its files. No session edits,
+  switches, stashes, resets or commits there, or runs a bare `git`, `uv`, `pytest` or `pylint` from
+  it: a bare `git commit` lands on its `main`, and a bare `uv add` edits its `pyproject.toml`.
 - **Data**: production data may be read and copied, from the database and from its dumps in
   `/var/lib/shekel/dumps`, but production is never written outside the deploy pipeline. Dev and
   throwaway databases take full CRUD.

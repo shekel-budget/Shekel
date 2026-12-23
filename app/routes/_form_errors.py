@@ -3,8 +3,9 @@ Shekel Budget App -- Which Marshmallow error a form flashes
 
 One rule for "the schema refused this payload; what do we tell the user",
 shared by the transaction-template and transfer-template CRUD routes, the
-card APR and terms doors, and the salary profile's create, raise and
-payroll-line doors.
+card's doors, and the salary profile's create, raise and payroll-line doors.
+A form drawn again with each message beside its own control flashes none and
+takes only the sentence above it from here (the card's terms, step#6149).
 
 It was one rule with two behaviours.  ``templates.py`` picked actionable
 messages out of the errors dict; ``transfers/templates.py`` flashed a fixed
@@ -131,10 +132,6 @@ FormRefusal = Callable[[str], Response]
 #:   R-SAL22): unanswered on a recurring raise, a year missing where the
 #:   answer asks one, an end before the start, or an end year on a one-time
 #:   raise.  No other schema this loader serves declares either name.
-#: * ``statement_closes_on`` / ``payment_due_on`` -- the card terms form's two
-#:   dates copied off a statement (step#6149, **ruling#6321**): a blank one, two
-#:   that are not one statement's, and a due date that could mean two days of
-#:   the month.  Every message under either is authored, the blank box's too.
 #: * :data:`~marshmallow.exceptions.SCHEMA` -- marshmallow's WHOLE-FORM key
 #:   (``"_schema"``), where a cross-field rule that belongs to no one control
 #:   lands (ruling#3135): the raise's percentage-or-flat-amount rule, its
@@ -161,8 +158,6 @@ ACTIONABLE_FLASH_FIELDS: tuple[str, ...] = (
     "target_account_id",
     "raise_end_mode",
     "terminal_year",
-    "statement_closes_on",
-    "payment_due_on",
     SCHEMA,
 )
 
@@ -190,6 +185,22 @@ def flash_message_for_errors(errors: dict[str, Any]) -> str:
     return GENERIC_VALIDATION_FLASH
 
 
+def flash_and_go_to(redirect: RedirectTarget) -> FormRefusal:
+    """Return the refusal that flashes its sentence and sends the browser to *redirect*.
+
+    Args:
+        redirect: Where the browser goes, typically back to the form.
+
+    Returns:
+        The :data:`FormRefusal`, its sentence flashed as ``danger``.
+    """
+    def flash_and_redirect(message: str) -> Response:
+        flash(message, "danger")
+        return redirect.to_response()
+
+    return flash_and_redirect
+
+
 def load_form_or_redirect(
     schema: Any, redirect: RedirectTarget,
 ) -> dict[str, Any] | Response:
@@ -197,7 +208,7 @@ def load_form_or_redirect(
 
     :func:`load_form_or_refuse` with the refusal every door but the raise
     doors answers: the sentence flashed as ``danger`` and the browser sent to
-    *redirect*.
+    *redirect* (:func:`flash_and_go_to`).
 
     Args:
         schema: The Marshmallow schema to load ``request.form`` through.
@@ -208,11 +219,7 @@ def load_form_or_redirect(
         The deserialized payload when it is valid, or a Flask redirect
         :class:`Response` when it is not.
     """
-    def flash_and_redirect(message: str) -> Response:
-        flash(message, "danger")
-        return redirect.to_response()
-
-    return load_form_or_refuse(schema, flash_and_redirect)
+    return load_form_or_refuse(schema, flash_and_go_to(redirect))
 
 
 def load_form_or_refuse(schema: Any, refuse: FormRefusal) -> dict[str, Any] | Response:
@@ -277,6 +284,7 @@ __all__ = [
     "ACTIONABLE_FLASH_FIELDS",
     "FormRefusal",
     "GENERIC_VALIDATION_FLASH",
+    "flash_and_go_to",
     "flash_message_for_errors",
     "load_form_or_redirect",
     "load_form_or_refuse",

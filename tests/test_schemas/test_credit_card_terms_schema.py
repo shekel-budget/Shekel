@@ -190,7 +190,9 @@ class TestRequiredAndEmpty:
     def test_an_empty_effective_date_is_refused_in_words(self):
         """``""`` is a change of terms with its day forgotten, never the starting terms."""
         assert _errors(effective_date="") == {
-            "_schema": ['Enter the day these terms took effect in "Effective from".'],
+            "effective_date": [
+                'Enter the day these terms took effect in "Effective from".',
+            ],
         }
 
     @pytest.mark.parametrize("closes, due, said", [

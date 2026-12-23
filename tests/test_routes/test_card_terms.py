@@ -20,7 +20,8 @@ whole version from the date it names.  What is pinned:
 * a nullable term stated once and blanked next is CLEARED (the "clearable
   from the UI" contract every nullable form field in this app holds);
 * a refused payload writes nothing: a card with no row stays dormant, and
-  one with a row keeps every stored value;
+  one with a row keeps every stored value (what the page then holds is
+  ``test_a_refused_card_terms_save.py``'s);
 * the door is ownership-gated (404 for another owner's card) and kind-gated
   (404 for a checking account), and both are paired with the case that the
   URL routes for a real card, so a 404 from the map cannot pass for a 404
@@ -38,6 +39,7 @@ A card's first save is ``test_card_terms_first_save.py``'s, and its versions'
 Remove and Edit ``test_card_terms_versions.py``'s.
 """
 
+import html
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -51,10 +53,10 @@ from tests._test_helpers import freeze_today
 from tests.test_routes._card_terms_page import (
     TERMS_STORED,
     a_card,
-    card_page,
     first_match,
     post_terms,
     rendered_values,
+    terms_form,
     terms_of,
     whole_div,
 )
@@ -177,7 +179,7 @@ class TestTheDoorWritesTheRow:
 
         response = post_terms(auth_client, account.id, cashback_rate="")
 
-        assert response.status_code == 302
+        assert response.status_code == 422
         assert terms_of(account)[0].cashback_rate == Decimal("0.0150")
 
     def test_a_typed_zero_cashback_is_stored(self, auth_client, seed_user):
@@ -202,7 +204,7 @@ class TestARefusalWritesNothing:
             auth_client, account.id, effective_date="", min_payment_floor="99.00",
         )
 
-        assert response.status_code == 302
+        assert response.status_code == 422
         rows = terms_of(account)
         assert len(rows) == 1
         for column, value in TERMS_STORED.items():
@@ -216,7 +218,7 @@ class TestARefusalWritesNothing:
 
         response = post_terms(auth_client, account.id, min_payment_percent="")
 
-        assert response.status_code == 302
+        assert response.status_code == 422
         assert terms_of(account) == []
 
     def test_a_refused_rewrite_keeps_every_stored_value(
@@ -231,20 +233,20 @@ class TestARefusalWritesNothing:
             statement_closes_on="2026-01-20", min_payment_floor="99.00",
         )
 
-        assert response.status_code == 302
+        assert response.status_code == 422
         rows = terms_of(account)
         assert len(rows) == 1
         for column, value in TERMS_STORED.items():
             assert getattr(rows[0], column) == value, column
 
     def test_the_refusal_is_heard(self, auth_client, seed_user, seed_periods_today):
-        """The redirect lands with the validation flash on the page."""
+        """The page answers the save, its form saying that something on it is wrong."""
         account = a_card(seed_user)
 
         response = post_terms(auth_client, account.id, min_payment_percent="101")
 
-        assert response.status_code == 302
-        assert "Please correct the highlighted errors" in card_page(auth_client, account)
+        assert response.status_code == 422
+        assert "Please correct the highlighted errors" in terms_form(response.text)
 
     @pytest.mark.parametrize(
         ("typed", "heard"),
@@ -293,9 +295,9 @@ class TestARefusalWritesNothing:
 
         response = post_terms(auth_client, account.id, **typed)
 
-        assert response.status_code == 302
+        assert response.status_code == 422
         assert terms_of(account) == []
-        assert heard in card_page(auth_client, account)
+        assert heard in html.unescape(terms_form(response.text))
 
 
 class TestTheGates:

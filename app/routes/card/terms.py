@@ -13,7 +13,10 @@ and every reward on a day before it, stands (:mod:`app.services.card_statement`
 states where the boundary falls).  A second door REMOVES a version (developer
 **ruling#2587**), the fix a mistyped date needs, and refuses the card's
 only one.  Both are redirect-style POST handlers that flash and return to the
-card's page hosting the form (``card.dashboard``).  A third, a GET, fills that
+card's page hosting the form (``card.dashboard``), but for a save that is
+refused: it answers with that page itself, the form holding what was sent and
+each refusal beside its control (:func:`_form_sent_back`; step#6149, its
+Decision 14).  A third, a GET, fills that
 form from one version, its date included, so a correction states that
 version's own terms rather than the ones in force today (step#2331's review,
 task#2576).
@@ -30,27 +33,51 @@ module's.
 
 import logging
 
-from flask import Response, abort, flash, render_template, request, url_for
+from flask import (
+    Response,
+    abort,
+    flash,
+    make_response,
+    render_template,
+    request,
+    url_for,
+)
+from marshmallow import ValidationError
 
 from app.exceptions import CardTermsRemovalRefused
 from app.extensions import db
-from app.routes._form_errors import load_form_or_redirect
+from app.models.account import Account
+from app.routes._form_errors import flash_and_go_to, flash_message_for_errors
 from app.routes.card._bp import card_bp
 from app.routes.card._helpers import back_to_card, load_card_or_404, refused
 from app.routes.card._payments_follow import PaymentsDoor, follow_the_terms_or_ask
+from app.routes.card._terms_form import RefusedSave, form_correcting
+from app.routes.card.dashboard import render_card_page
 from app.schemas.validation import CreditCardTermsSchema
 from app.services import card_terms
-from app.services.card_statement import (
-    DueDateSchedule,
-    next_statement,
-    statement_to_copy,
-)
+from app.services.card_statement import DueDateSchedule, next_statement
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
 
 _terms_schema = CreditCardTermsSchema()
+
+
+def _form_sent_back(account: Account, refused_save: RefusedSave) -> Response:
+    """Answer a refused save with the card's page, its form as it was sent.
+
+    A redirect would draw the page afresh: everything typed gone, and the
+    sentence naming dates no longer shown (step#6149's review, finding 2).
+
+    Args:
+        account: The card, with no write pending.
+        refused_save: Why.
+
+    Returns:
+        The page, at 422.
+    """
+    return make_response(render_card_page(account, refused_save), 422)
 
 
 @card_bp.route("/accounts/<int:account_id>/card/terms", methods=["POST"])
@@ -60,9 +87,10 @@ def save_terms(account_id):
 
     The ownership and kind gate is :func:`~app.routes.card._helpers.load_card_or_404`
     (404 for not-found, not-yours and not-a-card alike).  The payload is
-    loaded ONCE through :class:`~app.schemas.validation.CreditCardTermsSchema`
-    (``load_form_or_redirect``: a refusal flashes and returns to the page, and
-    a refusal raised at any stage of the load is heard); its ``@pre_load`` has
+    loaded ONCE through :class:`~app.schemas.validation.CreditCardTermsSchema`,
+    a refusal at any stage of the load drawn beside its control on the form sent
+    back (:func:`_form_sent_back`), as is a payment the change cannot move,
+    above the controls; its ``@pre_load`` has
     already divided the two percent fields by 100, so the loaded values are
     the storage-domain fractions the model's CHECKs pin -- the route stores
     them verbatim, with no second divide, through
@@ -85,9 +113,13 @@ def save_terms(account_id):
     account = load_card_or_404(account_id)
     back = back_to_card(account.id)
 
-    data = load_form_or_redirect(_terms_schema, back)
-    if isinstance(data, Response):
-        return data
+    try:
+        data = _terms_schema.load(request.form)
+    except ValidationError as exc:
+        errors = exc.normalized_messages()
+        return _form_sent_back(
+            account, RefusedSave(flash_message_for_errors(errors), errors),
+        )
 
     effective_date = data.pop("effective_date")
     before = card_terms.due_dates_of(card_terms.load_card_term_versions(account.id))
@@ -100,6 +132,7 @@ def save_terms(account_id):
         f"{effective_date.strftime('%b %-d, %Y')}.",
         url_for("card.save_terms", account_id=account.id),
         back,
+        lambda sentence: _form_sent_back(account, RefusedSave(sentence)),
     ))
     if followed is not None:
         return followed
@@ -134,8 +167,7 @@ def edit_terms(account_id, row_id):
     terms and its date, so a save on that date corrects only what the owner
     changed, and a save on another date adds a version starting from them.  The
     starting terms' form has no date control, so its save corrects them.
-    Two of the terms are shown as the two statement dates that say them
-    (:func:`~app.services.card_statement.statement_to_copy`).
+    :func:`~app.routes.card._terms_form.form_correcting` says what it holds.
 
     Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
     not-found, not-yours and not-a-card alike); the version is found among
@@ -153,8 +185,8 @@ def edit_terms(account_id, row_id):
         abort(404)
     return render_template(
         "accounts/_card_terms_form.html",
-        account=account, form_terms=version, editing=True,
-        form_statement=statement_to_copy(versions, version, display_today()),
+        account=account,
+        terms_form=form_correcting(versions, version, display_today()),
     )
 
 
@@ -195,6 +227,7 @@ def remove_terms(account_id, row_id):
         f"You removed a set of terms from {account.name}.",
         url_for("card.remove_terms", account_id=account.id, row_id=row_id),
         back,
+        flash_and_go_to(back),
     ))
     if followed is not None:
         return followed

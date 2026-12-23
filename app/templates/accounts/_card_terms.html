@@ -20,14 +20,15 @@
      they can check them against it.  The forms
      and the two dated series are folded (a Bootstrap collapse, the house
      idiom) until the owner asks: Edit opens the terms form and the APR's,
-     and "Terms history (N)" and "APR history (N)" open their lists.  No APR
+     and "Terms history (N)" and "APR history (N)" open their lists.  A save
+     refused comes back with the forms open (step#6149, Decision 14).  No APR
      history link when the card has no APR row, which the summary says.
 
    The terms are a DATED SERIES (step#2331, developer ruling#2333,
    2026-11-02).  The form is accounts/_card_terms_form.html, here starting
-   from the version in force today with its date left blank, or for a dormant
-   card blank and with no date asked for; that partial says why, and what each
-   submit writes.
+   from the version in force today with its date left blank, for a dormant
+   card blank and with no date asked for, or as it was sent where its save was
+   refused; that partial says why, and what each submit writes.
 
    The terms history lists the versions newest first, the one in force today
    marked.  The earliest also governs every day before it
@@ -49,10 +50,9 @@
    Context: account, card_terms (the CreditCardParams version in force on
    the page's day, or None), card_term_versions (CreditCardParams rows,
    newest first; empty for a dormant card), card_next_statement (the open
-   statement's StatementDates, or None) and form_statement (the StatementDates
-   the terms form starts from, or None), card_aprs (CardApr rows, newest
-   first; empty for a dormant card), card_apr_today (the CardApr in effect on
-   the page's day, or None).
+   statement's StatementDates, or None), terms_form (the TermsForm drawn),
+   card_aprs (CardApr rows, newest first; empty for a dormant card) and
+   card_apr_today (the CardApr in effect on the page's day, or None).
 
    Its width is the column card/dashboard.html draws it in, so it carries
    none of its own; the form's fields sit two across. #}
@@ -62,7 +62,7 @@
     {% if card_terms is not none %}
     <button type="button" class="btn btn-sm btn-outline-secondary"
             data-bs-toggle="collapse" data-bs-target="#card-terms-edit"
-            aria-expanded="false" aria-controls="card-terms-edit">
+            aria-expanded="{{ 'true' if terms_form.refused is not none else 'false' }}" aria-controls="card-terms-edit">
       Edit
     </button>
     {% endif %}
@@ -73,7 +73,7 @@
       No terms recorded yet. Until they are, this card is tracked as a plain
       balance: no statement cycle, minimum payment or rewards are derived.
     </p>
-    {% with form_terms=card_terms, editing=false %}{% include "accounts/_card_terms_form.html" %}{% endwith %}
+    {% include "accounts/_card_terms_form.html" %}
     {% else %}
     <dl class="small mb-2" id="card-terms-summary">
       <div class="d-flex justify-content-between gap-3 py-1">
@@ -116,9 +116,9 @@
     </div>
 
     {# ── The forms: the terms from today's version, then the APR's. #}
-    <div class="collapse" id="card-terms-edit">
+    <div class="collapse{% if terms_form.refused is not none %} show{% endif %}" id="card-terms-edit">
       <hr>
-      {% with form_terms=card_terms, editing=false %}{% include "accounts/_card_terms_form.html" %}{% endwith %}
+      {% include "accounts/_card_terms_form.html" %}
       <hr>
       <h6 class="mb-2"><i class="bi bi-percent" aria-hidden="true"></i> APR</h6>
       <form method="POST" action="{{ url_for('card.save_apr', account_id=account.id) }}"

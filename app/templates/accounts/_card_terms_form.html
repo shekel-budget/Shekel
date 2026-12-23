@@ -1,3 +1,4 @@
+{% from "_form_macros.html" import render_field, render_input_group %}
 {# The card's terms form (plan step credit_card:CC-2, developer ruling R-CC24:
    one door, one schema), in a partial of its own since step#2331's review
    (task#2576) so the Card terms card and the version-correcting fragment
@@ -6,139 +7,115 @@
    Every term renders every time, so a submit is a WHOLE version, stated
    from the "Effective from" date; the door it posts to (card.save_terms)
    creates that version or corrects the one already on that date (developer
-   ruling#2333 and ruling#2587).  So the version the controls start from
-   decides every term the owner does not retype, and this partial names it:
+   ruling#2333 and ruling#2587).  So what the controls start from decides
+   every term the owner does not retype, and this partial names it:
 
-   * For a card with no terms (form_terms none) the controls are blank and
-     there is no "Effective from" (ruling#6321): a submit without that control
-     states the card's starting terms, which carry no date (ruling#6358).
-   * On the page (editing false) the controls start from the version in force
-     today, and the date is left blank, as the APR's is: a change of terms
-     must name its day, and a pre-filled date would turn a forgotten edit
-     into a correction that re-cuts the past.
-   * From a version's Edit button (editing true) they start from THAT
-     version, its date included: the owner asked to correct it, and a
-     correction from today's terms would write them over its other terms.
-     The starting terms have no date, so neither does their form.
+   * For a card with no terms the controls are blank and there is no
+     "Effective from" (ruling#6321): a submit without that control states the
+     card's starting terms, which carry no date (ruling#6358).
+   * On the page the controls start from the version in force today, and the
+     date is left blank, as the APR's is: a change of terms must name its day,
+     and a pre-filled date would turn a forgotten edit into a correction that
+     re-cuts the past.
+   * From a version's Edit button they start from THAT version, its date
+     included: the owner asked to correct it, and a correction from today's
+     terms would write them over its other terms.  The starting terms have no
+     date, so neither does their form.
+   * A refused save comes back holding what was sent (step#6149, Decision 14):
+     a box above the controls says nothing was saved, and each refusal stands
+     beside its control, which is marked.  The box takes the focus, so the page
+     opens at the form.
 
    When a statement closes and falls due is TWO DATES copied off one statement
    (developer ruling#6321, whose words these controls carry), never a count of
    days: the schema turns them into the two terms stored, the due day and the
-   days from the close to it, and form_statement is two dates that say the
-   terms the form starts from (card_statement.statement_to_copy), so saving an
-   untouched form changes neither.
+   days from the close to it.  Filled in from saved terms, they are two dates
+   that say those terms, so saving an untouched form changes neither; the
+   sentence above them then says so (Decision 15), because an older set's are an
+   older statement's, and the latest statement's written over them would cut
+   that set's statements again.
 
    Those two and the three other NOT NULL terms are required controls (cash
    back pre-filled 0.00 for a card with no terms), the two nullable ones may
-   be left blank.  Rates
-   are entered as percents and stored as fractions (E-28): the schema
-   divides, the template multiplies back through |to_percent.
+   be left blank.  Rates are entered as percents and stored as fractions
+   (E-28): the schema divides, and what fills the form multiplies back.
 
    The controls sit two across from the small breakpoint up, one per line on a
    phone: the Card terms card is a column of the card's page on a wide screen
    (card/dashboard.html), too narrow for four.
 
-   Context: account, form_terms (the CreditCardParams version the controls
-   start from, or None for a dormant card), form_statement (its StatementDates,
-   or None with it), editing (true when the owner
-   chose form_terms to correct).  The form itself is #card-terms-form, the
-   element each Edit button's fragment replaces. #}
+   Context: account, terms_form (routes/card/_terms_form.TermsForm: what each
+   control holds, the version its save corrects, and its refusal).  The form
+   itself is #card-terms-form, the element each Edit button's fragment
+   replaces. #}
+{% set held = terms_form.values %}
+{% set refused = terms_form.refused %}
+{% set errors = refused.errors if refused is not none else none %}
+{% set corrects = terms_form.corrects %}
 <form id="card-terms-form" method="POST" action="{{ url_for('card.save_terms', account_id=account.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  {% set starting_terms = form_terms is none or (editing and form_terms.effective_date is none) %}
-  {% if editing %}
+  {% if refused is not none %}
+  <div class="alert alert-danger" role="alert" id="card-terms-refused" tabindex="-1" autofocus>
+    <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+    Nothing was saved. {{ refused.sentence }}
+  </div>
+  {% endif %}
+  {% if corrects is not none %}
   <p class="small mb-2" id="card-terms-editing">
-    {% if starting_terms %}
+    {% if corrects.effective_date is none %}
     Editing the starting terms. Saving corrects them.
     {% else %}
-    Editing the terms from {{ form_terms.effective_date.strftime('%b %-d, %Y') }}.
+    Editing the terms from {{ corrects.effective_date.strftime('%b %-d, %Y') }}.
     Saving with this date corrects them; a different date adds a new set of
     terms starting from these.
     {% endif %}
     <a href="{{ url_for('card.dashboard', account_id=account.id) }}#card-terms-form">Start from today's terms instead</a>
   </p>
-  {% elif form_terms is not none %}
+  {% elif refused is none and not terms_form.is_a_first_save %}
   <p class="text-muted small mb-2">
     Filled in with the terms in effect today. To correct an earlier set of
     terms, use its Edit button in the Terms history.
   </p>
   {% endif %}
-  <div class="row g-3">
-    {% if not starting_terms %}
-    <div class="col-sm-6">
-      <label for="effective_date" class="form-label">Effective from</label>
-      <input type="date" class="form-control" id="effective_date" name="effective_date"{% if editing %} value="{{ form_terms.effective_date.isoformat() }}"{% endif %} required>
-      <div class="form-text">The day these terms took effect. A date already listed is corrected.</div>
-    </div>
+  <div class="row gx-3">
+    {% if terms_form.asks_the_day %}
+    {{ render_field("effective_date", "Effective from", type="date",
+                    value=held.get("effective_date"), required=true, errors=errors, classes="col-sm-6",
+                    help_text="The day these terms took effect. A date already listed is corrected.") }}
     {% endif %}
-    <div class="col-12">
+    <div class="col-12 mb-3">
+      {% if terms_form.is_a_first_save %}
       <p class="mb-0">Copy these two dates from your latest card statement.</p>
+      {% else %}
+      <p class="mb-0">
+        These two dates are already filled in, from a statement under these
+        terms. Change them only if your bank moves your dates, or to fix one
+        that was copied wrong.
+      </p>
+      {% endif %}
     </div>
-    <div class="col-sm-6">
-      <label for="statement_closes_on" class="form-label">Last day of the billing cycle</label>
-      <input type="date" class="form-control" id="statement_closes_on" name="statement_closes_on"
-             value="{{ form_statement.closes.isoformat() if form_statement is not none else '' }}"
-             aria-describedby="statement_closes_on_help" required>
-      <div class="form-text" id="statement_closes_on_help">Also called the closing date. If your statement shows "Nov 13 - Dec 13", it's the second date.</div>
-    </div>
-    <div class="col-sm-6">
-      <label for="payment_due_on" class="form-label">Payment due date</label>
-      <input type="date" class="form-control" id="payment_due_on" name="payment_due_on"
-             value="{{ form_statement.due.isoformat() if form_statement is not none else '' }}"
-             required>
-    </div>
-    <div class="col-sm-6">
-      <label for="min_payment_percent" class="form-label">Minimum payment</label>
-      <div class="input-group">
-        <input type="number" class="form-control" id="min_payment_percent" name="min_payment_percent"
-               value="{{ "%.2f"|format(form_terms.min_payment_percent|to_percent) if form_terms is not none else '' }}"
-               step="0.01" min="0" max="100" required>
-        <span class="input-group-text">%</span>
-      </div>
-      <div class="form-text">Of the statement balance.</div>
-    </div>
-    <div class="col-sm-6">
-      <label for="min_payment_floor" class="form-label">Minimum payment floor</label>
-      <div class="input-group">
-        <span class="input-group-text">$</span>
-        <input type="number" class="form-control" id="min_payment_floor" name="min_payment_floor"
-               value="{{ form_terms.min_payment_floor if form_terms is not none else '' }}"
-               step="0.01" min="0" required>
-      </div>
-      <div class="form-text">The minimum is never below this.</div>
-    </div>
-    <div class="col-sm-6">
-      <label for="cashback_rate" class="form-label">Cash back</label>
-      <div class="input-group">
-        <input type="number" class="form-control" id="cashback_rate" name="cashback_rate"
-               value="{{ "%.2f"|format(form_terms.cashback_rate|to_percent) if form_terms is not none else '0.00' }}"
-               step="0.01" min="0" max="100" required>
-        <span class="input-group-text">%</span>
-      </div>
-      <div class="form-text">Flat rate on purchases; 0 for none.</div>
-    </div>
-    <div class="col-sm-6">
-      <label for="auto_redeem_threshold" class="form-label">Auto-redeem rewards at</label>
-      <div class="input-group">
-        <span class="input-group-text">$</span>
-        <input type="number" class="form-control" id="auto_redeem_threshold" name="auto_redeem_threshold"
-               value="{{ form_terms.auto_redeem_threshold if form_terms is not none and form_terms.auto_redeem_threshold is not none else '' }}"
-               step="0.01" min="0.01">
-      </div>
-      <div class="form-text">Blank: redeem by hand only.</div>
-    </div>
-    <div class="col-sm-6">
-      <label for="credit_limit" class="form-label">Credit limit</label>
-      <div class="input-group">
-        <span class="input-group-text">$</span>
-        <input type="number" class="form-control" id="credit_limit" name="credit_limit"
-               value="{{ form_terms.credit_limit if form_terms is not none and form_terms.credit_limit is not none else '' }}"
-               step="0.01" min="0.01">
-      </div>
-      <div class="form-text">Blank: utilization not tracked.</div>
-    </div>
+    {{ render_field("statement_closes_on", "Last day of the billing cycle", type="date",
+                    value=held.get("statement_closes_on", ""), required=true, errors=errors, classes="col-sm-6",
+                    help_text='Also called the closing date. If your statement shows "Nov 13 - Dec 13", it\'s the second date.') }}
+    {{ render_field("payment_due_on", "Payment due date", type="date",
+                    value=held.get("payment_due_on", ""), required=true, errors=errors, classes="col-sm-6") }}
+    {{ render_input_group("min_payment_percent", "Minimum payment", suffix="%", step="0.01",
+                          value=held.get("min_payment_percent", ""), required=true, errors=errors, classes="col-sm-6",
+                          input_attrs={"min": "0", "max": "100"}, help_text="Of the statement balance.") }}
+    {{ render_input_group("min_payment_floor", "Minimum payment floor", prefix="$", step="0.01",
+                          value=held.get("min_payment_floor", ""), required=true, errors=errors, classes="col-sm-6",
+                          input_attrs={"min": "0"}, help_text="The minimum is never below this.") }}
+    {{ render_input_group("cashback_rate", "Cash back", suffix="%", step="0.01",
+                          value=held.get("cashback_rate", ""), required=true, errors=errors, classes="col-sm-6",
+                          input_attrs={"min": "0", "max": "100"}, help_text="Flat rate on purchases; 0 for none.") }}
+    {{ render_input_group("auto_redeem_threshold", "Auto-redeem rewards at", prefix="$", step="0.01",
+                          value=held.get("auto_redeem_threshold", ""), errors=errors, classes="col-sm-6",
+                          input_attrs={"min": "0.01"}, help_text="Blank: redeem by hand only.") }}
+    {{ render_input_group("credit_limit", "Credit limit", prefix="$", step="0.01",
+                          value=held.get("credit_limit", ""), errors=errors, classes="col-sm-6",
+                          input_attrs={"min": "0.01"}, help_text="Blank: utilization not tracked.") }}
   </div>
-  <button type="submit" class="btn btn-primary btn-sm mt-3">
+  <button type="submit" class="btn btn-primary btn-sm">
     <i class="bi bi-check-lg"></i> Save terms
   </button>
 </form>

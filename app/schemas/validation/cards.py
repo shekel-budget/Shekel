@@ -68,12 +68,21 @@ from app.services.card_statement import (
 from app.services.card_statement_payment import CHOICES as STATEMENT_PAYMENT_CHOICES
 from app.utils.dates import display_today
 
+#: What a figure outside its bounds is answered with, in the form's own units.
+_PERCENT_BOUNDS = "Enter a percent from 0 to 100."
+_FLOOR_BOUNDS = f"Enter an amount from $0.00 to ${_NON_NEGATIVE_MONETARY.max:,.2f}."
+_OPTIONAL_AMOUNT_BOUNDS = (
+    f"Enter an amount from $0.01 to ${_NON_NEGATIVE_MONETARY.max:,.2f}, or leave "
+    f"the box blank."
+)
+
 #: A stored dollar figure that must be a real amount: above zero, under the
 #: ceiling ``_NON_NEGATIVE_MONETARY`` states (read from it, so the two cannot
 #: part).  The two nullable terms use it -- NULL is their "not set" state, so a
 #: stored value is never zero (the model's ``IS NULL OR > 0`` CHECKs).
 _POSITIVE_MONETARY = validate.Range(
     min=Decimal("0"), min_inclusive=False, max=_NON_NEGATIVE_MONETARY.max,
+    error=_OPTIONAL_AMOUNT_BOUNDS,
 )
 
 #: A stored dollar figure of either sign, under the same ceiling either way
@@ -85,9 +94,25 @@ _SIGNED_MONETARY = validate.Range(
 )
 
 
-#: What each blank or unreadable statement date is answered with, naming the
-#: control as the form labels it.  Marshmallow's own words ("Missing data for
-#: required field.") would be flashed with no control named.
+def _in_words(bounds: validate.Range, sentence: str) -> validate.Range:
+    """Return *bounds*, both ends inside, refusing with *sentence*.
+
+    The terms form draws each refusal beside its control (step#6149, Decision
+    14), and marshmallow's own words state the bounds as stored: a percent as a
+    fraction, a year as two dates.
+
+    Args:
+        bounds: The range whose two ends are read, so they keep one home.
+        sentence: What the owner reads.
+
+    Returns:
+        The validator.
+    """
+    return validate.Range(min=bounds.min, max=bounds.max, error=sentence)
+
+
+#: What each blank or unreadable statement date is answered with: which date,
+#: and where to find it.
 _CLOSING_DATE_MISSING = (
     "Enter the last day of the billing cycle from your latest card statement."
 )
@@ -95,10 +120,14 @@ _DUE_DATE_MISSING = (
     "Enter the payment due date from your latest card statement."
 )
 
-#: What an "Effective from" sent blank is answered with.
+#: What an "Effective from" sent blank, or that is no date, is answered with.
 _EFFECTIVE_FROM_BLANK = (
     "Enter the day these terms took effect in \"Effective from\"."
 )
+
+#: What a day outside the calendar window is answered with: "26" typed for the
+#: year, as on the closing date below.
+_EFFECTIVE_FROM_YEAR = "Check the year, and type all four digits of it."
 
 #: What a closing date outside the calendar window is answered with.  A date box
 #: takes "26" typed for the year as the year 26, on both dates alike, and the
@@ -138,19 +167,14 @@ class CreditCardTermsSchema(BaseSchema):
         (their "not set" state); an empty required control is dropped so the
         field's own missing-data message names it.
 
-        **An "Effective from" sent blank is refused here**, before it is dropped:
-        dropped, it would read as the form with no such control, and a forgotten
-        date would rewrite the card's starting terms.
-
-        Raises:
-            ValidationError: On the whole form, in a sentence that names the
-                control: this field's key is not one whose messages are flashed,
-                as the APR form shares it.
+        **An "Effective from" sent blank is kept**, for the field to refuse as no
+        date: dropped, it would read as the form with no such control, and a
+        forgotten date would rewrite the card's starting terms.
         """
+        cleaned = _normalize_empty_inputs(self, data)
         if data.get("effective_date") == "":
-            raise ValidationError(_EFFECTIVE_FROM_BLANK)
-        data = _normalize_empty_inputs(self, data)
-        return _normalize_percent_fields(data, self._PERCENT_FIELDS)
+            cleaned["effective_date"] = ""
+        return _normalize_percent_fields(cleaned, self._PERCENT_FIELDS)
 
     @post_load
     def read_the_statement_dates(self, data, **kwargs):
@@ -175,14 +199,13 @@ class CreditCardTermsSchema(BaseSchema):
         return {**data, **terms}
 
     effective_date = fields.Date(
-        load_default=None, validate=_EFFECTIVE_DATE_RANGE,
+        load_default=None,
+        validate=_in_words(_EFFECTIVE_DATE_RANGE, _EFFECTIVE_FROM_YEAR),
+        error_messages={"invalid": _EFFECTIVE_FROM_BLANK},
     )
     statement_closes_on = fields.Date(
         required=True,
-        validate=validate.Range(
-            min=_EFFECTIVE_DATE_RANGE.min, max=_EFFECTIVE_DATE_RANGE.max,
-            error=_CLOSING_DATE_YEAR,
-        ),
+        validate=_in_words(_EFFECTIVE_DATE_RANGE, _CLOSING_DATE_YEAR),
         error_messages={
             "required": _CLOSING_DATE_MISSING, "invalid": _CLOSING_DATE_MISSING,
         },
@@ -194,18 +217,20 @@ class CreditCardTermsSchema(BaseSchema):
         },
     )
     min_payment_percent = fields.Decimal(
-        required=True, places=4, as_string=True, validate=_RATE_FRACTION_RANGE,
+        required=True, places=4, as_string=True,
+        validate=_in_words(_RATE_FRACTION_RANGE, _PERCENT_BOUNDS),
     )
     min_payment_floor = fields.Decimal(
         required=True, places=2, as_string=True,
-        validate=_NON_NEGATIVE_MONETARY,
+        validate=_in_words(_NON_NEGATIVE_MONETARY, _FLOOR_BOUNDS),
     )
     # E-12: zero is a value, not missing -- so it is TYPED, never assumed.
     # The column's own default (``0`` on both tiers) serves the ORM
     # constructor and a raw INSERT; the door serves a form that always
     # carries the control, and a submit without it is refused above.
     cashback_rate = fields.Decimal(
-        required=True, places=4, as_string=True, validate=_RATE_FRACTION_RANGE,
+        required=True, places=4, as_string=True,
+        validate=_in_words(_RATE_FRACTION_RANGE, _PERCENT_BOUNDS),
     )
     auto_redeem_threshold = fields.Decimal(
         allow_none=True, load_default=None, places=2, as_string=True,

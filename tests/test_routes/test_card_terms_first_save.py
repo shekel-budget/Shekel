@@ -59,19 +59,30 @@ class TestTheFirstSave:
     """ruling#6321: no "Effective from", and the page says the next statement back."""
 
     @staticmethod
-    def _saved(client, account, **typed):
-        """Fill the page's own form as the owner would, post it, and return the page after.
+    def _posted(client, account, **typed):
+        """Fill the page's own form as the owner would, post it, and return the answer.
 
         The controls are the ones the page emits for the card as it stands, so
         a control the form does not draw is not posted.
         """
         form = emitted_form(terms_form(card_page(client, account)))
         assert set(typed) <= set(form)
-        response = client.post(
+        return client.post(
             f"/accounts/{account.id}/card/terms", data={**form, **typed},
         )
-        assert response.status_code == 302
+
+    @classmethod
+    def _saved(cls, client, account, **typed):
+        """Save the page's own form as the owner fills it; the page after."""
+        assert cls._posted(client, account, **typed).status_code == 302
         return card_page(client, account)
+
+    @classmethod
+    def _refused(cls, client, account, **typed):
+        """Send the page's own form, which is refused; the page that answers it."""
+        response = cls._posted(client, account, **typed)
+        assert response.status_code == 422
+        return html.unescape(response.text)
 
     def test_it_asks_for_no_date_and_stores_none(
         self, auth_client, seed_user, seed_periods_today,
@@ -172,7 +183,7 @@ class TestTheFirstSave:
         account = a_card(seed_user)
         self._saved(auth_client, account, **_FIRST_SAVE)
 
-        page = self._saved(auth_client, account, cashback_rate="1.00")
+        page = self._refused(auth_client, account, cashback_rate="1.00")
 
         assert 'Enter the day these terms took effect in "Effective from".' in page
         assert [(row.effective_date, row.cashback_rate) for row in terms_of(account)] == [
@@ -238,7 +249,7 @@ class TestTheFirstSave:
         """The two dates are 25 days apart either way, so nothing else would notice."""
         account = a_card(seed_user)
 
-        page = self._saved(auth_client, account, **{**_FIRST_SAVE, **typed})
+        page = self._refused(auth_client, account, **{**_FIRST_SAVE, **typed})
 
         assert heard in page
         assert "No terms recorded yet" in page

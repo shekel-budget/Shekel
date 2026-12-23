@@ -29,7 +29,7 @@ from app.extensions import db
 from app.services.card_apr import set_apr
 from app.services.card_terms import set_terms
 from tests._test_helpers import freeze_today
-from tests.test_routes._card_terms_page import whole_div
+from tests.test_routes._card_terms_page import first_match, terms_form, whole_div
 from tests.test_routes.test_the_card_payment_door import _card
 from tests.test_routes.test_the_cards_own_page import (
     _HX,
@@ -364,7 +364,8 @@ class TestTheTermsSummary:
         assert edit.count("<form") == 2
         assert '<form id="card-terms-form"' in edit
         assert f'action="/accounts/{card.id}/card/rate"' in edit
-        assert 'id="effective_date" name="effective_date" required>' in edit
+        day = first_match(r'<input[^>]*name="effective_date"[^>]*>', terms_form(page))
+        assert 'value=""' in day and "required" in day
         versions = whole_div('<div class="collapse" id="card-terms-history-panel">', terms)
         assert versions.count('hx-target="#card-terms-form"') == 2
         assert versions.count("In effect today") == 1

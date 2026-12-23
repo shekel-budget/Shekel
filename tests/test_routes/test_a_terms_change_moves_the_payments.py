@@ -28,6 +28,7 @@ held at Jan 2, so every paycheck is in the pass's window.  A due day of 20 falls
 on Jan 20, Feb 20, Mar 20, Apr 20 and May 20.
 """
 
+import html
 from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -53,6 +54,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._test_helpers import priced_alone, state_template_price
+from tests.test_routes._card_terms_page import emitted_form, terms_form
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_services.test_due_date_repeat_read_pass import (
@@ -914,10 +916,13 @@ class TestWhatTheDoorsDoNotMove:
                 f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
             )
 
-            assert response.status_code == 302
-            flashes = _flashes(auth_client)
-            assert len(flashes) == 1
-            assert flashes[0].startswith("Could not move this card's payments: ")
+            assert response.status_code == 422
+            form = html.unescape(terms_form(response.text))
+            assert "Nothing was saved. Could not move this card's payments: " in form
+            assert {
+                name: text for name, text in emitted_form(form).items()
+                if name in _DUE_ON_20_FORM
+            } == _DUE_ON_20_FORM
             assert _due_days(card) == [(_TERMS_FROM, 27)]
             assert _live_dates(template) == _DUE_ON_27
 

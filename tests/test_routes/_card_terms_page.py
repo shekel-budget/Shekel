@@ -1,10 +1,11 @@
 """
 Shekel Budget App -- the card terms tests' form, their card, and how they read its page
 
-Shared by the three modules that grade the card's terms through its page
-(``test_card_terms.py``, ``test_card_terms_first_save.py`` and
-``test_card_terms_versions.py``), split from one at step#6149, and by the two
-that read a whole region of the same page.
+Shared by the four modules that grade the card's terms through its page
+(``test_card_terms.py``, ``test_card_terms_first_save.py``,
+``test_card_terms_versions.py`` and ``test_a_refused_card_terms_save.py``),
+split from one at step#6149, and by those that read its form or a whole region
+of the same page.
 """
 
 import html
@@ -58,18 +59,14 @@ def terms_of(account):
 
 
 def rendered_values(page):
-    """Each terms control's rendered ``value``, keyed by its ``name``.
+    """Each terms control on *page* that holds something, keyed by its ``name``.
 
-    Read off the control itself (``name=... value=...`` inside one tag), so
-    an assertion is tied to the control rather than to a substring anywhere
-    on the page.
+    Read off the form's own controls (:func:`emitted_form`), so an assertion is
+    tied to the control rather than to a substring anywhere on the page.
     """
     return {
-        name: value
-        for name, value in re.findall(
-            r'name="([a-z_]+)"\s+value="([^"]*)"', page,
-        )
-        if name in TERMS_FORM
+        name: value for name, value in emitted_form(terms_form(page)).items()
+        if name in TERMS_FORM and value
     }
 
 

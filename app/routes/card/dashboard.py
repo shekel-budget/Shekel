@@ -39,6 +39,7 @@ from app.routes.accounts.reconcile import (
 from app.routes.card._bp import card_bp
 from app.routes.card._helpers import load_card_or_404
 from app.routes.card._page import card_page_context
+from app.routes.card._terms_form import RefusedSave, form_sent_back
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.card_page import (
@@ -191,14 +192,15 @@ def card_band_context(
     }
 
 
-@card_bp.route("/accounts/<int:account_id>/card")
-@require_owner
-def dashboard(account_id):
-    """The card's own page.
+def render_card_page(account: Account, refused: RefusedSave | None = None) -> str:
+    """Draw the card's page, with its terms form as it was sent where a save was refused.
 
-    Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
-    not-found, not-yours and not-a-card alike).  ONE read pass for the whole
-    page, as the cash detail page holds: the band, the warnings, the reconcile
+    The ONE renderer of ``card/dashboard.html``: :func:`dashboard` shows it,
+    and the terms' save door answers a refused save with it (step#6149, its
+    Decision 14), so what was typed comes back on the page it was typed on.
+
+    ONE read pass for the whole page, as the cash detail page holds: the band,
+    the warnings, the reconcile
     panel, the Outstanding difference and the Balance history all fold the
     card, and the pass memoizes the fold.  The Balance history and the
     Outstanding difference are nested under one name each for the reason the
@@ -207,8 +209,15 @@ def dashboard(account_id):
     that panel's POST target.  The other builders' keys are disjoint, and are
     merged into one mapping, so ``account`` is passed once.  The card's terms
     are read once, for the summaries and the band alike.
+
+    Args:
+        account: A card, owner-checked by the caller, with no write pending.
+        refused: Why the terms save this request posted was refused, its form
+            read off the request; ``None`` for a page that answers no save.
+
+    Returns:
+        The rendered page.
     """
-    account = load_card_or_404(account_id)
     ctx = BalanceContext.build(current_user.id)
     versions = load_card_term_versions(account.id)
     context = {
@@ -217,7 +226,11 @@ def dashboard(account_id):
             statement=reconcile_statement(account, ctx.calendar()),
             ctx=ctx,
         ),
-        **card_page_context(account, ctx, versions),
+        **card_page_context(
+            account, ctx, versions,
+            None if refused is None
+            else form_sent_back(versions, request.form, refused),
+        ),
         **card_band_context(account, ctx, versions),
     }
     return render_template(
@@ -226,6 +239,17 @@ def dashboard(account_id):
         books_difference=outstanding_context(account, ctx),
         **context,
     )
+
+
+@card_bp.route("/accounts/<int:account_id>/card")
+@require_owner
+def dashboard(account_id):
+    """The card's own page (:func:`render_card_page`).
+
+    Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
+    not-found, not-yours and not-a-card alike).
+    """
+    return render_card_page(load_card_or_404(account_id))
 
 
 @card_bp.route("/accounts/<int:account_id>/card/band")

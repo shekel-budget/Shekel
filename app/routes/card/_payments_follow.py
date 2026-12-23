@@ -54,14 +54,14 @@ due date any more, so the new date gets a payment either way, and a choice with
 one outcome would decide nothing (``accounts/card_payments_chooser.html``).
 
 Route-layer module (leading underscore = route-internal) because it consumes
-``flash``, ``render_template`` and ``request``.
+``render_template`` and ``request``.
 """
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 
-from flask import Response, flash, request, url_for
+from flask import Response, request, url_for
 
 from app.exceptions import (
     NotFoundError,
@@ -72,6 +72,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.routes._form_errors import FormRefusal
 from app.routes._recurrence_conflict_chooser import (
     apply_conflict_decisions,
     build_conflict_choices,
@@ -139,12 +140,16 @@ class PaymentsDoor:
             page opens with it.
         action_url: Where the chooser's Apply posts: the door itself, which
             makes the same write again.
-        back: Where a refusal, and the chooser's Cancel, return.
+        back: Where the chooser's Cancel returns.
+        refuse: The door's answer to a payment that cannot be moved, handed the
+            sentence once its write is rolled back: the save of the terms draws
+            its form again as it was sent, and the others flash and go back.
     """
 
     change_sentence: str
     action_url: str
     back: RedirectTarget
+    refuse: FormRefusal
 
 
 @dataclass(frozen=True)
@@ -366,15 +371,14 @@ def _follow_or_ask(
         ctx: The read pass, its baseline scenario present.
 
     Returns:
-        The chooser page or a refusal's redirect, each with the write rolled
+        The chooser page or the door's refusal, each with the write rolled
         back; or ``None`` when the caller should commit.
     """
     try:
         return _maintain_every_repeat(repeats, change, door, ctx)
     except (NotFoundError, ShekelValidationError) as exc:
         db.session.rollback()
-        flash(f"Could not move this card's payments: {exc}", "danger")
-        return door.back.to_response()
+        return door.refuse(f"Could not move this card's payments: {exc}")
 
 
 def follow_the_terms_or_ask(
@@ -399,7 +403,7 @@ def follow_the_terms_or_ask(
         door: The door (:class:`PaymentsDoor`).
 
     Returns:
-        The chooser page or a refusal's redirect, each with the write rolled
+        The chooser page or the door's refusal, each with the write rolled
         back; or ``None`` when the caller should commit.
     """
     # Equal: this save moved no date (a new credit limit), so no pass runs and
@@ -473,7 +477,7 @@ def follow_the_switch_or_ask(
         ctx: The door's read pass.
 
     Returns:
-        The chooser page or a refusal's redirect, each with the write rolled
+        The chooser page or the door's refusal, each with the write rolled
         back; or ``None`` when the caller should commit.
     """
     # No baseline scenario: no pass can run, as at every door that

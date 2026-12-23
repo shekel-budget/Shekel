@@ -29,7 +29,7 @@ from tests.test_routes.test_a_card_says_what_counts_on_top import (
     _editor,
     _tick_all,
 )
-from tests.test_routes.test_card_terms import _whole_div
+from tests.test_routes._card_terms_page import whole_div
 from tests.test_routes.test_the_cards_own_page import _HX
 
 _ZERO = Decimal("0.00")
@@ -49,7 +49,7 @@ def _card(seed_user, *, threshold, opening):
     )
     db.session.flush()
     set_terms(card.id, card.user_id, display_today() - timedelta(days=60), {
-        "statement_close_day": 5, "payment_due_day": 27,
+        "payment_due_day": 27, "days_from_close_to_due": 22,
         "min_payment_percent": Decimal("0.0200"),
         "min_payment_floor": Decimal("25.00"),
         "cashback_rate": Decimal("0.0150"), "auto_redeem_threshold": threshold,
@@ -125,7 +125,8 @@ class TestTheCardDrawsTheSeamsFigures:
 
         assert 'font-mono fw-semibold mb-2" id="card-rewards-balance">$18.00</dd>' in drawn
         redeems_on = (today + timedelta(days=6)).strftime("%b %-d, %Y")
-        assert f'<span class="font-mono">$25.00</span> on {redeems_on}' in drawn.split('id="card-rewards-next">', 1)[1]
+        _before, next_redemption = drawn.split('id="card-rewards-next">', 1)
+        assert f'<span class="font-mono">$25.00</span> on {redeems_on}' in next_redemption
         assert "The card redeems $25.00 by itself" in drawn
         assert 'id="card-rewards-opening"' not in drawn
 
@@ -254,7 +255,7 @@ class TestTheFiguresAreRedrawn:
         assert ticked.headers["HX-Trigger"] == "balanceChanged"
         redrawn = _figures(auth_client, card)
         assert 'id="card-rewards-balance">$18.00</dd>' in redrawn
-        region = _whole_div('<div id="card-rewards-region"', _page(auth_client, card))
+        region = whole_div('<div id="card-rewards-region"', _page(auth_client, card))
         assert " ".join(redrawn.split()) in " ".join(region.split())
 
     @pytest.mark.usefixtures("seed_periods_today")
@@ -264,14 +265,14 @@ class TestTheFiguresAreRedrawn:
 
         page = _page(auth_client, card)
 
-        box = _whole_div('<div class="card" id="card-rewards">', page)
-        region = _whole_div('<div id="card-rewards-region"', page)
+        box = whole_div('<div class="card" id="card-rewards">', page)
+        region = whole_div('<div id="card-rewards-region"', page)
         assert "<form" not in region and "<input" not in region
         for form, panel in (
             ("card-rewards-redeem", "card-rewards-redeem-panel"),
             ("card-rewards-reading", "card-rewards-reading-panel"),
         ):
-            folded = _whole_div(f'<div class="collapse" id="{panel}">', box)
+            folded = whole_div(f'<div class="collapse" id="{panel}">', box)
             assert f'id="{form}"' in folded, form
             assert box.count(f'aria-expanded="false" aria-controls="{panel}"') == 1, panel
 

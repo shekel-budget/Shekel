@@ -53,7 +53,7 @@ def _limited_card(seed_user, seed_periods):
     """The example's card: its terms with a $5,000.00 limit, its purchases, its payoff."""
     card = _dormant_card(seed_user)
     set_terms(card.id, card.user_id, _TERMS_FROM, {
-        **_terms(5, 27), "credit_limit": Decimal("5000.00"),
+        **_terms(27, 22), "credit_limit": Decimal("5000.00"),
     })
     db.session.flush()
     _bought(seed_user, card, seed_periods)

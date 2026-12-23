@@ -112,7 +112,7 @@ class TestPaidWithItsCardPicked:
     def test_it_stays_on_the_statement_due_jan_27(self, seed_user, seed_periods):
         """Read Jan 6: the Jan 27 payment is $800.00 before Paid and after it; Feb 27's $0.00.
 
-        The Jan 5 statement is the card's balance at the end of Jan 4, which
+        The Jan 5 statement is the card's balance at the end of Jan 5, which
         holds the $800 from Jan 3: 0 + 800 = $800.00, due Jan 27.  Nothing
         else is charged, so the Feb 5 statement is 800 - 800 paid Jan 27 =
         $0.00.  Dated today, the $800 would leave the Jan 5 statement for

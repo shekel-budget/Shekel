@@ -73,7 +73,7 @@ def _a_card(seed_user):
     card = create_account_via_service(
         seed_user, db.session, "Credit Card", "Visa", _ZERO, _JAN_14,
     )
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(5, 27))
+    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
     db.session.commit()
     return card
 

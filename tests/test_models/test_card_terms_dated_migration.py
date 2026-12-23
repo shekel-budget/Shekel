@@ -14,6 +14,10 @@ date.  What is pinned, each on this test's own clone:
   one-row-per-card key and drops the column and its CHECK;
 * the downgrade REFUSES while a card holds two versions, names that card, and
   changes nothing -- which version a card keeps is the owner's to choose.
+
+Every case runs on the table as THIS revision left it, with the closing day of
+the month that ``4c7e19d2a5f8`` later replaced, so its rows are written in raw
+SQL naming that column.
 """
 
 from datetime import date
@@ -30,6 +34,10 @@ from tests._test_helpers import (
 )
 
 _MIGRATION = load_migration_module("0703995c8536_a_cards_terms_are_dated.py")
+#: The later revision on this table, taken back before each case.
+_COUNTED_BACK = load_migration_module(
+    "4c7e19d2a5f8_a_cards_close_is_counted_back_from_its_due_date.py",
+)
 
 #: A raw INSERT of one terms row in the PRE-dating shape, with its
 #: ``created_at`` stated so the backfill's timezone reading is graded.
@@ -47,6 +55,14 @@ _INSERT_DATED = (
     " min_payment_percent, min_payment_floor, account_id, user_id) "
     "VALUES (:effective_date, 20, 15, 0.02, 25.00, :account_id, :user_id)"
 )
+
+
+@pytest.fixture(autouse=True)
+def _the_table_as_this_revision_left_it(app):
+    """Take the later revision on this table back, while no terms are stored."""
+    with app.app_context():
+        run_migration_callable(_COUNTED_BACK.downgrade, db.session)
+        db.session.commit()
 
 
 def _card(seed_user, name="Visa"):

@@ -12,9 +12,9 @@ so checking's leg, the card's leg, the grid cell and the popover read one figure
 
 * **A** is what the card owes on the rule's day: at the end of the day before
   the row's day (:attr:`~app.enums.CardPaymentModeEnum.CARD_BALANCE`), or at the
-  close of the statement the row pays, whose figure is the end of the day before
-  that close (:attr:`~app.enums.CardPaymentModeEnum.STATEMENT_BALANCE`), or that
-  statement's minimum (:attr:`~app.enums.CardPaymentModeEnum.MINIMUM_PAYMENT`).
+  end of the day the statement the row pays closes on
+  (:attr:`~app.enums.CardPaymentModeEnum.STATEMENT_BALANCE`), or that statement's
+  minimum (:attr:`~app.enums.CardPaymentModeEnum.MINIMUM_PAYMENT`).
   Money dated by the rule's day and not yet held is on that statement all the
   same (the date decides the statement, ruling#2910), so the minimum is
   worked out as if it were held.
@@ -65,7 +65,8 @@ falls, and the paycheck's total stays what the card owes.  Every other row, a
 due-date row above all, counts money dated on or before its own day, because that
 day is a deadline: money dated Dec 18 does not count against a Dec 15 row (R-CC22),
 whichever paycheck it is filed in.  So
-a payment on the close day counts and one after the due date does not; an earlier
+a payment dated the day after the close counts and one after the due date does not,
+while one dated the closing day is inside the statement, which it lowers; an earlier
 row paid late is not paid twice; and a purchase on the row's own day rolls to the
 next row.  In the everything-on-the-card amount, that makes the next payday after
 a purchase the one that pays it off (ruling#2910), whichever paycheck the
@@ -85,10 +86,10 @@ pays the last to close strictly before its day, its date being only the paycheck
 Every other row is dated by a deadline, so it pays the statement falling due next on
 that day, or one that closed later and has already fallen due, whose balance holds it
 (:func:`app.services.card_statement.close_of_statement_paid_on`).  The two part only
-where a change of terms moves a due date or cuts a cycle: close 5 due 27, then close
-20 due 15 from Jan 10, and Jan 27's row pays the Jan 5 statement though Jan 20 has
-closed since.  A due day equal to the close day makes the row's day itself a close,
-and the row pays the statement before it.
+where a change of terms moves a due date or cuts a cycle: due the 27th, 22 days after
+the close, then due the 15th, 26 days, from Jan 10, and Jan 27's row pays the Jan 5
+statement though Jan 20 has closed since.  Due the 31st, 28 days, Jan 31 is itself a
+close, and its row pays the statement before it, Jan 3's.
 
 **A row is priced in date order off the running total WITHOUT worked-out rows**,
 and each priced row then joins what the next one reads.  That order is sound
@@ -138,9 +139,9 @@ it, which the card's fold holds and hands in
 date order under a change of terms, so each
 date's statement is the one a payment on it pays
 (:func:`app.services.card_statement.close_of_statement_paid_on`), the same as a
-scheduled row's: close 20 due 19, then close 5 due 6 from Mar 1, and Mar 19 pays
-the Mar 5 statement, which holds all of Feb 20's, so that statement is listed
-under Mar 6 and Mar 19 both.
+scheduled row's: due the 19th, 27 days after the close, then due the 6th, 1 day,
+from Mar 1, and Mar 19 pays the Mar 5 statement, which holds all of Feb 20's, so
+that statement is listed under Mar 6 and Mar 19 both.
 
 **What a statement offers to pay is what pays it in full** (task#4185,
 ruling#4195): :meth:`CardPayments.choices_toward`.  A payment planned
@@ -148,7 +149,7 @@ toward a statement is money into the card like any other, so each worked-out
 row that counts it drops by as much (R-CC22), and a figure still to pay would
 plan less than its label says.  So each amount is offered at the least one-time
 payment dated the due date that, once planned, leaves that amount's figure at
-$0.00, the card's own rows priced again around it.  Close 5 due 27, $800 bought
+$0.00, the card's own rows priced again around it.  Closed Jan 5, due Jan 27, $800 bought
 Jan 3, the minimum scheduled on each due date: $775.00 of the statement is left,
 the $25.00 row paying the rest, but planned, $775 drops that row to $0.00, so
 the statement balance is offered at $800.00.  Payoff rows each payday and $500
@@ -182,7 +183,7 @@ after one, lowers nothing.  A payment recorded, or one planned at the owner's
 own figure and dated by the true-up, is inside that correction, so it lowers
 nothing.  A worked-out payment row is not, as above: money the bank took for
 one still unmarked is named until the row is marked, and on a statement that
-row has paid in full, though the page draws only a short one.  Close 5 due 27,
+row has paid in full, though the page draws only a short one.  Closed Jan 5, due Jan 27,
 $800 bought Jan 3, nothing paid, the card trued up to $300 on Jan 20: the Jan
 5 statement still asks its $25.00 minimum, and names $500.00 lowered by Jan
 20.  Trued up to $300 on Jan 10 and back to $800 on Jan 20, it names nothing.
@@ -666,8 +667,8 @@ class CardPayments:
     ) -> StatementToFallDue:
         """Return the statement that closed on *closes*, asked of its own due date.
 
-        The card's page states its latest statement, closed on or before the
-        pass's day, until the next one closes (ruling#5543, step#1035), and
+        The card's page states its latest statement, closed before the pass's
+        day, until the next one has closed (ruling#5543, step#1035), and
         :meth:`statements_to_fall_due` lists it only until its due date.  So
         this prices that one statement by the same body
         (:meth:`_statement_closing`), asked of its own due date
@@ -679,9 +680,9 @@ class CardPayments:
         (ruling#5785).
 
         **A statement is named by its close here, never by a due date**,
-        because the two part under a change of terms that cuts a cycle: close
-        20 due 15, then close 5 from Mar 1, and the Feb 20 and Mar 5
-        statements both fall due Mar 15, where the listing names Mar 5 alone
+        because the two part under a change of terms that cuts a cycle: due the
+        15th, 23 days after the close, then 10 days from Mar 1, and the Feb 20 and
+        Mar 5 statements both fall due Mar 15, where the listing names Mar 5 alone
         (:meth:`~app.services.card_statement.DueDateSchedule.on_or_after`).
         Its balance, minimum, payments and true-ups are then its own, and what
         is still to pay by Mar 15 is the rule's for a payment dated that day,
@@ -689,7 +690,7 @@ class CardPayments:
         (:func:`app.services.card_statement.close_of_statement_paid_on`).
 
         Args:
-            closes: A close date of the card's, on or before *on*.
+            closes: A close date of the card's, before *on*.
             on: The pass's day.
             estimated_after: As for :meth:`statements_to_fall_due`.
 
@@ -702,7 +703,7 @@ class CardPayments:
         """
         due_on = due_date_for(self.terms.versions, closes)
         return self._statement_closing(
-            closes - _ONE_DAY, due_on, on,
+            closes, due_on, on,
             list(self._priced.values()), estimated_after(due_on),
         )
 
@@ -734,13 +735,13 @@ class CardPayments:
 
     def _statement_closing(
         self,
-        valued_on: date,
+        closes: date,
         due_on: date,
         on: date,
         priced: "list[_Credit]",
         estimated: "list[_Credit]",
     ) -> StatementToFallDue:
-        """Return the statement whose balance is taken at the end of *valued_on*, by *due_on*.
+        """Return the statement closing on *closes*, its balance that day's end, by *due_on*.
 
         The one body both readers price a statement by: a due date's listing
         (:meth:`_statement_due_on`), whose statement is the one a payment dated
@@ -748,8 +749,8 @@ class CardPayments:
         (:meth:`statement_closed_on`).
 
         Args:
-            valued_on: The day before the statement's close, whose end-of-day
-                balance is its balance.
+            closes: The statement's close, whose end-of-day balance is its
+                balance.
             due_on: The due date it is asked of.
             on: The pass's day, which the asked payment lands after (ruling
                 R-G).
@@ -763,19 +764,19 @@ class CardPayments:
         """
         lands_on = landing_day(due_on, on)
         others = self._others_than(None, priced)
-        balance = self._owed_by_date(None, valued_on, others, priced, ())
+        balance = self._owed_by_date(None, closes, others, priced, ())
         payments, rest = _payments_apart(others)
         still_to_pay = self._left_of(due_on, on, priced)
         return StatementToFallDue(
-            closes=valued_on + _ONE_DAY,
+            closes=closes,
             due_on=due_on,
             balance=balance,
             minimum=_MODE_RULES[CardPaymentModeEnum.MINIMUM_PAYMENT].figure(
-                balance, valued_on, self.terms,
+                balance, closes, self.terms,
             ),
             paid_with=PaidWith(
-                payments=_counted_after(payments, valued_on, due_on),
-                credits=_counted_after(rest, valued_on, due_on),
+                payments=_counted_after(payments, closes, due_on),
+                credits=_counted_after(rest, closes, due_on),
                 next_payment=_first_paid_after([*payments, *estimated], due_on),
             ),
             still_to_pay=still_to_pay,
@@ -784,7 +785,7 @@ class CardPayments:
                 else self._left_of(due_on, due_on, priced)
             ),
             lowered_by_true_ups=TrueUpDrop.between(
-                self.corrections, valued_on, lands_on,
+                self.corrections, closes, lands_on,
             ),
         )
 

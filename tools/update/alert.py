@@ -1,8 +1,8 @@
 """A failed run of the weekly update or the weekly image build, told to the plan tracker
 (ruling#2466, ruling#3724, ruling#4318, ruling#4319): one ``failed`` alert to its ``/ci/alert``
-door (:func:`tools.update.teller.told`), which files a card holding Priority High at the top of the
-order, its text the run's link and each job's result, or files nothing while the card an
-earlier failure filed is open.  Each workflow has an ``alert`` job of its own:
+door (:func:`tools.update.teller.told`), which files a card that goes after every Urgent step and
+before every goal, its text the run's link and each job's result, or files nothing while the card
+an earlier failure filed is open.  Each workflow has an ``alert`` job of its own:
 ``.github/workflows/updates.yml``'s, run when the refresh, the publish, the queue or the
 release-due job failed, as the teller :data:`tools.update.teller.UPDATE`; and
 ``.github/workflows/docker-publish.yml``'s, run when a scheduled rebuild's build failed, as
@@ -12,7 +12,7 @@ from this computer, through the installed ``quill alert``, by :mod:`tools.update
 which takes its inputs from :func:`inputs` here (ruling#5416).
 
 **The card is the failure's one record** (ruling#4318): no GitHub issue is opened beside
-it, so what reaches the developer is the card, first in the High group, as a pull request
+it, so what reaches the developer is the card, ahead of every goal's work, as a pull request
 waiting for a card reaches him (ruling#3622).
 
 **One fixed mark for each teller** (ruling#4319, ruling#3788's rule for every teller): each

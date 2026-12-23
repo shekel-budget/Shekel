@@ -111,10 +111,10 @@ class TestOnTheCardsDueDates:
         """Read Sun Jan 18: $100.00 owed as of Jan 29, net of Jan 27's $800.00; Feb 27 pays it.
 
         The statement balance on each due date: Jan 27's payment pays the Jan
-        5 statement, $800.00 (the end of Jan 4), and the card takes it in on
+        5 statement, $800.00 (the end of Jan 5), and the card takes it in on
         Jan 27, inside the Jan 16 paycheck.  So at the end of Jan 29 it owes
         800 + 100 - 800 = $100.00.  Feb 27's pays the Feb 5 statement, what
-        the card owed at the end of Feb 4: the same $100.00.
+        the card owed at the end of Feb 5: the same $100.00.
         """
         card = _card(seed_user)
         _bought(seed_user, card, seed_periods)
@@ -145,7 +145,7 @@ class TestTheDayTheCardTakesItIn:
         So what the card owes at the end of today, $0.00, is net of it, and
         the payment that pays that figure is the next, Feb 28's (the 29th
         clamped into February): the Feb 5 statement, what the card owed at
-        the end of Feb 4, $0.00.
+        the end of Feb 5, $0.00.
         """
         card = _card(seed_user, due_day=29)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)

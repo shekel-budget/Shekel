@@ -6,8 +6,7 @@ a public read of its own (:func:`plan_statement`) and the one module stood
 past pylint's 1,000-line ceiling.  The seam is the door's own: everything
 here READS, and :func:`~._record.record_statement` writes only after
 :func:`plan_statement` has returned, so a refused import writes nothing and
-a caller that only needs the decision -- the reconcile's act sheet, derived on
-a production copy before any act -- performs none of the writes.
+a caller that only needs the decision performs none of the writes.
 
 **What a file states about a line is that SOURCE's sighting of it** (plan
 step ``bank_import:X-f6b-1``, ruling **R-BI10**).  A line is the bank's fact
@@ -613,11 +612,9 @@ class StatementPlan:
     **Every refusal the import can raise is behind it**, so it is the whole
     of the import's DECISION: :func:`record_statement` performs exactly the
     plan :func:`plan_statement` returns, and a reader that must know what an
-    import would add without performing it -- the reconcile's act sheet (plan
-    step ``balance:X-bk-2``, step#1192), which is derived on a copy before
-    any act -- reads the same plan.  So "which lines would this file add" has
-    one producer, and the sheet does not restate the import's four-step
-    pairing (:func:`_pair_group`) to guess at it.
+    import would add without performing it reads the same plan.  So "which
+    lines would this file add" has one producer, and no reader restates the
+    import's four-step pairing (:func:`_pair_group`) to guess at it.
 
     Attributes:
         parsed: What the file states (:func:`~._adapters.parse_statement`).

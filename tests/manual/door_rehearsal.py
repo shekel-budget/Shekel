@@ -1,12 +1,11 @@
 """Drive the app's own doors as its owner, for a rehearsal on a production copy.
 
 What a rehearsal of an operator act needs before it can perform one act: an app pointed at the
-copy it names and at nothing else (:func:`connect`, and :func:`connect_read_only` for a check
-that writes nothing), the owner's session (:class:`Operator`), the forms and buttons the owner's
-pages render and what a browser would submit from them (:func:`forms_in`, :func:`buttons_in`,
-:func:`browser_payload`), a refusal told apart from an acceptance however the door answers
-(:meth:`Operator.send`, :class:`RefusedError`), and the PERFORMANCE SHEET the act is performed
-from (:class:`Sheet`), written where no checkout can commit it (:func:`new_file`).
+copy it names and at nothing else (:func:`connect`), the owner's session (:class:`Operator`), the
+forms and buttons the owner's pages render and what a browser would submit from them
+(:func:`forms_in`, :func:`buttons_in`, :func:`browser_payload`), a refusal told apart from an
+acceptance however the door answers (:meth:`Operator.send`, :class:`RefusedError`), and the
+PERFORMANCE SHEET the act is performed from (:class:`Sheet`).
 
 **It is the account-10 repair's rehearsal's door-driving half** (plan step
 ``balance:X-f3c-2b-2c``), moved here as it stood when that rehearsal was retired
@@ -16,18 +15,17 @@ rehearsal's last version is at commit ``01ebee2b8``.  Two things changed in the 
 described that rehearsal's own acts now say whose they were.  Every measurement quoted here was
 taken through that rehearsal.
 
-A script beside this one imports it by name (``from door_rehearsal import Operator``), because
-Python puts a script's own folder first on ``sys.path``.
+A release kit imports it as ``tests.manual.door_rehearsal``, the side's whole tree on its path.
 
-**What the reconcile rehearsal (task#2414) added**: a submission is the form's controls IN ORDER
-with every value, as a browser posts them (:func:`browser_payload`), because the Reconcile page
-repeats control names; an act ticks only a box the page rendered and types only an option a
-select offers (:meth:`Operator.submit`); and a press of a button outside any form is sent as
-htmx sends it (:func:`buttons_in`, :meth:`Operator.press`).
+**What the bank reconcile's rehearsal (task#2414) added**, itself deleted once that reconcile was
+performed (task#6443): a submission is the form's controls IN ORDER with every value, as a browser
+posts them (:func:`browser_payload`), because the Reconcile page repeats control names; an act
+ticks only a box the page rendered and types only an option a select offers
+(:meth:`Operator.submit`); and a press of a button outside any form is sent as htmx sends it
+(:func:`buttons_in`, :meth:`Operator.press`).
 """
 
 import json
-import os
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -577,8 +575,9 @@ class Sheet:
         """Hold the sheet's destination.
 
         Args:
-            path: Where to write it; outside every checkout (:func:`new_file`).
-                ``None`` for a check, which prints and saves nothing.
+            path: Where to write it, outside every checkout: it holds figures of
+                a production copy (ruling **R-BAL249**).  ``None`` for a run
+                that prints and saves nothing.
         """
         self.path = path
         self.lines: "list[str]" = []
@@ -618,59 +617,7 @@ class Sheet:
         self.path.write_text("\n".join(self.lines) + "\n", encoding="utf-8")
 
 
-def new_file(raw: str, flag: str) -> Path:
-    """Return where a file the rehearsal writes goes, refusing any git checkout.
-
-    **Any checkout, not only this one**: a harness is run from worktrees, and
-    a sheet written into the main checkout or a sibling worktree is as much one
-    ``git add`` from a commit as one written beside this file.  The folder is
-    also required to EXIST now, because the sheet is written last and a bad
-    path found then would lose the record of every act already performed.
-    **And the file must NOT exist**: the sheet is saved even when a run stops,
-    so a re-run naming an earlier run's sheet would replace the page a repair
-    is performed from with a STOPPED one (adversarial review, 2026-10-09).
-    Every file a run records of a production copy is held to the same three
-    rules -- the account-10 rehearsal's snapshot of row ids was the second --
-    and a run never overwrites an earlier run's.
-
-    Args:
-        raw: The argument's value.
-        flag: The argument that named it (``--sheet``, for one), for the
-            refusals.
-
-    Returns:
-        The resolved path.
-
-    Raises:
-        SystemExit: When the path is inside a git checkout, where what a run
-            records of a production copy does not belong (ruling
-            **R-BAL249**), its folder does not exist, or a file is already
-            there.
-    """
-    path = Path(raw).expanduser().resolve()
-    checkouts = [
-        folder for folder in (path, *path.parents) if (folder / ".git").exists()
-    ]
-    if checkouts:
-        raise SystemExit(
-            f"{flag} {path} is inside the git checkout {checkouts[0]}; what a "
-            "run records of a production copy belongs in the handoff folder "
-            "(ruling R-BAL249)"
-        )
-    if path.is_dir() or not path.parent.is_dir():
-        raise SystemExit(
-            f"{flag} {path} is a folder, or its folder does not exist; it "
-            "names a FILE"
-        )
-    if path.exists():
-        raise SystemExit(
-            f"{flag} {path} already exists; every run writes its own, and an "
-            "earlier one is never overwritten"
-        )
-    return path
-
-
-def connect(clone: str, config_name: "str | None" = None):
+def connect(clone: str):
     """Build an app pointed at *clone*, refusing anything it is not.
 
     **A money-moving harness names its own target.**  ``DATABASE_URL`` is an
@@ -687,12 +634,10 @@ def connect(clone: str, config_name: "str | None" = None):
     called -- the account-10 rehearsal did so by that repair's markers.  Not
     before its first WRITE: the app built here can write as it boots, because
     the development configuration creates the schemas and seeds the reference
-    tables (:func:`connect_read_only` says so, and how a check avoids it).
+    tables.
 
     Args:
         clone: The database this rehearsal is for.
-        config_name: The app configuration, ``None`` for the environment's
-            default (:func:`app.create_app`).
 
     Returns:
         The configured Flask application.
@@ -706,7 +651,7 @@ def connect(clone: str, config_name: "str | None" = None):
             "'shekel' is the deployed database AND the shared dev runtime; "
             "clone one and rehearse against the copy"
         )
-    app = create_app(config_name)
+    app = create_app()
     # CSRF and strong session protection are both disabled for the rehearsal
     # and neither is under test: this forges a session because it has no
     # password for the database it is pointed at, exactly as
@@ -729,63 +674,5 @@ def connect(clone: str, config_name: "str | None" = None):
     if live != clone:
         raise SystemExit(
             f"the copy named is {clone!r} and DATABASE_URL opened {live!r}"
-        )
-    return app
-
-
-#: What every connection of a check's run is opened with.
-_READ_ONLY = "-c default_transaction_read_only=on"
-
-
-def connect_read_only(clone: str):
-    """Build an app whose every connection is READ-ONLY, for a check.
-
-    **The SERVER enforces it, not this file**: libpq hands ``PGOPTIONS`` to
-    the server at connect, and the server then refuses any write in any
-    transaction of the session that does not itself ask for ``READ WRITE`` --
-    which no app code does (``app/db_transaction.py`` only ever asks for
-    ``READ ONLY``; grepped 2026-10-10) -- so a check that wrote would RAISE
-    rather than write.  It is set in this process's environment before the
-    app opens its engine, appended after anything the shell already set so it
-    wins, and
-    then READ BACK on the app's own session: a setting nobody reads back is a
-    claim, and one a later ``-c`` overrode would be a false one.
-
-    **The app is built with the deploy's CONFIGURATION, because the
-    development build WRITES at boot** -- the configuration only: it connects
-    as whatever role ``DATABASE_URL`` names, and runs no entrypoint.
-    ``create_app`` creates the schemas and seeds the
-    reference tables for the development and testing configurations, and the
-    account-10 check's first read-only run was refused there, at
-    ``CREATE SCHEMA IF NOT EXISTS`` (2026-10-10).  Those writes are idempotent
-    on a seeded copy, but "idempotent" is a claim about the copy and
-    read-only is a property of the run; ``create_app`` writes nothing for the
-    deploy's.  Production's writes nothing either, and was built here until
-    task#6305: it is the web server's, so each secret and setting the server
-    came to need stopped a check that serves no request.
-    :class:`app.config.DeployConfig` asks for ``DATABASE_URL`` and nothing else.
-
-    Args:
-        clone: The copy to grade.
-
-    Returns:
-        The configured Flask application, every connection read-only.
-
-    Raises:
-        SystemExit: From :func:`connect`, or when the session it opened is
-            not read-only after all.
-    """
-    os.environ["PGOPTIONS"] = " ".join(
-        part for part in (os.environ.get("PGOPTIONS"), _READ_ONLY) if part
-    )
-    app = connect(clone, "deploy")
-    with app.app_context():
-        mode = db.session.execute(
-            db.text("show transaction_read_only")
-        ).scalar_one()
-    if mode != "on":
-        raise SystemExit(
-            f"a check opened {clone} with transaction_read_only {mode!r}; it "
-            "grades a copy only read-only"
         )
     return app

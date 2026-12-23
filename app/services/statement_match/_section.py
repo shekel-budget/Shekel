@@ -129,6 +129,11 @@ class MerchantSummary:
             payments made TO this account, a credit card (task#5052).
             It is refused the same answers, for a reason of its own: each line
             is the transfer that paid the card.
+        redeems_cash_back: Whether this card's statement calls this
+            merchant's lines cash back (step#1038, ruling#5568,
+            :meth:`~._bars.CreationBars.redeems_cash_back`).  Refused the same
+            answers for a third reason: each line is recorded under the card's
+            Cash back item whatever was answered.
     """
 
     merchant_id: int
@@ -137,6 +142,7 @@ class MerchantSummary:
     unofferable: Unofferable = Unofferable()
     pays_an_account: bool = False
     pays_this_account: bool = False
+    redeems_cash_back: bool = False
 
     @property
     def takes_only_never(self) -> bool:
@@ -144,10 +150,14 @@ class MerchantSummary:
 
         Returns:
             Whether a source says this merchant's lines are payments, to an
-            account the owner holds or to this card, which is what
-            :func:`~._stating.state_rules` refuses every other answer for.
+            account the owner holds or to this card, or cash back this card
+            gave, which is what :func:`~._stating.state_rules` refuses every
+            other answer for.
         """
-        return self.pays_an_account or self.pays_this_account
+        return (
+            self.pays_an_account or self.pays_this_account
+            or self.redeems_cash_back
+        )
 
 
 @dataclass(frozen=True)
@@ -360,6 +370,7 @@ def merchant_summary(
         ),
         pays_an_account=bars.pays_an_account(merchant_id),
         pays_this_account=bars.pays_this_account(merchant_id),
+        redeems_cash_back=bars.redeems_cash_back(merchant_id),
     )
 
 

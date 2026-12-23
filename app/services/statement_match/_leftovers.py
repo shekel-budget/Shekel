@@ -37,9 +37,12 @@ below the three carries what that class was and what deleting it took:
   (ruling#5048), or one that was returned;
 * every OTHER inflow becomes an uncategorized INCOME row
   (:class:`RecordableInflow`, ruling **bank_import:R-GW**).  On a CREDIT CARD
-  that is its cash back, and what a merchant answered with an income category
-  sends: money coming in that no answer claims is a refund the owner names an
-  envelope for (:meth:`~._bars.CreationBars.unclaimed_money_in`).
+  that is its cash back, a redemption under the card's Cash back item whatever
+  was answered (step#1038, :meth:`~._bars.CreationBars.redeems_cash_back`),
+  and cash back the card took back, the one OUTFLOW this class holds,
+  and what a merchant answered with an income category sends: money coming in
+  that no answer claims is a refund the owner names an envelope for
+  (:attr:`~._bars.CreationBars.unclaimed_money_in`).
 
 **THERE IS NO FOURTH CLASS SINCE PLAN STEP ``bank_import:X-gm``, and deleting
 it is that step's own root cause.**  A line the bank dates MADE after it POSTED
@@ -92,6 +95,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
 
+from app.services.card_cash_back import RedeemedUnder, redeemed_under
 from app.services.status_seam import day_is_in_the_future
 
 from ._bars import CreationBars, MerchantAnswers, BarredLine
@@ -103,7 +107,7 @@ from ._placement import (
     inflow_placement_for,
     placements_for,
 )
-from ._rules import LinePipeline, RuleView
+from ._rules import LinePipeline, RuleView, is_inflow
 from ._scope import ReviewScope, impossible_days_refusal, no_period_refusal
 from ._section import MerchantSection, merchant_section
 
@@ -216,6 +220,10 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
 class RecordableInflow:
     """One unmatched bank line of money COMING IN, and where it would land.
 
+    **Or of cash back a card TOOK BACK** (task#5679), the one line of money
+    going out here: it is recorded where a redemption is
+    (:attr:`redeemed_under`), and like one it has no container to pick.
+
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.
     :class:`CreatableLine` without its DESTINATIONS, and that absence is still
     the difference: a purchase is filed against a container the owner picks
@@ -266,6 +274,11 @@ class RecordableInflow:
         already_held: What the books may already hold this deposit as, or
             ``None`` (ruling#5150).  Set by :func:`~._reads.review_set`, for
             the reason :attr:`CreatableLine.already_held` is.
+        redeemed_under: For a redemption (step#1038, ruling#5568,
+            :meth:`~._bars.CreationBars.redeems_cash_back`), the card's Cash
+            back item it would be recorded under, read once per pass; ``None``
+            for every other line.  A redemption carries no :attr:`placement`:
+            no answer is read for one.
     """
 
     line: BankLine
@@ -273,6 +286,7 @@ class RecordableInflow:
     withheld: "str | None" = None
     placement: InflowPlacement | None = None
     already_held: "AlreadyHeld | None" = None
+    redeemed_under: "RedeemedUnder | None" = None
 
 
 def _barred_line(
@@ -506,9 +520,9 @@ def _creatable_lines(
 
 
 def _recordable_inflows(
-    calendar, unmatched: "list[BankLine]", view: RuleView,
+    scope: ReviewScope, unmatched: "list[BankLine]", answers: MerchantAnswers,
 ) -> "tuple[RecordableInflow, ...]":
-    """Return the unmatched lines of money COMING IN, each placed by its day.
+    """Return the lines of money COMING IN, and a card's cash back, by day.
 
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  It takes the
     lines :func:`~._bars.line_pipeline` routes to
@@ -534,25 +548,37 @@ def _recordable_inflows(
     there, so the bar's silence about deposits costs no safety -- the answer
     simply names no income category, which is the same as having said nothing.
 
+    **No rule is asked of a redemption** (step#1038, ruling#5568): a line the
+    card's statement calls cash back is recorded under the card's Cash back
+    item whatever was answered (:meth:`~._bars.CreationBars.redeems_cash_back`),
+    so a stored answer for its merchant places nothing and is not suggested,
+    as the income door does not read one for it.  What it is recorded under,
+    the card's item, is read ONCE for the pass and only where a line redeems.
+
     Args:
-        calendar: The owner's
-            :class:`~app.services.pay_calendar.PayCalendar`, which places each
-            line.  Taken rather than loaded, so one request holds ONE calendar.
+        scope: The pass: its calendar places each line (taken rather than
+            loaded, so one request holds ONE calendar), and its account is the
+            card a redemption is recorded on.
         unmatched: The bank lines inside the calendar no proposal explains.
-        view: What the owner has said and what it can resolve against.  **The
-            SAME view the outflow half is given** -- so one request asks
-            ``merchant_rules`` once
-            and the two directions cannot resolve against answers read at two
-            different instants.
+        answers: What the owner has said and what it can resolve against, and
+            which merchants' lines are redemptions.  **The SAME answers the
+            outflow half is given** -- so one request asks ``merchant_rules``
+            once and the two directions cannot resolve against answers read at
+            two different instants.
 
     Returns:
-        One :class:`RecordableInflow` per inflow, in the order the lines were
-        given.
+        One :class:`RecordableInflow` per line, in the order they were given.
     """
+    redeems = answers.bars.redeems_cash_back
+    under = (
+        redeemed_under(scope.account_id)
+        if any(redeems(line.merchant_id) for line in unmatched) else None
+    )
     return tuple(
         _one_inflow(
-            line, _period_id_for(calendar, line.posted_on),
-            inflow_placement_for(line.merchant_id, view),
+            line, _period_id_for(scope.calendar, line.posted_on),
+            (None, under) if redeems(line.merchant_id)
+            else (inflow_placement_for(line.merchant_id, answers.view), None),
         )
         for line in unmatched
     )
@@ -561,7 +587,7 @@ def _recordable_inflows(
 def _one_inflow(
     line: BankLine,
     pay_period_id: "int | None",
-    placement: InflowPlacement | None,
+    filed: "tuple[InflowPlacement | None, RedeemedUnder | None]",
 ) -> RecordableInflow:
     """Return one inflow, and why the door would refuse it if it would.
 
@@ -573,23 +599,30 @@ def _one_inflow(
     Args:
         line: The unexplained inflow.
         pay_period_id: The period covering the day it POSTED, or ``None``.
-        placement: What a standing rule says this deposit is, or ``None``.
-            **Resolved by the caller and threaded rather than looked up here**,
-            for the reason every other fact on this value is: one pass holds
-            one :class:`~._rules.RuleView`, and a per-line read of it would be
-            the redundant producer call this project treats as a defect.
+        filed: What a standing rule says this deposit is, and the item a
+            redemption is recorded under; at most one is not ``None``
+            (:attr:`RecordableInflow.redeemed_under`).  **Resolved by the
+            caller and threaded rather than looked up here**, for the reason
+            every other fact on this value is: one pass holds one
+            :class:`~._rules.RuleView` and one read of the card's item, and a
+            per-line read of either would be the redundant producer call this
+            project treats as a defect.
 
     Returns:
         Its :class:`RecordableInflow`.
     """
     if day_is_in_the_future(line.posted_on):
+        moving = "arriving" if is_inflow(line.amount) else "leaving"
         withheld = (
-            f"Your bank dates this as arriving on {line.posted_on}, which has "
+            f"Your bank dates this as {moving} on {line.posted_on}, which has "
             f"not happened yet.  A row records the day its money moved, so "
             f"there is nothing to record until then."
         )
     elif pay_period_id is None:
-        withheld = no_period_refusal(line.posted_on, "this income row")
+        withheld = no_period_refusal(
+            line.posted_on,
+            "this income row" if filed[1] is None else "this cash back",
+        )
     else:
         withheld = None
     return RecordableInflow(
@@ -597,7 +630,7 @@ def _one_inflow(
         # the day its period is resolved from -- one derivation, so the screen
         # and the door cannot name two periods.
         line=line, pay_period_id=pay_period_id, withheld=withheld,
-        placement=placement,
+        placement=filed[0], redeemed_under=filed[1],
     )
 
 
@@ -811,8 +844,9 @@ class Leftovers:
             answer says only what the line is not, and a card's payment is
             matched to the transfer that made it.  A line here keeps MATCH.
             *It was ``answered_never`` until task#5052.*
-        recordable_inflows: The unexplained INFLOWS, each with the period
-            that would hold it (ruling **bank_import:R-GW**).
+        recordable_inflows: The unexplained INFLOWS, and cash back a card took
+            back, each with the period that would hold it (ruling
+            **bank_import:R-GW**).
         merchants: The rule control's rows and option list.
     """
 
@@ -921,7 +955,7 @@ def leftovers(
         parked=split.parked,
         add_shut=split.add_shut,
         recordable_inflows=_recordable_inflows(
-            scope.calendar, by_pipeline[LinePipeline.INCOME], view,
+            scope, by_pipeline[LinePipeline.INCOME], answers,
         ),
         # **Both UNANSWERED halves**, because a merchant is barred for want of
         # an answer and this control is the only place one is given: counting

@@ -78,4 +78,5 @@ of `docs/design/credit_card_from_scratch_record.md`.
   on the card, by Credit or by naming the card as the bill's account (ruling#2888, ruling#2926) ->
   statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
   (interest `$0.00`) -> force an underpayment -> the notice, and the finance-charge row once `CC-3i`
-  / `CC-8` ship -> rewards accrue -> a redemption row -> the next payment shrinks.
+  / `CC-8` ship -> cash back is earned -> a redemption, by hand and automatic (the design's 3.7) ->
+  the next payment shrinks.

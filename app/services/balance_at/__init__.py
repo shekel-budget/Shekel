@@ -73,7 +73,10 @@ kill.
      + accrual[p]`` -- whose
   FOURTH term is ruling R-AH's correction: a modelled asset has TWO modelled
   tiers, and on the real Empower 401(k) the CONTRIBUTION is the larger of them,
-  so the three-term form breaks on 53 of 59 real period pairs.  The GRID has
+  so the three-term form breaks on 53 of 59 real period pairs.  The one move
+  no row explains is a card's automatic redemption of its cash back, by
+  ruling#5802 (:class:`._cash_periods.CashPeriodFigures`); the payment it
+  lowers says so on its cell (:func:`payments_lowered_on`, ruling#5805).  The GRID has
   those rows and left this family at plan step X-g3b; see :mod:`._grid` for
   :func:`grid_balance_view`, which answers every kind its modelled balance.
   See :mod:`._cash_flow` for the entries the pulse, the calendar and the cash
@@ -352,7 +355,10 @@ from ._cash_flow import (
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
 from ._card_books import CardBooks, card_books, movements_on_top
+from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
+from ._card_rewards_door import card_rewards, payments_lowered_on
 from ._item_cash import cash_moved_by_item, expenses_paid_from
+from ._lowered_payments import LoweredPayment
 from ._plan_item_day import plan_item_day
 from ._context import BalanceContext
 from ._definition_books import (
@@ -485,6 +491,7 @@ from ._secured_debt import (
 # returns, not the difference of two independently-computed balance maps
 # (finding N-52).
 __all__ = [
+    "AutomaticRedemption",
     "NextCardPayment",
     "PaymentsThrough",
     "StatementChoices",
@@ -497,6 +504,8 @@ __all__ = [
     "BooksSpan",
     "CardBooks",
     "CardCharge",
+    "CardRewards",
+    "CashBackShort",
     "CardRowMemo",
     "CashAnchorCorrection",
     "CashAnchorHistory",
@@ -514,6 +523,7 @@ __all__ = [
     "LoanFigures",
     "LoanPaymentPeriod",
     "LoanTerms",
+    "LoweredPayment",
     "OwnDatedItem",
     "OwnDay",
     "PaydayContribution",
@@ -533,6 +543,7 @@ __all__ = [
     "card_books_open_on",
     "card_charges_in",
     "card_payments_through",
+    "card_rewards",
     "cash_anchor_history",
     "cash_balance_at",
     "cash_balance_map",
@@ -578,6 +589,7 @@ __all__ = [
     "money_account_columns",
     "movements_on_top",
     "next_card_payment",
+    "payments_lowered_on",
     "plan_item_day",
     "positions",
     "records_balance_at",

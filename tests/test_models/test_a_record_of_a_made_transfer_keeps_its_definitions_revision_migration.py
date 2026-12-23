@@ -69,7 +69,7 @@ def _an_act(bundle):
     """One act on *bundle*'s Checking statement, holding no record yet."""
     match = StatementMatch(
         account_id=bundle["account"].id, user_id=bundle["user"].id,
-        applied_by_rule=False,
+        filed_at_import=False,
     )
     _db.session.add(match)
     _db.session.flush()

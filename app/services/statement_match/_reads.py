@@ -43,18 +43,17 @@ from ._offers import (
 )
 from ._already_held import (
     AlreadyHeld,
-    EnvelopeHome,
     HeldRow,
     HeldRows,
-    IncomeHome,
     already_held,
 )
 from ._bars import BarredLine, MerchantAnswers
+from ._cash_back_lines import PageMatches, propose_for_the_page
 from ._container import MintedEnvelopes
 from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
+from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
-from ._propose import propose
 from ._scope import ReviewScope
 from ._section import MerchantSection
 from ._transfer_ends import TransferEnds
@@ -209,7 +208,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             task#5052, ruling#5048), which wait on being matched to
             the transfer that made them.  A SUBSET of ``unmatched`` like the
             two lists above it.
-        recordable_inflows: The unmatched INFLOW lines, each with the period
+        recordable_inflows: The unmatched INFLOW lines, and cash back a card
+            took back (task#5679), each with the period
             that would hold it (:class:`RecordableInflow`, ruling **bank_import:R-GW**).
             The mirror of ``creatable`` on the direction that had no door at
             all until plan step ``bank_import:X-gf-1``: no inflow could be a
@@ -532,9 +532,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
 
 
 def _held_rows(
-    offerable: "list[CandidateRow]",
-    proposals: "tuple[MatchProposal, ...]",
-    scope: ReviewScope,
+    offerable: "list[CandidateRow]", page: PageMatches, scope: ReviewScope,
 ) -> HeldRows:
     """Return the app's own rows the statement could have shown, unmatched.
 
@@ -579,7 +577,8 @@ def _held_rows(
 
     Args:
         offerable: The candidate rows no accepted match has claimed.
-        proposals: What this pass proposes, each naming one line.
+        page: What this pass proposes, each proposal naming one line, and what
+            the search found for a cash-back line and may not suggest.
         scope: The pass, for the ids of the paychecks the recorded lines
             cover (:attr:`~._scope.ReviewScope.covered_paychecks`) and for
             the rows on the owner's other accounts, which are read with that
@@ -594,7 +593,7 @@ def _held_rows(
     covered = scope.covered_paychecks
     suggested_for = {
         (row.kind, row.row_id): proposal.lines[0]
-        for proposal in proposals for row in proposal.rows
+        for proposal in page.matches.proposals for row in proposal.rows
     }
     return HeldRows(
         rows=tuple(
@@ -607,6 +606,8 @@ def _held_rows(
         ),
         on_other_accounts=scope.other_accounts.rows,
         account_name=scope.accounts.statement_name,
+        cash_back=page.cash_back,
+        turned_away=page.turned_away,
     )
 
 
@@ -697,7 +698,9 @@ def _inflows_with_what_is_held(
     return tuple(
         replace(inflow, already_held=already_held(
             held_rows, inflow.line,
-            IncomeHome(
+            RedemptionHome(cash_back=held_rows.cash_back)
+            if inflow.redeemed_under is not None
+            else IncomeHome(
                 category_id=(
                     None if inflow.placement is None
                     else inflow.placement.category_id
@@ -708,7 +711,9 @@ def _inflows_with_what_is_held(
     )
 
 
-def review_set(scope: ReviewScope) -> ReviewSet:
+def review_set(
+    scope: ReviewScope, answers: "MerchantAnswers | None" = None,
+) -> ReviewSet:
     """Return everything the review screen shows for one account.
 
     ONE assembly, so the proposals, the leftovers and the bounds are all
@@ -724,6 +729,15 @@ def review_set(scope: ReviewScope) -> ReviewSet:
 
     Args:
         scope: The pass's derived offer set (:class:`~._scope.ReviewScope`).
+        answers: What the owner has said about this account's merchants, where
+            the caller read it for *scope*'s account in this same transaction
+            and has written nothing since: the import's filing
+            (:func:`~._filing.file_new_swipes`), which asks it whether there is
+            work before deriving the pass (step#1038).  ``None`` to read it
+            here, which every page and door does: the comment below says why a
+            pass reads its own.  The shape :meth:`~._bars.CreationBars.build`
+            takes its rules in, for its reason: one request that has the
+            answers must not ask for them twice.
 
     Returns:
         Its :class:`ReviewSet`.
@@ -743,8 +757,10 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # the same answers at the same instant.  Two reads of ``merchant_rules`` in
     # one request is this project's DRY violation, and the walk and the split
     # answering from two instants could park a line under an answer this pass
-    # had just replaced.
-    answers = MerchantAnswers.build(scope.accounts)
+    # had just replaced.  A caller that has already read them for this pass
+    # hands them in, for the same reason (step#1038).
+    if answers is None:
+        answers = MerchantAnswers.build(scope.accounts, scope.filed)
     # **What is already CLAIMED is read HERE, not carried in the scope.**  The
     # doors re-read it per act, and this screen is rendered after them inside
     # the same request, so a reader taking it off the scope would list rows the
@@ -765,10 +781,10 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     )
     offerable = unmatched_rows(candidates, matched)
     bank_lines = [as_bank_line(line) for line in lines.asking]
-    proposed = lines.suggestions.joined(
-        propose(bank_lines, lines.suggestions.unnamed(offerable)),
+    page = propose_for_the_page(
+        lines.suggestions, bank_lines, offerable, scope,
     )
-    proposals = proposed.proposals
+    proposals = page.matches.proposals
     # **The parked lines rejoin here and nowhere earlier.**  They are still
     # ``unmatched`` -- no proposal explains them, and the hand-built group
     # match ruling **R-GJ** leaves open is reached off this list, as is the
@@ -799,7 +815,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         # plan step X-f6a-3c-2, while ``propose`` searches only the rows no
         # one-to-one proposal claimed -- a superset, so the screen could name a
         # day too crowded to search that had been searched.
-        crowded_days=proposed.crowded_days,
+        crowded_days=page.matches.crowded_days,
         unpriceable_count=len(candidates.unpriceable),
         unpriceable_elsewhere_count=scope.other_accounts.unpriceable_count,
         books=lines.books,
@@ -808,7 +824,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # by the double-count answer in each direction.  Asking the producer once
     # per line is the redundant-producer-call shape this package treats as a
     # DRY violation rather than a cost.
-    held_rows = _held_rows(offerable, proposals, scope)
+    held_rows = _held_rows(offerable, page, scope)
     return ReviewSet(
         proposals=proposals,
         unmatched=tuple(unmatched),
@@ -819,7 +835,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         # **R-GH**'s door, so that the door and this screen read ONE verdict --
         # and one SENTENCE, composed where the decision is.
         creatable=ruled(
-            parts.creatable, proposals, proposed.declined_lines, bounds,
+            parts.creatable, proposals, page.matches.declined_lines, bounds,
             _already_held_by_line(parts.creatable, held_rows),
         ),
         parked=parts.parked,
@@ -843,5 +859,5 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         # rather than in ``bounds`` because the screen renders it against the
         # LINE it concerns rather than in the panel of things this page did not
         # look at (plan step ``bank_import:X-f6d-3``).
-        declined_lines=proposed.declined_lines,
+        declined_lines=page.matches.declined_lines,
     )

@@ -4,7 +4,8 @@ task#5274 of step#5047.  Every card builder (:mod:`._cards`) asks this once
 per line: MATCH is open where the pass offers a row, ADD where the line's
 mechanism says, SKIP everywhere but a payment to an account the owner holds,
 and TRANSFER wherever an account of the owner's could be the money's other end,
-no row the app suggests already holds it, and the door takes the line's day.
+no row the app suggests already holds it, the line is not the card's cash back,
+and the door takes the line's day.
 *It was ``_cards._offers``*,
 moved here when TRANSFER's tab took the builder past the 1,000-line ceiling:
 what a card OFFERS is one subject, and how each kind of card is DRAWN is
@@ -21,8 +22,11 @@ from typing import TYPE_CHECKING
 
 from ._bars import CreationBar
 from ._verbs import (
+    MATCH_SHUT_NO_REDEMPTION,
+    MATCH_SHUT_NO_ROWS,
     SKIP_SHUT_PAYS_AN_ACCOUNT,
     TRANSFER_SHUT_BY_A_PROPOSAL,
+    TRANSFER_SHUT_CASH_BACK,
     VerbOffer,
     offers_for,
 )
@@ -46,9 +50,9 @@ def transfer_waits(
     line it refuses.
 
     **It is every refusal the door raises of a carded line whatever account
-    is picked** (task#5698): a suggested row, money leaving an account no
-    transfer may leave, no account to pick, and the line's own day, posted
-    after today or in no saved paycheck
+    is picked** (task#5698): a suggested row, the card's cash back, money
+    leaving an account no transfer may leave, no account to pick, and the
+    line's own day, posted after today or in no saved paycheck
     (:meth:`~._transfer_ends.TransferEnds.waits`).  The door's other
     refusals of the line, already matched or inside this account's books,
     are of lines the pass draws no card for.  A
@@ -65,15 +69,40 @@ def transfer_waits(
             (:func:`~._adding.reject_suggested_line`).
 
     Returns:
-        :data:`~._verbs.TRANSFER_SHUT_BY_A_PROPOSAL`, or
+        :data:`~._verbs.TRANSFER_SHUT_BY_A_PROPOSAL`,
+        :data:`~._verbs.TRANSFER_SHUT_CASH_BACK`, or
         :meth:`~._transfer_ends.TransferEnds.waits`' answer.
     """
     if proposal is not None:
         return TRANSFER_SHUT_BY_A_PROPOSAL
+    if review.held_rows.cash_back.is_one(line):
+        return TRANSFER_SHUT_CASH_BACK
     returned = review.answers.bars.bar_for(
         amount=line.amount, merchant_id=line.merchant_id,
     ) is CreationBar.PAYMENT_RETURNED
     return review.transfer_ends.waits(line, returned=returned)
+
+
+def _match_waits(
+    review: "ReviewSet", line: "BankLine", proposal: "MatchProposal | None",
+) -> "str | None":
+    """Return why MATCH has no row to offer one line, or ``None``.
+
+    Args:
+        review: The pass, which owns the pool of unexplained app rows.
+        line: The bank line.
+        proposal: The match a tier offers for this line, or ``None``.
+
+    Returns:
+        ``None`` where the line has a suggestion or a row to pick; else
+        :data:`~._verbs.MATCH_SHUT_NO_REDEMPTION` for the card's cash back
+        (task#6256) and :data:`~._verbs.MATCH_SHUT_NO_ROWS` for any other.
+    """
+    if proposal is not None or review.held_rows.offers_any_to(line):
+        return None
+    if review.held_rows.cash_back.is_one(line):
+        return MATCH_SHUT_NO_REDEMPTION
+    return MATCH_SHUT_NO_ROWS
 
 
 @dataclass(frozen=True)
@@ -137,9 +166,7 @@ def card_offers(
     return CardOffers(
         verbs=offers_for(
             add_waits=add_waits,
-            has_rows_to_match=(
-                proposal is not None or review.held_rows.offers_any_to(line)
-            ),
+            match_waits=_match_waits(review, line, proposal),
             transfer_waits=waits,
             skip_waits=(
                 SKIP_SHUT_PAYS_AN_ACCOUNT

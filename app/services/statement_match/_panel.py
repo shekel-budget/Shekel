@@ -39,7 +39,8 @@ load-bearing:
   ``Health Insurance Allowance`` `$100.00` + ``Data Manager`` `$2,473.38`, a
   difference of `$0.04` (finding **salary:N-391**, which is the bank half
   of the retired **N-239**);
-* the SEARCH is over every unexplained row on the account, because a bound
+* the SEARCH is over every unexplained row the line may be matched to (every
+  one on the account, but for cash back, task#6256), because a bound
   that cannot be widened is the cap finding **N-374** refused -- *the row that
   explains a line may be number 51*.  Measured on the same data: all 9 of the
   9 card payments had rows to match that their own period did NOT hold (CC
@@ -110,13 +111,26 @@ class AddAct(enum.Enum):
 
     **CARD_CREDIT is the income door's act on a CREDIT CARD**
     (task#5052, ruling#5048): the same submission and the same row, worded
-    for what it is there -- cash back that lowers what the card is owed, and
-    not income.
+    for what it is there -- a credit that lowers what the card is owed, and
+    not income.  Since step#1038 it is a deposit a rule names an income
+    category for: cash back is the next one.
+
+    **REDEMPTION is the income door's act for cash back on a card**
+    (step#1038, ruling#5568): the same submission, recorded as an entry under
+    the card's Cash back item (:meth:`~._bars.CreationBars.redeems_cash_back`),
+    money back on the item's spending and never income (ruling#5812), so the
+    pane names the item rather than a category a rule gave.
+
+    **CASH_BACK_TAKEN_BACK is that act undone** (task#5679): the same
+    submission and the same item, for a cash-back line the money went OUT on,
+    which raises what the card is owed where a redemption lowers it.
     """
 
     PURCHASE = "purchase"
     INCOME = "income"
     CARD_CREDIT = "card_credit"
+    REDEMPTION = "redemption"
+    CASH_BACK_TAKEN_BACK = "cash_back_taken_back"
 
 
 #: What :attr:`AddTab.separate_words` says for each act that is not a refund.
@@ -124,6 +138,8 @@ _SEPARATE_WORDS: "dict[AddAct, str]" = {
     AddAct.PURCHASE: "This is a separate purchase",
     AddAct.INCOME: "This is separate income",
     AddAct.CARD_CREDIT: "This is a separate credit",
+    AddAct.REDEMPTION: "This is a separate redemption",
+    AddAct.CASH_BACK_TAKEN_BACK: "This is separate cash back the card took back",
 }
 
 
@@ -183,6 +199,11 @@ class AddTab:
     #: from in place of the rule's suggestion (**R-BI3**,
     #: :mod:`._came_back`), or ``None`` on a card nobody has pressed.
     refused: "PurchaseCreation | IncomeCreation | None" = None
+    #: The name of the card's Cash back item a REDEMPTION, or one taken back, is
+    #: recorded under (step#1038), which the pane prints; else ``None``.  The
+    #: category it is filed under is :attr:`income_category`, as for the
+    #: income door's other two acts.
+    cash_back_item: "str | None" = None
 
     @classmethod
     def for_purchase(
@@ -273,8 +294,9 @@ class AddTab:
         Returns:
             Whether :attr:`act` is :attr:`AddAct.PURCHASE`.  **A predicate
             rather than a value for the template to compare**, so the screen
-            never spells an enum's own string: this, :attr:`records_income`
-            and :attr:`credits_this_card` partition :class:`AddAct`, and a
+            never spells an enum's own string: this, :attr:`records_income`,
+            :attr:`credits_this_card`, :attr:`redeems_cash_back` and
+            :attr:`takes_back_cash_back` partition :class:`AddAct`, and a
             template renders one arm each with no ``else`` -- so another act
             added later renders nothing rather than the wrong control.
         """
@@ -314,6 +336,26 @@ class AddTab:
             :attr:`records_a_purchase` for why this is a predicate.
         """
         return self.act is AddAct.CARD_CREDIT
+
+    @property
+    def redeems_cash_back(self) -> bool:
+        """Return whether ADD would record a redemption under the Cash back item.
+
+        Returns:
+            Whether :attr:`act` is :attr:`AddAct.REDEMPTION`.  See
+            :attr:`records_a_purchase` for why this is a predicate.
+        """
+        return self.act is AddAct.REDEMPTION
+
+    @property
+    def takes_back_cash_back(self) -> bool:
+        """Return whether ADD would record cash back the card took back.
+
+        Returns:
+            Whether :attr:`act` is :attr:`AddAct.CASH_BACK_TAKEN_BACK`.  See
+            :attr:`records_a_purchase` for why this is a predicate.
+        """
+        return self.act is AddAct.CASH_BACK_TAKEN_BACK
 
 
 @dataclass(frozen=True)

@@ -476,7 +476,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
 
         counts = accepted_counts(owner, account)
 
-        assert (counts.total, counts.by_rule, counts.by_hand) == (1, 0, 1)
+        assert (counts.total, counts.at_import, counts.by_hand) == (1, 0, 1)
         assert len(acts_of(owner, account)) == 1
         assert len(accepted_register(owner, account).shown) == 1
 

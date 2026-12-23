@@ -146,6 +146,12 @@ class TransactionEntry(
                            transfer side's record, ruling **R-BAL366**).
                            Plan step **X-bi-3a**, ruling
                            **R-BAL39**, :class:`app.enums.MovementFigureSourceEnum`.
+        form_key        -- The one-time key of the FORM that recorded this
+                           entry, or NULL where no form carrying one did.  One
+                           form records one entry however often it is sent
+                           (``uq_transaction_entries_owner_form_key``).  The
+                           card page's Redeem form is the one that carries one
+                           (step#1038, task#6169).
 
     **A row of this table is a MOVEMENT, and since plan step X-bi-3a a settle
     writes one for a bill too -- since X-bi-3b for a paycheck, and since
@@ -437,6 +443,16 @@ class TransactionEntry(
             unique=True,
             postgresql_where=db.text("income_transfer_id IS NOT NULL"),
         ),
+        # ONE FORM RECORDS ONE ENTRY (step#1038, task#6169).  The door that
+        # takes a form's key looks it up before it writes, after the owner's
+        # write lock, so this is its backstop.  Per OWNER, so one owner's key
+        # can never refuse another's.
+        db.Index(
+            "uq_transaction_entries_owner_form_key",
+            "owner_id", "form_key",
+            unique=True,
+            postgresql_where=db.text("form_key IS NOT NULL"),
+        ),
         {"schema": "budget"},
     )
 
@@ -587,6 +603,12 @@ class TransactionEntry(
         ),
         nullable=True,
     )
+    # THE KEY OF THE FORM THAT RECORDED THIS ENTRY (step#1038, task#6169), made
+    # when the form was drawn.  Without it a form sent twice and two forms
+    # stating one amount on one day are the same request.  Nullable because
+    # most entries come from no such form: a statement line's, a settlement
+    # record, and every form that carries no key.
+    form_key = db.Column(db.Uuid, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

@@ -27,7 +27,11 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_rule,
+    an_import,
+)
 from tests.test_services.test_statement_match.test_income._helpers import _record
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
@@ -328,11 +332,12 @@ class TestABankLinesRow:
 
     @pytest.mark.usefixtures("on_jan_25")
     def test_undone_it_stays_on_that_day(self, auth_client, seed_user, seed_periods):
-        """$100.00 of cash back posted Jan 22, the card stated at $500.00 on Jan 20.
+        """A $100.00 deposit posted Jan 22, the card stated at $500.00 on Jan 20.
 
-        Cash back is the one money in on a card that is a row on it (ruling#5048: a
-        refund goes back into its envelope, as a purchase), so the line is Capital
-        One's own "CASH BACK" on the card's statement file.  Recorded, the card owes
+        A deposit the owner's rule names an income category for is the one money in
+        on a card that is a row of its own there (ruling R-HT(a)): a refund goes back
+        into its envelope (ruling#5048) and cash back goes under the card's Cash back
+        item (ruling#5812), each as an entry.  Recorded, the card owes
         500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected the row
         still counts from Jan 22 (ruling#2926), so nothing moves and checking ends
         1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16, the true-up
@@ -345,7 +350,11 @@ class TestABankLinesRow:
             seed_user,
             an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
             amount="100.00", posted_on=_JAN_22,
-            description="CASH BACK", merchant="CASH BACK",
+            description="CORNER MARKET", merchant="Corner Market",
+        )
+        a_rule(
+            seed_user, "Corner Market", account=card,
+            income_category_id=seed_user["categories"]["Salary"].id,
         )
         recorded = _record(seed_user, line, account=card)
         row = db.session.get(Transaction, recorded.transaction_id)
@@ -364,6 +373,38 @@ class TestABankLinesRow:
         db.session.refresh(row)
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         assert row.due_date == _JAN_22
+        assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
+        assert _balances(seed_user, card, _JAN_25, _JAN_30) == (
+            Decimal("600.00"), _ZERO,
+        )
+
+    @pytest.mark.usefixtures("on_jan_25")
+    def test_cash_back_counts_from_that_day_whatever_its_rows_is(
+        self, seed_user, seed_periods,
+    ):
+        """$100.00 of cash back posted Jan 22, the card stated at $500.00 on Jan 20.
+
+        Its row is the Cash back item's for the paycheck, due Jan 16 (ruling
+        R-BAL22), before the true-up; the redemption under it counts from Jan 22,
+        after it.  So the card owes 500 - 100 = $400.00, Jan 30 pays $400.00 and
+        checking ends 1,000 - 400 = $600.00.  Counted from its row's day the true-up
+        would hold it and Jan 30 would pay $500.00.
+        """
+        card = _card(seed_user)
+        template = _payoff(seed_user, card)
+        _true_up(card, "500.00", _JAN_20)
+        line = a_bank_line(
+            seed_user,
+            an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
+            amount="100.00", posted_on=_JAN_22,
+            description="CASH BACK", merchant="CASH BACK",
+        )
+        recorded = _record(seed_user, line, account=card)
+        row = db.session.get(Transaction, recorded.transaction_id)
+        db.session.commit()
+
+        assert row.pay_period_id == seed_periods[1].id
+        assert row.due_date == _JAN_16
         assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
         assert _balances(seed_user, card, _JAN_25, _JAN_30) == (
             Decimal("600.00"), _ZERO,

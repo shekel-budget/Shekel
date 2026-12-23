@@ -53,6 +53,14 @@ class TransactionTemplate(
         db.UniqueConstraint(
             "id", "user_id", name="uq_transaction_templates_id_user",
         ),
+        # Unique by construction (``id`` is the key): the superkey a composite
+        # foreign key needs as its target, so a card's Cash back item names
+        # the account its definition is on without a second copy of that fact
+        # (``fk_card_cash_back_items_definition``, step#1038).  The
+        # transfer twin is ``uq_transfer_templates_id_to_account``.
+        db.UniqueConstraint(
+            "id", "account_id", name="uq_transaction_templates_id_account",
+        ),
         db.Index("idx_templates_user_type", "user_id", "transaction_type_id"),
         db.CheckConstraint(
             "version_id > 0",

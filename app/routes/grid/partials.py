@@ -269,7 +269,8 @@ def subtotal_rows():
     # net[p] + period_timing[p] + book_vs_bank[p] + contribution[p] +
     # accrual[p]`` keeps holding
     # across the live swap because both sides are the same rows (E-25 /
-    # Commit 10, rulings R-K / R-AH).  The window is the whole anchor-forward
+    # Commit 10, rulings R-K / R-AH), a card's automatic redemptions aside
+    # (ruling#5802).  The window is the whole anchor-forward
     # set for the same reason
     # the index route passes it: a projection re-based on the visible slice
     # would answer a different question at the window's left edge, and asking

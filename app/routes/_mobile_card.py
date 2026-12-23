@@ -24,7 +24,8 @@ from flask_login import current_user
 from app.extensions import db
 from app.models.category import Category
 from app.routes._render_helpers import (
-    fragment_amounts,
+    amounts_against,
+    fragment_pass,
     render_transaction_cell,
 )
 from app.services import grid_view_service
@@ -104,7 +105,7 @@ def render_mobile_card(
 
     **One renderer for both shapes** (**ruling#1983**): every input is
     one call over the item, keyed by its ``cell_key`` and valued by its
-    parent (:func:`~app.routes._render_helpers.fragment_amounts`), so a
+    parent (:func:`~app.routes._render_helpers.amounts_against`), so a
     side's card is drawn by the code a row's is.  A side tracks no purchases
     and holds none (:attr:`~app.services.transfer_legs.TransferLeg.purchases`),
     so its sums and its purchase list are empty by the same predicates a
@@ -154,7 +155,7 @@ def render_mobile_card(
 
     Raises:
         AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer (:func:`fragment_amounts`).
+            answer (:func:`~app.routes._render_helpers.amounts_against`).
     """
     owner_id = item.user_id
     categories = (
@@ -194,7 +195,8 @@ def render_mobile_card(
                 error=error,
             )
         return render_transaction_cell(item)
-    amounts = fragment_amounts(item)
+    read_pass = fragment_pass(item)
+    amounts = amounts_against(item, read_pass.amounts())
     budgets = amounts.budgets
     # The purchase list, drawn for an item that TRACKS PURCHASES and for no
     # other: the builder's own filter (``build_entry_lists_dict`` emits an
@@ -255,6 +257,9 @@ def render_mobile_card(
         budgets=budgets,
         settled=amounts.settled,
         retained=amounts.retained,
+        redemption_notes=grid_view_service.redemption_notes_by_key(
+            [item], read_pass,
+        ),
         entry_sums=build_entry_sums_dict([item], budgets),
         entry_lists=entry_lists,
         can_edit=can_edit,

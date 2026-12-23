@@ -301,7 +301,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         assert counts[Tab.TRANSFERS] == 0
         assert counts[Tab.SKIPPED] == 0
         assert counts[Tab.EXPLAINED] == 0
-        assert counts[Tab.FILED_BY_RULES] == 0
+        assert counts[Tab.FILED_AT_IMPORT] == 0
 
     def test_the_page_reports_it_as_no_UNEXAMINED_bound(
         self, app, db, seed_user,

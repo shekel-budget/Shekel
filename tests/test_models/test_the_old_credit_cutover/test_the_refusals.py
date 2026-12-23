@@ -366,7 +366,7 @@ def _plant_match(seed_user, *, line_id, entry_id):
     account_id = seed_user["account"].id
     match_id = db.session.execute(
         text(
-            "INSERT INTO budget.statement_matches (account_id, user_id, applied_by_rule) "
+            "INSERT INTO budget.statement_matches (account_id, user_id, filed_at_import) "
             "VALUES (:account, :owner, false) RETURNING id"
         ),
         {"account": account_id, "owner": seed_user["user"].id},

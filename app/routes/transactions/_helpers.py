@@ -36,6 +36,7 @@ from app.schemas.validation import (
     InlineTransactionCreateSchema,
 )
 from app.services import grid_view_service
+from app.services.card_cash_back_item import holds_cash_back
 from app.services.state_machine import finalised_edit_rejection
 from app.services.pay_calendar import calendar_for
 from app.utils.auth_helpers import (
@@ -470,6 +471,14 @@ def _finalised_edit_response(txn, data):
     both mutation modules need is exactly this module's purpose -- the
     alternative is one module importing the other, which closes a cycle.
 
+    **The category of a card's Cash back row is open though the row is Paid**
+    (step#1038, ruling#5812: "all cash back counts under one category he picks
+    for the item").  Every row of that item is Paid from birth and may not be
+    set back, so the lock's own way round, revert and correct, does not exist
+    there; and the category is the item's rather than this row's, so filing it
+    re-files every redemption alike (``definition_edit``) and rewrites no
+    figure.
+
     Args:
         txn: The Transaction (or transfer shadow) being edited.
         data: The schema-loaded PATCH payload (``version_id`` already
@@ -480,7 +489,8 @@ def _finalised_edit_response(txn, data):
         edited on a finalised row not being reverted to a mutable
         status, or ``None`` when the edit may proceed.
     """
-    if not _LOCKED_EDIT_FIELDS & data.keys():
+    locked = _LOCKED_EDIT_FIELDS & data.keys()
+    if not locked or (locked == {"category_id"} and holds_cash_back(txn)):
         return None
     current_status = db.session.get(Status, txn.status_id)
     new_status = (

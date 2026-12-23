@@ -28,8 +28,10 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
+from app.services.card_cash_back_item import holds_cash_back
 from app.services.state_machine import allowed_transitions, verify_transition
 from app.services.status_seam import settled_on_a_card
+from app.utils.balance_predicates import is_identity_move
 
 
 def settled_status_member(txn: Transaction) -> StatusEnum:
@@ -218,6 +220,9 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
     Until ruling#5810 the set named Credit's own ``ref.statuses`` row there,
     and the door read a posted one back as Paid.
 
+    **A card's Cash back row is offered staying put alone** (step#1038;
+    :func:`_reject_reopening_cash_back` says why and refuses the rest).
+
     Args:
         txn: The row the dropdown is being rendered for.
 
@@ -225,6 +230,8 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
         The legal successor ids, the row's own among them, minus the settled
         status this row's type does not take.
     """
+    if txn.status.is_settled and holds_cash_back(txn):
+        return frozenset({txn.status_id})
     return allowed_transitions(txn) - _mismatched_settled_status_ids(txn)
 
 
@@ -240,6 +247,9 @@ def verify_requested_status(txn: Transaction, requested: int) -> None:
     as it is stored and keeps the state machine's sentence.  (A posted Credit
     had a sentence of its own until ruling#5810 took Credit out of
     ``ref.statuses``: no option posts one.)
+
+    One refusal is this module's own, on a move the state machine allows: a
+    card's Cash back row stays Paid (:func:`_reject_reopening_cash_back`).
 
     The PATCH door's early check, for error precedence (``routes/transactions/
     _gates``); the status seam re-runs the state machine's own.
@@ -263,3 +273,32 @@ def verify_requested_status(txn: Transaction, requested: int) -> None:
                 "Credit or go back to Projected, which takes it off the card."
             ) from refusal
         raise
+    _reject_reopening_cash_back(txn, requested)
+
+
+def _reject_reopening_cash_back(txn: Transaction, requested: int) -> None:
+    """Refuse to move a card's Cash back row out of Paid (step#1038).
+
+    An unpaid envelope holds back what is left of its budget, and a redemption
+    raises what is left: $25.00 of cash back under a $0.00 row set back to
+    Projected would hold $25.00 back again, and the card would owe no less for
+    cash back it has paid.  Nothing about the row needs it open: its category
+    is filed while it is Paid, and each redemption under it is corrected or
+    deleted there.
+
+    Args:
+        txn: The row, before any field is written.
+        requested: The status asked for.
+
+    Raises:
+        ValidationError: When *txn* is a settled Cash back row and *requested*
+            is another status.
+    """
+    if is_identity_move(txn, requested) or not txn.status.is_settled:
+        return
+    if holds_cash_back(txn):
+        raise ValidationError(
+            f"{txn.name} is cash back your card has already redeemed, so its "
+            f"Status stays Paid.  To correct or remove a redemption, edit or "
+            f"delete it in the list under the row."
+        )

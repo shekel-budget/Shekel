@@ -57,6 +57,14 @@ from tests._test_helpers import (
 _MIGRATION = load_migration_module(
     "cddb15ffba5f_a_mis_dated_loan_statement_is_withdrawn.py",
 )
+#: The revision that attaches the append-only function to a SIXTH table
+#: (step#1038, task#5578: a card's cash back readings).  Stepped down FIRST and
+#: up LAST: this revision's downgrade drops ``budget.refuse_append_only_change``,
+#: which that table's triggers still use while it stands, and with it down the
+#: trigger counts below are this revision's own (four tables, then five).
+_READINGS = load_migration_module(
+    "3da1e00ab010_a_cards_cash_back_is_read_off_its_site.py",
+)
 
 _SETUP_DAY = date(2026, 3, 10)
 _RUN_DAY = date(2026, 4, 20)
@@ -247,6 +255,7 @@ def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(
     ids = _world(seed_user)
     owner_first_before = _statements(ids["owner_first"])
 
+    _run(_READINGS.downgrade, db.session)
     _run(_MIGRATION.downgrade, db.session)
     assert _sql("SELECT to_regclass('budget.loan_anchor_withdrawals')") == [
         (None,),
@@ -314,6 +323,7 @@ def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(
         "SELECT anchor_event_id FROM budget.loan_anchor_withdrawals"
     ) == [(ids["copy"],)]
     assert _trigger_count("ck\\_append\\_only%") == 15
+    _run(_READINGS.upgrade, db.session)
 
 
 def test_the_setup_day_is_the_owners_civil_day(app, db, seed_user):
@@ -353,6 +363,7 @@ def test_the_downgrade_deletes_ONLY_the_statement_it_recorded(db, seed_user):
     """
     ids = _world(seed_user)
     copied = SimpleNamespace(id=ids["copied"])
+    _run(_READINGS.downgrade, db.session)
     _run(_MIGRATION.downgrade, db.session)
     before = set(_statement_ids(copied.id))
     _run(_MIGRATION.upgrade, db.session)

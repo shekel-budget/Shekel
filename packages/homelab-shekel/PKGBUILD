@@ -51,8 +51,8 @@
 #                                            asking no record
 #   /usr/lib/sysusers.d/homelab-shekel.conf  the groups shekel-dumps and
 #                                            shekel-deployers, and
-#   /usr/lib/tmpfiles.d/homelab-shekel.conf  /var/lib/shekel and its dumps
-#                                            folder, which pacman's hooks make
+#   /usr/lib/tmpfiles.d/homelab-shekel.conf  /var/lib/shekel, its dumps and
+#                                            its builds, which pacman's hooks make
 #                                            at the install (ruling#5487),
 #                                            from the two files beside this one
 #   /usr/lib/systemd/system/shekel-audit-cleanup.service
@@ -64,6 +64,17 @@
 #                                            its timer, enabled by this
 #                                            package's own link, as
 #                                            homelab-apply's convention says
+#   /usr/lib/homelab-shekel/*.py             the build of production's image
+#                                            from main (step#4380): the program
+#                                            the unit below runs, the removal of
+#                                            old builds, and the modules they
+#                                            import.  Those of forge/host are
+#                                            copies of homelab-apply's own, so
+#                                            the build never waits for a newer
+#                                            homelab-apply
+#   /usr/lib/systemd/system/shekel-build.service
+#                                            its unit, which nothing enables
+#   /usr/local/bin/shekel-build              the command that starts it
 #   /etc/sudoers.d/homelab-shekel            the sudo rule for the group
 #                                            shekel-deployers (ruling#5828),
 #                                            0440 in a folder 0750, the modes
@@ -74,14 +85,15 @@
 #                                            deploy then refuses
 #
 # It depends on homelab-apply, whose homelab-apply-hold the launcher starts
-# every run by (forge/host/alone.py), so pacman refuses it without.  One from
+# every run by, and the build its removal of old builds (forge/host/alone.py),
+# so pacman refuses it without.  One from
 # before that command cannot install this package: its sources name no branch
 # that does.
 #
 # Made on the host and in no package: .env and secrets/ in /etc/shekel, and
 # postgres's certificate and key beside provision_roles.sh, which the
 # installed generate_pg_cert.sh makes.  /var/lib/shekel
-# and its dumps folder are made by the tmpfiles entry above, not installed:
+# and its folders are made by the tmpfiles entry above, not installed:
 # the dumps folder's group is one pacman cannot give a package's entry, and
 # what a deploy writes there is no package's.
 
@@ -142,8 +154,25 @@ package() {
     install -d -m 0755 "${units}/timers.target.wants"
     install -m 0644 -t "${units}" \
         "${startdir}/shekel-audit-cleanup.service" \
-        "${startdir}/shekel-audit-cleanup.timer"
+        "${startdir}/shekel-audit-cleanup.timer" \
+        "${tree}/forge/app-image/shekel-build.service"
     ln -s ../shekel-audit-cleanup.timer "${units}/timers.target.wants/shekel-audit-cleanup.timer"
+
+    local lib="${pkgdir}/usr/lib/${pkgname}"
+    install -d -m 0755 "${lib}"
+    install -m 0755 -t "${lib}" \
+        "${tree}/forge/app-image/shekel_build.py" \
+        "${tree}/forge/app-image/remove_old_builds.py"
+    install -m 0644 -t "${lib}" \
+        "${tree}/forge/app-image/builds.py" \
+        "${tree}/forge/app-image/engine.py" \
+        "${tree}/forge/app-image/image_archive.py" \
+        "${tree}/forge/host/fetch.py" \
+        "${tree}/forge/host/mirror.py" \
+        "${tree}/forge/host/refusal.py" \
+        "${tree}/forge/host/sources.py" \
+        "${tree}/forge/host/terminal.py"
+    install -m 0755 "${tree}/forge/app-image/shekel-build.sh" "${pkgdir}/usr/local/bin/shekel-build"
 
     install -d -m 0750 "${pkgdir}/etc/sudoers.d"
     install -m 0440 "${startdir}/${pkgname}.sudoers" "${pkgdir}/etc/sudoers.d/${pkgname}"

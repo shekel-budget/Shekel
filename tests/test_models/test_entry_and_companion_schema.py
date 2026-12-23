@@ -460,9 +460,9 @@ class TestTransactionEntriesRelationship:
     def test_transaction_entries_relationship(self, app, db, seed_user, seed_periods):
         """Accessing txn.entries returns entries ordered by purchased_on.
 
-        Creates 3 entries with different dates on the same transaction.
-        The relationship's order_by=TransactionEntry.purchased_on must
-        return them in chronological order.
+        Creates 3 entries with different dates on the same transaction, which
+        the relationship must return in chronological order.  One day's
+        purchases are test_a_rows_purchases_list_in_one_order.py's.
         """
         with app.app_context():
             txn = _make_txn(seed_user, seed_periods)

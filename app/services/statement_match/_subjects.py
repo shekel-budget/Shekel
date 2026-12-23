@@ -316,9 +316,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         account's statement cannot see from the name:
 
         * a payment whose bill is planned on another account says which, so
-          they know which plan it settles.  It is the fact the grid's account
-          chip states for such a cell (plan step ``credit_card:CC-4-2``), in
-          words because the review pane has no chip;
+          they know which plan it settles;
         * a transfer's side says it is one side, because the other account
           holds a side of its own.
 

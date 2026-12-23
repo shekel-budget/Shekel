@@ -45,6 +45,7 @@ from app.services import card_payoff
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
 from tests._test_helpers import create_account_of_type, freeze_today
+from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _DUE_ON_20_FORM,
     _deleted,
@@ -333,6 +334,7 @@ class TestATypedOverPaymentIsAskedAbout:
                 "statement&#39;s due date."
             ) in text
             assert "Move to the due date" in text
+            assert "not on the schedule" not in text
             assert page.radio_names == {f"conflict_decision_{typed}"}
             assert _payment_of(template)[:2] == (
                 CardPaymentModeEnum.CARD_BALANCE, RecurrenceUnitEnum.PERIOD,
@@ -420,6 +422,27 @@ class TestATypedOverPaymentIsAskedAbout:
 
             assert resp.status_code == 302
             assert _live_dates(template) == _PAYDAYS
+            assert _figure(typed, seed_user) == Decimal("300.00")
+
+    def test_one_holding_a_note_is_reported_and_not_asked_about(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The typed $300.00 on Jan 16 has a note, which keeps it there whatever is answered.
+
+        "Move" dropped the $300.00 and left the payment on Jan 16 beside Jan 27's.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            typed = _typed_over(seed_user, template, date(2026, 1, 16))
+            db.session.get(Transfer, typed).notes = "sent from the bank's page"
+            db.session.commit()
+
+            resp = _switch(auth_client, card, "statement")
+
+            assert resp.status_code == 302
+            assert any(LEFT_IN_PLACE in message for message in _flashes(auth_client))
+            assert _live_dates(template) == sorted([date(2026, 1, 16), *_DUE_ON_27])
             assert _figure(typed, seed_user) == Decimal("300.00")
 
     def test_a_deleted_one_is_shown_and_offered_no_decision(

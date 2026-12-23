@@ -12,7 +12,8 @@
 
    Context (routes/_recurrence_conflict_chooser.render_recurrence_conflict_chooser):
      choices          -- list[ConflictChoice] (row_id, due_date,
-                         period_label, your_amount, is_deleted_conflict).
+                         period_label, your_amount, asks_follow,
+                         is_deleted_conflict, is_off_schedule, account).
                          ``period_label`` is the DERIVED period's, off the
                          pass's own calendar, since pay-calendar plan step
                          C4-a-5; it was the ORM row's accessor, which reads a
@@ -42,8 +43,11 @@
                          books open when they would hold it, so no move is
                          offered).  ``new_amount`` is None on a page asking
                          only about the account.
-     asks_follow      -- whether the rows carry the keep-or-follow question
-                         (the price here): False on that account-only page.
+                         ``choice.asks_follow`` says whether a row carries the
+                         keep-or-follow question: False for each row of that
+                         account-only page.  ``choice.is_off_schedule``: the
+                         save leaves the schedule with none that day, so
+                         following it removes the row (task#6204).
      action_url       -- where Apply posts (the update endpoint).
      cancel_url       -- where Cancel returns (the list).
      apply_marker / decision_prefix / account_prefix / decision_keep /
@@ -67,12 +71,51 @@
         {#- Whether any row offers "Move to": a row asked about its account
             whose new books would not count it twice.  Display logic only. -#}
         {%- set offer = namespace(moves=false, accounts=false) %}
+        {%- set following = choices | selectattr("asks_follow") | list %}
+        {%- set off_schedule = choices | selectattr("is_off_schedule") | list %}
+        {%- set on_schedule = following | rejectattr("is_off_schedule") | list %}
         {%- for choice in choices if choice.account is not none %}
         {%- set offer.accounts = true %}
         {%- if choice.account.books_open_on is none %}{% set offer.moves = true %}{% endif %}
         {%- endfor %}
         {% block chooser_lead scoped %}
-        {% if moved_to is none %}
+        {% if off_schedule %}
+        <p>
+          {% if new_amount is not none %}
+          You changed <strong>{{ template_name }}</strong> to
+          <span class="font-mono">{{ money(new_amount) }}</span>{% if moved_to is not none %} and moved it to
+          <strong>{{ moved_to }}</strong>{% endif %},
+          effective {{ effective_from.strftime('%b %d, %Y') }}.
+          {% elif moved_to is not none %}
+          You moved <strong>{{ template_name }}</strong> to
+          <strong>{{ moved_to }}</strong>,
+          effective {{ effective_from.strftime('%b %d, %Y') }}.
+          {% endif %}
+          The schedule you are saving for <strong>{{ template_name }}</strong> has
+          nothing due on the {{ 'day' if off_schedule|length == 1 else 'days' }}
+          marked "not on the schedule" below. You changed
+          {{ 'this one' if choices|length == 1 else 'these' }} by hand, so nothing
+          has been saved yet.
+        </p>
+        <ul>
+          <li>
+            Not on the schedule: keep it, and it stays due that day for the amount
+            shown, as well as what the schedule has due. Remove it, and it is gone.
+          </li>
+          {% if on_schedule %}
+          <li>
+            Still on the schedule: keep what you changed, or hand it back to this
+            recurring definition, which prices it on its own due date.
+          </li>
+          {% endif %}
+          {% if offer.moves %}
+          <li>
+            Where the page offers it, also move it to {{ moved_to }} or keep it where
+            it is: that choice does not undo the change you made by hand.
+          </li>
+          {% endif %}
+        </ul>
+        {% elif moved_to is none %}
         <p>
           You changed <strong>{{ template_name }}</strong> to
           <span class="font-mono">{{ money(new_amount) }}</span>,
@@ -120,13 +163,13 @@
           {% endfor %}
 
           {% block bulk_actions scoped %}
-          {% if asks_follow or offer.moves %}
+          {% if following or offer.moves %}
           <div class="d-flex justify-content-end gap-2 mb-2">
             <button type="button" class="btn btn-sm btn-outline-secondary"
                     data-conflict-bulk="{{ decision_keep }}">Keep all</button>
             <button type="button" class="btn btn-sm btn-outline-primary"
                     data-conflict-bulk="{{ decision_use }}">
-              {% block follow_all_label %}{% if asks_follow %}Follow the template for all{% else %}Move all to {{ moved_to }}{% endif %}{% endblock follow_all_label %}
+              {% block follow_all_label scoped %}{% if on_schedule %}Follow the template for all{% elif off_schedule %}Remove all{% else %}Move all to {{ moved_to }}{% endif %}{% endblock follow_all_label %}
             </button>
           </div>
           {% endif %}
@@ -144,10 +187,15 @@
                 {% if choice.is_deleted_conflict %}
                 <span class="badge bg-secondary-subtle text-secondary ms-1">you deleted this</span>
                 {% endif %}
+                {% block choice_mark scoped %}
+                {% if choice.is_off_schedule %}
+                <span class="badge bg-secondary-subtle text-secondary ms-1">not on the schedule</span>
+                {% endif %}
+                {% endblock choice_mark %}
               </span>
               {% block choice_decision scoped %}
               <span class="d-flex flex-wrap gap-2">
-              {% if asks_follow %}
+              {% if choice.asks_follow %}
               <span class="btn-group btn-group-sm" role="group"
                     aria-label="Decision for {{ choice.due_date.strftime('%b %d, %Y') if choice.due_date else 'this instance' }}">
                 <input type="radio" class="btn-check" autocomplete="off"
@@ -164,7 +212,7 @@
                        name="{{ decision_prefix }}{{ choice.row_id }}"
                        id="use-{{ choice.row_id }}" value="{{ decision_use }}">
                 <label class="btn btn-outline-primary" for="use-{{ choice.row_id }}">
-                  {% block follow_label scoped %}Follow the template{% endblock follow_label %}
+                  {% block follow_label scoped %}{{ 'Remove it' if choice.is_off_schedule else 'Follow the template' }}{% endblock follow_label %}
                 </label>
               </span>
               {% endif %}
@@ -201,12 +249,17 @@
             {% endfor %}
           </ul>
 
-          {% block chooser_note %}
+          {% block chooser_note scoped %}
           <p class="text-muted small">
             <i class="bi bi-info-circle"></i>
+            {% if off_schedule %}
+            Everything else still to be paid follows this recurring definition as
+            you are saving it.
+            {% else %}
             Your other upcoming instances already follow this recurring
             definition, so each is worth what it states on that instance's own
             due date. Nothing here changes them.
+            {% endif %}
             {% if moved_to is not none %}
             They move to {{ moved_to }} with it.
             {% if new_amount is not none %}

@@ -41,10 +41,14 @@ first place.  The asymmetry that helper closed by arithmetic is closed by the
 shape.
 """
 
+from collections.abc import Collection
 from datetime import date
 from typing import NamedTuple
 
 from app.extensions import db
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services._line_dates import schedule_names
 from app.services._occurrence_claims import OccurrenceClaims, rows_claiming
 
 
@@ -253,7 +257,13 @@ class MaintainWork(NamedTuple):
         deleted_ids: Conflicts -- the owner removed this row.
         retained_ids: Conflicts -- the row carries the owner's own records, and
             applying the definition change would have destroyed or
-            re-attributed them (finding **N-292**).
+            re-attributed them (finding **N-292**).  A live row changed by hand is
+            here too when it is in *off_schedule_ids*: its records keep it whatever
+            its owner answers, so it is reported.
+        off_schedule_ids: Those of *overridden_ids* and *deleted_ids* the schedule has
+            no occurrence for any more
+            (:func:`~app.services._line_dates.schedule_names`, task#6204).  Handed back
+            to its definition, one with no records would be retired.
     """
 
     update: list
@@ -264,6 +274,7 @@ class MaintainWork(NamedTuple):
     overridden_ids: "list[int]"
     deleted_ids: "list[int]"
     retained_ids: "list[int]"
+    off_schedule_ids: "list[int]"
 
 
 class UnruledWork(NamedTuple):
@@ -525,7 +536,9 @@ def classify_maintain_work(
             it is what keeps this domain a superset of the plan's, and so
             what makes the RETIRE branch reachable.  It decides CLASSIFICATION
             -- update, retire, retain, and retain-as-undated -- and
-            deliberately not creation.
+            deliberately not creation.  One its owner changed by hand or deleted
+            is held back, and said to be off the schedule where it is
+            (:func:`_hold_back`).
         named: The pass's :class:`NamedOccurrences`.  A template whose recurrence
             was CLEARED names no placement and keeps the rows left over alone, so
             every other dated row is an orphan.  Its placements were a
@@ -542,17 +555,14 @@ def classify_maintain_work(
     """
     work = MaintainWork(
         update=[], create_in=[], retire=[], taken_into_line=[], re_dated=[],
-        overridden_ids=[], deleted_ids=[], retained_ids=[],
+        overridden_ids=[], deleted_ids=[], retained_ids=[], off_schedule_ids=[],
     )
     for row in existing:
         hold = owner_hold_on(row)
         if hold == BLOCK_IMMUTABLE:
             continue
-        if hold == BLOCK_OVERRIDE:
-            work.overridden_ids.append(row.id)
-            continue
-        if hold == BLOCK_DELETED:
-            work.deleted_ids.append(row.id)
+        if hold is not None:
+            _hold_back(work, row, hold, named, with_records)
             continue
         # An UNDATED row is RETAINED, never retired (finding **REC-516**,
         # developer ruling 2026-09-08).  It answers no occurrence, so it is
@@ -603,6 +613,35 @@ def classify_maintain_work(
     work.taken_into_line.extend(_taken_into_line(claimants, named.line))
     work.re_dated.extend(_re_dated(claimants, named.dates))
     return work
+
+
+def _hold_back(
+    work: MaintainWork, row: Transaction | Transfer, hold: str,
+    named: NamedOccurrences, with_records: Collection[int],
+) -> None:
+    """File *row*, one its owner changed by hand or deleted, under what the owner is told of it.
+
+    Args:
+        work: The pass's :class:`MaintainWork`, appended to.
+        row: The row.
+        hold: :func:`owner_hold_on`'s answer, :data:`BLOCK_OVERRIDE` or
+            :data:`BLOCK_DELETED`.
+        named: The pass's :class:`NamedOccurrences`.  One of a definition that repeats no
+            more has no schedule for a row to be off.  A row it keeps as left over from an
+            ended paycheck stays whatever the schedule names (**ruling#4960**), and one
+            answering no date was never on it.
+        with_records: See :func:`classify_maintain_work`.
+    """
+    held = work.overridden_ids if hold == BLOCK_OVERRIDE else work.deleted_ids
+    held.append(row.id)
+    if (
+        named.dates is None or row.occurs_on is None or row.id in named.kept
+        or schedule_names(named.dates.resolved, named.dates.calendar, row)
+    ):
+        return
+    work.off_schedule_ids.append(row.id)
+    if row.id in with_records and not row.is_deleted:
+        work.retained_ids.append(row.id)
 
 
 def _re_dated(claimants, dates) -> "list[ReDatedRow]":

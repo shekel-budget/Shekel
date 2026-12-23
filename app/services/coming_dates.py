@@ -14,7 +14,9 @@ save would leave them, and offers the ones that could take the date typed in "Ne
   :func:`~app.services.recurring_definition.resolved_submission`'s;
 * whether an unpaid one moves to its new date or keeps its own is
   :func:`~app.services._line_dates.takes_its_new_day`, which the maintain pass asks of each
-  row.
+  row;
+* which stay due on a day the schedule has none, and which of them the save asks about, are
+  :func:`~app.services.off_schedule.staying_off_schedule`'s.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): the definition's line, a
 submission and the accounts the form names in, plain values out; no Flask symbol, no write.
@@ -23,6 +25,7 @@ submission and the accounts the form names in, plain values out; no Flask symbol
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
+from heapq import merge
 
 from app.services import loan_loaders
 from app.services._line_dates import takes_its_new_day
@@ -30,6 +33,7 @@ from app.services.line_places import DefinitionLine, LinePlace
 from app.services.loan_payment_line import contract_start_in_line
 from app.services.loan_recurrence_sync import loan_cadence_spec
 from app.services.next_due import SettledNextDue, settle_on_line
+from app.services.off_schedule import staying_off_schedule
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     UNSET,
@@ -59,7 +63,8 @@ class ComingDate:
     """One occurrence still to be paid, as it stands and as the save leaves it.
 
     Attributes:
-        place_in_line: Its place in the schedule's line, which a pick posts.
+        place_in_line: Its place in the schedule's line, which a pick posts, or ``None`` for
+            one that stays due though the schedule has none that day.
         due_now: The day it is due as things stand, or ``None`` for one the schedule does
             not name yet.
         due_after: The day it is due once saved.
@@ -68,7 +73,7 @@ class ComingDate:
         could_take_the_date: Whether the owner may have it be that one.
     """
 
-    place_in_line: int
+    place_in_line: int | None
     due_now: date | None
     due_after: date
     paycheck: DerivedPeriod | None
@@ -89,6 +94,9 @@ class ComingDates:
             ``None``.
         asks_what_starts_it: Whether the save changes how often it repeats and names no
             date, so the one marked is the one the new schedule starts with.
+        asked_about: The days of those the save asks whether to keep, in order, however far
+            ahead of :attr:`dates` they are: each was changed by hand, and this save takes
+            it off the schedule.
     """
 
     dates: tuple[ComingDate, ...] = ()
@@ -96,6 +104,7 @@ class ComingDates:
     notice: str | None = None
     gone_by: date | None = None
     asks_what_starts_it: bool = False
+    asked_about: tuple[date, ...] = ()
 
     @property
     def taking(self) -> ComingDate | None:
@@ -143,27 +152,58 @@ def coming_dates(
             )
     if settled.refusal is not None:
         return ComingDates(refusal=settled.refusal)
+    saved = _as_saved(line, settled.submission, definition, dated_by_its_loan)
+    staying = staying_off_schedule(
+        line, saved, starts_a_new_rhythm=settled.starts_a_new_rhythm,
+    )
+    return ComingDates(
+        dates=_listed(settled, merge(
+            _in_order(line, saved, settled),
+            (
+                ComingDate(
+                    place_in_line=None, due_now=row.day, due_after=row.day,
+                    paycheck=line.ctx.calendar().period_by_id(row.pay_period_id),
+                )
+                for row in staying
+            ),
+            key=lambda coming: coming.due_after,
+        )),
+        notice=settled.notice, gone_by=settled.gone_by,
+        asks_what_starts_it=settled.names_no_date,
+        asked_about=tuple(row.day for row in staying if row.is_asked_about),
+    )
+
+
+def _listed(
+    settled: SettledNextDue, coming_dates_in_order: Iterator[ComingDate],
+) -> tuple[ComingDate, ...]:
+    """Return the first of *coming_dates_in_order*, each marked with what a pick can do to it.
+
+    Args:
+        settled: What the date typed came to.
+        coming_dates_in_order: Every one still to be paid once saved, without end where the
+            schedule has none.
+
+    Returns:
+        At least :data:`COMING_DATES_LISTED` where that many are left, and on past the one
+        that takes the date typed.
+    """
     typed_place = settled.submission.typed_place
     could_take = frozenset(place.number for place in settled.could_take)
     listed: list[ComingDate] = []
-    for coming in _in_order(
-        line, _as_saved(line, settled.submission, definition, dated_by_its_loan),
-        settled,
-    ):
-        listed.append(replace(
+    for coming in coming_dates_in_order:
+        place = coming.place_in_line
+        listed.append(coming if place is None else replace(
             coming,
-            takes_the_date=coming.place_in_line == typed_place,
-            could_take_the_date=coming.place_in_line in could_take,
+            takes_the_date=place == typed_place,
+            could_take_the_date=place in could_take,
         ))
         if len(listed) >= COMING_DATES_LISTED and (
             typed_place is None
-            or coming.place_in_line >= typed_place + _LISTED_AFTER_THE_TYPED_ONE
+            or place is not None and place >= typed_place + _LISTED_AFTER_THE_TYPED_ONE
         ):
             break
-    return ComingDates(
-        dates=tuple(listed), notice=settled.notice, gone_by=settled.gone_by,
-        asks_what_starts_it=settled.names_no_date,
-    )
+    return tuple(listed)
 
 
 def _as_saved(
@@ -212,7 +252,8 @@ def _in_order(
         The unpaid rows from before the saved dates start, each on its own day while the
         schedule's end keeps it (:meth:`~app.services._line_dates.LineDates
         .leaves_on_its_own_day`); then each date of the schedule, less the paid and
-        deleted ones.
+        deleted ones.  A row that stays off the schedule is not among them
+        (:func:`~app.services.off_schedule.staying_off_schedule`).
     """
     typed_place = settled.submission.typed_place
     # The rows a change of rhythm takes out of the line answer their dates from then on

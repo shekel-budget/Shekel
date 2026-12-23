@@ -8,7 +8,10 @@
    date was typed, one the new schedule could start with.  Any other edit has none.
 
    ``shown`` / ``folded`` / ``after`` are the list, split where a date far ahead would
-   push the bill it is for off the screen (app.routes._coming_dates). #}
+   push the bill it is for off the screen (app.routes._coming_dates).
+
+   A line can be one the new schedule has nothing due for: it stays due, so it says "no
+   change".  Under the list, the ones the save asks about (task#6204). #}
 {% macro coming_row(one, compares) %}
 {% set can_pick = one.could_take_the_date %}
 <{{ 'label' if can_pick else 'div' }} class="coming-dates__row{{ ' coming-dates__row--taking' if one.takes_the_date }}">
@@ -71,5 +74,13 @@
   {% endif %}
   {% for one in after %}{{ coming_row(one, compares) }}{% endfor %}
 </fieldset>
+{% endif %}
+{% if listed.asked_about %}
+{% set is_one = listed.asked_about|length == 1 %}
+<div class="small mt-2">
+  You changed {% for day in listed.asked_about %}{{ day.strftime('%b %-d, %Y') }}{{ ' and ' if loop.revindex == 2 else (', ' if not loop.last) }}{% endfor %} by hand,
+  and the new schedule has nothing due {{ 'that day' if is_one else 'on those days' }}.
+  Saving asks {{ 'whether to keep it' if is_one else 'which to keep' }}.
+</div>
 {% endif %}
 {% endif %}

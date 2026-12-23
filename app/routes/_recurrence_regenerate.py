@@ -35,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from flask import Response, flash, request, url_for
 from flask_login import current_user
@@ -46,6 +46,7 @@ from app.routes._recurrence_account_question import account_question
 from app.routes._recurrence_conflict_chooser import (
     ConflictChooserContext,
     RecurrenceConflictKind,
+    SaveQuestions,
     apply_conflict_decisions,
     choices_asked,
     move_the_rows_asked,
@@ -115,12 +116,17 @@ class PreEditTemplateState:
             (:func:`~app.services.recurring_definition.rows_an_edit_adds`).  Taken
             here because the save overwrites the stored start and the occurrences
             it is read against.
+        by_hand_on_schedule: The ids of the unpaid rows changed by hand its schedule named
+            before the edit (:func:`~app.services.off_schedule.by_hand_on_schedule`).  The
+            save asks about those of them it takes off the schedule (task#6204), so one an
+            earlier save's "Keep" left off it is not asked about again.
     """
 
     series: tuple[tuple[date, Decimal], ...]
     had_recurrence_rule: bool
     account_id: int | None
     comes_on: RowsComeOn
+    by_hand_on_schedule: frozenset[int]
 
 
 def _schedule_to_regenerate(
@@ -175,20 +181,21 @@ def _apply_the_answers(
     if schedule is None:
         return None
     ctx = schedule.ctx
-    held = kind.preview_fn(
+    preview = kind.preview_fn(
         template, schedule, ctx.scenario_id, effective_from=effective_from,
     )
+    held = preview.held
     move_the_rows_asked(
         kind,
         account_question(
             template, before.account_id,
-            {row_id: held.rewrites.get(row_id) for row_id in held.overridden_ids},
+            {row_id: preview.rewrites.get(row_id) for row_id in held.overridden},
             kind.model, ctx,
         ),
         parse_account_decisions(request.form), ctx,
     )
     return apply_conflict_decisions(
-        kind=kind, allowed={*held.overridden_ids, *held.deleted_ids},
+        kind=kind, allowed={*held.overridden, *held.deleted},
         decisions=decisions, ctx=ctx, effective_from=effective_from,
     )
 
@@ -224,6 +231,76 @@ def _stated_from(template, effective_from: date) -> Decimal:
     })[ask]
 
 
+class _Held(NamedTuple):
+    """What a pass held back, and the read pass it ran in.
+
+    Attributes:
+        conflict: The regeneration's :class:`~app.exceptions.RecurrenceConflict`.
+        ctx: The pass's :class:`~app.services.balance_at.BalanceContext`.
+    """
+
+    conflict: RecurrenceConflict
+    ctx: BalanceContext
+
+
+def _asked_or_none(
+    template: Any, before: PreEditTemplateState, effective_from: date,
+    kind: RecurrenceConflictKind, held: _Held,
+) -> str | None:
+    """Return the chooser page for a first submit, or ``None`` when it asks nothing.
+
+    **A conflict is not automatically a QUESTION** (plan step R10-a, adversarial
+    review).  A row held back for its records alone has none: the pass already left it
+    untouched, and a page over an empty list rolled the edit back, so an ordinary amount
+    change silently did nothing.  So the page opens for the rows it lists
+    (:func:`~app.routes._recurrence_conflict_chooser.choices_asked`) and for nothing else.
+
+    Rendered HERE, before the caller's rollback, because this is where the read pass is:
+    the rows are dated off ``ctx.calendar()`` -- the SAME calendar
+    ``kind.regenerate_fn`` just resolved against, never a second derivation of it (the
+    shape of ledger row **P68**, closed by C2-f3c; **P69** is its open sibling) -- and
+    priced against ``ctx.amounts()``.
+
+    Args:
+        template: See :func:`regenerate_or_conflict_chooser`; one that still recurs.
+        before: Its pre-edit state.
+        effective_from: The edit's effective date.
+        kind: The per-kind config.
+        held: What the pass held back.
+
+    Returns:
+        The page, the pending edit not yet rolled back, or ``None``.
+    """
+    conflict, ctx = held
+    questions = SaveQuestions(
+        price=template_amount_service.series_image(template) != before.series,
+        taken_off=before.by_hand_on_schedule & conflict.goes_if_followed,
+        account=account_question(
+            template, before.account_id, dict.fromkeys(conflict.overridden),
+            kind.model, ctx,
+        ),
+    )
+    choices = choices_asked(conflict, kind, ctx, questions)
+    if not choices:
+        return None
+    return render_recurrence_conflict_chooser(
+        ConflictChooserContext(
+            choices=choices,
+            template_name=template.name,
+            new_amount=(
+                _stated_from(template, effective_from) if questions.price else None
+            ),
+            moved_to=(
+                None if questions.account is None else questions.account.moved_to.name
+            ),
+            effective_from=effective_from,
+            action_url=url_for(kind.update_endpoint, template_id=template.id),
+            cancel_url=url_for(_RECURRING_LIST_ENDPOINT),
+        ),
+        request.form,
+    )
+
+
 def regenerate_or_conflict_chooser(
     template: Any,
     before: PreEditTemplateState,
@@ -254,12 +331,15 @@ def regenerate_or_conflict_chooser(
 
     When the edit collides with
     hand-edited (override / soft-deleted) upcoming instances the regeneration
-    raises; the branch then depends on the submit and on whether this edit
-    changed the definition's PRICE HISTORY, or moved a bill's ACCOUNT
-    (**ruling#3230**, :func:`~app.routes._recurrence_account_question.account_question`):
-    the chooser asks a keep-vs-use AMOUNT question of every conflicted row
-    when the price changed, and a move-vs-keep ACCOUNT question of each live
-    row changed by hand that the move would leave behind, one page for both:
+    raises; the branch then depends on the submit and on what this edit changed.
+    One page asks up to three things (:class:`~app.routes._recurrence_conflict_chooser
+    .SaveQuestions`): a keep-vs-use AMOUNT question of every conflicted row
+    when the PRICE HISTORY changed; a keep-or-remove question of each row changed
+    by hand the edit takes off the SCHEDULE, by repeating at another rhythm or
+    ending sooner (task#6204, **ruling#5684**); and, when a bill's ACCOUNT moved
+    (**ruling#3230**, :func:`~app.routes._recurrence_account_question.account_question`),
+    a move-vs-keep question of each live row changed by hand that the move
+    would leave behind:
 
       * Apply (chooser decisions present): the rows still held are the ones
         answered "Keep", so nothing is asked, and ``None`` is returned so the
@@ -270,7 +350,8 @@ def regenerate_or_conflict_chooser(
         bill's row kept on another account keeps its hold while its date stands
         (**ruling#3230**, ``use_the_template.UseRestore``).
       * First submit of an edit that changed the price history (the template
-        STILL recurs, and its series differs from ``before.series``) or moved
+        STILL recurs, and its series differs from ``before.series``), took a row
+        changed by hand off the schedule, or moved
         a bill with rows changed by hand to ask about: render the chooser,
         naming the price the edit stated as of *effective_from* and the
         account it moved to, ROLL BACK the pending edit (nothing is
@@ -367,9 +448,9 @@ def regenerate_or_conflict_chooser(
     Returns:
         The chooser response or the refusal to short-circuit to, or ``None`` to
         proceed to commit (no scenario, a template that neither has nor had a
-        recurrence rule, no conflict, an edit that stated no new price and moved
-        no bill's account over a row changed by hand, an edit that cleared the
-        recurrence, or an Apply).
+        recurrence rule, no conflict, an edit that stated no new price and took
+        no row changed by hand off its schedule or its account, an edit that
+        cleared the recurrence, or an Apply).
     """
     decisions = parse_conflict_decisions(request.form)
     stays_deleted = None
@@ -389,61 +470,18 @@ def regenerate_or_conflict_chooser(
             template, schedule, ctx.scenario_id, effective_from=effective_from,
         )
     except RecurrenceConflict as conflict:
-        # The account half (ruling#3230), asked of the rows the pass
-        # held back.  An Apply has its answers, so it asks nothing.
-        question = None if decisions is not None else account_question(
-            template, before.account_id, dict.fromkeys(conflict.overridden),
-            kind.model, ctx,
-        )
-        # **A conflict is not automatically a QUESTION** (plan step R10-a,
-        # adversarial review).  The price question asks one thing -- keep
-        # this instance's amount or hand it back to the template -- and
-        # ``build_conflict_choices`` builds its rows from ``overridden`` and
-        # ``deleted`` alone.  A RETAINED row has no such question: the pass
-        # already left it untouched.  Without the first operand a
-        # retained-only conflict rendered the chooser over an EMPTY list and
-        # then rolled the edit back below, so an ordinary amount change
-        # silently did nothing and said "some upcoming instances were
-        # hand-edited" over no instances.  The account question asks only
-        # when it has a row to ask about; an empty one still names the move
-        # on a page the price opens.
-        asks_price = (
-            decisions is None and bool(conflict.overridden or conflict.deleted)
-            and template_amount_service.series_image(template) != before.series
-        )
-        asks_account = question is not None and bool(question.asked)
-        if definition_recurs(template) and (asks_price or asks_account):
-            chooser = render_recurrence_conflict_chooser(
-                ConflictChooserContext(
-                    # Built HERE, before the rollback below, because this is
-                    # where the read pass is: the rows are dated off
-                    # ``ctx.calendar()`` -- the SAME calendar
-                    # ``kind.regenerate_fn`` just resolved against, never a
-                    # second derivation of it (the shape of ledger row
-                    # **P68**, closed by C2-f3c; **P69** is its open sibling)
-                    # -- and priced against ``ctx.amounts()``.
-                    choices=choices_asked(
-                        conflict, kind, ctx, question, asks_price=asks_price,
-                    ),
-                    template_name=template.name,
-                    new_amount=(
-                        _stated_from(template, effective_from) if asks_price else None
-                    ),
-                    moved_to=None if question is None else question.moved_to.name,
-                    effective_from=effective_from,
-                    action_url=url_for(
-                        kind.update_endpoint, template_id=template.id,
-                    ),
-                    cancel_url=url_for(_RECURRING_LIST_ENDPOINT),
-                ),
-                request.form,
+        # An Apply has its answers, so it asks nothing.
+        if decisions is None and definition_recurs(template):
+            chooser = _asked_or_none(
+                template, before, effective_from, kind, _Held(conflict, ctx),
             )
-            db.session.rollback()
-            # No retained notice on this path: the rollback above discards the
-            # whole pending edit, so telling the owner what a pass "kept" would
-            # describe a pass that no longer happened.  The notice fires on the
-            # two paths that reach the caller's commit, below.
-            return chooser
+            if chooser is not None:
+                # No retained notice on this path: the rollback discards the whole
+                # pending edit, so telling the owner what a pass "kept" would
+                # describe a pass that no longer happened.  The notice fires on the
+                # two paths that reach the caller's commit, below.
+                db.session.rollback()
+                return chooser
         flash_retained_notice(conflict.retained)
     # Said only here, past the refusal and the pass: either would have rolled the
     # answer it reports back.

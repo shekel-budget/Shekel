@@ -176,7 +176,7 @@ def preview_regeneration_for_template(
 
 
 
-def _rows_holding_owner_records(existing) -> set[int]:
+def rows_holding_owner_records(existing) -> set[int]:
     """Return the ids of rows carrying content their template did not put there.
 
     "The owner's own records" is what finding **N-292** is about: a generated
@@ -295,7 +295,7 @@ def _no_row_is_reattributed(existing, template) -> "frozenset[int]":
     transaction row is re-filed by its account moving, so nothing is held
     back for it; a row holding records still RETAINS on the other shape (the
     rule no longer names its occurrence), which is
-    :func:`_rows_holding_owner_records`' half and is unchanged.
+    :func:`rows_holding_owner_records`' half and is unchanged.
 
     **The TRANSFER engine keeps its own non-empty answer**
     (``transfer_recurrence._rows_the_definition_reattributes``): its endpoint
@@ -435,7 +435,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # when the rule stopped naming the row's OCCURRENCE (plan step R17; it was
     # the row's PERIOD) in a paycheck this pass could write into
     # (ruling#4960) AND the row carries nothing of the owner's -- no entry
-    # at all and no envelope's carry (:func:`_rows_holding_owner_records`), so
+    # at all and no envelope's carry (:func:`rows_holding_owner_records`), so
     # no link strands (``fk_transactions_rolled_into``) and it has no posted
     # leg to reverse: a row's legs are its movements' since plan step
     # ``balance:X-bi-4a``, and a row still holding one could not be deleted
@@ -471,7 +471,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     **R-CC36**), and so it decides nothing.**  Through ``CC-5-1`` it made the
     regular pass's one account-move refusal in the shared place
     (``_recurrence_maintain.classify_unruled_work``, over this engine's
-    :func:`_rows_holding_owner_records` and the rows whose account the
+    :func:`rows_holding_owner_records` and the rows whose account the
     definition moved): a row holding purchases was RETAINED where it was,
     because the parent-account key dragged its purchases with it.  That key
     is gone and a moved row leaves its purchases where their money moved
@@ -522,6 +522,6 @@ _PASS = MaintainActs(
         logger, "Blocked cross-user recurrence regeneration",
         EVT_RECURRENCE_REGENERATED, "Recurrence regenerated for template",
     ),
-    _derive_row_fields, _rows_holding_owner_records,
+    _derive_row_fields, rows_holding_owner_records,
     _no_row_is_reattributed, _apply_maintain_work,
 )

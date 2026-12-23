@@ -91,6 +91,7 @@ from app.services.recurrence_engine._maintain import (
     preview_regeneration_for_template,
     propagate_to_unruled_definition,
     regenerate_for_template,
+    rows_holding_owner_records,
 )
 from app.services.recurrence_engine._pass import (
     MaintainActs,
@@ -127,6 +128,7 @@ __all__ = [
     "regenerate_for_template",
     "resolve_conflicts",
     "resolve_generation_plan",
+    "rows_holding_owner_records",
     "rows_to_generate_in_period",
     "unruled_row_fields",
 ]

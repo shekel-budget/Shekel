@@ -37,6 +37,10 @@
 
 {% block follow_all_label %}Move all to {{ new_dates }}{% endblock follow_all_label %}
 
+{# Every payment asked about is off the new repeat's dates, which is what the page is
+   about, so no row says it. #}
+{% block choice_mark %}{% endblock choice_mark %}
+
 {% block choice_name %}<span class="small ms-1">{{ choice.name }}</span>{% endblock choice_name %}
 
 {% block choice_decision %}

@@ -40,6 +40,7 @@ from app.services import (
 )
 from app.services.line_places import DefinitionLine
 from app.services.card_terms import configured_card_ids
+from app.services.off_schedule import by_hand_on_schedule
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.recurrence import (
     RecurrenceSpec,
@@ -708,6 +709,8 @@ def update_transfer_template(template_id):
             submission.rows_come_on(template.recurrence_rule, display_today()),
             submission.typed_place,
         ),
+        # The save asks about those of these it takes off the schedule (task#6204).
+        by_hand_on_schedule=by_hand_on_schedule(template, pass_ctx),
     )
     # What the stranded-row refusal reads of the definition as it STANDS --
     # the rows its unarchive would restore -- asked before the settle or the

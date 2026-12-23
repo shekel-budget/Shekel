@@ -21,12 +21,14 @@ update routes (each supplying its own :class:`RecurrenceConflictKind`):
   echoing the submitted edit as hidden inputs so Apply re-runs it.
 * :func:`parse_conflict_decisions` / :func:`apply_conflict_decisions` -- read
   the chooser's per-instance keep/use decisions back and act on them.
-* :func:`choices_asked` / :func:`parse_account_decisions` /
-  :func:`move_the_rows_asked` -- the ACCOUNT half of a bill's edit
-  (**ruling#3230**, task#3237): a save that moves a bill to another account
-  asks, for each unpaid row changed by hand, "Move to <account>" or "Keep on
-  <account>", on the same page as the price when both changed.  Which rows
-  are asked is :mod:`app.routes._recurrence_account_question`'s.
+* :func:`choices_asked` -- which rows a save asks about, and what of each
+  (:class:`SaveQuestions`): its price, its place on the schedule, its account.
+* :func:`parse_account_decisions` / :func:`move_the_rows_asked` -- the ACCOUNT
+  half of a bill's edit (**ruling#3230**, task#3237): a save that moves a bill
+  to another account asks, for each unpaid row changed by hand, "Move to
+  <account>" or "Keep on <account>", on the same page as the price when both
+  changed.  Which rows are asked is
+  :mod:`app.routes._recurrence_account_question`'s.
 
 Split out of ``_recurrence_form_helpers`` when that module reached the
 1,000-line cap (plan step R2e-1).  The seam is the one that module's own
@@ -42,6 +44,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from enum import Enum
 from typing import Any
 
 from flask import render_template
@@ -78,6 +81,21 @@ _DECISION_KEEP = "keep"
 _DECISION_USE = "use"
 
 
+class Follow(Enum):
+    """What "follow the template" does to one conflicted row, so what the page calls it.
+
+    * ``PRICE`` -- hands it back to its definition, which prices it on its own due date;
+    * ``RESTORE`` -- brings a deleted one back;
+    * ``REMOVE`` -- removes it: the schedule has none that day any more, and nothing but
+      its owner's change keeps it (task#6204,
+      :attr:`~app.exceptions.RecurrenceConflict.goes_if_followed`).
+    """
+
+    PRICE = "price"
+    RESTORE = "restore"
+    REMOVE = "remove"
+
+
 @dataclass(frozen=True)
 class ConflictChoice:
     """One conflicted upcoming instance, shaped for a chooser row.
@@ -96,9 +114,8 @@ class ConflictChoice:
             ask about several payments on one page, and says which each is.
         your_amount: The instance's current (hand-edited) amount -- the
             "Keep" side of the toggle.
-        is_deleted_conflict: ``True`` when the conflict is a soft-deleted
-            instance (Keep leaves it deleted; Use restores it), ``False``
-            for an overridden one.
+        follow: What the "Use" side does to it (:class:`Follow`), or ``None``
+            when the page asks only about its account.
         account: What the page asks about the row's ACCOUNT when a bill's
             edit moved it (**ruling#3230**, :class:`AskedAccount`), or
             ``None`` when it asks nothing about it -- every row of a page
@@ -111,8 +128,41 @@ class ConflictChoice:
     period_label: str
     name: str
     your_amount: Decimal
-    is_deleted_conflict: bool
+    follow: Follow | None
     account: AskedAccount | None = None
+
+    @property
+    def asks_follow(self) -> bool:
+        """Whether the page asks to keep it or follow the template."""
+        return self.follow is not None
+
+    @property
+    def is_deleted_conflict(self) -> bool:
+        """Whether it is deleted: Keep leaves it so, and Use brings it back."""
+        return self.follow is Follow.RESTORE
+
+    @property
+    def is_off_schedule(self) -> bool:
+        """Whether the schedule has none that day any more, so Use removes it."""
+        return self.follow is Follow.REMOVE
+
+
+@dataclass(frozen=True)
+class SaveQuestions:
+    """What a definition's save asks about its rows changed by hand.
+
+    Attributes:
+        price: Whether the edit changed the price history, so every row held back is
+            asked whether it keeps its amount.
+        taken_off: The ids of the rows this save takes off the schedule, each asked
+            whether it stays (task#6204, **ruling#5684**).
+        account: :func:`~app.routes._recurrence_account_question.account_question`'s
+            answer (**ruling#3230**); ``None`` when the edit moved no bill.
+    """
+
+    price: bool
+    taken_off: frozenset[int]
+    account: AccountQuestion | None
 
 
 def parse_conflict_decisions(form) -> dict[int, str] | None:
@@ -191,7 +241,8 @@ def build_conflict_choices(
     """Load the conflicted rows and shape them for the chooser.
 
     ``conflict.overridden`` / ``conflict.deleted`` are ids of ``kind.model`` (a
-    Transaction or Transfer).
+    Transaction or Transfer).  Which of the two a row is in is not asked: one typed
+    over and then deleted is in the first, and to its owner it is a deleted one.
     Rows are returned chronologically (undated last) so the chooser reads
     top-to-bottom in time order.  A vanished id (deleted between the raise
     and this load) is skipped.
@@ -234,8 +285,9 @@ def build_conflict_choices(
 
     **``require_period`` cannot refuse here, and it is the right twin anyway.**
     ``overridden_ids`` and ``deleted_ids`` are appended in ONE place --
-    ``_recurrence_maintain.classify_maintain_work``'s ``for row in existing``
-    loop -- and BOTH engines build ``existing`` through
+    ``_recurrence_maintain._hold_back``, called from
+    ``classify_maintain_work``'s ``for row in existing`` loop -- and BOTH
+    engines build ``existing`` through
     ``_recurrence_maintain.rows_this_pass_may_maintain``
     (``recurrence_engine._maintain:167``, ``transfer_recurrence:455``), which
     filters ``pay_period_id`` to ``[p.period_id for p in
@@ -267,17 +319,16 @@ def build_conflict_choices(
         AmountUnresolvable: From the amount model, for a conflicted row whose
             rule cannot price it.  A refusal is never a fallback.
     """
-    rows = []
-    for ids, is_deleted_conflict in (
-        (conflict.overridden, False),
-        (conflict.deleted, True),
-    ):
-        for row_id in ids:
-            row = db.session.get(kind.model, row_id)
-            if row is not None:
-                rows.append((row, is_deleted_conflict))
-    budgets = own_amounts_by_key((item_of(row) for row, _ in rows), ctx.amounts())
+    rows = [
+        row for row in (
+            db.session.get(kind.model, row_id)
+            for row_id in (*conflict.overridden, *conflict.deleted)
+        )
+        if row is not None
+    ]
+    budgets = own_amounts_by_key((item_of(row) for row in rows), ctx.amounts())
     calendar = ctx.calendar()
+    goes = conflict.goes_if_followed
     choices = [
         ConflictChoice(
             row_id=row.id,
@@ -285,12 +336,27 @@ def build_conflict_choices(
             period_label=calendar.require_period(FiledRow.for_row(row)).label,
             name=row.name,
             your_amount=budgets[cell_key(item_of(row))],
-            is_deleted_conflict=is_deleted_conflict,
+            follow=_follow_of(row, goes),
         )
-        for row, is_deleted_conflict in rows
+        for row in rows
     ]
     choices.sort(key=lambda choice: (choice.due_date is None, choice.due_date or date.min))
     return choices
+
+
+def _follow_of(row: Any, goes: Collection[int]) -> Follow:
+    """Return what following the template does to *row*, a conflicted one.
+
+    Args:
+        row: The Transaction or Transfer.
+        goes: :attr:`~app.exceptions.RecurrenceConflict.goes_if_followed`.
+
+    Returns:
+        The :class:`Follow`.
+    """
+    if row.is_deleted:
+        return Follow.RESTORE
+    return Follow.REMOVE if row.id in goes else Follow.PRICE
 
 
 @dataclass(frozen=True)
@@ -386,6 +452,8 @@ class ConflictChooserContext:
         moved_to: The name of the account a bill's edit moved it to, when
             the page asks whether its rows changed by hand move too
             (**ruling#3230**); ``None`` when it asks no account question.
+            What is asked of each row is the row's own (:attr:`ConflictChoice.follow`,
+            :attr:`ConflictChoice.account`), so no field here says it.
         effective_from: The edit's effective date (framing sentence).
         action_url: Where Apply posts (the same update endpoint).
         cancel_url: Where Cancel returns (the list), abandoning the edit.
@@ -423,10 +491,7 @@ def render_chooser_page(page: str, form, **framing: Any) -> str:
             or a page extending it that frames another question.
         form: The submitted edit form, echoed so Apply reproduces it.
         **framing: What *page* renders besides the form's machinery: the
-            rows, where Apply and Cancel go, the sentences around them, and
-            ``asks_follow`` -- whether its rows carry the page's
-            keep-or-follow question, which a bill's edit that moved only its
-            account does not (**ruling#3230**).
+            rows, where Apply and Cancel go, and the sentences around them.
 
     Returns:
         The rendered chooser page HTML.
@@ -463,8 +528,6 @@ def render_recurrence_conflict_chooser(ctx: ConflictChooserContext, form) -> str
         template_name=ctx.template_name,
         new_amount=ctx.new_amount,
         moved_to=ctx.moved_to,
-        # The price question is asked exactly when the edit stated a price.
-        asks_follow=ctx.new_amount is not None,
         effective_from=ctx.effective_from,
         action_url=ctx.action_url,
         cancel_url=ctx.cancel_url,
@@ -539,37 +602,44 @@ def apply_conflict_decisions(
 
 def choices_asked(
     conflict: RecurrenceConflict, kind: RecurrenceConflictKind,
-    ctx: BalanceContext, question: AccountQuestion | None, *, asks_price: bool,
+    ctx: BalanceContext, questions: SaveQuestions,
 ) -> list[ConflictChoice]:
-    """Return the chooser's rows for a bill's edit: what it asks of each.
+    """Return the chooser's rows for a definition's edit: what it asks of each.
 
-    When the edit stated a new price, every conflicted row is listed for the
-    price question, as before **ruling#3230**; when it only moved the
-    account, only the rows the account question is asked of are.  Each row
-    the account question is asked of carries its :class:`AskedAccount`.
+    When the edit stated a new price, every conflicted row is listed, for its amount or
+    for its place on the schedule; when it did not, only the rows this save takes off the
+    schedule and the rows the account question is asked of are.  Each row the account
+    question is asked of carries its :class:`AskedAccount`.
+
+    **A deleted row the schedule no longer names is never listed** (task#6204): the pass
+    would remove one brought back, so either answer leaves it gone.
 
     Args:
         conflict: The regeneration's conflict.
         kind: The per-kind config.
         ctx: The edit's read pass (:func:`build_conflict_choices`).
-        question: :func:`account_question`'s answer; when *asks_price* is
-            ``False`` it is not ``None`` and asks about at least one row,
-            since the page then asks nothing else.
-        asks_price: Whether the edit changed the definition's price history.
+        questions: What the save asks (:class:`SaveQuestions`).
 
     Returns:
-        The rows, oldest due date first.
+        The rows, oldest due date first; none when the save has nothing to ask.
     """
-    listed = conflict if asks_price else RecurrenceConflict(
-        overridden=list(question.asked),
+    on_account = {} if questions.account is None else questions.account.asked
+    asked = {*on_account, *questions.taken_off}
+    # Only a row the page may ask about is priced.
+    listed = conflict if questions.price else RecurrenceConflict(
+        overridden=[row_id for row_id in conflict.overridden if row_id in asked],
+        retained=conflict.retained, off_schedule=conflict.off_schedule,
     )
-    choices = build_conflict_choices(listed, kind, ctx)
-    if question is None:
-        return choices
-    return [
-        replace(choice, account=question.asked.get(choice.row_id))
-        for choice in choices
-    ]
+    choices = []
+    for choice in build_conflict_choices(listed, kind, ctx):
+        if choice.is_deleted_conflict and choice.row_id in conflict.off_schedule:
+            continue
+        account = on_account.get(choice.row_id)
+        asks_follow = questions.price or choice.row_id in questions.taken_off
+        choices.append(replace(
+            choice, account=account, follow=choice.follow if asks_follow else None,
+        ))
+    return choices
 
 
 def move_the_rows_asked(
@@ -608,7 +678,9 @@ def move_the_rows_asked(
 __all__ = [
     "ConflictChoice",
     "ConflictChooserContext",
+    "Follow",
     "RecurrenceConflictKind",
+    "SaveQuestions",
     "apply_conflict_decisions",
     "build_conflict_choices",
     "choices_asked",

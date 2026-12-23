@@ -341,17 +341,34 @@ class RecurrenceConflict(ShekelError):
                      named it, none dropped it, and the definition has moved
                      past a row it cannot place.  **Unlike the other two, this
                      list names rows the pass did not touch at all**, so
-                     abandoning the prompt is always the safe outcome.
+                     abandoning the prompt is always the safe outcome.  A FOURTH
+                     joined at task#6204: a live row in *overridden* too, whose
+                     date the schedule dropped and whose records keep it.
+        off_schedule: List of row IDs, each in *overridden* or *deleted* too, the
+                     definition's schedule has no occurrence for any more
+                     (task#6204): it now repeats at another rhythm, or ends sooner.
     """
 
-    def __init__(self, overridden=None, deleted=None, retained=None):
+    def __init__(
+        self, overridden=None, deleted=None, retained=None, off_schedule=None,
+    ):
         self.overridden = overridden or []
         self.deleted = deleted or []
         self.retained = retained or []
+        self.off_schedule = off_schedule or []
         super().__init__(
             f"Recurrence conflict: {len(self.overridden)} overridden, "
             f"{len(self.deleted)} deleted, {len(self.retained)} retained."
         )
+
+    @property
+    def goes_if_followed(self) -> frozenset[int]:
+        """The rows off the schedule that nothing but their owner's change keeps.
+
+        Handed back to its definition, such a row is removed, so that is what following
+        the template means for it.
+        """
+        return frozenset(self.off_schedule) - frozenset(self.retained)
 
 
 class PayPeriodLocked(ShekelError):

@@ -234,6 +234,44 @@ def takes_its_new_day(
     return new_day >= today and (is_typed or not by_hand)
 
 
+def schedule_names(
+    resolved: ResolvedRecurrence, calendar: PayCalendar, row: Transaction | Transfer,
+) -> bool:
+    """Whether *row* still answers one of a schedule's occurrences.
+
+    Asked of a row its owner changed by hand, which no pass removes (step#5216, its
+    task#6204): off the schedule it stays due beside the schedule's own dates, so its
+    owner is asked whether to keep it.
+
+    **A re-dating takes no row off its schedule** (**ruling#5682**): a place's date moves,
+    whether to a day in the past, inside the definition's books or past the saved
+    paychecks, and the place is still there.  A change of how often it repeats
+    (**ruling#5684**) does, and so does an end set before it.
+
+    Args:
+        resolved: The schedule, its end the one that stops it.
+        calendar: The owner's pay calendar.
+        row: A dated row of the definition, holding the place it has under *resolved*.
+            Read for ``place_in_line`` and ``occurs_on`` alone.
+
+    Returns:
+        For a row with a place, whether the line reaches that place; for one with none,
+        whether its date is one of the schedule's, which takes it in.
+    """
+    place = row.place_in_line
+    if place is None:
+        return any(
+            occurrence.day == row.occurs_on
+            for occurrence in occurrences(resolved, calendar, through=row.occurs_on)
+        )
+    if place < resolved.starts_at_place:
+        return resolved.closing.admits(place_in_line=place, occurrence=row.occurs_on)
+    return any(
+        occurrence.place_in_line == place
+        for occurrence in occurrences(resolved, calendar, through=CALENDAR_DATE_MAX)
+    )
+
+
 def without_its_end(
     spec: RecurrenceSpec, calendar: PayCalendar,
     due_dates: DueDateSchedule | None = None,
@@ -310,6 +348,7 @@ __all__ = [
     "end_that_follows",
     "last_admitted",
     "put_by_hand",
+    "schedule_names",
     "takes_its_new_day",
     "without_its_end",
 ]

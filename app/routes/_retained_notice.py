@@ -31,6 +31,8 @@ def flash_retained_notice(retained) -> None:
     are true at every door that flashes them: a bill's or transfer's edit, one that
     does not repeat, a paycheck's regeneration, and a change of the dates a card's
     payments follow, whether the card works a payment out or the owner priced it.
+    **Unless the owner typed one** (task#6204): a row changed by hand that the schedule
+    has dropped is named here too when it holds records, and it keeps what they typed.
 
     **It takes the IDS, not the exception.**  It read ``conflict.retained`` off
     a :class:`~app.exceptions.RecurrenceConflict` until plan step R10-b, whose
@@ -64,7 +66,8 @@ def flash_retained_notice(retained) -> None:
         f"{count} upcoming {stayed} left in place because {holds} purchases, "
         f"notes or money carried from another paycheck. {their} amount still "
         f"follows the item you changed, so a new price in effect on the due "
-        f"date applies. Open {them} to change or delete {them}.",
+        f"date applies, unless you typed one. Open {them} to change or delete "
+        f"{them}.",
         "warning",
     )
 

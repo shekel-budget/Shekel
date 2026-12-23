@@ -427,16 +427,12 @@ class RegenerationPreview(NamedTuple):
         retires: The ids of the rows it deletes: those whose occurrence the
             rule no longer names, first funded by a paycheck it could write into,
             and which carry nothing of the owner's.
-        overridden_ids: The ids it holds back because the owner changed the row
-            by hand (``RecurrenceConflict.overridden``).
-        deleted_ids: The ids it holds back because the owner deleted the row
-            (``RecurrenceConflict.deleted``).
+        held: The rows it holds back for their owner, as the pass would raise them.
     """
 
     rewrites: dict
     retires: frozenset
-    overridden_ids: tuple
-    deleted_ids: tuple
+    held: RecurrenceConflict
 
 
 class _Decision(NamedTuple):
@@ -537,13 +533,27 @@ def preview_regeneration(
     decision = _decide(acts, template, schedule, scenario_id, effective_from)
     if decision is None:
         return RegenerationPreview(
-            rewrites={}, retires=frozenset(), overridden_ids=(), deleted_ids=(),
+            rewrites={}, retires=frozenset(), held=RecurrenceConflict(),
         )
     return RegenerationPreview(
         rewrites=_as_left(decision),
         retires=frozenset(row.id for row in decision.work.retire),
-        overridden_ids=tuple(decision.work.overridden_ids),
-        deleted_ids=tuple(decision.work.deleted_ids),
+        held=_held_back(decision.work),
+    )
+
+
+def _held_back(work) -> RecurrenceConflict:
+    """Return the rows *work* holds back for their owner, as the exception a pass raises.
+
+    Args:
+        work: The pass's :class:`~app.services._recurrence_maintain.MaintainWork`.
+
+    Returns:
+        The :class:`~app.exceptions.RecurrenceConflict`, empty when it holds none back.
+    """
+    return RecurrenceConflict(
+        overridden=work.overridden_ids, deleted=work.deleted_ids,
+        retained=work.retained_ids, off_schedule=work.off_schedule_ids,
     )
 
 
@@ -671,10 +681,6 @@ def regenerate_definition(
     )
 
     if outcome.overridden_ids or outcome.deleted_ids or outcome.retained_ids:
-        raise RecurrenceConflict(
-            overridden=outcome.overridden_ids,
-            deleted=outcome.deleted_ids,
-            retained=outcome.retained_ids,
-        )
+        raise _held_back(decision.work)
 
     return outcome.created

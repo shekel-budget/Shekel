@@ -284,7 +284,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     moved in silence -- while the identical edit on a RECURRING template was
     retained and reported.  That is the very inconsistency the step removed,
     re-created in the opposite direction.  Both paths ask
-    :func:`_rows_holding_owner_records` and
+    :func:`rows_holding_owner_records` and
     :func:`_rows_the_definition_reattributes` now, and the decision itself is
     ``_recurrence_maintain.classify_unruled_work`` since plan step
     ``balance:X-bi-7a``, shared with the transaction twin.
@@ -313,7 +313,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     """
     work = classify_unruled_work(
         transfers,
-        with_records=_rows_holding_owner_records(transfers),
+        with_records=rows_holding_owner_records(transfers),
         reattributed=_rows_the_definition_reattributes(transfers, template),
     )
     for xfer in work.update:
@@ -551,7 +551,7 @@ def preview_regeneration_for_template(
 
 
 
-def _rows_holding_owner_records(existing) -> "set[int]":
+def rows_holding_owner_records(existing) -> "set[int]":
     """Return the ids of transfers carrying content their template did not put there.
 
     "The owner's own records" is what finding **N-292** is about, and the
@@ -843,7 +843,7 @@ _PASS = MaintainActs(
         EVT_TRANSFER_RECURRENCE_REGENERATED,
         "Transfer recurrence regenerated for template",
     ),
-    _derive_row_fields, _rows_holding_owner_records,
+    _derive_row_fields, rows_holding_owner_records,
     _rows_the_definition_reattributes, _apply_maintain_work,
 )
 

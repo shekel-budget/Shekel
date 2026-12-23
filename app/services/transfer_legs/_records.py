@@ -720,7 +720,7 @@ def transfers_holding_records(transfer_ids: Iterable[int]) -> set[int]:
     """Return which of *transfer_ids* hold a payment record on either side.
 
     The recurrence engine's question about a transfer's LEGS (leaf
-    ``X-bi-6-4c-2``; ``transfer_recurrence._rows_holding_owner_records``
+    ``X-bi-6-4c-2``; ``transfer_recurrence.rows_holding_owner_records``
     carries why each arm is the owner's record): on either side, a record --
     dated or kept un-dated across a revert (ruling **R-BAL61**) -- which
     carries the statement link too when one stands.  Asked of every transfer

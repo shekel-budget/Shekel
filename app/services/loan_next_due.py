@@ -85,7 +85,7 @@ def settle_on_its_loan(
         re_dated = contract_start_in_line(line, contract, definition)
         return SettledNextDue(submission if re_dated is None else replace(
             submission,
-            starts_on=re_dated.starts_on, starts_at_place=re_dated.starts_at_place,
+            starts_on=re_dated.stated_day, starts_at_place=re_dated.starts_at_place,
             reading=MonthReading(nominal_day=re_dated.nominal_day),
         ))
     day, reading, place = _takes_over(line, contract, definition)

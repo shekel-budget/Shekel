@@ -220,7 +220,7 @@ def create_template():
                 # The day typed, which a bill on a card is dated from
                 # (ruling#4837); the rule may hold the payday hosting it instead.
                 GenerationSchedule.for_pass(
-                    ctx, comes_on=RowsComeOn(spec.starts_on),
+                    ctx, comes_on=RowsComeOn(spec.stated_day),
                 ),
                 ctx.scenario_id,
             )

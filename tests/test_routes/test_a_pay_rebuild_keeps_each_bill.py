@@ -14,7 +14,7 @@ lose anything unless it says so, over a $100.00 bill and over a transfer to savi
 
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -34,6 +34,7 @@ from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes.test_a_change_of_rhythm import _made
 from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _re_date, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _type_over
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_repeating_row_moved import _move, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
 
@@ -240,6 +241,50 @@ class TestAPaydayMoves:
 
         assert auth_client.post(f"/templates/{bill.id}/unarchive").status_code == 302
         assert _line(bill)[:2] == _on_its_payday((1, _FEB_2), (2, _FEB_16))
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestADayItsOwnerTyped:
+    """A bill every paycheck with "Feb 4" typed as next due: Jan 30's paycheck pays it."""
+
+    @pytest.mark.parametrize("start, due", [
+        # Its paycheck opens Feb 2 and covers Feb 4; opening Feb 5 it does not.
+        (_FEB_2, date(2026, 2, 4)), (date(2026, 2, 5), date(2026, 2, 5)),
+    ])
+    def test_it_stands_while_its_paycheck_covers_it(
+        self, auth_client, seed_user, kind, start, due,
+    ):
+        """The start the rule stores and the bill's own date move together, or neither does."""
+        bill = _by_paycheck(seed_user, kind, _JAN_16)
+        _saved(auth_client, bill, starts_on="2026-02-04")
+        assert _starts(bill) == (date(2026, 2, 4), 2)
+        assert _line(bill)[:3] == [
+            (1, _JAN_16, _JAN_16), (2, date(2026, 2, 4), _JAN_30), (3, _FEB_13, _FEB_13),
+        ]
+
+        _rebuild(auth_client, start)
+
+        following = start + timedelta(days=14)
+        assert _starts(bill) == (due, 2)
+        assert _line(bill)[:3] == [
+            (1, _JAN_16, _JAN_16), (2, due, start), (3, following, following),
+        ]
+
+    def test_paid_early_it_is_not_owed_again(
+        self, auth_client, seed_user, seed_periods, kind,
+    ):
+        """Paid from Jan 16's paycheck, and its own is Feb 5's now: the next is Feb 19's."""
+        bill = _by_paycheck(seed_user, kind, _JAN_16)
+        _saved(auth_client, bill, starts_on="2026-02-04")
+        early = _move(auth_client, _row_of(bill, date(2026, 2, 4)), seed_periods[1])
+        _pay(auth_client, early)
+
+        _rebuild(auth_client, date(2026, 2, 5))
+
+        assert _line(bill)[:3] == [
+            (1, _JAN_16, _JAN_16), (2, date(2026, 2, 4), _JAN_16),
+            (3, date(2026, 2, 19), date(2026, 2, 19)),
+        ]
 
 
 class TestAPaydayMovesEarlier:

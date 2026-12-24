@@ -62,7 +62,8 @@ class OccurrencePlacement:
 
     Attributes:
         occurrence: The date the cadence names.  For the ``PERIOD`` unit this
-            is the paycheck's own payday; see the module docstring.
+            is the paycheck's own payday, or the day typed for the first; see
+            the module docstring.
         place_in_line: Its place in the schedule's line, 1st, 2nd, 3rd...
             (:attr:`~._occurrence.Occurrence.place_in_line`).
         period: The pay period the row lives in, or ``None`` when the SAVED

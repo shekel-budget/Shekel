@@ -40,6 +40,27 @@ from app.services.recurrence._nominal_day import _require_nominal_day_pair
 FIRST_PLACE_IN_LINE = 1
 
 
+@dataclass(frozen=True)
+class DueOn:
+    """A start that is the very day the first occurrence is due (step#5216's task#6624).
+
+    **Said of a repeat by paycheck, where a date alone names a paycheck**: the app starts one
+    on a day it worked out (a loan's installment, a form's proposal) and means the payday of
+    the paycheck that day falls in.  A date its owner typed as the day it is next due means
+    that day (**ruling#6630**): $200.00 every paycheck from Feb 4, paid by Jan 23's, is due
+    Feb 4, Feb 6, Feb 20.  A stored rule's own start is read back as one, since the day it
+    holds is the day its first is due.
+
+    **Marked where it is meant, so a door that says nothing keeps the payday.**  A flag beside
+    the date would outlive a ``replace`` of the date it was said of.
+
+    Attributes:
+        day: The day.
+    """
+
+    day: date
+
+
 def _require_month_ceiling_pair(
     unit: RecurrenceUnitEnum,
     max_per_month: int | None,
@@ -128,8 +149,11 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             periods that had already closed.  A caller may state any date for
             a pay-period cadence -- :func:`~._resolution.resolve` NORMALISES it onto the
             paycheck that hosts it, so what is stored is always a real
-            occurrence.  For the card's due dates it is the first day the
-            repeat covers (plan step credit_card:CC-6;
+            occurrence; one meant as the very day is a :class:`DueOn`, which every
+            other cadence's date is already, so theirs is always held as the plain
+            date (:meth:`__post_init__`) and two specs saying one thing are equal.
+            Read the day either way from :attr:`stated_day`.  For the card's due
+            dates it is the first day the repeat covers (plan step credit_card:CC-6;
             :mod:`._resolution`'s docstring).
         interval_n: How many *unit*\\ s pass between occurrences.  Meaningful
             for EVERY unit since plan step R7b, which is the point: it was
@@ -199,7 +223,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
 
     user_id: int
     unit: RecurrenceUnitEnum
-    starts_on: date
+    starts_on: date | DueOn
     interval_n: int = 1
     placement: PeriodPlacementEnum = PeriodPlacementEnum.CONTAINING_DATE
     nominal_day: int | None = None
@@ -208,8 +232,17 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     weekday_reading: WeekdayReading | None = None
     starts_at_place: int = FIRST_PLACE_IN_LINE
 
+    @property
+    def stated_day(self) -> date:
+        """The date :attr:`starts_on` states, whichever way it is meant."""
+        start = self.starts_on
+        return start.day if isinstance(start, DueOn) else start
+
     def __post_init__(self) -> None:
         """Refuse a spec whose first occurrence and nominal day disagree.
+
+        First the one spelling of a start: only a repeat by paycheck reads a
+        :class:`DueOn` differently from its date, so any other holds the date.
 
         Held at construction rather than inside :func:`~._resolution.resolve` so that no
         caller can build the contradiction and pass it on -- the idiom
@@ -242,12 +275,14 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
                 f"budget.recurrence_rules.starts_on is NOT NULL, and the form "
                 f"collects it whenever a cadence is chosen."
             )
+        if self.unit is not RecurrenceUnitEnum.PERIOD:
+            object.__setattr__(self, "starts_on", self.stated_day)
         _require_nominal_day_pair(
-            self.unit, self.starts_on, self.nominal_day,
+            self.unit, self.stated_day, self.nominal_day,
             where=f"a {self.unit!r} recurrence (user {self.user_id})",
         )
         _require_weekday_reading_pair(
-            self.unit, self.starts_on, self.nominal_day, self.weekday_reading,
+            self.unit, self.stated_day, self.nominal_day, self.weekday_reading,
             where=f"a {self.unit!r} recurrence (user {self.user_id})",
         )
         _require_month_ceiling_pair(

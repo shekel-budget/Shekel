@@ -223,12 +223,10 @@ def loan_payment_window(
     where the first build of plan step R7d-d resolved the same rule a second
     time inside this function (``CLAUDE.md`` rule 14's ONE WALK).  And the
     stored column cannot reach this decision.  ``budget.recurrence_rules
-    .starts_on`` equals the first occurrence for every unit but ``PERIOD``,
-    which ``_resolution`` re-normalises on every read to the START of the
-    paycheck covering the stored date, so after a pay-schedule edit the
-    walk's first occurrence can land BEFORE the column (plan ledger row
-    **D39**) and a comparison against the column would answer EMPTY --
-    "finished" -- about a definition with a live occurrence.  A bare ``date``
+    .starts_on`` is the first occurrence but for a repeat by paycheck stored
+    before the owner's first recorded payday, whose first is that payday
+    (``_resolution._first_occurrence``), so a comparison against the column
+    would call a loan that closed between the two one its payments reach.  A bare ``date``
     parameter would have let a caller pass that column back in; the resolved
     value the door hands down is not built from it -- it is the rule's authored
     cadence resolved against the owner's calendar.
@@ -508,7 +506,7 @@ def loan_first_payment(
     )
     resolved = ctx.resolved_for(contract, template)
     return LoanCadenceStart(
-        starts_on=contract.starts_on if resolved is None else resolved.starts_on,
+        starts_on=contract.stated_day if resolved is None else resolved.starts_on,
         nominal_day=contract.nominal_day,
     )
 
@@ -601,8 +599,8 @@ def _sync_loan_cadence(template: "TransferTemplate", params: "LoanParams") -> bo
         "Updated recurrence rule start date to the loan's next installment",
         account_id=params.account_id,
         rule_id=rule.id,
-        old_start_date=str(current.starts_on),
-        new_start_date=str(wanted.starts_on),
+        old_start_date=str(current.stated_day),
+        new_start_date=str(wanted.stated_day),
         old_place=current.starts_at_place,
         new_place=wanted.starts_at_place,
         old_nominal_day=current.nominal_day,

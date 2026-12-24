@@ -148,7 +148,7 @@ def restated(
         spec, starts_on=move.taken_by(paired.day), starts_at_place=paired.place_in_line,
     )
     if _dates_from(spec, calendar, move.after, paired.place_in_line, 1) == {
-        paired.place_in_line: new.starts_on,
+        paired.place_in_line: new.stated_day,
     }:
         new = spec
     end = spec.end_bound.end_date
@@ -162,7 +162,9 @@ def restated(
     end = end_that_follows(
         end, last_place, without_its_end(new, calendar, move.after),
     )
-    if ends_before_its_first(end, new):
+    if ends_before_its_first(
+        end, starts_on=new.stated_day, starts_at_place=new.starts_at_place,
+    ):
         return spec
     return replace(new, end_bound=EndsOnDate(on=end))
 

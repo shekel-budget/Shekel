@@ -330,10 +330,13 @@ def refuse_inverted_window(
     if reauthored is None:
         return None
     end_date = reauthored.end_bound.columns().end_date
-    if not ends_before_its_first(end_date, reauthored):
+    if not ends_before_its_first(
+        end_date, starts_on=reauthored.stated_day,
+        starts_at_place=reauthored.starts_at_place,
+    ):
         return None
     flash(
-        end_bound_before_start_message(end_date, reauthored.starts_on),
+        end_bound_before_start_message(end_date, reauthored.stated_day),
         "danger",
     )
     return ctx.redirect.to_response()

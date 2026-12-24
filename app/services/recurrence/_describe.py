@@ -517,10 +517,9 @@ def _parenthetical(resolved: ResolvedRecurrence) -> str | None:
 
     **The ``PERIOD`` unit has no parenthetical at all**, and this is the one
     place that says so.  It has no calendar coordinate -- its occurrences are
-    the owner's paydays, not a day the rule names -- and its placement is
-    INERT: every occurrence it emits is a period's own ``start_date``, and both
-    placements carry such a date back to that same period, proven in
-    :mod:`app.services.recurrence._occurrence`'s module docstring.  Naming a
+    the owner's paydays, not a day the rule names -- and it is authorable with
+    one placement, which carries each back to its own paycheck
+    (:mod:`app.services.recurrence._occurrence`'s module docstring).  Naming a
     distinction that makes no difference would be noise, so "Every paycheck"
     is the whole phrase.
 

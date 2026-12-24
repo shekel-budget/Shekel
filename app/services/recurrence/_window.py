@@ -13,24 +13,19 @@ Whether an end leaves any bill of a line whose dates HAVE moved is a question ab
 Pure: no Flask, no ORM, no clock, no database.
 """
 from datetime import date
-from typing import TYPE_CHECKING
 
 from app.services.recurrence._spec import FIRST_PLACE_IN_LINE
 
-if TYPE_CHECKING:  # pragma: no cover -- typing only: _resolution imports _closing, which imports this
-    from app.services.recurrence._resolution import ResolvedRecurrence
-    from app.services.recurrence._spec import RecurrenceSpec
-
 
 def ends_before_its_first(
-    end: date | None, schedule: "RecurrenceSpec | ResolvedRecurrence",
+    end: date | None, *, starts_on: date, starts_at_place: int,
 ) -> bool:
-    """Whether an end on *end* comes before *schedule*'s first bill, so it would have none.
+    """Whether an end on *end* comes before a schedule's first bill, so it would have none.
 
     Args:
         end: The last day it repeats on, or ``None`` for no such day.
-        schedule: What repeats, read for the day its current dates begin and the place that takes
-            it.  Its own end is not read.
+        starts_on: The day its current dates begin.
+        starts_at_place: The place in its line that day takes.
 
     Returns:
         ``True`` when *end* is before the day a line's first bill of all is due.  ``False`` for a
@@ -38,8 +33,8 @@ def ends_before_its_first(
     """
     return (
         end is not None
-        and end < schedule.starts_on
-        and schedule.starts_at_place == FIRST_PLACE_IN_LINE
+        and end < starts_on
+        and starts_at_place == FIRST_PLACE_IN_LINE
     )
 
 

@@ -4,9 +4,10 @@ Shekel Budget App -- What a change of paydays does to the bills that repeat
 A recurring definition's line is its occurrences in order, and each is known by its
 place in it (step#5216, **ruling#5682**): changing when a bill falls due creates none
 and drops none.  A rule stores where its line's current dates start as a day and a place
-(``starts_on``, ``starts_at_place``).  For one that repeats by paycheck that day IS a
-payday, so a change of the owner's paydays has to say which payday the place is on
-afterwards, and where each bill in a paycheck about to be deleted goes.
+(``starts_on``, ``starts_at_place``).  For one that repeats by paycheck that day is a
+payday, or a day of its paycheck its owner typed (**ruling#6630**), so a change of the
+owner's paydays has to say which paycheck the place is in afterwards, and where each bill in
+a paycheck about to be deleted goes.
 
 **Worked out whole before anything is written** (:func:`planned`), from the calendar as
 it stands and the calendar the change leaves, so the page can say what a rebuild would
@@ -58,10 +59,12 @@ from app.services.pay_calendar import (
     PayCalendar,
     era_index_at,
     paychecks_from,
+    payday_covering,
     span_starting_on_or_after,
 )
 from app.services.pay_rhythm import FixedDays
 from app.services.recurrence import (
+    DueOn,
     EndsOnDate,
     RecurrenceSpec,
     ends_before_its_first,
@@ -279,11 +282,12 @@ def planned(
 def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
     """Return *spec*, which repeats by paycheck, with its start and end on the new paydays.
 
-    **The start** is the first occurrence of the line that is on a kept payday or after
-    the last of them, with the place it has: the start itself in every change but a
+    **The start** is the first occurrence of the line whose paycheck is kept or comes after
+    the last kept one, with the place it has: the start itself in every change but a
     removal of the first paychecks, where the line goes on from the first one left.  With
     no payday kept, a start before the first new one is the owner's date and stands: the
-    line opens on that first payday either way.
+    line opens on that first payday either way.  The day it is due is
+    :func:`_day_after`'s.
 
     **An end date follows the last bill it admits**, where the paydays only moved: to that
     bill's new payday when that is later, and to the day before the next one's when that
@@ -304,24 +308,51 @@ def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
         bill of all, which has no bill for a new payday to be about.
     """
     if move.last_kept is None:
-        if spec.starts_on < move.after.opening_bound():
+        if spec.stated_day < move.after.opening_bound():
             return spec
-        start, place = move.taken_by(spec.starts_on), spec.starts_at_place
+        day, place = spec.stated_day, spec.starts_at_place
     else:
         first = next((
             occurrence for occurrence in without_its_end(spec, move.before)
-            if occurrence.day in move.kept or occurrence.day > move.last_kept
+            if payday_covering(move.before, occurrence.day) in move.kept
+            or occurrence.day > move.last_kept
         ), None)
         if first is None:
             return spec
-        start, place = move.taken_by(first.day), first.place_in_line
-    new = replace(spec, starts_on=start, starts_at_place=place)
+        day, place = first.day, first.place_in_line
+    new = replace(spec, starts_on=DueOn(_day_after(day, move)), starts_at_place=place)
     if spec.end_bound.end_date is None:
         return new
     end = _end_date(spec, new, move)
-    if ends_before_its_first(end, new):
+    if ends_before_its_first(
+        end, starts_on=new.stated_day, starts_at_place=new.starts_at_place,
+    ):
         return spec
     return replace(new, end_bound=EndsOnDate(on=end))
+
+
+def _day_after(day: date, move: PaydayMove) -> date:
+    """Return the day a bill due *day* by its paycheck schedule is due after *move*.
+
+    **A payday goes to the one that takes its place.**  Any other day is one its owner typed,
+    and stands while the paycheck that takes its own one's place covers it: $200.00 due
+    Feb 10, in Feb 6's paycheck, is still due Feb 10 with that payday moved to Feb 3, and is
+    due Feb 13 with it moved there.
+
+    Args:
+        day: The day the bill is due.
+        move: The change.
+
+    Returns:
+        The day.  A reset keeps no paycheck to say where *day* stood, so it goes to the first
+        new payday on or after it, as a payday does.
+    """
+    if move.before is None:
+        return move.taken_by(day)
+    payday = payday_covering(move.before, day)
+    taken_by = move.taken_by(payday)
+    covers = payday_covering(move.after, day) == taken_by
+    return day if day != payday and covers else taken_by
 
 
 def _paydays_after(calendar: PayCalendar, day: date) -> Iterator[date]:
@@ -369,8 +400,8 @@ def _end_date(
         return end_that_follows(
             end, new.starts_at_place - 1, without_its_end(new, move.after),
         )
-    if not move.keeps_its_rhythm(last.day):
-        return max(end, new.starts_on)
+    if not move.keeps_its_rhythm(payday_covering(move.before, last.day)):
+        return max(end, new.stated_day)
     return end_that_follows(
         end, last.place_in_line, without_its_end(new, move.after),
     )
@@ -423,7 +454,7 @@ class _MovedDates:
         Returns:
             Its place's new date where it was on its place's old one, or ``None`` where
             that is past the saved paychecks.  Its own date otherwise: one at a place
-            before the current dates start, or on a day it kept, is on no payday the
+            before the current dates start, or on a day it kept, is on no date the
             change moved.
         """
         if self.before.get(row.place_in_line) != row.occurs_on:
@@ -538,7 +569,7 @@ def _in_a_saved_paycheck(
 def _dates_through_the_horizon(
     spec: RecurrenceSpec, calendar: PayCalendar,
 ) -> dict[int, date]:
-    """Return ``{place: payday}`` for *spec*'s places in *calendar*'s saved paychecks."""
+    """Return ``{place: day}`` for *spec*'s places in *calendar*'s saved paychecks."""
     return {
         occurrence.place_in_line: occurrence.day for occurrence in occurrences(
             resolve(spec, calendar), calendar, through=calendar.horizon(),

@@ -28,14 +28,16 @@ them three ledger rows:
   reader -- as a derivation rather than a stored fact.
 
 **``starts_on`` has ONE meaning for every unit**, which is the whole content of
-the ruling: the first date a calendar cadence fires on, and the payday of the
-first paycheck a pay-period cadence bills in.  The asymmetry plan ledger row
+the ruling: the day the first occurrence is due.  The asymmetry plan ledger row
 **D6** records -- ``anchor_date`` meaning an occurrence for three units and an
-opening BOUND for the fourth -- is gone with the field's old name.  A caller
-may author any date for a pay-period cadence and :func:`_first_occurrence`
-NORMALISES it onto the paycheck that hosts it, so the value this module returns
-is a real occurrence by construction rather than by a second function agreeing
-with the walk.
+opening BOUND for the fourth -- is gone with the field's old name.  For a
+pay-period cadence that day is a payday, unless its owner typed another day of
+the same paycheck as the day it is next due (:class:`~._spec.DueOn`,
+**ruling#6630**, which departs from the ruling's "the payday of the first
+paycheck" in that one case).  A caller may author any other date for one and
+:func:`_first_occurrence` NORMALISES it onto the paycheck that hosts it, so the
+value this module returns is a real occurrence by construction rather than by a
+second function agreeing with the walk.
 
 **The card's due dates are the one unit whose ``starts_on`` is a BOUND**
 (plan step credit_card:CC-6, ruling#2671): the first day the repeat
@@ -79,7 +81,9 @@ The two derivations that are left
    unit the occurrences are PAYDAYS, so an authored date is normalised onto the
    payday of the first paycheck that has not ENDED before it -- which is
    :func:`app.services.recurrence._occurrence._period_walk`'s own first yield,
-   restated as a direct search rather than as a second opinion about it.
+   restated as a direct search rather than as a second opinion about it.  A
+   date meant as the very day (:class:`~._spec.DueOn`) is kept, and only the
+   first occurrence is due on it.
 
 2. **The cycle phase** (:func:`_derive_offset_periods`).  An
    ``Every N Periods`` rule fires on the paycheck its first occurrence falls in
@@ -140,6 +144,7 @@ from app.services.recurrence._card_days import CardDays, day_on_a_card
 from app.services.recurrence._row_day import date_row
 from app.services.recurrence._spec import (
     FIRST_PLACE_IN_LINE,
+    DueOn,
     RecurrenceSpec,
     _require_month_ceiling_pair,
 )
@@ -675,11 +680,11 @@ def _require_authored_start_window(spec: RecurrenceSpec) -> None:
         RecurrenceResolutionError: The first occurrence lies outside
             ``[EFFECTIVE_DATE_MIN, EFFECTIVE_DATE_MAX]``.
     """
-    if _STARTS_ON_MIN <= spec.starts_on <= _STARTS_ON_MAX:
+    if _STARTS_ON_MIN <= spec.stated_day <= _STARTS_ON_MAX:
         return
     raise RecurrenceResolutionError(
         f"recurrence starts_on must fall between {_STARTS_ON_MIN} and "
-        f"{_STARTS_ON_MAX}, got {spec.starts_on} for a {spec.unit!r} "
+        f"{_STARTS_ON_MAX}, got {spec.stated_day} for a {spec.unit!r} "
         f"recurrence (user {spec.user_id}).  It is written to a column "
         f"carrying ck_recurrence_rules_starts_on_range, and a date near the "
         f"end of the representable range overflows the pay calendar's forward "
@@ -701,13 +706,15 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
 
     **The ``PERIOD`` unit is the one that normalises, and that is what removes
     plan ledger row D6's asymmetry rather than restating it.**  Its occurrences
-    are PAYDAYS, so an authored date that is not one does not name an
-    occurrence at all.  The paycheck the rule bills in is the first one that
+    are PAYDAYS, so an authored date that is not one names an occurrence only
+    where it is meant as the day the first is due (:class:`~._spec.DueOn`,
+    **ruling#6630**).  The paycheck the rule bills in is the first one that
     has not ENDED before that date -- which is exactly
     :func:`app.services.recurrence._occurrence._period_walk`'s own admission
     test, so this is the walk's first yield stated as a direct search rather
     than a second opinion about it.  A date BELOW the owner's first payday
-    names that first paycheck, because there is no earlier one to bill in.
+    names that first paycheck, because there is no earlier one to bill in,
+    however it is meant.
 
     **What the normalisation does NOT keep is the authored date itself, and
     that is plan ledger row D39** (opened at plan step R7c-c, owned by R5).
@@ -743,7 +750,7 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
             one is a broken invariant rather than a state to paper over.
     """
     if spec.unit is not RecurrenceUnitEnum.PERIOD:
-        return spec.starts_on
+        return spec.stated_day
     opening = calendar.opening_bound()
     if opening is None:
         raise RecurrenceResolutionError(
@@ -758,7 +765,10 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
     # because there is no earlier paycheck for it to bill in.  Above the
     # opening ``span_containing`` never answers ``None`` -- it does so only for
     # an empty calendar or a day below that bound, and both are excluded here.
-    return calendar.span_containing(max(spec.starts_on, opening)).start_date
+    first = max(spec.stated_day, opening)
+    if isinstance(spec.starts_on, DueOn):
+        return first
+    return calendar.span_containing(first).start_date
 
 
 def _derive_offset_periods(
@@ -787,7 +797,7 @@ def _derive_offset_periods(
     cannot tell those apart because they are the same cadence.
 
     ``span_containing`` cannot return ``None`` here: *starts_on* comes from
-    :func:`_first_occurrence`, which for this unit answers a payday at or above
+    :func:`_first_occurrence`, which for this unit answers a day at or above
     the opening bound.
 
     Args:

@@ -794,6 +794,24 @@ class TestDueDateGeneration:
                 date(2026, 5, 8): [(date(2026, 4, 28), date(2026, 5, 8))],
             }
 
+    def test_a_paycheck_rule_is_dated_in_the_paycheck_that_covers_its_day(
+        self, biweekly_periods,
+    ):
+        """Due the 4th day of a paycheck, a day its owner typed (**ruling#6630**).
+
+        In that paycheck the row is due that day, its last day included; put in the next one,
+        which does not cover it, it is due on that one's payday.
+        """
+        rule = build_rule(cadence=EVERY_PERIOD)
+        saved = _calendar(biweekly_periods).saved()
+        own, following = saved[0], saved[1]
+        typed = own.start_date + timedelta(days=3)
+
+        assert compute_due_date(rule, typed, own) == typed
+        assert compute_due_date(rule, own.end_date, own) == own.end_date
+        assert compute_due_date(rule, typed, following) == following.start_date
+        assert compute_due_date(rule, following.start_date, own) == own.start_date
+
     def test_two_weekly_rows_in_one_paycheck_each_carry_their_own_date(
         self, app, db, seed_user, seed_periods,
     ):

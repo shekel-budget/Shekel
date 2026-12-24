@@ -123,6 +123,23 @@ def paychecks_from(
     )
 
 
+def payday_covering(calendar: PayCalendar, day: date) -> date:
+    """Return the payday of the paycheck *day* falls in, saved or projected.
+
+    What a repeat by paycheck compares its days by: two days of one paycheck are one bill's
+    (step#5216's task#6624).
+
+    Args:
+        calendar: The owner's schedule.
+        day: Any day.
+
+    Returns:
+        The payday, or *day* itself before the first one, which is in no paycheck.
+    """
+    paycheck = calendar.span_containing(day)
+    return day if paycheck is None else paycheck.start_date
+
+
 def span_starting_on_or_after(
     calendar: PayCalendar, day: date,
 ) -> "DerivedPeriod | None":
@@ -182,4 +199,4 @@ def span_starting_on_or_after(
     )
 
 
-__all__ = ["paychecks_from", "span_starting_on_or_after"]
+__all__ = ["paychecks_from", "payday_covering", "span_starting_on_or_after"]

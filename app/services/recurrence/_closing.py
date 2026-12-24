@@ -411,7 +411,9 @@ def stop_on_closing_date(
     """
     if closes is None:
         return INDEFINITE
-    if ends_before_its_first(closes, resolved):
+    if ends_before_its_first(
+        closes, starts_on=resolved.starts_on, starts_at_place=resolved.starts_at_place,
+    ):
         return EMPTY
     return ClosesOn(on=closes)
 

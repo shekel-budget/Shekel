@@ -80,15 +80,18 @@ What an occurrence IS, per unit
   (plan step C9a).  **Since plan step R7c-b there is nothing to reconcile
   here**: ``resolve`` NORMALISES an authored date onto that paycheck's own
   payday before this walk ever sees it, so ``starts_on`` is this sequence's
-  first element by construction.  Plan ledger row **D6** recorded the
+  first element by construction -- and so is a day its owner typed as the one
+  the first is due (**ruling#6630**), later in that paycheck: it alone is no
+  payday, and every occurrence after it is one.  Plan ledger row **D6** recorded the
   asymmetry that produced -- one field meaning an occurrence for three units
   and a BOUND for the fourth -- and it is what ruling R-R16 removed.
 
 **A consequence worth stating rather than discovering: placement is INERT
-under the ``PERIOD`` unit.**  Every occurrence it emits is a paycheck's own
-``start_date``, and both placements carry such a date back to that same
-paycheck -- ``CONTAINING_DATE`` because the period contains its own opening
-day, and ``PERIOD_STARTING_ON_OR_AFTER`` because no earlier period starts
+under the ``PERIOD`` unit.**  Every occurrence it emits but a typed first is a
+paycheck's own ``start_date``, and both placements carry such a date back to that
+same paycheck (the cadence is authorable with ``CONTAINING_DATE`` alone, which
+carries the typed one back too) -- ``CONTAINING_DATE`` because the period
+contains its own opening day, and ``PERIOD_STARTING_ON_OR_AFTER`` because no earlier period starts
 later.  Past the SAVED horizon both answer ``None`` instead, and they still
 agree: since plan step R16-b-1 the walk names PROJECTED paydays too, and a
 projected payday is not a row either search can return.  That is the ordinary
@@ -366,7 +369,8 @@ class Occurrence(NamedTuple):
             :attr:`~._resolution.ResolvedRecurrence.starts_at_place` over
             every date the walk names.
         day: The date the cadence names.  For the ``PERIOD`` unit the
-            paycheck's own payday; see the module docstring.
+            paycheck's own payday, or the day typed for the first; see the
+            module docstring.
     """
 
     place_in_line: int
@@ -410,7 +414,8 @@ def _period_walk(
 ) -> Iterator[date]:
     """Yield the payday of every paycheck this rule fires in.
 
-    The ``PERIOD`` unit's occurrences, and the reason
+    The ``PERIOD`` unit's occurrences, before :func:`_opened` gives the first the
+    day it is due where that is not its payday, and the reason
     :func:`occurrences` takes a calendar at all (finding D9).  A paycheck
     qualifies when it has not ENDED before ``starts_on`` and when its index is
     in the rule's phase.  Both tests are verbatim what the reverse matcher
@@ -431,10 +436,11 @@ def _period_walk(
     the ONE reader of it; plan step R7c-c dropped the COLUMN it used to be
     written to, so what rides here is a derivation and nothing stores it.
 
-    **``starts_on`` is this walk's own first yield, since plan step R7c-b**, and
-    that is structural rather than checked: ``_resolution._first_occurrence``
-    normalises an authored date onto the payday of the first paycheck not
-    ending before it, which is this loop's admission test read directly.
+    **``starts_on`` falls in the paycheck this walk yields first, since plan step
+    R7c-b**, and that is structural rather than checked:
+    ``_resolution._first_occurrence`` answers a day of the first paycheck not
+    ending before the authored date, its payday unless its owner typed another
+    (**ruling#6630**), which is this loop's admission test read directly.
     Nothing has to agree with anything.
 
     **It walks the owner's paychecks, saved AND projected, since plan step
@@ -678,6 +684,30 @@ def _ceilinged(
         yield occurrence
 
 
+def _opened(
+    admitted: Iterator[date], resolved: ResolvedRecurrence,
+) -> Iterator[date]:
+    """Yield each of *admitted*, none before the day the first is due.
+
+    **Only a repeat by paycheck has a date to move**: its walk names paydays, and its
+    first can be due on a later day of its paycheck, the one its owner typed
+    (**ruling#6630**).  Every other walk begins on ``starts_on`` or after it.
+
+    After :func:`_ceilinged`, which counts a month's PAYDAYS: one due Mar 2 in the
+    paycheck of Feb 27 is among February's, not March's.  Every payday after the first is
+    past that paycheck, so the dates stay in order.
+
+    Args:
+        admitted: The rule's dates after the ceiling, ascending.
+        resolved: The recurrence, read for the day it starts.
+
+    Yields:
+        The days its occurrences are due, ascending.
+    """
+    for day in admitted:
+        yield max(day, resolved.starts_on)
+
+
 def _numbered(
     admitted: Iterator[date], resolved: ResolvedRecurrence,
 ) -> Iterator[Occurrence]:
@@ -691,7 +721,7 @@ def _numbered(
     before :func:`_bounded`, so a count bound stops at a place.
 
     Args:
-        admitted: The rule's occurrence dates after the ceiling, ascending.
+        admitted: The days the rule's occurrences are due (:func:`_opened`), ascending.
         resolved: The recurrence, carrying its starting place.
 
     Yields:
@@ -813,7 +843,8 @@ def occurrences(
 
     The forward half of the redesign's generation model.  Walks the rule's own
     cadence from :attr:`ResolvedRecurrence.starts_on`, applying the value's
-    per-month ceiling (:func:`_ceilinged`, plan step salary:R15-a), numbering
+    per-month ceiling (:func:`_ceilinged`, plan step salary:R15-a) and the day its
+    first is due (:func:`_opened`), numbering
     each date with its place in the schedule's line (:func:`_numbered`,
     step#5216), then applying its whole
     :attr:`~ResolvedRecurrence.closing` -- the bound its owner authored AND any
@@ -880,7 +911,10 @@ def occurrences(
     _require_generable(resolved)
     return _bounded(
         _numbered(
-            _ceilinged(_unbounded(resolved, calendar), resolved, calendar),
+            _opened(
+                _ceilinged(_unbounded(resolved, calendar), resolved, calendar),
+                resolved,
+            ),
             resolved,
         ),
         resolved, through,

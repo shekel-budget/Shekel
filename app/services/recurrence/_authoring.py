@@ -258,7 +258,9 @@ def _author(
     # :class:`EmptyAuthoredWindowError` for why this is the one comparison and
     # why it is here and not in ``resolve``.
     stop = spec.end_bound.columns().end_date
-    if ends_before_its_first(stop, resolved):
+    if ends_before_its_first(
+        stop, starts_on=resolved.starts_on, starts_at_place=resolved.starts_at_place,
+    ):
         raise EmptyAuthoredWindowError(starts_on=resolved.starts_on, end_date=stop)
 
     # **The owner is NOT written here, since plan step R-F6**, and it is the

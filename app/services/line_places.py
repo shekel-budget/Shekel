@@ -40,6 +40,7 @@ from app.services._line_dates import endless, put_by_hand
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.pay_calendar import payday_covering
 from app.services.recurrence import (
     EndBound,
     MonthReading,
@@ -176,6 +177,23 @@ class DefinitionLine:
                 is_unpaid=occurrence.day >= self.today,
                 is_held=False, scheduled=occurrence.day,
             ) if row is None else replace(row, scheduled=occurrence.day)
+
+    def comes_at(self, day: date) -> date:
+        """Return the day *day* counts as beside the line's places.
+
+        **Each bill of a line on paydays is one paycheck's**, so there *day* is its paycheck's
+        payday: with Jan 23's still to be paid, "Feb 4" is Jan 23's bill, whichever other is
+        due nearer Feb 4 (step#5216's task#6624).
+
+        Args:
+            day: A date of the line, or one typed.
+
+        Returns:
+            The payday, or *day* for a line that repeats any other way.
+        """
+        if self.resolved.unit is not RecurrenceUnitEnum.PERIOD:
+            return day
+        return payday_covering(self.ctx.calendar(), day)
 
     def of_this_rhythm(self, places: Iterable[LinePlace]) -> Iterator[LinePlace]:
         """Return those of *places* that are of the rhythm the definition has now.

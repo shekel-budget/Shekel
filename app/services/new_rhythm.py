@@ -47,10 +47,13 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
 from app.services.line_places import DefinitionLine, LinePlace, reading_on
+from app.services.pay_calendar import payday_covering
+from app.services.paycheck_day import day_first_due
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
     Cadence,
+    DueOn,
     MonthReading,
     RecurrenceSpec,
     ResolvedRecurrence,
@@ -106,7 +109,9 @@ class NewRhythm:
 
     Attributes:
         line: The line as it stands, in the old rhythm.
-        spec: The new repeat from the date its form gives, whatever its end.
+        spec: The new repeat from the date its form gives, whatever its end.  One by
+            paycheck starts on that date's payday until :meth:`starting_with` or
+            :meth:`starting_on_the_date_stated` says which day its first is due.
         definition: The accounts it moves money between once saved, whose books and card
             terms its dates are read with.
         phase_is_stated: Whether the owner said which of the possible dates are its own.
@@ -282,7 +287,7 @@ class NewRhythm:
                 weekday_reading=reading.weekday_reading,
             ))
         if spec.unit is RecurrenceUnitEnum.WEEK:
-            days_on = (spec.starts_on.weekday() - opens.weekday()) % _DAYS_IN_A_WEEK
+            days_on = (spec.stated_day.weekday() - opens.weekday()) % _DAYS_IN_A_WEEK
             opens += timedelta(days=days_on)
         return self._resolved(replace(spec, starts_on=opens))
 
@@ -322,14 +327,20 @@ class NewRhythm:
         """
         if not old.place.is_unpaid or old.place.day >= day:
             return False
+        # A new rhythm on paydays starts in *day*'s paycheck, so a paycheck before that one is
+        # what would have been an earlier start, never the payday of the same one.
+        starts = (
+            payday_covering(self.line.ctx.calendar(), day)
+            if self.spec.unit is RecurrenceUnitEnum.PERIOD else day
+        )
         if self._would_be_lost(old.place):
-            return self._first_from(max(old.begins, self.line.today)) < day
+            return self._first_from(max(old.begins, self.line.today)) < starts
         if old.place.number not in self.line.rows:
             return False
         return (
             old.place.number in self.line.left_over
             or not old.begins <= day < old.until
-            or self._first_from(old.begins) != day
+            or self._first_from(old.begins) < starts
         )
 
     def _open_until(self, day: date) -> tuple[_Stretch, ...]:
@@ -404,22 +415,34 @@ class NewRhythm:
 
         Returns:
             :meth:`proposed` for the place it takes; else the new rhythm's date for the
-            place's own day (a paycheck rhythm's is the payday of the paycheck it is in).
-            The second is how the repeat reads it ("repeating on").
+            place's own day, which its owner names by picking it: rent due Feb 1, made
+            $600.00 every paycheck, is due Feb 1 and then on paydays.  An envelope's is the
+            payday of the paycheck that day is in.  The second is how the repeat reads it
+            ("repeating on").
         """
         day = self.proposed()
         if place.number == self.taking(day).number:
             return day, reading_on(self.resolved, day)
-        repeat = self.resolved if place.day == self.spec.starts_on else self._resolved(
-            replace(
-                self.spec, starts_on=place.day, nominal_day=None, weekday_reading=None,
-            ),
+        spec = self.spec if place.day == self.spec.stated_day else replace(
+            self.spec, nominal_day=None, weekday_reading=None,
         )
+        repeat = self._resolved(replace(
+            spec, starts_on=(
+                place.day if self.resolved.is_envelope else DueOn(place.day)
+            ),
+        ))
         day = next(self._days(repeat))
         return day, reading_on(repeat, day)
 
     def starting_on_the_date_stated(self) -> tuple[date, MonthReading]:
-        """Return the new rhythm's first date from the one its form states, and its reading."""
+        """Return the new rhythm's first date from the one its form states, and its reading.
+
+        Returns:
+            That date where it is one the new rhythm has, else its first after it; for one on
+            paydays, :func:`~app.services.paycheck_day.day_first_due`'s answer.
+        """
+        if self.spec.unit is RecurrenceUnitEnum.PERIOD:
+            return day_first_due(self.line, self.spec, self.definition), MonthReading()
         day = next(self._days(self.resolved))
         return day, reading_on(self.resolved, day)
 

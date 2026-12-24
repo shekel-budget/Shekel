@@ -474,7 +474,7 @@ def _create_repeating_transfer(
     # the form stated (ruling#4837); a service rejection comes back as the
     # redirect this returns.
     return materialize_initial_transfers(
-        template, comes_on=RowsComeOn(spec.starts_on),
+        template, comes_on=RowsComeOn(spec.stated_day),
     )
 
 

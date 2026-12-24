@@ -55,9 +55,9 @@ def settle_next_due_for_update(
     Args:
         template: The definition being edited, owner-checked by the route, before any
             write.
-        data: The validated payload, read for the account a transfer is moved to.  Every
-            account in it must already be ownership-checked: a repeat on a card's due
-            dates reads that card's terms.
+        data: The validated payload, read for the account a transfer is moved to and for
+            whether a bill is saved as an envelope.  That account must already be
+            ownership-checked: a repeat on a card's due dates reads that card's terms.
         submission: What the edit form stated about the recurrence.
         pass_ctx: The read pass the route built before any write.
         redirect: Where a refusal sends the owner (the edit form).
@@ -73,7 +73,11 @@ def settle_next_due_for_update(
         return submission
     settled = settle_next_due(
         template, submission,
-        pays_into=pays_into,
+        definition=UnsavedDefinition(
+            to_account_id=pays_into,
+            # A transfer's form has no envelope box, and a bill's always posts one.
+            is_envelope=data.get("is_envelope", False),
+        ),
         ctx=pass_ctx, today=display_today(),
     )
     if settled.refusal is not None:

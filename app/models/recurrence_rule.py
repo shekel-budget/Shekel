@@ -498,8 +498,9 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # The rule's FIRST OCCURRENCE, and since the developer ruling of
     # 2026-08-14 (plan ledger row D28) that is its ONE meaning for every unit:
     # for a calendar cadence the first date the cadence fires on, for a
-    # pay-period cadence the payday of the first paycheck it bills in.  Nothing
-    # is generated before it, and its position in the cycle IS the rule's
+    # pay-period cadence the payday of the first paycheck it bills in, or the
+    # later day of that paycheck its owner typed as the day the first is due
+    # (ruling#6630).  Nothing is generated before it, and its position in the cycle IS the rule's
     # phase -- which is why ``day_of_month`` and ``month_of_year`` have nothing
     # left to say once R7c-b's readers move here.
     #
@@ -510,7 +511,8 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # months forever under that reading.
     #
     # Produced by ``recurrence._resolution.resolve``, which normalises a
-    # pay-period cadence's authored date onto the payday hosting it and returns
+    # pay-period cadence's authored date onto the payday hosting it, where it is
+    # not said to be the very day (``recurrence.DueOn``), and returns
     # every other unit's verbatim -- and that answer is also what the R7c-a
     # migration's SQL backfill is proven against.  ``NOT NULL`` from R7c-b,
     # which is the leaf that made every reader take it.

@@ -38,7 +38,7 @@ from app.services.recurrence._bounds import (
 )
 from app.services.recurrence._picker import MonthReading
 from app.services.recurrence._reading import recurrence_spec_with_cadence
-from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._spec import DueOn, RecurrenceSpec
 
 
 class Unset(Enum):
@@ -299,6 +299,11 @@ class RecurrenceSubmission:
         500.  The same read DROPS a stored nominal day, weekday reading or
         ceiling the stated unit cannot hold.
 
+        **A start is the very day the first is due once it is SETTLED**
+        (:class:`~app.services.recurrence.DueOn`, **ruling#6630**): the box's
+        date has been read against the bills there are, and states the place that
+        takes it.  Before that a paycheck cadence reads it as a day of a paycheck.
+
         Args:
             rule: The stored rule the submission edits.
 
@@ -333,7 +338,10 @@ class RecurrenceSubmission:
             reading = self._reading_of_the_start()
             current = replace(
                 current,
-                starts_on=self.starts_on,
+                starts_on=(
+                    self.starts_on if self.starts_at_place is UNSET
+                    else DueOn(self.starts_on)
+                ),
                 nominal_day=reading.nominal_day,
                 weekday_reading=reading.weekday_reading,
                 starts_at_place=_over(self.starts_at_place, current.starts_at_place),

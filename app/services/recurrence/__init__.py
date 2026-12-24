@@ -310,7 +310,11 @@ from app.services.recurrence._resolution import (
     ResolvedRecurrence,
     resolve,
 )
-from app.services.recurrence._spec import FIRST_PLACE_IN_LINE, RecurrenceSpec
+from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
+    DueOn,
+    RecurrenceSpec,
+)
 from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
 from app.services.recurrence._submission import (
     UNSET,
@@ -369,6 +373,7 @@ __all__ = [
     "EndBoundInputError",
     "EndBoundOption",
     "Empty",
+    "DueOn",
     "EndsAfterOccurrences",
     "EndsOnDate",
     "Indefinite",

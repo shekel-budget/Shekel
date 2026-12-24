@@ -144,7 +144,8 @@ def coming_dates(
     Args:
         line: The definition's line as it stands, read before any write.
         submission: What the edit form states, a cadence among it.
-        definition: The accounts the form names, each owner-checked by the caller.
+        definition: The accounts the form names, each owner-checked by the caller, and
+            whether it is an envelope.
         dated_by_its_loan: Whether the loan it pays once saved sets its dates, so its form
             states none.
 
@@ -162,11 +163,10 @@ def coming_dates(
     if dated_by_its_loan:
         settled = settle_on_its_loan(line, submission, definition)
     else:
-        settled = settle_on_line(line, submission, pays_into=definition.to_account_id)
+        settled = settle_on_line(line, submission, definition)
         if settled.refusal is not None and submission.taken_by is not UNSET:
             settled = settle_on_line(
-                line, replace(submission, taken_by=UNSET),
-                pays_into=definition.to_account_id,
+                line, replace(submission, taken_by=UNSET), definition,
             )
     if settled.refusal is not None:
         return ComingDates(refusal=settled.refusal)

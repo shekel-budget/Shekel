@@ -35,6 +35,7 @@ from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
+    DueOn,
     EmptyAuthoredWindowError,
     RecurrenceSpec,
     ResolvedRecurrence,
@@ -169,7 +170,7 @@ def contract_start_in_line(
     if not contract.end_bound.admits(place_in_line=place, occurrence=day):
         return None
     return replace(
-        contract, starts_on=day, starts_at_place=place,
+        contract, starts_on=DueOn(day), starts_at_place=place,
         # Never *day*'s own: the 31st in February is still the 31st in March.
         nominal_day=reading_on(installments.contract, day).nominal_day,
     )

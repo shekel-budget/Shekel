@@ -123,7 +123,7 @@ def _left_over(client, seed_periods, template, occurs_on=_FEB_5):
 
 
 def _every_paycheck_from_today():
-    """The recurrence controls of a repeat on every paycheck, from the one today is in.
+    """The recurrence controls of a repeat on every paycheck, the first due today.
 
     The date is stated: left alone, the new schedule starts after February, the month Feb
     5's bill is for (**ruling#5684**, ``test_a_change_of_rhythm``), and these cases are
@@ -160,18 +160,21 @@ class TestARowOfAnOpenPaycheckIsReplaced:
     """Due the 5th and funded on or after it, February's row is Feb 13's paycheck's own."""
 
     def test_the_repeat_moved_to_every_paycheck(self, auth_client, seed_user, kind):
-        """Case (a): Feb 13's row replaces Feb 5's.  Both were left, and checking read $800.00."""
+        """Case (a): Feb 14's, typed today, replaces Feb 5's in Feb 13's paycheck.
+
+        Both were left, and checking read $800.00.
+        """
         paying = _paying(seed_user, kind)
         _funded_from(paying, _ON_OR_AFTER)
 
         _saved(auth_client, paying, **_every_paycheck_from_today())
 
-        assert _live_dates(paying)[:3] == [_FEB_13, _FEB_27, date(2026, 3, 13)]
+        assert _live_dates(paying)[:3] == [_FEB_14, _FEB_27, date(2026, 3, 13)]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
         _saved(auth_client, paying, name="Renamed")
 
-        assert _live_dates(paying)[:3] == [_FEB_13, _FEB_27, date(2026, 3, 13)]
+        assert _live_dates(paying)[:3] == [_FEB_14, _FEB_27, date(2026, 3, 13)]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
     def test_the_repeat_moved_within_that_paycheck(self, auth_client, seed_user, kind):
@@ -247,7 +250,7 @@ class TestARowOfAnEndedPaycheckStays:
         """Finding C2: $120.00 on Feb 5, and the repeat goes to every paycheck.
 
         No paycheck repeat falls on Feb 5, so the row took the payday before it, Jan 30, and
-        that day's price.  It is owed for Feb 5 at $120.00, beside Feb 13's at $120.00:
+        that day's price.  It is owed for Feb 5 at $120.00, beside Feb 14's at $120.00:
         1,000 - 120 - 120 = $760.00.
         """
         paying = _paying(seed_user, kind)
@@ -259,7 +262,7 @@ class TestARowOfAnEndedPaycheckStays:
         kept = _row_of(paying, _FEB_5)
         assert (kept.id, kept.due_date) == (row_id, _FEB_5)
         assert _reads(kept, _FEB_14) == Decimal("120.00")
-        assert _live_dates(paying)[:3] == [_FEB_5, _FEB_13, _FEB_27]
+        assert _live_dates(paying)[:3] == [_FEB_5, _FEB_14, _FEB_27]
         assert _checking(seed_user, _FEB_26) == Decimal("760.00")
 
 

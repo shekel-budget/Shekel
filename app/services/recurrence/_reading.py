@@ -101,7 +101,11 @@ from app.services.recurrence._resolution import (
     ResolvedRecurrence,
     resolve,
 )
-from app.services.recurrence._spec import FIRST_PLACE_IN_LINE, RecurrenceSpec
+from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
+    DueOn,
+    RecurrenceSpec,
+)
 
 @dataclass(frozen=True)
 class RuleReading:
@@ -467,23 +471,11 @@ def recurrence_spec_with_cadence(
     stored pattern as a trailing option -- and left this function's job
     unchanged.)
 
-    **``offset_periods`` and ``start_period_id`` stopped being read at plan
-    step R7b-4**, because the spec stopped carrying them.  A recurrence has
-    ONE opening bound; the cycle phase is derived from it rather than read back
-    off the column the write door writes it to.  Reading a derived value back in
-    is what let a rule state its cadence twice.
-
-    **``day_of_month``, ``month_of_year`` and ``start_date`` stopped being read
-    at plan step R7c-b, and they went the same way**: ``starts_on`` is the
-    rule's first occurrence, so its day is the cycle's day, its month is the
-    cycle's residue class, and it is the earliest thing the cadence produces
-    (ruling **R-R16**).  Three columns saying one thing is what plan ledger row
-    **D28** measured going wrong -- 18 of 24 live multi-month rules firing in
-    the wrong months under the reading it replaced.  ``nominal_day`` rides
-    beside it for the one shape a short month loses, and the pair is refused at
-    construction if the two disagree.  All five were DROPPED at plan step
-    R7c-c, which is what makes the paragraphs above history rather than a rule
-    a reader still has to keep.
+    **``starts_on`` is the whole of when the rule fires** (ruling **R-R16**): its
+    day is the cycle's day, its month is the cycle's residue class, and the
+    cycle phase is derived from it.  ``nominal_day`` rides beside it for the one
+    shape a short month loses, and the pair is refused at construction if the
+    two disagree.
 
     Args:
         rule: The rule to read.  Its ``interval_n`` is NOT consulted -- the
@@ -521,7 +513,14 @@ def recurrence_spec_with_cadence(
     return RecurrenceSpec(
         user_id=rule.user_id,
         unit=unit,
-        starts_on=rule.starts_on,
+        # What a repeat by paycheck stores IS the day its first is due (ruling#6630).
+        # The start of a rule repeating another way names only a paycheck when a
+        # paycheck cadence is stated over it.
+        starts_on=(
+            DueOn(rule.starts_on)
+            if modelled_unit(rule.unit_id) is RecurrenceUnitEnum.PERIOD
+            else rule.starts_on
+        ),
         interval_n=interval_n,
         placement=placement,
         # DROPPED when the STATED cadence cannot hold it, which is a different

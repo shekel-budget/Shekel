@@ -13,8 +13,8 @@ and never adds or ends one.
 whose own date is nearest takes it; for a monthly repeat, the one fewest months away, so a
 bill in the typed month always wins.  When that place is paid or deleted, the next unpaid one
 after it takes the date: rent paid on Dec 1 with Dec 28 typed on Dec 22 is January's rent, due
-early.  On paydays it is the payday of the paycheck it falls in, or the next one where that
-payday has gone by.
+early.  On paydays the paycheck it falls in pays it on that day (**ruling#6630**), or the next
+payday takes it (:func:`~app.services.paycheck_day.day_first_due`).
 
 **A date already past states the day alone** (:func:`_on_another_day`, task#6413), so no place
 takes it: each bill still to be paid keeps its month and changes its day.  With $50.00 put off
@@ -66,7 +66,7 @@ from app.services.line_places import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.new_rhythm import NewRhythm, is_a_new_rhythm
-from app.services.pay_calendar import paychecks_from
+from app.services.paycheck_day import day_first_due
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
@@ -207,11 +207,13 @@ def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
 
 
 def _place_taking(
-    day: date, places: tuple[LinePlace, ...], *, by_month: bool,
+    line: DefinitionLine, day: date, places: tuple[LinePlace, ...], *, by_month: bool,
 ) -> LinePlace:
     """Return the place a date of today or later belongs to (the module docstring's rule).
 
     Args:
+        line: The line, on whose paydays a bill is as near as its paycheck is
+            (:meth:`~app.services.line_places.DefinitionLine.comes_at`).
         day: The first date the new schedule gives from the one typed.
         places: The schedule's places (:meth:`DefinitionLine.of_this_rhythm`), far enough
             for *day* (:meth:`DefinitionLine.places_through`).
@@ -223,7 +225,9 @@ def _place_taking(
         next unpaid one after it.
     """
     def nearness(place: LinePlace) -> tuple[int, bool, int, int]:
-        months_or_days, days = apart(day, place.day, by_month=by_month)
+        months_or_days, days = apart(
+            line.comes_at(day), line.comes_at(place.day), by_month=by_month,
+        )
         return months_or_days, not place.is_unpaid, days, place.number
 
     nearest = min(places, key=nearness)
@@ -289,7 +293,7 @@ def has_next_due(
 def settle_next_due(
     template: TransactionTemplate | TransferTemplate,
     submission: RecurrenceSubmission, *,
-    pays_into: int | None,
+    definition: UnsavedDefinition,
     ctx: BalanceContext,
     today: date,
 ) -> SettledNextDue:
@@ -299,9 +303,10 @@ def settle_next_due(
         template: The definition being edited, owner-checked by the caller, before any
             write.
         submission: What the form stated about the recurrence.
-        pays_into: The account the save leaves a transfer paying into, ``None`` for a
-            bill or a paycheck: a repeat on each statement's due date takes its dates
-            from that card's terms.  Owner-checked by the caller.
+        definition: What the save leaves the definition as.  Two facts of it are read: the
+            account a transfer pays into, whose terms a repeat on each statement's due date
+            takes its dates from, owner-checked by the caller; and whether it is an envelope,
+            which is due on a payday whatever day of the paycheck is typed.
         ctx: The caller's read pass.
         today: The owner's day.
 
@@ -312,18 +317,18 @@ def settle_next_due(
     line = DefinitionLine.of(template, ctx, today)
     if line is None or submission.named_cadence is None:
         return SettledNextDue(submission)
-    return settle_on_line(line, submission, pays_into=pays_into)
+    return settle_on_line(line, submission, definition)
 
 
 def settle_on_line(
-    line: DefinitionLine, submission: RecurrenceSubmission, *, pays_into: int | None,
+    line: DefinitionLine, submission: RecurrenceSubmission, definition: UnsavedDefinition,
 ) -> SettledNextDue:
     """:func:`settle_next_due` for a caller that has read the line already.
 
     Args:
         line: The definition's line as it stands.
         submission: What the form stated, a cadence among it.
-        pays_into: See :func:`settle_next_due`.
+        definition: See :func:`settle_next_due`.
 
     Returns:
         The :class:`SettledNextDue`.
@@ -333,15 +338,14 @@ def settle_on_line(
     spec = submission.applied_to(rule)
     if is_a_new_rhythm(line, spec):
         return _in_a_new_rhythm(submission, NewRhythm(
-            line=line, spec=spec,
-            definition=UnsavedDefinition(to_account_id=pays_into),
+            line=line, spec=spec, definition=definition,
             phase_is_stated=not is_left_alone and submission.starts_on < line.today,
         ), is_left_alone=is_left_alone)
     if is_left_alone:
-        return _dates_kept(rule, submission, line, pays_into)
+        return _dates_kept(rule, submission, line, definition)
     if submission.starts_on < line.today:
-        return _on_another_day(rule, submission, line, pays_into)
-    return _re_dated(rule, submission, line, pays_into)
+        return _on_another_day(rule, submission, line, definition)
+    return _re_dated(rule, submission, line, definition)
 
 
 def _in_a_new_rhythm(
@@ -371,7 +375,8 @@ def _in_a_new_rhythm(
         place = rhythm.taking(day)
         starts = {
             one.number: (day, reading) for one in _could_take(
-                day, place, rhythm.open_through(day), end, rhythm.not_planned_yet(day),
+                line.comes_at(day), place, rhythm.open_through(day), end,
+                rhythm.not_planned_yet(day),
             )
         }
     else:
@@ -424,7 +429,7 @@ def _in_a_new_rhythm(
 
 def _dates_kept(
     rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
-    pays_into: int | None, *, notice: str | None = None,
+    definition: UnsavedDefinition, *, notice: str | None = None,
 ) -> SettledNextDue:
     """Return the settled answer for a save that re-dates nothing, whatever end it states.
 
@@ -438,6 +443,9 @@ def _dates_kept(
     after it (:meth:`~app.services.line_places.DefinitionLine.dates_begin`, task#6585).  No date
     still to come moves.
 
+    **One made an envelope starts on its payday again** (**ruling#6630**): a bill first due
+    Feb 10, in Feb 6's paycheck, is Feb 6's envelope.
+
     **An end typed before every bill the line has is refused**: the line's older ones are its
     rows, which nothing stored on the rule says.
 
@@ -445,21 +453,23 @@ def _dates_kept(
         rule: The stored rule.
         submission: What the form stated.
         line: The line as it stands.
-        pays_into: See :func:`settle_next_due`.
+        definition: See :func:`settle_next_due`.
         notice: What to tell the owner beside a save that goes ahead, or ``None``.
 
     Returns:
         The :class:`SettledNextDue`, its submission stating neither a start nor a reading but
-        for the start above.  An end left as it was refuses nothing: a schedule that has ended
+        for the starts above.  An end left as it was refuses nothing: a schedule that has ended
         can be renamed, whatever became of its bills since.
     """
     kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
+    starts = line.comes_at(rule.starts_on)
+    if definition.is_envelope and starts != rule.starts_on:
+        kept = replace(kept, starts_on=starts, starts_at_place=rule.starts_at_place)
     end = submission.end_bound_over(line.authored)
     if end == line.authored:
         return SettledNextDue(kept, notice=notice)
     unended = line.ctx.resolved_for(
-        replace(kept.applied_to(rule), end_bound=NEVER_ENDS),
-        UnsavedDefinition(to_account_id=pays_into),
+        replace(kept.applied_to(rule), end_bound=NEVER_ENDS), definition,
     )
     begins = line.dates_begin(
         occurrences(unended, line.ctx.calendar(), through=CALENDAR_DATE_MAX), end,
@@ -482,7 +492,7 @@ def _dates_kept(
 
 def _read_as_typed(
     rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
-    pays_into: int | None,
+    definition: UnsavedDefinition,
 ) -> ResolvedRecurrence:
     """Return what the repeat means from the date typed, its first place and with no end."""
     return line.ctx.resolved_for(
@@ -490,13 +500,13 @@ def _read_as_typed(
             submission.applied_to(rule),
             starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
         ),
-        UnsavedDefinition(to_account_id=pays_into),
+        definition,
     )
 
 
 def _on_another_day(
     rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
-    pays_into: int | None,
+    definition: UnsavedDefinition,
 ) -> SettledNextDue:
     """Return the settled answer for a date gone by, which states the day alone.
 
@@ -509,14 +519,14 @@ def _on_another_day(
         rule: The stored rule.
         submission: What the form stated, its start, before today, among it.
         line: The line as it stands.
-        pays_into: See :func:`settle_next_due`.
+        definition: See :func:`settle_next_due`.
 
     Returns:
         The :class:`SettledNextDue`: the first date on the new day and its place, or the
         stored dates kept with a notice, where the repeat has no day of its own or nothing is
         left to move.
     """
-    typed = _read_as_typed(rule, submission, line, pays_into)
+    typed = _read_as_typed(rule, submission, line, definition)
     if day_nearest(typed, line.today) is None:
         notice = _NO_DAY_TO_SET.format(
             day=_worded(submission.starts_on),
@@ -525,12 +535,12 @@ def _on_another_day(
                 else "paydays"
             ),
         )
-        return _dates_kept(rule, submission, line, pays_into, notice=notice)
+        return _dates_kept(rule, submission, line, definition, notice=notice)
     begins = _first_on_another_day(line, typed)
     end = submission.end_bound_over(line.authored)
     if not _anything_is_due(_from(typed, begins, line), end, line.today):
         return _dates_kept(
-            rule, submission, line, pays_into,
+            rule, submission, line, definition,
             notice=_NOTHING_LEFT_TO_MOVE.format(day=_worded(submission.starts_on)),
         )
     lost = _never_planned_on(line, typed, begins)
@@ -675,7 +685,7 @@ def _from(
 
 def _re_dated(
     rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
-    pays_into: int | None,
+    definition: UnsavedDefinition,
 ) -> SettledNextDue:
     """Return the settled answer for a date of today or later the owner typed.
 
@@ -683,23 +693,19 @@ def _re_dated(
         rule: The stored rule.
         submission: What the form stated, its start among it.
         line: The line as it stands.
-        pays_into: See :func:`settle_next_due`.
+        definition: See :func:`settle_next_due`.
 
     Returns:
         The :class:`SettledNextDue`: the date and its place, or a refusal.
     """
-    new = _read_as_typed(rule, submission, line, pays_into)
-    calendar = line.ctx.calendar()
+    new = _read_as_typed(rule, submission, line, definition)
     if new.unit is RecurrenceUnitEnum.PERIOD:
-        # The payday of a paycheck already open has gone by, and no bill moves to a past day.
-        first = next(
-            paycheck.start_date
-            for paycheck in paychecks_from(calendar, submission.starts_on)
-            if paycheck.start_date >= line.today
-        )
+        first = day_first_due(line, submission.applied_to(rule), definition)
     else:
         first = next(
-            (one.day for one in occurrences(new, calendar, through=CALENDAR_DATE_MAX)),
+            (one.day for one in occurrences(
+                new, line.ctx.calendar(), through=CALENDAR_DATE_MAX,
+            )),
             submission.starts_on,
         )
     places = line.places_through(first)
@@ -707,12 +713,15 @@ def _re_dated(
     # typed that an older rhythm's bill already has is likelier a slip than a second bill.
     its_own = tuple(line.of_this_rhythm(places))
     place = _place_taking(
-        first, its_own,
+        line, first, its_own,
         by_month=new.unit is RecurrenceUnitEnum.MONTH and new.interval_n == 1,
     )
     end = submission.end_bound_over(line.authored)
     unplanned = _unplanned(line, first)
-    could_take = _could_take(first, place, its_own, end, unplanned)
+    # A payday gone by is an envelope's own, still to be paid there: no other can go back to it.
+    could_take = (place,) if first < line.today else _could_take(
+        line.comes_at(first), place, its_own, end, unplanned,
+    )
     if submission.taken_by is not UNSET:
         place = next(
             (one for one in could_take if one.number == submission.taken_by), None,
@@ -757,10 +766,12 @@ def _could_take(
     day: date, chosen: LinePlace, places: tuple[LinePlace, ...], end: EndBound,
     unplanned: tuple[LinePlace, ...],
 ) -> tuple[LinePlace, ...]:
-    """Return the places that could be the one due *day*, today or later.
+    """Return the places that could be the one due on a settled date, today or later.
 
     Args:
-        day: The settled date.
+        day: What that date counts as beside *places*
+            (:meth:`~app.services.line_places.DefinitionLine.comes_at`): its paycheck's payday
+            on a line of paychecks, so no two bills are offered for one paycheck.
         chosen: The one that takes it by itself (:func:`_place_taking`).
         places: The schedule's places, as :func:`_place_taking` reads them.
         end: The end the save leaves.
@@ -768,8 +779,9 @@ def _could_take(
 
     Returns:
         The unpaid ones in order, up to and including the first due on or after *day*: a
-        later one would be due before the one ahead of it.  **None past the first
-        *unplanned* one**, which dates starting after it would lose (:func:`_refusal_of`).
+        later one would be due before the one ahead of it, or out of the same paycheck.
+        **None past the first *unplanned* one**, which dates starting after it would lose
+        (:func:`_refusal_of`).
         *chosen* is among them wherever it sits: a bill its owner moved by hand can be out
         of order already, and the date is due whichever bill takes it.
     """

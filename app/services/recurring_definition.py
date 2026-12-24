@@ -387,7 +387,7 @@ def resolved_submission(
     """
     resolved = ctx.resolved_for(
         spec, definition,
-        RowsComeOn(spec.starts_on) if comes_on is None else comes_on,
+        RowsComeOn(spec.stated_day) if comes_on is None else comes_on,
     )
     if resolved is None:
         return None

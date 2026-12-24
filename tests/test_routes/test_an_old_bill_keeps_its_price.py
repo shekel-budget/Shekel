@@ -24,7 +24,7 @@ from app.extensions import db
 from app.services import template_amount_service
 from app.services.new_rhythm import end_the_old_line
 from tests._test_helpers import rebuild_calendar, state_template_price
-from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
+from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _still_to_pay
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
@@ -123,17 +123,27 @@ class TestTheAmountIsTheNewSchedules:
                 for day in (_DEC_15, _JAN_9, _JAN_23, _FEB_6, _FEB_20, _MAR_6)
             ] == [Decimal("1200.00")] * 5 + [Decimal("600.00")]
 
-
-    def test_a_schedule_begun_on_the_payday_just_gone(self, auth_client, seed_user, kind):
-        """Rent due Dec 15, $600.00 a paycheck starting with it, on Dec 13: Dec 12 is $600.00.
-
-        Dec 15 is in Dec 12's paycheck, so the new schedule's first bill was due yesterday,
-        and the amount starts there and not today.
-        """
+    def test_a_schedule_begun_with_the_bill_still_due(self, auth_client, seed_user, kind):
+        """Rent due Dec 15, $600.00 a paycheck starting with it, on Dec 13: Dec 15 is $600.00."""
         rent = _made(seed_user, kind, MONTHLY, _DEC_15, "1200.00")
         with _later(auth_client, date(2025, 12, 13)):
             _saved(
                 auth_client, rent, amount="600.00", next_due_taken_by="1",
+                **_repeats(_EVERY_PAYCHECK),
+            )
+
+            assert _still_to_pay(rent)[:2] == [_DEC_15, date(2025, 12, 26)]
+            assert _reads(_row_of(rent, _DEC_15), _DEC_15) == Decimal("600.00")
+
+    def test_an_envelope_begun_on_the_payday_just_gone(self, auth_client, seed_user):
+        """The same rent made an envelope: it covers Dec 12's paycheck, so Dec 12 is $600.00.
+
+        The new schedule's first was due yesterday, and the amount starts there and not today.
+        """
+        rent = _made(seed_user, "bill", MONTHLY, _DEC_15, "1200.00")
+        with _later(auth_client, date(2025, 12, 13)):
+            _saved(
+                auth_client, rent, amount="600.00", next_due_taken_by="1", is_envelope="on",
                 **_repeats(_EVERY_PAYCHECK),
             )
 

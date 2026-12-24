@@ -8,8 +8,8 @@ Apr 1, went to May 5.  Now each bill to come moves to that day in its own month,
 added, dropped or billed twice (**ruling#5204**, **ruling#5682**).
 
 A repeat on paydays, or on a card's due dates, has no day of its own to change, and says so.  A
-date typed in the paycheck already open has not passed, though its payday has: it is due on the
-next one.
+date typed in the paycheck already open has not passed, though its payday has
+(:mod:`tests.test_routes.test_a_date_typed_between_paydays`).
 
 **The list is read before each save and graded against every row after it** (:func:`_typed`).
 
@@ -527,58 +527,6 @@ class TestARepeatWithNoDayOfItsOwn:
             ) in listed.text
             assert not listed.dots
             assert (_to_pay(payment, _FEB_10), _starts(payment)) == before
-
-
-class TestADateInThePaycheckAlreadyOpen:
-    """Its payday has gone by and the date has not: it is due on the next payday."""
-
-    @pytest.mark.parametrize("today, typed", [
-        (_JAN_30, "2026-02-04"), (_JAN_30, "2026-01-30"), (_FEB_3, "2026-02-05"),
-        # Ahead of any open paycheck, and a payday that is today: that paycheck's own.
-        (_JAN_30, "2026-02-11"), (_FEB_6, "2026-02-06"), (_FEB_6, "2026-02-19"),
-    ])
-    def test_every_2_paychecks(self, auth_client, paid_once, today, typed):
-        """Jan 23's paid and Feb 20 next: each of these is Feb 6, then Mar 6."""
-        with _later(auth_client, today):
-            bill = paid_once(replace(EVERY_PERIOD, interval_n=2), _JAN_23)
-            assert listed_by(auth_client, bill, starts_on=typed).title in (
-                "Which bill is due Feb 6, 2026?", "Which transfer is due Feb 6, 2026?",
-            )
-
-            left = _typed(auth_client, bill, today, starts_on=typed)
-
-            assert left[:3] == _each(
-                [_FEB_6, date(2026, 3, 6), date(2026, 4, 3)], _HUNDRED,
-            )
-
-    def test_the_open_ones_bill_can_be_the_one_that_stays(
-        self, auth_client, seed_user, kind,
-    ):
-        """Jan 23's unpaid: it goes to Feb 6, or stays while Feb 20's is picked for it."""
-        bill = _made(
-            seed_user, kind, replace(EVERY_PERIOD, interval_n=2), _JAN_23, "100.00",
-        )
-        with _later(auth_client, _JAN_30):
-            listed = listed_by(auth_client, bill, starts_on="2026-02-04")
-            assert (listed.dots, listed.marked) == ([1, 2], [1])
-
-            left = _typed(
-                auth_client, bill, _JAN_30, starts_on="2026-02-04", next_due_taken_by="2",
-            )
-
-            assert left[:3] == _each([_JAN_23, _FEB_6, date(2026, 3, 6)], _HUNDRED)
-
-    def test_every_paycheck(self, auth_client, seed_user, kind):
-        """One is due Feb 6 already, so nothing moves; it said Feb 4 had passed, on Jan 30."""
-        bill = _made(seed_user, kind, EVERY_PERIOD, _JAN_23, "100.00")
-        with _later(auth_client, _JAN_30):
-            before = _to_pay(bill, _JAN_30)
-            listed = listed_by(auth_client, bill, starts_on="2026-02-04")
-
-            assert "has already passed" not in listed.text
-            assert _typed(
-                auth_client, bill, _JAN_30, starts_on="2026-02-04",
-            ) == before
 
 
 class TestTypedWithAChangeOfHowOftenItRepeats:

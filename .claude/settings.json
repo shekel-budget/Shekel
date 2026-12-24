@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/compaction_trial.py",
+            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/compaction.py",
             "timeout": 10,
             "onFailure": "continue"
           }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/compaction_trial.py",
+            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/compaction.py",
             "timeout": 10,
             "onFailure": "continue"
           }
@@ -48,18 +48,6 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/post-edit-deps.sh"
-          }
-        ]
-      }
-    ],
-    "PostToolBatch": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/context_meter.py",
-            "timeout": 10,
-            "onFailure": "continue"
           }
         ]
       }

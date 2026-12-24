@@ -117,8 +117,8 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes, no commits, and
 C2-d deleted it.  *That is narrower than "the package is pure", and the
 narrower claim is the true one*: :func:`walk_loan_ledger` still takes ids and
 reaches :mod:`app.services.loan_loaders`, which holds the session, and
-:func:`payment_visible_on` still takes an ORM row.  What changed is that no
-name here OWNS a query and no public name returns an ORM
+:func:`payment_visible_on` takes a payment whose leg holds the transfer's row.
+What changed is that no name here OWNS a query and no public name returns an ORM
 :class:`~app.models.pay_period.PayPeriod` -- which is what retires the fence
 caveat :mod:`._visible` records.  All money is
 :class:`~decimal.Decimal`.  Depends on the models, the money and date utilities

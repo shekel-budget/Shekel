@@ -180,9 +180,11 @@ class StatementCoverage:
     def _closing_over(self, day: date) -> int:
         """Return where the first assertion closing on or after *day* stands.
 
-        **The one expression that orders money's day against a balance's**
-        (finding#1338), by the plain dates of both: a bisect over the ascending
-        ``observed_days``.
+        **The one expression a balance, the ledger and a card's plan order
+        money's day against a balance's by** (finding#1338), on the plain dates of
+        both: a bisect over the ascending ``observed_days``.  Saving a card payment
+        still compares the days itself (``transfer_service._card_dates``,
+        ``_side_days`` and ``_balance_question``), until step#6237 (finding#6793).
 
         Args:
             day: The day the money moved, or is planned to.

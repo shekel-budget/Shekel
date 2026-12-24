@@ -289,7 +289,7 @@ forecast again (`_closed_at_nothing` in `app/services/loan_loaders/_legs.py`):
 |---|---|---|
 | cancelled | the purchases count, whatever became of their envelope (step#6230). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed | the same |
 | `is_deleted` | the money would count. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | the same. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
-| `scenario_id` | money is read only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Only a baseline is ever made, so nothing is hidden | the same, until someone designs what a what-if budget copies (decided on step#6231) |
+| `scenario_id` | balances, the ledger and loans read money only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Matching and reconciling ask no scenario yet (step#6233 moves them). Only a baseline is ever made, so nothing is hidden | the same, until someone designs what a what-if budget copies (decided on step#6231) |
 
 All three still decide what a plan is **expected** to do.
 
@@ -420,8 +420,9 @@ that still name the columns.
 
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the
 share. And the day money moved and the day a typed balance was true are two types that refuse to be
-compared (`app/utils/kinds_of_day.py`), so which balance holds which money is answered by its one
-rule alone (`StatementCoverage`).
+compared (`app/utils/kinds_of_day.py`), so balances, the ledger and a card's plan ask the one rule
+which balance holds which money (`StatementCoverage`). Saving a card payment does not yet: it
+compares plain dates itself until step#6237 stops storing guessed days (finding#6793).
 
 ## 10. What is proved, and what step#6237 must prove first
 

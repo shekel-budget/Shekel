@@ -81,11 +81,11 @@ Cancelled.  A purchase or a payment recorded under it has already happened, so
 the balance, the ledger, the reconcile list and the statement matcher do not
 ask it of one (``money_moved.moved_on``): while they did,
 cancelling an envelope raised the balance by what had been spent from it.
-Two readers of payments still ask some of it, and hide no money by it, since
-the database refuses money under a deleted plan and under an unpaid transfer:
-a loan's settled payments, of the transfers they start from
-(``loan_loaders._legs``, until step#6231 gives moved money one reader), and
-the pay-period gates, of ``is_deleted`` alone (``pay_period_gates``).
+Two readers still ask some of it, and hide no money by it: a loan's payments,
+of the transfers closed at ``$0.00``, which moved none
+(``loan_loaders._legs._closed_at_nothing``), and the pay-period gates, of
+``is_deleted`` alone (``pay_period_gates``), under which the database refuses
+money.
 
 Per E-15 / CLAUDE.md rule 4 ("IDs for logic, strings for display only"),
 every predicate in this module is implemented over the semantic boolean

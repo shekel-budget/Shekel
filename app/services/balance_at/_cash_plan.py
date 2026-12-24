@@ -232,7 +232,7 @@ class _CashPlan:
             figures (ruling#4568).  Every item of :attr:`rows` but the
             card's worked-out payments, whose price is worked out off this
             very running total.
-        card: The two days a card dates its items by (:class:`CardDates`), read
+        card: What a card dates its items by (:class:`CardDates`), read
             off this account's walk once, or ``None`` off a card.  Carried so a
             reader drawing a card's item, settled or not, asks the same days the
             fold asked (:func:`~._plan_item_day.plan_item_day`,
@@ -425,8 +425,7 @@ def _cash_plan(
     WHEN: the day the books opened, because a row dated by then is already inside
     the opening equity (ruling **R-HG**) and moves nothing, or for a purchase nobody
     has seen post counts from the day after (:meth:`OwnDay.on_books_from`), and the
-    card's last true-up (:func:`_stated_through`); the plan carries both
-    (:class:`CardDates`).
+    card's typed balances; the plan carries both (:class:`CardDates`).
 
     Args:
         account: The account whose plan to load.
@@ -479,40 +478,18 @@ def _cash_plan(
     )
 
 
-def _stated_through(walk: CashLedgerWalk) -> date:
-    """Return the last day a card's balance has been stated for.
-
-    Its latest true-up, read off the walk's order
-    (:func:`~app.services.cash_ledger.cash_anchor_facts` loads ascending by
-    business date), or the day its books opened where it has none.
-
-    Args:
-        walk: The card's walk.
-
-    Returns:
-        That day.
-    """
-    if walk.anchor_facts:
-        return walk.anchor_facts[-1].observed_on.civil
-    return walk.opening.opened_on
-
-
 @dataclass(frozen=True)
 class CardDates:
     """What a card dates its items by, read off its walk.
 
     Attributes:
-        stated_through: The last day its balance was stated for
-            (:func:`_stated_through`), which decides whether a transfer into it
-            counts from its own date (:func:`_held_by_a_true_up`).
         opened_on: The day its books opened, by which an item moves nothing, or
             for a purchase the bank has not taken counts from the day after
             (:meth:`OwnDay.on_books_from`).
-        balances: Its typed balances in order, by which a payment known to have
-            come after one counts (:func:`_day_it_counts_from`).
+        balances: Its typed balances in order, by which a payment into it counts
+            (:meth:`balance_holds`).
     """
 
-    stated_through: date
     opened_on: date
     balances: StatementCoverage
 
@@ -526,10 +503,30 @@ class CardDates:
         Returns:
             The :class:`CardDates`.
         """
-        return cls(
-            stated_through=_stated_through(walk), opened_on=walk.opening.opened_on,
-            balances=walk.coverage,
-        )
+        return cls(opened_on=walk.opening.opened_on, balances=walk.coverage)
+
+    def balance_holds(self, dated_on: date, after: "int | None" = None) -> bool:
+        """Return whether a payment into the card dated *dated_on* is in its stated balance.
+
+        ruling#2963, the transfer bullet of :func:`_day_it_counts_from`: a
+        balance read off the card's website holds money sent by its day, marked
+        or not.  Asked of the one rule
+        (:meth:`~app.services.cash_ledger.StatementCoverage.planned_anchor_holding`),
+        for the fold and for a payment a card's statement asks to be planned
+        (:meth:`~._card_payment.CardPayments.choices_toward`), which on a day
+        already stated would be planned inside that figure.  A card no balance
+        was typed for has its books' opening alone, which holds what is dated by it.
+
+        Args:
+            dated_on: The payment's own date.
+            after: The balance it is known to have come after, or ``None``.
+
+        Returns:
+            ``True`` when a stated balance already holds it.
+        """
+        if not self.balances.anchor_ids:
+            return dated_on <= self.opened_on
+        return self.balances.planned_anchor_holding(dated_on, after) is not None
 
 
 @dataclass(frozen=True)
@@ -728,33 +725,9 @@ def _day_it_counts_from(item: _PlanItem, card: CardDates) -> "date | None":
     if own is None or not isinstance(item, TransferLeg):
         return own
     after = item.after_balance_id
-    if after is None:
-        return own if _held_by_a_true_up(own, card.stated_through) else None
-    if card.balances.planned_anchor_holding(own, after) is None:
+    if not card.balance_holds(own, after):
         return None
-    return max(own, card.balances.day_of(after).civil)
-
-
-def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:
-    """Return whether a transfer into a card dated *dated_on* is inside its stated balance.
-
-    ruling#2963, the transfer bullet of :func:`_day_it_counts_from`: a
-    balance read off the card's website holds money sent by its day, marked or
-    not, so a transfer dated by the card's last true-up counts from its own
-    date, inside that figure, and one dated later lands by ruling R-G.  The one
-    spelling of that line, for the fold and for a payment a card's statement
-    asks to be planned (:meth:`~._card_payment.CardPayments.choices_toward`),
-    which on a day already stated would be planned inside that figure.
-
-    Args:
-        dated_on: The transfer's own date.
-        stated_through: The last day the card's balance was stated for
-            (:func:`_stated_through`).
-
-    Returns:
-        ``True`` when that statement of the balance already holds it.
-    """
-    return dated_on <= stated_through
+    return own if after is None else max(own, card.balances.day_of(after).civil)
 
 
 @dataclass(frozen=True)

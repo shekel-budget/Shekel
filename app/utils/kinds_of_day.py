@@ -2,7 +2,7 @@
 
 Which typed balance holds which money is a rule: a balance closes its own day (ruling **R-DH**),
 a ticked line is in the balance it names (ruling **R-FL**), and a payment can be known to have
-come after one (task#5093).  :class:`app.services.cash_ledger.StatementCoverage` states it once.
+come after one (task#5093).  :class:`app.services.cash_ledger.StatementCoverage` is that rule.
 While both days were plain dates any code could write ``moved <= observed`` and answer it a second
 way, which is how production once counted ``$4,001.42`` twice (finding#1338).
 
@@ -10,6 +10,11 @@ way, which is how production once counted ``$4,001.42`` twice (finding#1338).
 date, raises, and neither can be a dictionary key, where a mismatch would read as "not there".
 Two of one kind still compare, so a list of either sorts.  Code that puts a day on the calendar,
 a page or a line takes the plain date by name (:attr:`_KindOfDay.civil`).
+
+**What this does not stop**: two dates each taken by name still compare, and a day read off the
+table's own row was never wrapped.  Saving a card payment does both, and answers for itself which
+balance holds it, until step#6237 stops storing the guess that lets the two answers part
+(finding#6793).
 """
 
 from dataclasses import dataclass

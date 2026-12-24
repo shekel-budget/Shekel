@@ -29,7 +29,9 @@ it", whatever kind of payment it is (:func:`_paid_by`).
 **The answer is the stored key's** (:attr:`~app.models.transfer.Transfer.after_balance_id`,
 task#5093): "not in it" names that balance, and every reader, the plan before the
 payment is marked included, already reads it.  "Already in it" names none, so the
-balance holds the payment by its date.  So nothing here is a second home of the answer.
+balance holds the payment by its date.  What the person said has this one home.  What the
+page shows of a PAID payment does not: :func:`_its_day_is_by` compares the days itself, and can
+part from the clearing rule until step#6237 (finding#6793).
 Undoing the payment takes its records and figure away (step#6229) and leaves this key: it
 says what a balance the owner typed held, which the undo does not change.
 

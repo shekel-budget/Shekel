@@ -19,9 +19,8 @@ The pure data-loading functions every loan consumer shares, in three modules:
   (task#3964, ruling#3954): the one Python statement of it, which the
   balance seam's dispatch and the books boundary both ask.
 
-The graph has no cycle -- ``_terms`` imports ``_legs`` for the settled set the
-escrow forward-only guard bounds on, ``_records`` imports both, ``_configured``
-imports neither, and nothing reads back.
+The graph has no cycle: ``_records`` imports ``_terms`` and ``_legs``, no other
+module here imports one, and nothing reads back.
 
 **It was one module until plan step balance:X-bl-2a**, which gave the shadow
 half a partition producer and moved the amount model's eager-load set out of the

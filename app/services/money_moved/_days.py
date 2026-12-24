@@ -3,9 +3,9 @@
 A purchase made on Friday can reach the bank on Monday, so an event has the day
 it happened and each of its sides the day the bank took the money
 (``docs/design/event_model.md``, section 4).  Every reader of either day reads
-these two functions' answers off a :class:`~._share.Share`, so step#6238, which
-gives a payment a day of its own, and step#6240, which works a side's bank day
-out from its evidence, change what is here and no caller.
+these two functions' answers off a :class:`~._share.Share`, so step#6237, which
+works a side's bank day out from its evidence, and step#6238, which gives a
+payment a day of its own, change what is here and no caller.
 """
 
 from __future__ import annotations

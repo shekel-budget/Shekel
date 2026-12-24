@@ -133,6 +133,7 @@ from app.services.transfer_service._update import (
     update_transfer,
 )
 from app.services.transfer_service._validation import (
+    accounts_a_transfer_may_leave,
     reject_unmodeled_source,
     unmodeled_source_refusal,
 )
@@ -150,6 +151,7 @@ __all__ = [
     "SideDay",
     "TransferSpec",
     "YesAsks",
+    "accounts_a_transfer_may_leave",
     "another_transfer_answers",
     "balance_question",
     "counted_in",

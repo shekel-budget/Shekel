@@ -38,9 +38,6 @@ tests/figures/plant.py
 tests/manual/measure_cutover_against_bank.py: reads the balance walk's own facts, which carry a settled_on
 tests/manual/measure_settled_derived_plan_reproduction.py
 tests/manual/move_hand_built_rows.py
-tests/manual/reconcile_inputs.py
-tests/manual/reconcile_post_state.py
-tests/manual/reconcile_rehearsal.py
 tests/manual/verify_one_definition_cutover.py
 tests/manual/verify_statement_baseline.py
 tests/test_adversarial/test_hostile_qa/_helpers.py

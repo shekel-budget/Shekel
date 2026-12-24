@@ -265,26 +265,23 @@ def item_category_id(card: Account, kind: CardItemKindEnum) -> "int | None":
     )
 
 
-def item_row_ids(
-    card_id: int, user_id: int, kind: CardItemKindEnum,
-) -> "frozenset[int]":
-    """Return the ids of the rows of the card's item of *kind*, which its entries are under.
+def item_rows_on(card_id: int, user_id: int) -> "dict[int, CardItemKindEnum]":
+    """Return the rows of the card's own items, by id, each with its item's kind.
 
-    In every scenario (an id names one row, so a walk's facts and the plan's
-    entries in flight each find their own).  Empty for a card whose item has
-    not been made.  One read, joined on
-    ``uq_card_items_card_account_id_kind_id``.
+    What an entry under one of them is: cash back redeemed, interest charged
+    or a fee.  In every scenario (an id names one row, so a walk's facts and
+    the plan's entries in flight each find their own).  Empty for a card that
+    has no item yet.  One read for the three.
 
     Args:
         card_id: The card, owner-checked by the caller.
-        user_id: Its owner, which the item's row is held to.
-        kind: Which of its items.
+        user_id: Its owner, which the items' rows are held to.
 
     Returns:
-        The row ids.
+        ``{row id: kind}``.
     """
     rows = (
-        db.session.query(Transaction.id)
+        db.session.query(Transaction.id, CardItem.kind_id)
         .join(
             CardItem,
             CardItem.transaction_template_id == Transaction.template_id,
@@ -292,11 +289,13 @@ def item_row_ids(
         .filter(
             CardItem.card_account_id == card_id,
             CardItem.user_id == user_id,
-            CardItem.kind_id == ref_cache.card_item_kind_id(kind),
         )
         .all()
     )
-    return frozenset(row_id for (row_id,) in rows)
+    return {
+        row_id: ref_cache.card_item_kind_member(kind_id)
+        for row_id, kind_id in rows
+    }
 
 
 def not_a_card_item(template_id: ColumnElement) -> ColumnElement:
@@ -407,6 +406,6 @@ __all__ = [
     "item_kind_of",
     "item_kind_of_row",
     "item_kinds_of_rows",
-    "item_row_ids",
+    "item_rows_on",
     "not_a_card_item",
 ]

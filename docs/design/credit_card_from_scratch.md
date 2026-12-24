@@ -747,10 +747,10 @@ force on the day it was bought (3.4), and earns it on the day it posts. Three `$
 going from 1.5% to 2% on Mar 1, `$100.00` bought Feb 28 and posted Mar 2 earns `$1.50` on Mar 2.
 Rounding each purchase on its own is the issuer's way, measured on the owner's statements; which way
 it takes a half cent was not measured, and they hold no change of rate, so the rate's day is a
-choice. A payment, income on the card and a redemption earn nothing. An interest or fee charge is
-counted as earning, which the issuer never pays, until the card has items of its own for them
-(finding#5582). Rejected: one rounding over the whole history, or one for each statement, which both
-drift from the issuer's figure; the posting day's rate.
+choice. A payment, income on the card and a redemption earn nothing, and neither does an entry under
+the card's Interest or Fees item (3.6), which is no purchase. Rejected: one rounding over the whole
+history, or one for each statement, which both drift from the issuer's figure; the posting day's
+rate.
 
 **The cash back held when the books opened** (ruling#5567), `account_openings.opening_rewards`:
 

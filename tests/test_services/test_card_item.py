@@ -34,7 +34,7 @@ from app.services.card_item import (
     item_kind_of,
     item_kind_of_row,
     item_kinds_of_rows,
-    item_row_ids,
+    item_rows_on,
 )
 from app.services.one_off import place_row_of
 from tests._test_helpers import create_account_of_type, derived_span
@@ -222,10 +222,9 @@ class TestOneCardHoldsAllThree:
             for kind, item in items.items():
                 assert held_item(card.id, kind).id == item.id
                 assert item_kind_of_row(rows[kind]) is kind
-                assert item_row_ids(card.id, card.user_id, kind) == {rows[kind].id}
-            assert item_kinds_of_rows([*rows.values(), bystander]) == {
-                row.id: kind for kind, row in rows.items()
-            }
+            by_id = {row.id: kind for kind, row in rows.items()}
+            assert item_kinds_of_rows([*rows.values(), bystander]) == by_id
+            assert item_rows_on(card.id, card.user_id) == by_id
             # An envelope the owner called Interest is not the card's Interest.
             assert item_kind_of_row(bystander) is None
             # Each books under the category its own item was given, or none.

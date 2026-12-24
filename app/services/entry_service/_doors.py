@@ -207,11 +207,11 @@ def create_entry(
             "Cannot add purchase entries to income transactions."
         )
 
-    # Status guard: a CANCELLED transaction cannot accept entries -- it is
-    # excluded from balance, so adding entries makes no sense.  A second
-    # guard refused a row stored in Credit (OQ-10: an envelope puts each
-    # purchase on the card by its CC tick) until step#1034's migration left
-    # no row in that status (ruling#5552).
+    # Status guard: a CANCELLED transaction cannot accept entries -- it
+    # expects no spending, so a purchase belongs under a live one.  A
+    # second guard refused a row stored in Credit (OQ-10: an envelope puts
+    # each purchase on the card by its CC tick) until step#1034's migration
+    # left no row in that status (ruling#5552).
     cancelled = cancelled_purchase_refusal(txn)
     if cancelled is not None:
         raise ValidationError(cancelled)

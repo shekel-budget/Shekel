@@ -207,7 +207,7 @@ class TestSettleBooksBothSides:
 
         Arithmetic: the settle booked +100 to Savings (total 200.00 on the
         $100.00 opening); archiving Done -> Settled keeps both movements
-        dated under contributing parents, so nothing moves: Savings still
+        dated, so nothing moves: Savings still
         nets 200.00 and the ledger still reconciles.
         """
         with app.app_context():

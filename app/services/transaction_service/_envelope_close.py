@@ -32,7 +32,7 @@ from app.utils.log_events import (
     log_event,
 )
 
-from ._row_rules import reject_unsettleable
+from ._row_rules import reject_unsettleable, settles_from_entries
 
 logger = logging.getLogger(__name__)
 
@@ -130,11 +130,15 @@ def settle_from_entries(
          restated here -- this
          helper's own wording of the transfer rule was a SECOND spelling of
          it (finding **N-233**).
-      2. ``txn.tracks_purchases`` is True -- the row is purchase-tracked
-         through its definition's ``is_envelope`` flag.  Envelope semantics
-         are the
-         contract this helper relies on; calling on a non-tracked row is
-         a programming error and surfaces as a ``ValidationError``.
+      2. The row is an envelope (``txn.tracks_purchases``, its definition's
+         ``is_envelope`` flag) OR holds purchases
+         (:func:`~._row_rules.settles_from_entries`, ruling **R-BAL78**):
+         un-ticking *Track individual purchases* on a row that holds some
+         leaves them its figure, so it closes at what they come to.  Until
+         step#6230 the flag alone was asked here, and Paid was refused on
+         such a row.  A row that is neither has nothing for this helper to
+         close from: a programming error, which surfaces as a
+         ``ValidationError``.
       3. ``txn.status`` is mutable (``status.is_immutable`` is False).
          The only mutable status in the current schema is ``Projected``;
          settling a row that is already Paid, Received or Cancelled is
@@ -175,14 +179,12 @@ def settle_from_entries(
     # The shared pair reads two columns (and, for a deleted row's sentence,
     # one more read), none of which flushes, so it belongs at the front.
     reject_unsettleable(txn)
-    # Resolved purchase-tracking check: the DEFINITION's ``is_envelope``
-    # (``tracks_purchases`` accesses the template exactly as the prior guard
-    # did).
-    if not txn.tracks_purchases:
+    # The definition's flag first, so an envelope's entries are not read here.
+    if not (txn.tracks_purchases or settles_from_entries(txn)):
         raise ValidationError(
-            f"Transaction {txn.id} is not envelope-tracked; "
-            "settle_from_entries requires individual purchase tracking "
-            "(the definition's is_envelope).",
+            f"Transaction {txn.id} is not envelope-tracked and holds no "
+            "purchase; settle_from_entries closes a row at what its "
+            "purchases come to.",
         )
     # Guard against settling an already-finalised row.  ``status`` may
     # be unloaded if the caller passed a detached or freshly-constructed

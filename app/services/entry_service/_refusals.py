@@ -126,8 +126,9 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
 def cancelled_purchase_refusal(txn: Transaction) -> "str | None":
     """Return why a cancelled *txn* takes no new purchase, or ``None`` where it is not one.
 
-    It counts for nothing, so a purchase filed under it would leave no balance.
-    An add's alone: a purchase already there may be corrected or removed.
+    It expects no spending, so a purchase belongs under a live item.  An add's
+    alone: a purchase already there counts whatever became of its item
+    (step#6230), and may be corrected or removed.
 
     Args:
         txn: The row a purchase would be added to.

@@ -4,7 +4,8 @@ And ruling#6685, on the planned card it is cancelled from: the button says what
 it cancels, and the one that closes the card says Close.
 
 A bill, a deposit, an envelope and a transfer each cancelled by its own Cancel
-door, its card read and then pressed as a browser presses it
+door (an envelope holding purchases by hand, since that door refuses one:
+step#6230), its card read and then pressed as a browser presses it
 (:func:`tests._form_controls.press`), so a box the card does not draw is a box
 no case here can post.  A card whose cancel may not be undone is
 ``test_a_revert_below_the_books``'s.
@@ -28,7 +29,12 @@ from tests._cards import add_savings
 from tests._events import purchases_of
 from tests._every_balance import every_balance
 from tests._form_controls import press
-from tests._test_helpers import an_entered_day, create_transfer, derived_span
+from tests._test_helpers import (
+    an_entered_day,
+    cancelled_by_hand,
+    create_transfer,
+    derived_span,
+)
 from tests.test_routes._paid_items import (
     NOW,
     doors_of,
@@ -268,7 +274,7 @@ class TestWhatABillsCardKeeps:
         self, auth_client, seed_user, seed_periods_today,
     ):
         """The reason stands where the Add form would, and the door refuses in its words."""
-        row = _cancel(auth_client, envelope_with(seed_user, seed_periods_today))
+        row = cancelled_by_hand(db.session, envelope_with(seed_user, seed_periods_today))
         entries = f"/transactions/{row.id}/entries"
         assert f'hx-get="{entries}"' in page_of(auth_client, row)
 

@@ -99,9 +99,9 @@ def planned_deltas(
 
     * a :class:`~app.services.cash_ledger.InFlightMovement` -- a purchase
       the bank has not been seen to take (ruling **R-BAL77**) -- moves the
-      account by its own signed figure, whatever its parent's status: its
-      parent's status is not what puts it in the plan, and the loader's
-      contributing gate is the one condition on it;
+      account by its own signed figure, whatever its parent's status, a
+      Cancelled one's included (step#6230): its parent's status is not what
+      puts it in the plan;
     * a still-Projected :class:`~app.models.transaction.Transaction`, or a
       :class:`~app.services.transfer_legs.TransferLeg` of a still-projected
       transfer, is priced as its PARENT (**ruling#1983**): an income

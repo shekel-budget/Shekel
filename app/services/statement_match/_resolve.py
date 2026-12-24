@@ -40,8 +40,8 @@ owns its own.)*
 
 **The security property is the SCOPE** and it did not change: an id is looked
 up in the pass's own offer set (:class:`~._scope.ReviewScope`), never queried
-directly, so a row belonging to another user, another account, a
-non-contributing row, a card purchase or a row another match has claimed is
+directly, so a row belonging to another user, another account, a cancelled
+or deleted plan, a card purchase or a row another match has claimed is
 not a candidate and cannot be reached by crafting a request.
 
 **The row lock every DOOR of this package takes on a bank line lives here
@@ -603,9 +603,9 @@ def resolve_rows(
     the set this door may act on is exactly the set the screen may offer.  One
     scope, shared by the reader and the writer, is the security property
     ``reconcile_service`` is built on: an id belonging to another user, another
-    account, a non-contributing row, a card purchase or a row already spoken
-    for by another match is not a candidate and cannot be matched by crafting a
-    request.
+    account, a cancelled or deleted plan, a card purchase or a row already
+    spoken for by another match is not a candidate and cannot be matched by
+    crafting a request.
 
     **The scope is a PARAMETER, the claims are re-read per act, and the FIGURE
     is re-derived per act** (plan step X-f6a-3c-2).  This function derived the

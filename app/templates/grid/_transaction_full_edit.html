@@ -497,8 +497,10 @@
      other #entry-list-<id> resolution (CRUD targets, future OOB) would
      bind ambiguously in the interim. #}
   {#- A cancelled envelope takes no new purchase, so one that holds none has
-      nothing to list; one that holds some lists them, and the list says why
-      it takes no more (`entry_service.hand_purchase_refusal`). -#}
+      nothing to list.  One that holds some was cancelled before the cancel of
+      an envelope holding any was refused (step#6230): it lists them, since
+      they count, and the list says why it takes no more
+      (`entry_service.hand_purchase_refusal`). -#}
   {% if txn.tracks_purchases and (txn.purchases or not cancelled) %}
   <hr class="my-2">
   <div class="small fw-semibold mb-1">{{ "Redemptions" if is_cash_back else "Purchases" }}</div>

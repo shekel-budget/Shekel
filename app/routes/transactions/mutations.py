@@ -592,9 +592,8 @@ def delete_transaction(txn_id):
     minted could not be removed from the app at all.
 
     Responds with ``gridRefresh`` rather than ``balanceChanged`` because the
-    row LEAVES the grid, which an in-place cell swap cannot express -- the same
-    reason ``cancel_transaction`` and the paid page's Undo keep it.  The body is
-    empty: there is no cell left to render.
+    row LEAVES the grid, which an in-place cell swap cannot express.  The body
+    is empty: there is no cell left to render.
 
     Refusals (``deletion_refusal``) come back as the designed error fragment
     the card's other controls use, so a crafted request or a stale card is told
@@ -811,7 +810,8 @@ def cancel_transaction(txn_id):
     # status_id + settled_on).  Cancelled is reachable
     # only from Projected (or the Cancelled identity edge for idempotent
     # re-submits); a direct done -> cancelled or settled -> cancelled would
-    # erase the paid/archived audit trail and raises ValidationError -> 400.
+    # erase the paid/archived audit trail and raises ValidationError -> 400,
+    # and so does the cancel of a row that holds a purchase (ruling#2033).
     # Cancelled is non-settled, so the seam leaves settled_on clear.  Audit
     # reference: F-047 / F-161 follow-up to commit C-21.
     #

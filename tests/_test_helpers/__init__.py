@@ -136,6 +136,7 @@ from ._settle_days_and_sides import (
 )
 from ._rows import (
     add_txn,
+    cancelled_by_hand,
     cover_bare_settled_row,
     generate_row_of,
     one_off_row_of,

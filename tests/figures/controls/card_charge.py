@@ -1,8 +1,9 @@
 """A dollar is spent on a card out of an envelope of another account.
 
-It is spent in its category in its envelope's paycheck, its month and its year; the card's list
-offers it; and a card with no terms owes a dollar more.  What a card WITH terms says follows from
-them (its statement, its path), so ``card`` is left to ``card_limit`` there.
+It is spent in its category, under that category's name, in its envelope's paycheck, its month and
+its year; the card's list offers it; and a card with no terms owes a dollar more.  What a card
+WITH terms says follows from them (its statement, its path), so ``card`` is left to ``card_limit``
+there.
 
 The purchase is made here rather than found: one the bank has not taken yet is there one day and
 gone the next, and the run would rest on it.  It is dated the day of the last balance the owner
@@ -21,9 +22,11 @@ _DOLLAR = Decimal(1)
 
 #: Every card, with every open envelope of its owner's other accounts whose paycheck starts after
 #: a day: the card, its owner, the day of the last balance he typed for it (one a bank file states
-#: is not his), the envelope, its category and its payday, the soonest first.
+#: is not his), the envelope, its category, what a statement calls that, and its payday, the
+#: soonest first.
 _ENVELOPES = """
-SELECT a.id, a.user_id, b.typed_on, t.id, t.category_id, p.start_date
+SELECT a.id, a.user_id, b.typed_on, t.id, t.category_id,
+    c.group_name || ': ' || c.item_name, p.start_date
 FROM budget.accounts a
 JOIN (
     SELECT account_id, max(observed_on) AS typed_on FROM budget.account_anchor_history
@@ -31,6 +34,7 @@ JOIN (
 ) b ON b.account_id = a.id
 JOIN ref.account_types k ON k.id = a.account_type_id AND k.name = 'Credit Card'
 JOIN budget.transactions t ON t.user_id = a.user_id AND t.account_id <> a.id
+JOIN budget.categories c ON c.id = t.category_id
 JOIN budget.transaction_templates d ON d.id = t.template_id AND d.is_envelope
 JOIN ref.statuses s ON s.id = t.status_id AND s.name = 'Projected'
 JOIN budget.pay_periods p ON p.id = t.pay_period_id AND p.start_date > %s
@@ -54,6 +58,7 @@ class _Charge(NamedTuple):
     day: date
     envelope: int
     category: int
+    called: str
     payday: date
 
 
@@ -79,6 +84,7 @@ def _becomes(figures, charge):
         category = f"income/{window}/expense/category-Expense-{charge.category}"
         # A window nothing of the category was spent in has no line of it yet.
         becomes.setdefault(category, "0.00")
+        becomes.setdefault(f"{category}/called", charge.called)
         raise_by(becomes, _DOLLAR, category, f"income/{window}/expense/total")
         raise_by(becomes, -_DOLLAR, f"income/{window}/net_income",
                  f"income/{window}/comprehensive_income")

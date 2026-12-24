@@ -88,7 +88,7 @@ def test_asked_for_all_but_some_it_reads_every_other_family(db, tmp_path):
 
 @pytest.mark.usefixtures("world")
 def test_asked_for_none_it_reads_every_family(db, tmp_path):
-    """No loan is paid in ``World``, so it ends at the seventh family, having read six."""
+    """No loan is paid in ``World``, so it ends at the eighth family, having read seven."""
     done = _read(db, tmp_path / "figures.json")
     assert done.returncode == NOTHING_MEASURED, done.stderr
     assert "NothingMeasured: the family loan found no figure" in done.stderr

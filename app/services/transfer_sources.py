@@ -1,42 +1,76 @@
 """
-Shekel Budget App -- which accounts a page may set a recurring transfer up FROM
+Shekel Budget App -- which accounts a new recurring transfer may come FROM
 
-A loan's page and an investment account's page each offer to set up the one
-recurring transfer that pays into that account, and ask only where the money
-comes from.  :func:`sources_into` answers both: the accounts the From box
-lists, and the one it opens on.
+Three screens set a new recurring transfer up and ask where its money comes
+from: the transfer form, a loan's page and an investment account's page.
+:func:`sources_among` answers both halves of that box for all three, the
+accounts it lists and the one it opens on; the two pages, which pay into the
+account they are about, reach it through :func:`sources_into`.
 
-**One answer since step#5006** (ruling#6730).  Each page wrote its own query,
-and each had drifted from the service's rule
+**One answer since step#5006** (ruling#6729, ruling#6730).  The two pages
+wrote their own queries, and each had drifted from the service's rule
 (:func:`~app.services.transfer_service.reject_unmodeled_source`): the loan
 page's left out loans and kept credit cards, and the investment page's kept
-both, so each offered accounts whose transfer is refused.
+both.  Each also opened on the first checking account by a rule of its own,
+which parted from the owner's primary account
+(:func:`~app.services.account_resolver.resolve_grid_account`) for an owner
+with two checking accounts or a grid that opens elsewhere.
 
-Services-boundary discipline (``CLAUDE.md`` Architecture): one read, plain
-data out, no Flask import.
+Services-boundary discipline (``CLAUDE.md`` Architecture): reads, plain data
+out, no Flask import.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from app import ref_cache
-from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.account import Account
+from app.models.user import User
+from app.services.account_resolver import resolve_grid_account
 from app.services.account_service import list_active_accounts
 from app.services.transfer_service import accounts_a_transfer_may_leave
 
 
 @dataclass(frozen=True)
 class TransferSources:
-    """What the From box of a page setting one transfer up lists, and opens on.
+    """What the From box of a new recurring transfer lists, and opens on.
 
     Attributes:
-        accounts: The accounts the money may come from.
-        opens_on_id: The id of the one the box opens on, or ``None`` where
-            the owner has no checking account to open it on.
+        accounts: The accounts the money may come from, in no order: the
+            template sorts the names it draws.
+        opens_on_id: The id of the one the box opens on, or ``None`` for the
+            "Choose an account" line.
     """
 
     accounts: tuple[Account, ...]
     opens_on_id: int | None
+
+
+def sources_among(owner: User, accounts: Iterable[Account]) -> TransferSources:
+    """Return which of *accounts* a transfer may leave, and which to open on.
+
+    It opens on *owner*'s primary account, the one the grid and a new bill's
+    form open on (ruling#6729), or on none where that is not among the
+    sources: a credit card, which the grid may open on, or an account
+    *accounts* leaves out.  None rather than another account, which would
+    guess where the money comes from.
+
+    Args:
+        owner: The owner of *accounts*.
+        accounts: The accounts to choose among, each with its
+            ``account_type`` loaded.
+
+    Returns:
+        The :class:`TransferSources`.
+    """
+    sources = tuple(accounts_a_transfer_may_leave(accounts))
+    primary = resolve_grid_account(owner.id, owner.settings)
+    return TransferSources(
+        accounts=sources,
+        opens_on_id=(
+            primary.id if primary is not None and primary in sources else None
+        ),
+    )
 
 
 def sources_into(destination: Account) -> TransferSources:
@@ -47,27 +81,13 @@ def sources_into(destination: Account) -> TransferSources:
             accounts are read.
 
     Returns:
-        The :class:`TransferSources`: the owner's other active accounts a
-        transfer may leave, and among them the first checking account, by
-        the owner's ``sort_order`` and then by name.
+        :func:`sources_among`'s answer over the owner's other active
+        accounts.
     """
-    accounts = sorted(
-        (
-            account for account in accounts_a_transfer_may_leave(
-                list_active_accounts(destination.user_id),
-            )
+    return sources_among(
+        db.session.get(User, destination.user_id),
+        [
+            account for account in list_active_accounts(destination.user_id)
             if account.id != destination.id
-        ),
-        key=lambda account: (account.sort_order, account.name),
-    )
-    checking_type_id = ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
-    return TransferSources(
-        accounts=tuple(accounts),
-        opens_on_id=next(
-            (
-                account.id for account in accounts
-                if account.account_type_id == checking_type_id
-            ),
-            None,
-        ),
+        ],
     )

@@ -6,20 +6,24 @@ opens on, for the new form and the edit form (step#5006).  The template draws
 the answer and decides none of it.
 
 **Nothing decided it until then.**  One list, every active account, filled
-both boxes and no line was marked, so a browser opened both on the first
-account by name: the same account on both sides, and a credit card or a loan
-wherever its name came first.  Pressing Create was refused either way.  Now:
+both boxes and a line was marked only where a link named an account, so a
+browser opened both on the first account by name: the same account on both
+sides, and a credit card or a loan wherever its name came first.  Pressing
+Create was refused either way.  Now:
 
 * **From** lists the accounts a transfer may leave
   (:func:`~app.services.transfer_service.accounts_a_transfer_may_leave`,
   ruling#6730) and **To** lists every active account: a card and a loan are
   paid into.
 * **A new form opens From on the owner's primary account**, the one the grid
-  and a new bill's form open on, **and To on none** (ruling#6729), so where
-  the money goes is always chosen.
+  and a new bill's form open on
+  (:func:`~app.services.transfer_sources.sources_among`, which the loan and
+  investment pages' prompts read too), **and To on none** (ruling#6729), so
+  where the money goes is always chosen.
 * **A link names an account and this places it** (ruling#6731): From where a
   transfer may leave it, else To.
-* **An edit form opens on what is stored.**
+* **An edit form opens on what is stored**, an account neither list would
+  offer a new transfer included.
 """
 
 from dataclasses import dataclass
@@ -27,9 +31,9 @@ from dataclasses import dataclass
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 from app.models.user import User
-from app.services.account_resolver import resolve_grid_account
 from app.services.account_service import list_active_accounts, with_its_own
 from app.services.transfer_service import accounts_a_transfer_may_leave
+from app.services.transfer_sources import sources_among
 
 
 @dataclass(frozen=True)
@@ -61,8 +65,7 @@ def accounts_for_a_new_transfer(
 
     **From never opens on the account To does.**  A link can name the primary
     account as To (a savings goal on Checking), and From then opens on none
-    rather than on a pair the save refuses.  It opens on none too where no
-    transfer may leave the primary account, which can be a card.
+    rather than on a pair the save refuses.
 
     An id that is not one of the owner's active accounts is ignored, as if no
     link named it: another owner's, an archived one and no account at all are
@@ -79,28 +82,24 @@ def accounts_for_a_new_transfer(
         The :class:`FormAccounts`.
     """
     accounts = list_active_accounts(owner.id)
-    sources = accounts_a_transfer_may_leave(accounts)
+    sources = sources_among(owner, accounts)
     offered = {account.id for account in accounts}
-    may_leave = {account.id for account in sources}
+    may_leave = {account.id for account in sources.accounts}
 
     opens_to = linked_to if linked_to in offered else None
     if opens_to is None and linked in offered - may_leave:
         opens_to = linked
 
-    if linked in may_leave:
-        opens_from = linked
-    else:
-        primary = resolve_grid_account(owner.id, owner.settings)
-        opens_from = primary.id if primary is not None else None
-    if opens_from not in may_leave or opens_from == opens_to:
+    opens_from = linked if linked in may_leave else sources.opens_on_id
+    if opens_from == opens_to:
         opens_from = None
 
     return FormAccounts(
-        sources=tuple(sources),
+        sources=sources.accounts,
         destinations=tuple(accounts),
         opens_from=opens_from,
         opens_to=opens_to,
-        needs_another_account=not sources or len(accounts) == 1,
+        needs_another_account=not sources.accounts or len(accounts) == 1,
     )
 
 

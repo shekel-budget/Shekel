@@ -1,25 +1,32 @@
 """Every From box for a transfer leaves out the accounts no transfer may leave (ruling#6730).
 
-A transfer out of a credit card or a loan is refused by the service
-(``transfer_service.reject_unmodeled_source``), so a From box that lists one offers a choice that
-cannot be saved.  Each screen wrote its own list until step#5006, and each had drifted from the
-rule: the loan page's payment prompt kept cards, the investment page's contribution prompt kept
-cards and loans.  The transfer form's own boxes are
+The service refuses a transfer out of a credit card or a loan
+(``transfer_service.reject_unmodeled_source``), so a From box that lists one offers a choice the
+app has no transfer for.  The two prompts here wrote their own lists until step#5006, and each had
+drifted from the rule: the loan page's payment prompt kept cards, the investment page's
+contribution prompt kept cards and loans.  Each also opened by a rule of its own, and both open now
+where the transfer form does.  The transfer form's own boxes are
 ``test_transfers/test_what_the_form_opens_on.py``'s.
 """
 
+import re
 from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
+from app.models.transfer_template import TransferTemplate
 from tests._cards import add_card, add_savings
 from tests._dropdowns import read_dropdowns
+from tests._form_controls import enabled_form_controls
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     make_investment_account,
 )
+
+#: What an empty box opens on.
+_NONE_CHOSEN = "Choose an account"
 
 
 @pytest.fixture(name="loan_page")
@@ -47,6 +54,25 @@ def _url(request):
     return request.getfixturevalue(request.param)
 
 
+@pytest.fixture(name="primaries")
+def _primaries(seed_user):
+    """Add a second checking account, a Savings and a card; return the setter of the grid's."""
+    held = {
+        "Another checking": create_account_of_type(
+            seed_user, db.session, "Checking", "Another checking",
+        ),
+        "Savings": add_savings(seed_user, "Savings"),
+        "Capital One": add_card(seed_user, "Capital One"),
+    }
+
+    def opens_on(name):
+        """Set the account the grid opens on by *name*, or leave none set."""
+        seed_user["user"].settings.default_grid_account_id = held[name].id if name else None
+        db.session.commit()
+
+    return opens_on
+
+
 def _from_box(client, url, control="source_account_id"):
     """Return the From box of the prompt the page at *url* draws, posted as *control*."""
     response = client.get(url)
@@ -70,25 +96,52 @@ class TestThePromptsFromBox:
 
         assert _from_box(auth_client, url).words == ["Checking", "Savings"]
 
-    @pytest.mark.parametrize("case", [(1, "Checking"), (0, "Another checking")])
-    def test_it_opens_on_the_owners_first_checking_account(
-        self, auth_client, seed_user, url, case,
+    @pytest.mark.parametrize("grid_opens_on, box_opens_on", [
+        (None, "Checking"),
+        ("Savings", "Savings"),
+        ("Capital One", _NONE_CHOSEN),
+    ])
+    def test_it_opens_where_the_transfer_form_does(
+        self, auth_client, grid_opens_on, box_opens_on, primaries, url,
     ):
-        """First by the order the owner's accounts are in, then by name.
+        """On the account the grid opens on, or on none where that is a card.
 
-        "Another checking" is the first line drawn either way, so a prompt that marked nothing, or
-        that lost ``sort_order``, would open on it in the first case.
+        "Another checking" is the first line drawn, made after Checking: a prompt that marked
+        nothing, or picked the first checking account by name, would open on it.
         """
-        order, opens_on = case
-        another = create_account_of_type(
-            seed_user, db.session, "Checking", "Another checking",
-        )
-        another.sort_order = order
-        db.session.commit()
+        primaries(grid_opens_on)
 
         box = _from_box(auth_client, url)
-        assert box.words[0] == "Another checking"
-        assert box.opens_on == opens_on
+        assert [word for word in box.words if word != _NONE_CHOSEN][0] == "Another checking"
+        assert box.opens_on == box_opens_on
+
+        form = _from_box(auth_client, "/transfers/new", "from_account_id")
+        assert form.opens_on.split(" (")[0] == box_opens_on
+
+    def test_one_that_opens_on_none_writes_nothing_as_it_stands(
+        self, auth_client, primaries, url,
+    ):
+        """The empty line posts no account: a browser stops it, and the save refuses it."""
+        primaries("Capital One")
+        page = auth_client.get(url).get_data(as_text=True)
+        (door,) = set(re.findall(r'action="([^"]*/create-[a-z-]*transfer)"', page))
+        sent = enabled_form_controls(page, door)
+        assert sent["source_account_id"] == [""]
+
+        auth_client.post(door, data=sent)
+
+        assert db.session.query(TransferTemplate).count() == 0
+
+
+def test_a_fund_the_grid_opens_on_is_not_its_own_source(auth_client, seed_user, fund_page):
+    """The primary account is the fund itself, which cannot pay into itself: none is chosen."""
+    seed_user["user"].settings.default_grid_account_id = int(fund_page.split("/")[2])
+    db.session.commit()
+
+    box = _from_box(auth_client, fund_page)
+
+    assert box.words == [_NONE_CHOSEN, "Checking"]
+    assert box.opens_on == _NONE_CHOSEN
 
 
 def test_a_loan_page_says_when_no_account_can_pay_it(auth_client, seed_user, loan_page):
@@ -104,3 +157,18 @@ def test_a_loan_page_says_when_no_account_can_pay_it(auth_client, seed_user, loa
 
     assert "Create Recurring Transfer" not in page
     assert "you have no account a payment can come from" in " ".join(page.split())
+
+
+def test_a_funds_page_says_when_no_account_can_pay_into_it(auth_client, seed_user, fund_page):
+    """The same owner's Roth IRA: its link to set a transfer up goes, and the page says why."""
+    add_card(seed_user, "Capital One")
+    db.session.commit()
+    said = "You have no account a contribution can come from."
+    assert said not in auth_client.get(fund_page).get_data(as_text=True)
+
+    seed_user["account"].is_active = False
+    db.session.commit()
+
+    page = auth_client.get(fund_page).get_data(as_text=True)
+    assert "Set up a recurring transfer" not in page
+    assert said in page

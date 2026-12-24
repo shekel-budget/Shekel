@@ -318,9 +318,9 @@ def accounts_a_transfer_may_leave(accounts: Iterable[Account]) -> list[Account]:
     **The one list every screen offering a source reads** (step#5006,
     ruling#6730): the transfer form, the loan and investment pages' prompts
     (:mod:`app.services.transfer_sources`) and the Transfer pane on a bank
-    line.  All but the pane wrote a list of their own, and each had
-    drifted from :func:`reject_unmodeled_source`, so each offered an account
-    whose transfer is refused.
+    line.  Only the pane asked the rule before: the form listed every active
+    account and each prompt wrote a list of its own, so each offered an
+    account whose transfer :func:`reject_unmodeled_source` refuses.
 
     A filter over accounts rather than a read by owner, because which
     accounts are ACTIVE has its one home already

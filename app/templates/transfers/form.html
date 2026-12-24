@@ -37,7 +37,7 @@
           <label for="from_account_id" class="form-label">From Account</label>
           {# What each box lists and opens on is the route's
              (transfers._form_accounts, step#5006).  A box that opens on no
-             account says so on a first line that posts nothing, and
+             account says so on a first line that names none, and
              ``required`` stops a browser sending it. #}
           <select id="from_account_id" name="from_account_id" class="form-select" required>
             {% if form_accounts.opens_from is none %}

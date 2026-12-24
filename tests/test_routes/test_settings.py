@@ -9,7 +9,9 @@ Tests for user settings page:
   - Partial updates (blank fields skipped)
 """
 
+import re
 from decimal import Decimal
+from html import unescape
 
 import pytest
 from markupsafe import escape
@@ -19,7 +21,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.user import UserSettings
-from app.tax_law import TaxLaw
+from app.tax_law import LAW, TaxLaw
 from tests._made_up_federal import made_up_credits, made_up_federal
 from tests._test_helpers import (
     MADE_UP_SOURCES,
@@ -768,6 +770,26 @@ class TestTheTaxRatesSectionShowsTheLawReadOnly:
         assert "$11,600" in html          # a federal rung boundary
         assert "Child Credit:</span> $2,000.00" in html  # the year's credits
         assert str(escape(MADE_UP_SOURCES[0])) in html  # autoescaped, as rendered
+
+    def test_each_year_lists_its_documents_then_the_federal_statutes(
+        self, app, auth_client, seed_user,
+    ):
+        """Five lines, a statute each and no figure in them, after the year's own (ruling#6776)."""
+        with app.app_context():
+            html = auth_client.get("/settings?section=tax").data.decode()
+
+        listed = html[html.index("Sources</h6>"):]
+        for year in LAW.years:
+            [_, after_heading] = listed.split(f'">{year.tax_year}</h6>')
+            lines = re.findall(r"<li>(.*?)</li>", after_heading[:after_heading.index("</ul>")])
+            assert [unescape(line) for line in lines] == [
+                *year.sources,
+                "IRC sec. 24(h)(4) (credit for other dependents)",
+                "IRC sec. 3101(a) (Social Security rate)",
+                "IRC sec. 3101(b)(1) (Medicare rate)",
+                "IRC sec. 3101(b)(2) (Additional Medicare rate)",
+                "IRC sec. 3102(f) (wages above which an employer withholds Additional Medicare)",
+            ]
 
     def test_no_form_on_the_section_posts_anywhere(self, app, auth_client, seed_user):
         """The shipped law renders with no form: nothing on the page edits it."""

@@ -30,7 +30,7 @@ from app.services import definition_edit
 from app.routes._retained_notice import flash_retained_notice
 
 
-def propagate_to_non_repeating_rows(template) -> None:
+def propagate_to_non_repeating_rows(template, *, refiled: bool) -> None:
     """Push a RULE-LESS definition's edited fields onto the rows it holds, and say what stayed.
 
     :func:`app.services.definition_edit.propagate_to_unruled_rows` with this
@@ -44,8 +44,11 @@ def propagate_to_non_repeating_rows(template) -> None:
     Args:
         template: The updated ``TransactionTemplate``, its new field values
             already applied.
+        refiled: Whether the edit changed its category.
     """
-    flash_retained_notice(definition_edit.propagate_to_unruled_rows(template))
+    flash_retained_notice(
+        definition_edit.propagate_to_unruled_rows(template, refiled=refiled),
+    )
 
 
 __all__ = [

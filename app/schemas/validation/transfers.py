@@ -17,7 +17,9 @@ from app.schemas.validation._helpers import (
     ShownIds,
     _NON_NEGATIVE_MONETARY,
     _normalize_empty_inputs,
+    _without_the_undone_payment,
     reject_figure_without_its_rendered_companion,
+    reject_undo_without_its_version,
 )
 from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
@@ -222,8 +224,16 @@ class TransferUpdateSchema(BaseSchema):
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
-        """Drop empty inputs; map empties on nullable fields to None."""
-        return _normalize_empty_inputs(self, data)
+        """Drop empty inputs, and what is typed over a payment being undone.
+
+        An empty input on a nullable field is None.
+        """
+        return _without_the_undone_payment(_normalize_empty_inputs(self, data))
+
+    @validates_schema
+    def reject_an_undo_that_names_no_version(self, data, **kwargs):
+        """Refuse an undo that does not say which version it was drawn from."""
+        reject_undo_without_its_version(data)
 
     # **Bounded at $0.00 and not above it, because a figure here may be an ECHO**
     # (task#3699, finding#3028).  The popovers post the Amount box on
@@ -325,8 +335,9 @@ class TransferUpdateSchema(BaseSchema):
     # DECISIONS from being rewritten, and what the bank took is an OBSERVED
     # FACT, corrected when the statement disagrees.  Until this field existed a
     # transfer's DAY was correctable in place and its FIGURE was not, so
-    # restating what moved meant reverting -- and a revert RETAINS the recorded
-    # figure, so the re-settle re-booked the old number over the re-planned one.
+    # restating what moved meant reverting -- and a revert RETAINED the recorded
+    # figure (until step#6229), so the re-settle re-booked the old number over
+    # the re-planned one.
     #
     # A figure riding a settling ``status_id`` is the settle's; one on a pair
     # that stays settled is a CORRECTION; one on any other status is refused by
@@ -356,10 +367,11 @@ class TransferUpdateSchema(BaseSchema):
     shown_lines = ShownIds(allow_none=True)
 
     # Which button was pressed (step#5160):
-    # ``TransactionUpdateSchema.act``'s twin.  Paid alone: a transfer goes on no
-    # card, so its popover draws no Credit.
+    # ``TransactionUpdateSchema.act``'s twin.  No Credit: a transfer goes on no
+    # card, so its popover draws none.
     act = fields.Enum(
-        PopupAct, by_value=True, validate=validate.Equal(PopupAct.PAID),
+        PopupAct, by_value=True,
+        validate=validate.OneOf((PopupAct.PAID, PopupAct.UNDO)),
     )
 
     # Optimistic-locking pin (commit C-18).

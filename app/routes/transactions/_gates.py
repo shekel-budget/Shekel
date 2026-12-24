@@ -25,9 +25,7 @@ not rendering the control; the rule itself lives in the service or the model.
 ``mutations`` past the line cap again.  It runs AHEAD of the chain -- in the
 door, before ``_apply_regular_update`` -- and answers a 409 rather than a
 400, but it is the same shape over the same payload and writes nothing, which
-is this module's whole membership test.  **Undo CC's refusal**
-(:func:`_reject_undo_off_a_card`, step#5160) runs beside it, and reads the
-button pressed where the others read the payload.
+is this module's whole membership test.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
 the loaded row, and write nothing to the row.  Two rewrite the payload: the
@@ -38,10 +36,8 @@ hands a day to the box that dates a payment.
 import logging
 
 from app.exceptions import ValidationError
-from app.schemas.validation import PopupAct
 from app.services.card_cash_back_item import holds_cash_back
 from app.services.card_today import a_save_may_date
-from app.services.status_seam import settled_on_a_card
 from app.services.transaction_service import verify_requested_status
 
 from app.routes._render_helpers import render_transaction_cell
@@ -342,29 +338,3 @@ def _stale_form_conflict(txn, data):
         )
         return render_transaction_cell(txn, conflict=True), 409
     return None
-
-
-def _reject_undo_off_a_card(txn, act: PopupAct | None):
-    """Refuse the popup's Undo CC on a row that is not on a credit card.
-
-    Undo CC is Status set back to Projected
-    (:func:`~app.routes._popup_act.take_act`), which every Paid row takes, so on
-    a bill paid from checking the press would un-pay it.  The popup draws the
-    button on a row on a card alone and pins the version it was drawn at, so
-    this is the crafted-request backstop, asked after the pin: a popup out of
-    date is told so instead.
-
-    Args:
-        txn: The row pressed.
-        act: The act the button named, or ``None`` for Save.
-
-    Returns:
-        A designed 400 response tuple, or ``None`` when the press may proceed.
-    """
-    if act is not PopupAct.UNDO_CREDIT or settled_on_a_card(txn):
-        return None
-    return _error_transaction_response(
-        txn.id,
-        f"Cannot unmark credit on a '{txn.status.name}' transaction.  "
-        "Only Credit transactions can be unmarked.",
-    )

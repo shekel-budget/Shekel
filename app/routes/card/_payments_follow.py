@@ -14,8 +14,7 @@ payment here is not re-dated.  Those from today's paycheck on leave the old repe
 answers each of its dates (:func:`app.services.line_start.begin_the_line`).  Then the
 maintain pass (:func:`~app.services.transfer_recurrence.regenerate_for_template`) keeps
 those, retires the others, and writes each new date its row.  A row holding the owner's
-notes or a kept payment record is retained where it is and reported, as at every other door
-that regenerates.
+notes is retained where it is and reported, as at every other door that regenerates.
 
 **One only put in another paycheck is asked about too** (step#5216, task#6440), with no
 amount spoken of as typed: kept, it goes on being worked out, and what it pays is paid on its

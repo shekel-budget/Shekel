@@ -29,13 +29,14 @@ from app.models.scenario import Scenario
 from app.models.transfer import Transfer
 from app import ref_cache
 from app.enums import StatusEnum
+from app.schemas.validation import PopupAct
 from app.services import (
     status_seam,
     template_amount_service,
     transfer_legs,
     transfer_service,
 )
-from app.services.match_press import MARK_PAID, Press
+from app.services.match_press import Press
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.db_errors import is_unique_violation
@@ -85,7 +86,9 @@ def update_transfer(xfer_id):
     **The popup's Paid is this door too** (step#5160): a submit of the popup's
     one form, so what is typed in it is saved and the transfer settles in one
     commit, as a Save with Status set to Paid does
-    (:func:`~app.routes._popup_act.take_act`).
+    (:func:`~app.routes._popup_act.take_act`).  **So is a paid transfer's Undo
+    payment** (step#6229): both sides' payments go, with whatever was typed over
+    them, and the transfer's category and notes are saved.
 
     Route-boundary FK ownership checks (commit C-27 / F-043 of the
     2026-04-15 security remediation plan): when the schema accepts
@@ -131,29 +134,23 @@ def update_transfer(xfer_id):
         )
 
     data = _xfer_update_schema.load(request.form)
-    take_act(data, settled_status_id=ref_cache.status_id(StatusEnum.DONE))
+    undoes = PopupAct.UNDO is take_act(
+        data, settled_status_id=ref_cache.status_id(StatusEnum.DONE),
+    )
 
-    # Stale-form check.
-    submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != xfer.version_id:
-        logger.info(
-            "Stale-form conflict on update_transfer id=%d "
-            "(submitted=%d, current=%d)",
-            xfer_id, submitted_version, xfer.version_id,
-        )
-        return _stale_transfer_response(xfer_id), 409
+    conflict = _stale_form_conflict(xfer, data)
+    if conflict is not None:
+        return conflict
 
     # --- Route-boundary FK ownership (commit C-27 / F-043) ---
     # ``category_id`` is verified only when present and non-``None`` --
     # ``allow_none=True`` on it means clearing it (NULL) is legitimate and the
     # service drops it through unchanged.  ``status_id`` references the ref
-    # table and needs no ownership probe.  Single-return loop so adding a
-    # future FK does not push the function past pylint's too-many-returns
-    # threshold; all failures collapse to 404 per the project security
-    # response rule.
+    # table and needs no ownership probe.  A failure is a 404 per the project
+    # security response rule.
     #
     # **``pay_period_id`` is NOT here any more** (plan step
-    # ``pay_calendar:C13-b``, developer 2026-09-03).  This loop carried it,
+    # ``pay_calendar:C13-b``, developer 2026-09-03).  This probe carried it,
     # duplicating ``transfer_service._ownership._get_owned_period``, which
     # ``update_transfer`` reaches whenever ``pay_period_id`` is submitted (its
     # trigger, ``_validation._INSTALLMENT_RELEVANT_FIELDS``, names
@@ -164,10 +161,9 @@ def update_transfer(xfer_id):
     # owner's derived CALENDAR, one answer with no comparison in it, and one
     # walk is what this step is for.  ``category_id`` stays because no
     # derivation owns ``budget.categories``.
-    for model, field in ((Category, "category_id"),):
-        value = data.get(field)
-        if value is not None and not _user_owns(model, value):
-            return "Not found", 404
+    category_id = data.get("category_id")
+    if category_id is not None and not _user_owns(Category, category_id):
+        return "Not found", 404
 
     # A period move relocates the transfer, and both its legs, to another
     # period in the grid, which an in-place cell swap cannot express --
@@ -176,9 +172,13 @@ def update_transfer(xfer_id):
     period_changed = (
         "pay_period_id" in data and data["pay_period_id"] != xfer.pay_period_id
     )
+    # Read here for the same reason: the write lands it on the transfer.
+    re_filed = (
+        "category_id" in data and data["category_id"] != xfer.category_id
+    )
     # A status change redraws both sides' cells, and the answer swaps only the
     # one the popup was opened from.  Read before the service call, as above.
-    status_changed = (
+    status_changed = undoes or (
         "status_id" in data and data["status_id"] != xfer.status_id
     )
     # The transfer's SHAPE, read here before anything is graded so the
@@ -272,15 +272,17 @@ def update_transfer(xfer_id):
             xfer, data, amount_authored=amount_authored,
         )
         or _grade_submitted_side_days(xfer, data)
-        or _reject_finalised_transfer_edit(xfer, data)
-        # AFTER the finalised lock, and the order is stated rather than
-        # incidental: ``due_date`` IS one of ``_LOCKED_EDIT_FIELDS``, so a
-        # finalised transfer submitting one must hear the LOCK -- the older and
-        # more specific refusal -- rather than "it comes from your recurring
-        # transfer".  The settle-day gate stays above both because the day is
-        # not a field the lock protects, which its own comment says.
+        # BEFORE the finalised lock, and the order is stated rather than
+        # incidental: ``due_date`` IS one of ``_LOCKED_EDIT_FIELDS``, and a paid
+        # repeating transfer told to undo its payment first would be refused
+        # again after it, because its date comes from its definition whatever
+        # its status (step#6229).  The settle-day gate stays above both because
+        # the day is not a field the lock protects, which its own comment says.
         or _reject_generated_due_date_edit(xfer, data)
-        or _execute_transfer_update(xfer, data, amount_authored=amount_authored)
+        or _reject_finalised_transfer_edit(xfer, data)
+        or _execute_transfer_update(
+            xfer, data, amount_authored=amount_authored, undoes=undoes,
+        )
     )
     if error_response is not None:
         return error_response
@@ -289,14 +291,17 @@ def update_transfer(xfer_id):
     # cell so it remains interactive.  When opened from the transfer
     # management page, render the transfer cell.
     # A period move needs a full grid refresh so the relocated rows
-    # appear under the new period, and a status change one so the other
-    # side's cell is redrawn (step#5160: Save with Status set to Paid left it
-    # saying Projected); any other edit only needs balances recomputed
+    # appear under the new period.  So does a new category, which moves the
+    # transfer to another grid row (``grid_view_service.RowKey``) and files
+    # every other transfer of a one-time item with it, and a status change, so
+    # the other side's cell is redrawn (step#5160: Save with Status set to Paid
+    # left it saying Projected).  Any other edit only needs balances recomputed
     # (gridRefresh reloads the page via app.js).  Both cell paths carry the
     # same trigger here -- it is the edit, not the cell kind, that decides
     # between a refresh and a balance recompute.
     trigger = (
-        "gridRefresh" if period_changed or status_changed else "balanceChanged"
+        "gridRefresh" if period_changed or re_filed or status_changed
+        else "balanceChanged"
     )
     return _render_post_mutation_cell(
         xfer, leg_trigger=trigger, cell_trigger=trigger,
@@ -467,8 +472,7 @@ def mark_done(xfer_id):
 
     **The one-click's door**: the grid leg's tick, its phone card's Mark Paid.
     The popup's Paid is its form's, saved with its boxes by
-    :func:`update_transfer` (step#5160).  A one-click names no bank line and
-    withdraws silently (ruling **R-CC56**).
+    :func:`update_transfer` (step#5160).
 
     Optimistic locking (commit C-18 / F-010): no form-side
     ``version_id`` is shipped with the button click; the SQLAlchemy
@@ -505,13 +509,7 @@ def mark_done(xfer_id):
         # is finding N-146 through a second door; the verb closes it twice over
         # now -- it passes no day, and an already-settled transfer is an
         # idempotent no-op that writes nothing at all.
-        #
-        # ONE press for the pair (ruling R-CC135): both sides' settles are
-        # calls of it, compared whole at its close, before the commit.
-        with Press(MARK_PAID) as one_save:
-            transfer_service.settle_transfer(
-                xfer.id, current_user.id, press=one_save,
-            )
+        transfer_service.settle_transfer(xfer.id, current_user.id)
         db.session.commit()
     except StaleDataError:
         logger.info(
@@ -581,7 +579,7 @@ def cancel_transfer(xfer_id):
 def _refused(xfer_id, exc, posted: Posted):
     """Answer a press a service refused, on the surface the press came from.
 
-    The transfer doors' call of the one decision
+    The transfer Save's call of the one decision
     (:func:`app.routes._refused_press.answer_refused_press`): a popover out
     of date is redrawn (ruling **R-CC128**), and every other refusal is the
     designed 400 fragment of the cell or card the press targeted.
@@ -622,10 +620,9 @@ def _grade_submitted_side_days(xfer, data):
     included -- is that side's own, ``entered``.
 
     **Why a drop rather than a refusal on a revert** (ruling **R-EG**): both
-    full-edit forms re-submit the row's whole state, and the documented way to
-    unlock a finalised transfer is to set Status to Projected in that same
-    form -- so a revert arrives carrying the days the boxes held, which the
-    rule drops.
+    full-edit forms re-submit the row's whole state, and a page drawn before
+    step#6229 undid a payment by its own Status box -- so a revert arrives
+    carrying the days the boxes held, which the rule drops.
 
     Args:
         xfer: The transfer being PATCHed, for its current status (the fallback
@@ -661,7 +658,32 @@ def _grade_submitted_side_days(xfer, data):
     return None
 
 
-def _execute_transfer_update(xfer, data, *, amount_authored):
+def _stale_form_conflict(xfer, data):
+    """Return the 409 conflict cell when the page that posted *data* is stale.
+
+    ``routes/transactions/_gates._stale_form_conflict``'s twin, on the
+    transfer's own ``version_id`` (commit C-18 / F-010).
+
+    Args:
+        xfer: The Transfer being edited.
+        data: The schema-loaded PATCH payload; ``version_id`` is removed from it.
+
+    Returns:
+        The conflict cell as a ``(html, 409)`` tuple, or ``None`` when the
+        versions agree or the request named none.
+    """
+    submitted_version = data.pop("version_id", None)
+    if submitted_version is None or submitted_version == xfer.version_id:
+        return None
+    logger.info(
+        "Stale-form conflict on update_transfer id=%d "
+        "(submitted=%d, current=%d)",
+        xfer.id, submitted_version, xfer.version_id,
+    )
+    return _stale_transfer_response(xfer.id), 409
+
+
+def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     """Apply an inline transfer edit via the service and commit it.
 
     Runs ``transfer_service.update_transfer`` (which writes the transfer, and
@@ -686,6 +708,9 @@ def _execute_transfer_update(xfer, data, *, amount_authored):
             one-time transfer, the definition's price to restate
             (``definition_price``, **R-BAL92**) -- and an echoed one becomes
             no statement about the amount at all.
+        undoes: Whether the press was a paid transfer's Undo payment, whose verb
+            (``transfer_service.undo_transfer``) runs first, in the one press, so
+            the fields in *data* are written to a transfer that is planned again.
 
     Returns:
         ``None`` on success -- the caller renders the updated cell -- or a
@@ -774,6 +799,10 @@ def _execute_transfer_update(xfer, data, *, amount_authored):
     posted = read_posted(data)
     try:
         with Press(posted.shown) as one_save:
+            if undoes:
+                transfer_service.undo_transfer(
+                    xfer.id, current_user.id, press=one_save,
+                )
             transfer_service.update_transfer(
                 xfer.id, current_user.id, press=one_save, **data,
             )

@@ -1,4 +1,4 @@
-"""A settle writes the movement it records, and the movement follows the record.
+"""A settle writes the movement it records, and an undo takes it away.
 
 Plan step **balance:X-bi-3a**, rulings **R-BAL39** and **R-BAL41**.  A bill
 ticked Paid used to record what moved on the bill row alone; an envelope's
@@ -25,20 +25,17 @@ The shapes under test, and the real act each stands for:
   per-day sums and the posted ledger's cash net are identical with and
   without the movement, because the parent's leg nets to zero and the
   movement carries the money;
-* **the lifecycle mirrors the RECORD** (plan step X-bi-3e-2, ruling
-  **R-BAL61**): a revert UN-DATES the movement and keeps it -- its day pair
-  and link released with the row's, the door's family reconcile reversing
-  its legs -- while both homes retain what moved; a re-settle re-dates the
-  SAME row from the retained record -- ``typed`` for a honoured correction,
-  the new price for a re-priced derivation; an envelope closed empty,
-  reverted and later given real purchases sums the purchases alone, and the
-  ``purchases`` record withdraws the survivor;
-* **a kept movement is not a purchase** (ruling **R-BAL68**): every
-  purchase-meaning reader -- the fold's reservation, the reconcile panel's
-  offer and stamp, carry-forward's leftover, the grid's sums and list, the
-  dashboard's progress, the settle's own offer and booking, the statement
-  bound -- reads ``Transaction.purchases`` and sees nothing of a reverted
-  manual close; the family readers keep ``entries``;
+* **a payment is stored only while its row is paid** (step#6229, ruling#2030;
+  a revert un-dated it and kept it from plan step X-bi-3e-2 until then, ruling
+  **R-BAL61**): an undo takes the movement off the books, figure, day, link and
+  all, and the next settle prices from the plan on a new one; an envelope
+  closed from its purchases reopens with them, and one closed empty, undone and
+  later given real purchases sums the purchases alone;
+* **an undone close reads as never paid**: every reader of an envelope's
+  purchases or budget -- the fold's reservation, carry-forward's leftover, the
+  grid's sums and list, the dashboard's progress, the settle's own offer and
+  booking -- answers the plan; and a close that stands is not a purchase
+  (ruling **R-BAL68**);
 * **the mirror never lowers evidence**: an identity re-submit leaves a
   movement's bank-observed day and link standing; a settle-day correction
   moves the movement's day with the row's;
@@ -48,8 +45,8 @@ The shapes under test, and the real act each stands for:
 * **the transfer arm** (plan step X-bi-3c): both legs of a settled transfer
   are covered through ``transfer_service``, each in its own direction; the
   ledger books the pair whole and the movements nowhere (ruling **R-BAL45**),
-  the reconcile tick's link reaches the leg's movement, a revert un-dates
-  both, and an endpoint move carries them, settled or not (rulings
+  the reconcile tick's link reaches the leg's movement, an undo takes both
+  away, and an endpoint move carries a settled pair's (rulings
   **R-BAL46**, **R-BAL72**); a loan payment's loan-side movement moves no
   loan figure;
 * **the purchase doors' source rule**: a hand-typed purchase is ``typed``, a

@@ -39,7 +39,6 @@ from app.exceptions import PageOutOfDate
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import cash_ledger, transfer_legs, transfer_service
-from app.services.match_press import Press
 from app.services.reconcile_service._offers import BALANCE_ANSWER_PREFIX
 from app.services.reconcile_service._rows import Statement
 from app.services.row_valuation import settled_contribution
@@ -165,8 +164,6 @@ def _not_shown_by_the_card(statement: Statement) -> "list[TransferLeg]":
 def leave_out(
     statement: Statement,
     answers: Mapping[int, BalanceAnswer],
-    *,
-    press: Press,
 ) -> None:
     """Record the payments unticked on this card's list as not in its balance.
 
@@ -179,7 +176,6 @@ def leave_out(
     Args:
         statement: The statement being reconciled.
         answers: ``{transfer id: answer}`` as the list posted them.
-        press: The save's press.
 
     Raises:
         PageOutOfDate: A payment unticked is not one the list shows now, whatever it
@@ -200,7 +196,7 @@ def leave_out(
         raise PageOutOfDate(_NOT_LISTED)
     for transfer_id, answer in unticked.items():
         transfer_service.update_transfer(
-            transfer_id, statement.owner_id, press=press, balance_answer=answer,
+            transfer_id, statement.owner_id, balance_answer=answer,
         )
 
 

@@ -182,7 +182,7 @@ class Event:
         (the Decision on step#6463).
 
         Raises:
-            WrongDay: The tables hold only the bank's day for it, or no day.
+            WrongDay: The tables hold only the bank's day for it.
         """
         if isinstance(self.held_happened_on, NotHeld):
             raise WrongDay(self.held_happened_on.why)

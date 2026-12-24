@@ -328,8 +328,8 @@ class TestPerAccountReconciliation:
     def test_reverted_transfer_reconciles_at_zero(self, app, db, seed_user):
         """A settled-then-reverted transfer reconciles to zero on both sides.
 
-        Arithmetic: settle +100 (Savings), then revert.  The reverted
-        transfer's side records are un-dated, so it books nothing and drops
+        Arithmetic: settle +100 (Savings), then revert.  The revert takes the
+        transfer's side records away, so it books nothing and drops
         from the settled-shadow effect too.  Each ledger lands back on its
         opening (Checking 1000.00, Savings 100.00) with a zero effect.
         """

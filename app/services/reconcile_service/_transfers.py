@@ -93,7 +93,6 @@ from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_legs, transfer_service
 from app.services.cash_ledger import AmountBasis
-from app.services.match_press import Press
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
     OfferKind,
@@ -109,7 +108,6 @@ def _settle_one(
     leg: TransferLeg,
     submitted: StatedFigure | None,
     statement: _rows.Statement,
-    press: Press,
     answers: Mapping[int, transfer_service.BalanceAnswer] | None = None,
 ) -> bool:
     """Settle one leg's transfer through the service; say if a human's figure won.
@@ -125,6 +123,12 @@ def _settle_one(
     what a tick BOOKS, whether the figure is written at all, and which status
     the transfer takes are the transfer service's rules and are not restated
     here.
+
+    **A tick on a ``$0.00`` figure is refused** either way it is posted: a
+    typed one before this runs (ruling **R-CC125**), and one a leg's own price
+    resolved to, ticked with its box CLEARED, by ruling **R-BAL230**, which
+    refuses a stated day on a ``$0.00`` close
+    (``transfer_service._status.reject_stated_day_on_a_zero_close``).
 
     Args:
         leg: The leg on this account, its transfer still Projected.
@@ -148,27 +152,6 @@ def _settle_one(
             already hold that date (:meth:`~._rows.Statement.settle_day_of`).
             It recorded the statement's day on both accounts until task#3041,
             which put the card owing $200 more Jan 5-19 once ticked.
-        press: The panel save's press (``_assemble.record_reconciliation``,
-            ruling **R-CC135**), over the lines named under the ROWS ticked:
-            the panel captions no leg (plan step ``credit_card:CC-5-4a-5``).
-            A ``$0.00`` figure is the one
-            transfer settle that takes a kept payment out of its matches, a
-            transfer holding no purchase to settle from; ruling **R-CC125**
-            refuses a typed one before this runs, and any other figure books
-            each side's payment where it already is.  A leg whose own price
-            resolved to ``$0.00`` ticked with its box CLEARED is refused
-            too, since plan step ``balance:X-bi-6-4d-2``: the tick states the
-            statement's day for a settle that records no money, and ruling
-            **R-BAL230** refuses a day on a ``$0.00`` close
-            (``transfer_service._status.reject_stated_day_on_a_zero_close``)
-            -- a plain transfer's amount is positive
-            (``ck_transfers_positive_amount``) and so is a recurring
-            series' (``ck_template_amount_versions_transfer_positive_amount``);
-            whether a derive-mode loan payment's price can reach ``$0.00`` is
-            not established -- which is ledger row **BAL-596**'s hole,
-            balance:X-db's.  A leg's tick that would free a line no row's
-            caption named is refused rather than freeing it unannounced, so
-            the arm needs no caption and no named silence.
         answers: As :func:`arm_hearing`.  An answer is stored before the settle,
             which dates the card's side by it.  Whether one was OWED is asked after:
             only the verb says whether the figure it booked was a person's.
@@ -201,7 +184,6 @@ def _settle_one(
                 leg.account_id, statement.settle_day_of(leg),
             ),
         ),
-        press=press,
     )
     if corrected and question is not None and question.already_in is None:
         raise PageOutOfDate(question.unanswered)
@@ -401,21 +383,12 @@ def outstanding_transfers(
             key=leg.cell_key,
             attributed_on=_rows.attributed_on(statement, leg),
             amount=amount,
-            # Always the whole figure: a leg can hold no PURCHASE (its one
-            # possible entry is the seam's covering movement, written when it
-            # settles and kept un-dated across a revert), so there is no card
-            # half for the statement to disagree with (N-226).
+            # Always the whole figure: a leg can hold no PURCHASE, so there
+            # is no card half for the statement to disagree with (N-226).
             cash_amount=None,
             is_correctable=True,
             is_income=leg.is_income,
             kind=OfferKind.TRANSFER,
-            # A leg is never purchase-tracked, so no tick of one closes an
-            # envelope.
-            closes_envelope=False,
-            # No transfer tick takes a payment out of its matches once a
-            # ``$0.00`` box is refused (ruling R-CC125; ``_settle_one``), so
-            # the offer keeps its default, naming no line.
-            #
             # Not on the card's own list: its balance showed the payment.
             balance_question=(
                 None if leg.is_income

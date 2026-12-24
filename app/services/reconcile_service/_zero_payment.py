@@ -44,9 +44,8 @@ def refuse_a_zero_payment(items: dict, corrections: "dict[int, Decimal]") -> Non
 
     Ruling **R-CC125** (developer 2026-09-30, "Refuse it now", amending
     **R-CC76**'s ``$0.00`` half at this panel): *"The panel refuses a $0.00
-    payment today, as X-db will at every button ... Nothing changes"*.  A
-    ``$0.00`` record takes a kept payment off the books
-    (``status_seam._covering._withdraw``), and ruling **R-BAL155** refuses
+    payment today, as X-db will at every button ... Nothing changes"*.
+    Ruling **R-BAL155** refuses
     ``$0.00`` payments everywhere once plan step ``balance:X-db`` moves the
     refusal into the status seam and deletes this copy.  Until then the
     popovers keep their ``$0.00`` and its caption (rulings **R-CC56**,
@@ -62,15 +61,12 @@ def refuse_a_zero_payment(items: dict, corrections: "dict[int, Decimal]") -> Non
     back before ``reconcile._refusal`` redraws the panel, so nothing saves
     (the log lines stay -- the shape every refusal raised mid-press has).  A
     row whose own figure is ``$0.00`` ticked with its prefilled box CLEARED
-    posts no figure and is not refused here: it records ``$0.00``, which
-    takes a kept payment off the books (refused as out of date when that
-    payment is matched, the page having named nothing; deleted unannounced
-    when it is not).  Production held no such row by its stored inputs on
-    2026-10-04 (482 Projected live rows holding no purchase, none with a
-    ``$0.00`` stated or template figure; a figure an engine derives -- a
-    paycheck, a derive-mode loan payment -- was not resolved), and the hole
-    is ``balance:X-db``'s to close at every door at once (ledger row
-    **BAL-596**).
+    posts no figure and is not refused here: it records ``$0.00``.  Production
+    held no such row by its stored inputs on 2026-10-04 (482 Projected live
+    rows holding no purchase, none with a ``$0.00`` stated or template figure;
+    a figure an engine derives -- a paycheck, a derive-mode loan payment -- was
+    not resolved), and the hole is ``balance:X-db``'s to close at every door at
+    once (ledger row **BAL-596**).
 
     **The sentence follows the item's DIRECTION** (ruling **R-CC136**): money
     going out is refused as a payment (:data:`ZERO_PAYMENT_REFUSAL`), money

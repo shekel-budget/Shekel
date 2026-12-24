@@ -125,15 +125,14 @@ def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
 
     **What "spent" is depends on which moment is asked, and each caller hands
     the entries that moment calls spend.**  A PROJECTED envelope has spent its
-    PURCHASES (``Transaction.purchases``, ruling **R-BAL68**): a payment a
-    reverted close left under it is not spend, so the whole budget still
-    stands.  A SETTLED envelope has spent everything it RECORDED
+    PURCHASES (``Transaction.purchases``, ruling **R-BAL68**), the only
+    entries it holds.  A SETTLED envelope has spent everything it RECORDED
     (``Transaction.entries``, whose sum is ``row_valuation.settled_figure``):
     its purchases, or, for one carried with none, the payment an owner records
     afterwards by typing its Actual.  Read as purchases alone, that envelope
     would carry its whole `$100.00` forward beside the `$20.00` it was just
     said to have spent, and one budget would pay out `$120.00` (plan step
-    ``balance:X-ax``).  A carry's close takes any kept payment off the books,
+    ``balance:X-ax``).  The envelope a carry closes held no payment before it,
     so on the day it is made the two readings agree.
 
     Args:

@@ -75,7 +75,7 @@ banning terminal states outright -- which would have put this module in
 contradiction with a locked ruling on the day it was written.
 
 Field immutability -- what the archive was actually reached for -- is
-``Status.is_immutable`` and :func:`finalised_edit_rejection`, which already lock
+``Status.is_immutable`` and :func:`edit_is_locked`, which already lock
 Paid and Received.
 
 **WHAT CC3b OWED, and why it is discharged.** Deleting the archive removed
@@ -176,10 +176,12 @@ service layer.
 """
 
 import logging
+from enum import Enum
 
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 
@@ -404,33 +406,48 @@ def verify_transition(row, new_status_id):
         )
 
 
-def finalised_edit_rejection(current_status, new_status, context="transaction"):
-    """Return a rejection message when a finalised row's fields are locked.
+class PlanFact(Enum):
+    """A fact of a row's PLAN that a finalised row's lock protects, in the owner's words.
+
+    What a save door names its locked fields as.  The two tables' columns
+    differ (``estimated_amount`` for a transaction, ``amount`` for a
+    transfer); the fact, and what a refusal calls it, does not.
+    """
+
+    AMOUNT = "planned amount"
+    CATEGORY = "category"
+    PAYCHECK = "paycheck"
+    DUE_DATE = "due date"
+
+
+def edit_is_locked(
+    current_status: Status | None, new_status: Status | None, fact: PlanFact,
+) -> bool:
+    """Return whether a save may not write *fact* on a row in *current_status*.
 
     The companion to :func:`verify_transition`: where that gates the
     ``status_id`` mutation, this gates the *other* field mutations on a
     finalised row.  A row whose status ``is_immutable`` (every status
-    except Projected) must not have its money / period / category /
-    due-date fields silently rewritten through the manual edit routes --
-    the same lock the recurrence engine
-    (:mod:`app.services._recurrence_maintain`), carry-forward
-    (:mod:`app.services.carry_forward_service`), and
+    except Projected) must not have the plan it was settled or cancelled
+    against silently rewritten through the manual edit routes -- the same
+    lock the recurrence engine (:mod:`app.services._recurrence_maintain`),
+    carry-forward (:mod:`app.services.carry_forward_service`), and
     ``transaction_service.settle_from_entries`` already enforce against
     *programmatic* mutation.  Without it, an owner (or a replayed stale
-    form) can retroactively change the amount of an already-paid
-    movement, shifting the projected balance and the audit trail (#26).
+    form) can retroactively change the planned amount of an already-paid
+    item, which re-prices the budget an envelope carried on, or its paycheck
+    or due date, which move the figure between paychecks and pick a loan's
+    installment and a card's statement (#26).
+
+    **A paid item's category is open** (step#6229): no balance, loan or card
+    reads one, so no figure can move, only the reports it is filed under, and
+    an item made from a bank line is born paid with none.  A cancelled item
+    keeps the whole lock.
 
     The lock lifts when the same request reverts the row to a mutable
-    status (Projected), so a "revert and correct" edit is still atomic:
-    ``done -> projected`` (or ``received -> projected``) is a legal
-    transition, after which the fields are editable.  A row already in a
-    mutable status is never blocked.
-
-    Callers invoke this ONLY when the request actually edits a locked
-    field; this function does not know the per-schema field names (they
-    differ -- ``estimated_amount`` for a transaction, ``amount`` for a
-    transfer), so the caller owns the locked-field set and this owns the
-    status policy and the message.
+    status (Projected), so a "set back and correct" edit is still atomic.  A
+    row already in a mutable status is never locked.  What the owner is told
+    is ``status_seam.locked_edit_refusal``'s, which reads the row.
 
     Args:
         current_status: The row's current :class:`~app.models.ref.Status`
@@ -439,24 +456,16 @@ def finalised_edit_rejection(current_status, new_status, context="transaction"):
         new_status: The :class:`~app.models.ref.Status` the request
             transitions to, or ``None`` when the request changes no
             status.
-        context: Short human-readable label embedded in the message
-            ("transaction" or "transfer"), mirroring
-            :func:`verify_transition`.
+        fact: The fact the save would write.
 
     Returns:
-        A user-facing rejection message string when the edit must be
-        refused, or ``None`` when the row is mutable (or is being
-        reverted to a mutable status) and the edit may proceed.
+        ``True`` when the edit must be refused.
     """
     if current_status is None or not current_status.is_immutable:
-        return None
-    if lock_lifts(current_status, new_status):
-        return None
-    return (
-        f"Cannot edit a finalised ({current_status.name}) {context}. "
-        "Revert it to Projected before changing the amount, category, "
-        "period, or due date."
-    )
+        return False
+    if fact is PlanFact.CATEGORY and current_status.is_settled:
+        return False
+    return not lock_lifts(current_status, new_status)
 
 
 def lock_lifts(current_status, new_status) -> bool:
@@ -465,7 +474,7 @@ def lock_lifts(current_status, new_status) -> bool:
     **The lock's lift, stated once** (plan step ``balance:X-bi-7c``, ruling
     **R-BAL58**): a finalised row (``is_immutable`` -- Paid, Received,
     Cancelled) is unlocked by the request that reverts it to a mutable status,
-    which is the clause :func:`finalised_edit_rejection` admits the "revert
+    which is the clause :func:`edit_is_locked` admits the "revert
     and correct" edit on.  The PATCH handler asks it to ORDER its acts:
     *unlock, edit, lock* -- a request that lifts the lock applies the status
     transition BEFORE its field and definition edits, so the edits land on an

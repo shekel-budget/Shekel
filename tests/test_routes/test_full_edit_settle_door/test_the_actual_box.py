@@ -4,6 +4,8 @@ figure, and what a re-settle books is what the offer showed.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
@@ -277,9 +279,12 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
     figure a tick booked was one the screen had never shown; and because a
     submitted figure counts as a correction only when it DIFFERS from the offer
     (``transaction_service.is_correction``), no input the user could
-    give meant "book the plan".  ``status_seam.honoured_correction`` answers
-    both sides now, so the offer equals the booking and any other number is a
-    genuine correction.
+    give meant "book the plan".  ``status_seam.honoured_correction`` answered
+    both sides from then on, so the offer equalled the booking.
+
+    **An undo takes the correction with the payment** (step#6229, ruling#2030):
+    the offer and the booking are both the plan's ``$500.00`` now, and a figure
+    typed again is a correction again.
     """
 
     def _reverted_bill(self, seed_user, period):
@@ -309,7 +314,8 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
         figure back.  Asserting the two are equal is the claim the settle
         composition's docstring makes -- *"there is no shape in which the
         displayed figure and the booked one can drift"* -- which was false for
-        a reverted row.
+        a reverted row.  Undone, the bill is offered and booked at its
+        ``$500.00`` plan (step#6229; ``$245.32`` until then).
 
         The offer is asked of the settle's set door,
         ``settle_amounts_by_key``, with the row a set of one since
@@ -329,31 +335,31 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
 
             booked = settled_figure(db.session.get(Transaction, txn_id))
             assert offered == booked
-            # And the offer is the RETAINED figure, not the plan: what the bank
-            # took survives the revert and is what a re-settle books.
-            assert booked == Decimal("245.32")
+            # And the offer is the PLAN: the $245.32 went with the undo.
+            assert booked == Decimal("500.00")
 
-    def test_typing_the_plan_DISPLACES_the_retained_correction(
-        self, app, seed_user, seed_periods_today,
+    @pytest.mark.parametrize("figure, source", [
+        ("500.00", MovementFigureSourceEnum.RESOLVED),
+        ("245.32", MovementFigureSourceEnum.TYPED),
+    ])
+    def test_a_figure_typed_after_the_undo_is_measured_against_the_plan(
+        self, app, seed_user, seed_periods_today, figure, source,
     ):
-        """The user can still say "no, it really was the $500.00".
+        """The plan's $500.00 is an echo of the offer; the $245.32 typed again a correction.
 
-        The half that makes the retained figure a default rather than a trap.
-        While the offer was the plan, submitting the plan was an ECHO -- so the
-        one number the user most plausibly wants to book was the one number they
-        could not express, and they would have had to type $499.99 and correct
-        it afterwards.
+        Until step#6229 the undone bill was offered at $245.32, so typing the
+        plan was the correction.
         """
         with app.app_context():
             txn = self._reverted_bill(seed_user, seed_periods_today[3])
             txn_id = txn.id
 
             transaction_service.settle_transaction(
-                txn, submitted=typed(Decimal("500.00")),
+                txn, submitted=typed(Decimal(figure)),
             )
             db.session.commit()
 
             reloaded = db.session.get(Transaction, txn_id)
             assert status_seam.recorded_settlement(reloaded) == status_seam.Settlement(
-                Decimal("500.00"), MovementFigureSourceEnum.TYPED,
+                Decimal(figure), source,
             )

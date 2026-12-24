@@ -295,7 +295,7 @@ def test_an_unarchive_brings_an_owed_one_back_beside_the_paid(auth_client, payin
 def test_a_permanent_delete_keeps_two_paid_ones(auth_client, seed_user, monkeypatch):
     """Two payments of one day, $110.00 and $120.00 typed by hand, outlive the definition.
 
-    The door archives a transfer with paid history instead, so its two history checks are
+    The door archives a transfer with paid history instead, so its history check is
     answered "none" here: what is left is a payment marked paid between the check and the
     delete, the case the door's own loop skips settled transfers for.  Each amount is typed
     because a transfer priced by its definition cannot outlive it at all
@@ -310,12 +310,9 @@ def test_a_permanent_delete_keeps_two_paid_ones(auth_client, seed_user, monkeypa
     _repriced(paying, _MAR_25, "120.00")
     _pay(auth_client, _owed_on(paying, _MAR_25))
     definition = paying.id
-    helpers = "app.routes.transfers.lifecycle.archive_helpers"
     monkeypatch.setattr(
-        f"{helpers}.transfer_template_has_paid_history", lambda _template_id: False,
-    )
-    monkeypatch.setattr(
-        f"{helpers}.transfer_template_holding_movements", lambda _template_id: None,
+        "app.routes.transfers.lifecycle.archive_helpers.transfer_template_has_paid_history",
+        lambda _template_id: False,
     )
 
     response = auth_client.post(

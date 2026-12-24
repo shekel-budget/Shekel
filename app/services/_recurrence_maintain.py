@@ -25,10 +25,10 @@ row for the DELETE-and-recreate regenerate machine -- conflict, immutable, or
 engines have now dropped.  Plan step R10-a replaced it on the transaction side
 (``transaction_entries`` CASCADED then, so deleting a projected envelope destroyed
 the owner's purchases); R10-b replaces it on the transfer side, where a delete took
-the row's ``notes``, its id and any settlement record it had retained through a
-revert.  What stands in its place is :func:`classify_maintain_work`, which both
-engines share -- so the shared helper is the decision that MAINTAINS rather than
-the one that partitioned them for destruction.
+the row's ``notes`` and its id.  What stands in its place is
+:func:`classify_maintain_work`, which both engines share -- so the shared
+helper is the decision that MAINTAINS rather than the one that partitioned them
+for destruction.
 
 **``regeneration_bound`` is gone** (pay-calendar plan step C2-f3c).  It existed
 because the regenerate sweep was an SQL bound on ``pay_periods.end_date``, so

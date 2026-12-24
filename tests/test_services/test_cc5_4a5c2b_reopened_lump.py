@@ -1,27 +1,20 @@
-"""A reopened envelope whose lump payment a match still names takes purchases.
+"""An envelope paid as one lump, matched, then undone takes purchases, each counted once.
 
-Finding **CC-385** (owner ``credit_card:CC-5-4a-5``, leaf 5c-2b) and ruling
-**R-CC141** (developer 2026-10-04): *"The user should be allowed to add
+Ruling **R-CC141** (developer 2026-10-04): *"The user should be allowed to add
 purchases from various sources to an envelope. The envelope is typically the
-sum of the purchases."*  Groceries is planned at `$120.00` on Checking, closed
-as ONE `$120.00` payment, matched to the bank's `-$120.00` line, and set back
-to Projected.  The app keeps that payment UN-DATED (ruling **R-BAL61**), so it
-counts nothing on any balance, and the match still names it -- the register
-shows it as no longer adding up, with its Undo.  A `$30.00` purchase under
-Groceries is then money no other line explains: filing a bank line into the
-envelope, or matching a purchase it already holds, counts that `$30.00` once.
+sum of the purchases."*  Groceries is planned at `$120.00`, closed as ONE
+`$120.00` payment, matched to the bank's `-$120.00` line, and set back to
+Projected.  The undo takes the payment away and withdraws its match
+(step#6229), so Groceries is an envelope nobody has spent from: filing a
+`$30.00` bank line into it, or matching a `$30.00` purchase it holds, counts
+that `$30.00` once.
 
-Both states the review's probe measured, because the owner-wide claims scan
-refused them through two different accounts: the lump paid from the VISA and
-matched on the Visa's screen, and the lump paid from CHECKING and matched on
-Checking's own.  **ruling#3104 (developer 2026-11-09) re-expressed the
-first** under CLAUDE.md rule 5, its option text as picked: a revert of a row
-put on the card now takes its payment home, so "48 tests in 9 files that set
-that state up move to a second checking or savings account, where it still
-works".  The lump paid from another account than the envelope's is now
-Groceries planned on SAVINGS, its lump paid from Checking and matched on
-Checking's screen, and the `$30.00` is Savings' line: every figure stands but
-the accounts that carry it.
+Until step#6229 the revert KEPT the payment, un-dated, with the match still
+naming it, and finding **CC-385** was that state refusing the `$30.00`
+through two different accounts.  Both are kept: the lump paid from the
+envelope's own account, and the lump paid from ANOTHER one (Groceries planned
+on Savings, its lump paid from Checking, since **ruling#3104**, developer
+2026-11-09).
 """
 
 from datetime import timedelta
@@ -30,20 +23,23 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchMember
+from app.models.statement_match import StatementMatch
 from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import settled_cash_facts
 from app.services.statement_match import AddPass, accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
-from tests._test_helpers import generate_row_of, make_expense_template, typed
+from tests._test_helpers import (
+    generate_row_of,
+    make_expense_template,
+    typed,
+    undo_payment,
+)
 from tests.test_services.test_cc5_4a1_settlement_subject._helpers import (
     _accept,
     _entered,
     _first_day,
-    _movement,
-    _revert,
     _savings,
 )
 from tests.test_services.test_statement_match._builders import (
@@ -56,11 +52,10 @@ from tests.test_services.test_statement_match._builders import (
 
 
 def _reopened_lump(seed_user, home, tender):
-    """Groceries on *home*, closed as one `$120.00` lump from *tender*, matched there, reopened.
+    """Groceries on *home*, closed as one `$120.00` lump from *tender*, matched there, undone.
 
     Returns:
-        ``(envelope, match_id)``: the Projected envelope, and the act on
-        *tender*'s screen that still names its kept, un-dated payment.
+        The Projected envelope, holding no payment and named by no match.
     """
     bank_day = _first_day(seed_user)
     envelope = generate_row_of(
@@ -82,11 +77,15 @@ def _reopened_lump(seed_user, home, tender):
     )
     db.session.commit()
     accepted = _accept(seed_user, tender, [lump_line], [envelope])
-    _revert(envelope)
-    kept = _movement(envelope)
-    assert kept.settled_on is None, "a reopened row keeps its payment UN-DATED"
-    assert kept.account_id == tender.id
-    return envelope, accepted.match_id
+    (paid,) = envelope.covering_movements
+    assert paid.account_id == tender.id, "precondition: the lump left *tender*"
+    undo_payment(envelope)
+    db.session.expire(envelope)
+    assert not envelope.covering_movements, "the undo takes the lump away"
+    assert db.session.get(StatementMatch, accepted.match_id) is None, (
+        "the undo withdraws the match that named the lump"
+    )
+    return envelope
 
 
 def _settled_cash(seed_user, account):
@@ -130,7 +129,7 @@ def _assert_counted_once(seed_user, home, tender, before):
 
     Ruling R-CC143's "Checking goes down $30.00" is the envelope's account's
     ACTUAL cash (its dated movements); the lump's account, where it is
-    another, moves by nothing, its kept payment being un-dated.  And the
+    another, moves by nothing, the undo having taken the lump away.  And the
     balance once every planned row has landed does not move at all: the
     purchase is spent out of the envelope's `$120.00`, so the projection
     holds `$90.00` where it held `$120.00` -- neither the `$30.00` again
@@ -148,19 +147,11 @@ def _assert_counted_once(seed_user, home, tender, before):
     assert _projected(seed_user, home) == before[2]
 
 
-def _names_the_kept_payment(envelope, match_id):
-    """Return whether the act still names the envelope's kept payment."""
-    return db.session.query(StatementMatchMember).filter_by(
-        match_id=match_id, transaction_entry_id=_movement(envelope).id,
-    ).one_or_none() is not None
-
-
 @pytest.fixture(name="accounts")
 def _accounts(request, seed_user):
     """``(home, tender)``: where Groceries is planned, and where its lump was paid and matched.
 
-    ``elsewhere`` is Savings and Checking (it was Checking and the Visa until
-    ruling#3104, the module docstring); ``checking`` is Checking twice.
+    ``elsewhere`` is Savings and Checking; ``checking`` is Checking twice.
     """
     checking = seed_user["account"]
     if request.param == "elsewhere":
@@ -175,14 +166,12 @@ def test_a_bank_line_files_into_the_reopened_envelope(app, seed_user, accounts):
     """WALMART `-$30.00` files into Groceries on its own account's screen, once.
 
     The envelope is offered as a place the line can go, the filing lands as
-    a `$30.00` purchase dated the bank's day, the envelope's account's actual
-    cash falls `$30.00` (the lump's account's by nothing), and the act naming
-    the kept `$120.00` payment stands untouched: closing Groceries from its
-    purchases later is what takes that payment, and its match, off the books.
+    a `$30.00` purchase dated the bank's day, and the envelope's account's
+    actual cash falls `$30.00` (the lump's account's by nothing).
     """
     home, tender = accounts
     with app.app_context():
-        envelope, match_id = _reopened_lump(seed_user, home, tender)
+        envelope = _reopened_lump(seed_user, home, tender)
         before = _before(seed_user, home, tender)
         walmart = a_bank_line(
             seed_user, an_import(seed_user, home), amount="-30.00",
@@ -202,8 +191,6 @@ def test_a_bank_line_files_into_the_reopened_envelope(app, seed_user, accounts):
         (purchase,) = envelope.purchases
         assert purchase.amount == Decimal("30.00")
         assert purchase.settled_on == walmart.posted_on
-        assert _movement(envelope).settled_on is None
-        assert _names_the_kept_payment(envelope, match_id)
         _assert_counted_once(seed_user, home, tender, before)
 
 
@@ -211,15 +198,12 @@ def test_a_bank_line_files_into_the_reopened_envelope(app, seed_user, accounts):
 def test_a_purchase_under_the_reopened_envelope_matches(app, seed_user, accounts):
     """A `$30.00` Kroger purchase already under Groceries matches KROGER `-$30.00`.
 
-    The kept `$120.00` payment counts nothing while it is un-dated, so the
-    purchase's line is the only line explaining the purchase's money: it
-    matches at its own figure and takes the bank's day, the envelope's
-    account's actual cash falls `$30.00` (the lump's account's by nothing),
-    and the act naming the kept payment stands untouched.
+    It matches at its own figure and takes the bank's day, and the envelope's
+    account's actual cash falls `$30.00` (the lump's account's by nothing).
     """
     home, tender = accounts
     with app.app_context():
-        envelope, match_id = _reopened_lump(seed_user, home, tender)
+        envelope = _reopened_lump(seed_user, home, tender)
         # Read before the purchase exists, so the projection is graded across
         # adding it AND matching it: a `$30.00` counted beside the plan would
         # already be inside a reading taken after the add.
@@ -245,6 +229,4 @@ def test_a_purchase_under_the_reopened_envelope_matches(app, seed_user, accounts
         db.session.commit()
         db.session.expire(purchase)
         assert purchase.settled_on == kroger.posted_on
-        assert _movement(envelope).settled_on is None
-        assert _names_the_kept_payment(envelope, match_id)
         _assert_counted_once(seed_user, home, tender, before)

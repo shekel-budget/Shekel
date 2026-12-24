@@ -27,9 +27,11 @@ from tests._events import (
     WrongDay,
     all_events,
     bought,
+    event,
     event_of,
     events_of,
     in_balance,
+    match_on,
     matched,
     paid,
     planted,
@@ -287,43 +289,51 @@ class TestTransferred:
 
 
 class TestReopened:
-    """``reopened`` sets a paid plan back to open."""
+    """``reopened`` takes a paid plan's payment away and leaves the plan open."""
 
     def test_an_open_plan_is_refused(self, app, seed_user):
-        """There is nothing to set back, and the app does not say so."""
+        """By the app itself: there is no payment to undo."""
         del app
         for plan in (
             a_plan(seed_user, "Electric", "120.00"), _transfer(seed_user, savings_of(seed_user)),
         ):
-            with pytest.raises(AssertionError, match="nothing to set back"):
+            with pytest.raises(ValidationError, match="there is no payment to undo"):
                 reopened(plan)
 
-    def test_a_bill_keeps_its_payment_with_no_day(self, app, seed_user):
-        """The amount and the account stay, and the bank has not taken it."""
+    def test_a_bill_keeps_nothing_of_its_payment(self, app, seed_user):
+        """Not the amount, the account or the day (step#6229)."""
         del app
         bill = a_plan(seed_user, "Electric", "120.00")
-        before = paid(bill, on=day_of(seed_user, 1), amount=Decimal("118.40"))
+        made = paid(bill, on=day_of(seed_user, 1), amount=Decimal("118.40"))
 
-        made = reopened(bill)
+        reopened(bill)
 
         assert not bill.status.is_settled
-        assert made == event_of(bill)
-        assert (made.ref, made.shares) == (before.ref, before.shares)
-        assert made.side == Side(seed_user["account"].id, None, None)
+        assert not events_of(bill)
+        assert event(made.ref) is None
 
-    def test_a_transfer_keeps_both_sides_with_no_day(self, app, seed_user):
-        """Neither bank has taken it."""
+    def test_a_bank_line_it_was_matched_to_is_free_again(self, app, seed_user):
+        """The bank's -$120.00 waits to be matched once the payment it was is gone."""
         del app
-        savings = savings_of(seed_user)
-        transfer = _transfer(seed_user, savings)
+        bill = a_plan(seed_user, "Electric", "120.00")
+        line = _line(seed_user, "-120.00", day_of(seed_user, 4))
+        matched(line, paid(bill, on=day_of(seed_user, 2)))
+
+        reopened(bill)
+
+        assert not events_of(bill)
+        assert match_on(line.id) is None
+
+    def test_a_transfer_keeps_nothing_on_either_side(self, app, seed_user):
+        """One act, so both its sides go."""
+        del app
+        transfer = _transfer(seed_user, savings_of(seed_user))
         transferred(transfer, on=day_of(seed_user, 2))
 
-        made = reopened(transfer)
+        reopened(transfer)
 
         assert not transfer.status.is_settled
-        assert made.sides == (
-            Side(seed_user["account"].id, None, None), Side(savings.id, None, None),
-        )
+        assert not events_of(transfer)
 
     def test_an_envelope_keeps_its_purchases_alone(self, app, seed_user):
         """It never had a payment of its own."""
@@ -332,7 +342,8 @@ class TestReopened:
         made = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
         paid(envelope)
 
-        assert reopened(envelope) is None
+        reopened(envelope)
+
         assert not envelope.status.is_settled
         assert purchases_of(envelope) == (made,)
 
@@ -562,7 +573,11 @@ class TestPlanted:
 
 
 def test_no_act_commits(app, seed_user):
-    """What an act wrote goes with the transaction, so the test owns when it is kept."""
+    """What an act wrote goes with the transaction, so the test owns when it is kept.
+
+    Four events: the purchase, the electric bill, the transfer and the planted one.  The rent's
+    payment went with its undo.
+    """
     del app
     savings = savings_of(seed_user)
     envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
@@ -579,7 +594,7 @@ def test_no_act_commits(app, seed_user):
     reopened(rent)
     transferred(transfer, on=day_of(seed_user, 2))
     planted(paycheck, Decimal("15.00"), day_of(seed_user, 2), reason="every act runs here")
-    assert len(all_events()) == 5
+    assert len(all_events()) == 4
     db.session.rollback()
 
     assert db.session.execute(

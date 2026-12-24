@@ -100,7 +100,7 @@ def destinations_for(
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
       clause**, asked of the purchase doors' own rule
-      (:func:`~app.services.entry_service.closed_purchases_refusal`): under no
+      (:func:`~app.services.entry_service.purchases_are_closed`): under no
       movement a new purchase raises what the row cost by exactly its own
       amount and is a movement of its own, so it is recorded; under a
       covering movement the purchase's movement would post beside the one
@@ -130,24 +130,21 @@ def destinations_for(
     money clause then refuses, with the sentence about the envelope being
     gone rather than one from a tier deeper.  **Whether a match NAMES the row
     is not a clause, and was until plan step ``credit_card:CC-5-4a-5``** (leaf
-    5c-2b, finding **CC-385**): an act naming an envelope's payment while the
-    envelope is Projected names a payment the revert kept UN-DATED, which
-    counts nothing, so a purchase filed beside it counts its own money once
-    -- ruling **R-CC141** (developer 2026-10-04, *"The user should be allowed
-    to add purchases from various sources to an envelope. The envelope is
-    typically the sum of the purchases."*), and an act naming a SETTLED
-    envelope's dated payment is the money clause's.
+    5c-2b, finding **CC-385**, ruling **R-CC141**, developer 2026-10-04: *"The
+    user should be allowed to add purchases from various sources to an
+    envelope. The envelope is typically the sum of the purchases."*).  An act
+    names an envelope only through its payment, which only a SETTLED one holds
+    (step#6229), and that is the money clause's.
 
     **The clause that hid an already-matched envelope is DELETED, and two
     rulings amend the one that kept it.**  Finding **N-317** said it was
     wider than the money needs, and ruling **bank_import:R-FY** (developer
     2026-08-19) kept it WHOLE -- a money guard is not narrowed for a `$0.00`
     benefit -- and retired N-317 the next day as a decision rather than work
-    owed.  Its one remaining reach was the Projected envelope above, whose
-    matched lump the revert keeps UN-DATED and counting nothing, so rulings
-    **R-CC141** (filing into it is allowed) and **R-CC143** (developer
-    2026-10-05, "Allow it, change test": the match saves and the purchase
-    counts once) amend R-FY's "stays whole" for it, and leaf 5c-2c-1's
+    owed.  Its one remaining reach was an envelope set back to Projected whose
+    matched payment was then kept, which rulings **R-CC141** (filing into it
+    is allowed) and **R-CC143** (developer 2026-10-05, "Allow it, change
+    test") amend R-FY's "stays whole" for, and leaf 5c-2c-1's
     ruling **R-CC144** amends the clause of R-FY that kept the accept door's
     twin guard.  What the deleted clause once guarded beside that -- a
     Projected envelope holding no entries, matched -- was already
@@ -243,7 +240,7 @@ def takes_a_purchase(txn: Transaction) -> bool:
     return (
         txn.tracks_purchases
         and not txn.is_income
-        and entry_service.closed_purchases_refusal(txn) is None
+        and not entry_service.purchases_are_closed(txn)
     )
 
 

@@ -316,16 +316,6 @@ class TestAPayment:
         with pytest.raises(WrongDay, match="ask the side's bank_day"):
             _ = paid.happened_on
 
-    def test_a_payment_set_back_to_open_has_neither_day(self, app, seed_user):
-        """The bank has not taken it, and the day it happened is not kept."""
-        del app
-        bill = _bill(seed_user)
-        _change(event_of(bill).ref, settled_on=None, settled_day_basis_id=None)
-
-        assert event_of(bill).side.bank_day is None
-        with pytest.raises(WrongDay, match="holds no day"):
-            _ = event_of(bill).happened_on
-
     def test_its_two_stored_days_must_agree(self, app, seed_user):
         """The app writes one day twice, so a copy left behind fails whoever reads it."""
         del app

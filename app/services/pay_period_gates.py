@@ -220,11 +220,11 @@ def gate_unlocked_tail(
     }
     if blocking:
         # A period holding settled transactions classifies SETTLED_TXN, and
-        # since plan step credit_card:CC-5-4a-4 a period holding a row or
-        # transfer that holds a payment or purchase classifies HOLDS_MOVEMENT,
-        # whatever ``regenerable`` says, and BEFORE the discard count below
-        # -- so no confirmation reaches it.  Its refusal names every payment
-        # and purchase, its amount and its row (plan step pay_calendar:C22,
+        # since plan step credit_card:CC-5-4a-4 a period holding an unpaid row
+        # that holds a purchase classifies HOLDS_MOVEMENT, whatever
+        # ``regenerable`` says, and BEFORE the discard count below -- so no
+        # confirmation reaches it.  Its refusal names every purchase, its
+        # amount and its row (plan step pay_calendar:C22,
         # ruling R-PC116).  Whoever relaxes these locks MUST first take the
         # movements off the books (movement_removal.remove_movements, the one
         # act that deletes a movement, which reversed their stored postings
@@ -296,24 +296,17 @@ def gate_removable_head(
     the first that finds anything raising:
 
     1. A row the owner typed, changed, paid, put on a card or marked Cancelled;
-       any row or transfer the delete would take -- a hidden one included
-       -- that holds a payment or purchase
-       (:func:`app.services.pay_period_locks.items_holding_a_movement`, the
-       one question every pay-period door asks, a transfer through the one
-       ``transfer_legs`` clause since ruling **R-BAL157**); a transfer made
-       by hand -- "items you entered or changed", the ruling's wording,
+       any row the delete would take -- a hidden one included -- that holds a
+       payment or purchase
+       (:func:`app.services.pay_period_locks.rows_holding_a_movement`, the
+       one question every pay-period door asks); a transfer paid, changed or
+       made by hand -- "items you entered or changed", the ruling's wording,
        naming each.  A row the owner never touched that holds money carried
        from another paycheck is named for that instead
-       (**ruling#3979**).  **A row paid
-       and set back to Projected is refused too** (ruling **R-PC115**): the
-       revert keeps its payment, undated, which is history no bulk door
-       deletes (**R-CC54**, **R-CC65**), and the database refuses to delete it
-       with its row.  A transfer set back this way can be cleared by
-       deleting it since plan step ``balance:X-bi-6-4d-2``, whose delete
-       takes its sides' payments off on either arm (finding **BAL-532**),
-       unless that frees a bank line, which no page captions (ruling
-       **R-BAL229**); until then its delete hid the legs and kept their
-       payments, a cost the ruling accepted.
+       (**ruling#3979**).  A row or transfer paid and set back to Projected
+       was refused too (ruling **R-PC115**) while the revert kept its payment;
+       undoing it removes the payment now (step#6229), so nothing is left on
+       it to lose and it goes as any untouched template row does.
     2. A pay stub dated on the paycheck's payday: a stub sits on a paycheck
        the app holds (**R-SAL49**), and this would leave it on none.
     3. Money DATED inside the removed paychecks anywhere in the budget -- a
@@ -341,10 +334,7 @@ def gate_removable_head(
     either (**ruling#2517**): worked out from the records, a total moves
     only if a record holding money goes, the delete reaches only rows,
     transfers and journal entries, and (1) refuses a row or a transfer
-    holding money.  A row the head holds that still holds a payment
-    or purchase is refused by (1) whatever its entries net to: a
-    paid-then-unpaid pair nets to zero, but its row keeps the payment
-    (**R-PC115**).
+    holding money, whatever its entries net to.
 
     **No confirmation step**: the ruling refused one, because a Credit row is
     a real card charge and a confirmation could delete real spending.  And
@@ -398,9 +388,8 @@ def _reject_held_rows(head: "list[DerivedPeriod]") -> None:
     Raises:
         PayPeriodRemovalRefused: A row or transfer in *head* is one the
             owner entered or changed, a row there holds money carried from
-            another paycheck, or a row or transfer there -- a hidden
-            one included -- holds a payment or purchase (ruling
-            **R-PC115**).
+            another paycheck, or a row there -- a hidden one included --
+            holds a payment or purchase (ruling **R-PC115**).
     """
     held = _items_held([period.period_id for period in head])
     if not held:
@@ -430,9 +419,8 @@ def _items_held(
 
     Keyed per paycheck by what the owner sees -- a row, or a transfer once for
     both its legs -- so an item is named once, for one reason, however many hold
-    it: a changed row that also holds a purchase, a carried-into row the owner
-    then spent from (theirs, since they did), or a transfer whose two sides
-    each keep a record of its one payment.
+    it: a changed row that also holds a purchase, or a carried-into row the
+    owner then spent from (theirs, since they did).
 
     Args:
         period_ids: The paychecks the removal would take.
@@ -451,10 +439,9 @@ def _items_held(
                     else _YOURS
                 )
                 held.setdefault(row.pay_period_id, {})[item] = (why, name)
-    # Ruling R-PC115's half: every item the delete would take -- hidden ones
-    # included -- that holds a payment or purchase, so a paid row set back to
-    # Projected (its revert keeps its payment, undated) is one of them.  A
-    # transfer is asked for itself (ruling R-BAL157), never through its legs.
+    # Ruling R-PC115's half: every row the delete would take -- hidden ones
+    # included -- that holds a payment or purchase.  A transfer holds one only
+    # while it is settled, which the walk above has named.
     # Read through the pay-period doors' one NAMED reading of what a paycheck
     # holds (plan step C22), which truncate and regenerate name it by too.
     for movement in pay_period_locks.movements_held_in(period_ids):
@@ -703,7 +690,7 @@ def can_reset_pay_periods(user_id: int) -> bool:
     """Return whether a full reset is currently offered to the user.
 
     The read-only UI predicate: reset is offered only when the user has no
-    settled, non-deleted row or transfer and none holding a payment or
+    settled, non-deleted row or transfer and no row holding a payment or
     purchase, the same bounds :func:`reset_pay_periods` enforces.  The
     settings page calls this to show or hide the reset control; the
     service's own gate (which raises
@@ -716,11 +703,11 @@ def can_reset_pay_periods(user_id: int) -> bool:
 
     Returns:
         ``True`` when the user has zero settled (non-deleted) rows and
-        transfers and zero holding a movement, else ``False``.
+        transfers and zero rows holding a movement, else ``False``.
     """
     return (
         settled_item_count(user_id) == 0
-        and movement_holding_item_count(user_id) == 0
+        and movement_holding_row_count(user_id) == 0
     )
 
 
@@ -816,34 +803,35 @@ def settled_item_count(user_id: int) -> int:
     Returns:
         The number of settled, non-deleted rows and transfers the user has.
     """
-    return _count(pay_period_locks.settled_items(_owner_periods(user_id)))
+    return sum(
+        query.count()
+        for query in pay_period_locks.settled_items(_owner_periods(user_id))
+    )
 
 
-def movement_holding_item_count(user_id: int) -> int:
-    """Count the user's items holding a payment or purchase (the reset's second gate).
+def movement_holding_row_count(user_id: int) -> int:
+    """Count the user's rows holding a payment or purchase (the reset's second gate).
 
     Plan step ``credit_card:CC-5-4a-4``, ruling **R-CC65** ("Reset refuses
     while any row holds a payment or purchase (dated or not)").  A reset
-    deletes EVERY pay period, and with it every row and transfer through the
-    ``pay_period_id`` cascades -- so any item holding a movement, whatever
-    its status and whether or not it is soft-deleted, is one the reset
-    would destroy and the movement's key now refuses to lose.  The lock
-    classifier's ``HOLDS_MOVEMENT`` reads the same items per period
-    (:func:`~app.services.pay_period_locks.items_holding_a_movement`); this
-    counts them over the whole schedule, a transfer ONCE (ruling
-    **R-BAL126**) where it counted once per holding shadow until plan step
-    ``balance:X-bi-6-4a-3``.
+    deletes EVERY pay period, and with it every row through the
+    ``pay_period_id`` cascade -- so any row holding a movement, whatever its
+    status and whether or not it is soft-deleted, is one the reset would
+    destroy and the movement's key now refuses to lose.  The lock
+    classifier's ``HOLDS_MOVEMENT`` reads the same rows per period
+    (:func:`~app.services.pay_period_locks.rows_holding_a_movement`); this
+    counts them over the whole schedule.  A transfer holds one only while it is
+    settled (step#6229), which :func:`settled_item_count` counts.
 
     Args:
         user_id: The owning user's id.
 
     Returns:
-        The number of the user's rows and transfers holding at least one
-        movement.
+        The number of the user's rows holding at least one movement.
     """
-    return _count(
-        pay_period_locks.items_holding_a_movement(_owner_periods(user_id)),
-    )
+    return pay_period_locks.rows_holding_a_movement(
+        _owner_periods(user_id),
+    ).count()
 
 
 def _owner_periods(user_id: int):
@@ -854,8 +842,3 @@ def _owner_periods(user_id: int):
     the lock classifier's scope, over the whole schedule.
     """
     return db.session.query(PayPeriod.id).filter(PayPeriod.user_id == user_id)
-
-
-def _count(items) -> int:
-    """Count *items*, a ``(rows, transfers)`` pair from ``pay_period_locks``."""
-    return sum(query.count() for query in items)

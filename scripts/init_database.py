@@ -255,8 +255,8 @@ def init_fresh_database(connection):
     )
     print("Deleted-row rule ready.")
 
-    # A transfer side's record is dated exactly while its transfer is settled
-    # (plan step balance:X-bi-6-4d-2): every arm, for the deleted-row rule's
+    # A payment record stands only under a paid transfer or row (plan step
+    # balance:X-bi-6-4d-2, step#6229): every arm, for the deleted-row rule's
     # reason above.
     print("Applying side-record band rule...")
     apply_side_band_infrastructure(

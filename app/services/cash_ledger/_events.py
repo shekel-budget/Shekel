@@ -812,12 +812,9 @@ def in_flight_movements(
     The un-dated half of the movement stream :func:`settled_cash_facts` holds
     the dated half of, scoped by the same
     :func:`._movement_scope._movements_of` so the two
-    partition one set; what this half adds is ``settled_on IS NULL`` and
-    ``NOT covers_settlement``: a row's own covering movement, kept un-dated
-    across a revert (ruling **R-BAL61**), is a retained RECORD and not a
-    purchase on its way out -- the ``purchases`` reading of ruling
-    **R-BAL68**, stated here through ``status_seam.covering_clause``'s twin
-    column rather than the model property because this is a query.
+    partition one set; what this half adds is ``settled_on IS NULL``.  Only a
+    purchase can have no day: a row's own covering movement always states one
+    (``ck_transaction_entries_payment_record_is_dated``, step#6229).
 
     Args:
         account_id: The account the movements are on.

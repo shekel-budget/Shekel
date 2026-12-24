@@ -1,10 +1,12 @@
 """
 Shekel Budget App -- How a refused press is answered
 
-ONE decision for every door a full-edit popover posts to -- the transaction
-popover's Save, Paid / Received and Delete (``routes/transactions``) and the
-transfer popover's Save and Paid (``routes/transfers``): whether a refusal
-REDRAWS the popover or is the surface's ordinary error.
+ONE decision for the doors of a full-edit popover that can free a bank line or
+delete a purchase -- the transaction popover's Save, Delete and Undo
+(``routes/transactions``) and the transfer popover's Save and Undo
+(``routes/transfers``): whether a refusal REDRAWS the popover or is the
+surface's ordinary error.  Their Paid and Received free nothing (step#6229),
+so a refusal of one is always the ordinary error.
 
 **The redraw is ruling R-CC128's** (developer 2026-10-04, "Redraw all"): a
 press refused because its page named other things than the press would take

@@ -19,20 +19,16 @@ at $1,000.  Each test holds the day it reads on.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import calendar_service, dashboard_service, transfer_service
-from app.services.settle_day import SettleDay
 from tests._test_helpers import (
     add_txn,
     bare_expense_template,
     dashboard_section,
     freeze_today,
     make_cadence_rule,
-    on_both_sides,
     state_template_price,
-    typed,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_services.test_card_payment_price import (
@@ -80,22 +76,6 @@ def _drawn(summary):
     }
 
 
-def _booked_at_75_and_reverted(row):
-    """Settle *row* at a typed $75.00 on Jan 2, then set it back to Projected."""
-    transfer_service.settle_transfer(
-        row.id, row.user_id, submitted=typed(Decimal("75.00")),
-        side_days=on_both_sides(
-            row.from_account_id, row.to_account_id,
-            SettleDay(day=_JAN_2, basis=SettledDayBasisEnum.ENTERED),
-        ),
-    )
-    db.session.commit()
-    transfer_service.update_transfer(
-        row.id, row.user_id, status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.commit()
-
-
 class TestTheDashboardsDueList:
     """What the current paycheck still has to pay."""
 
@@ -120,21 +100,6 @@ class TestTheDashboardsDueList:
 
         assert due == [("Transfer to Visa", Decimal("50.00"))]
         assert pulse["still_due"]["current_period"] == Decimal("50.00")
-
-    def test_one_a_tick_would_book_a_figure_for_is_listed(
-        self, seed_user, seed_periods, monkeypatch,
-    ):
-        """Paid at a typed $75.00 and set back: marking it Paid books $75.00 again, so it is due.
-
-        The grid's cell draws it for the same reason (``draws_blank``'s
-        *will_book*).
-        """
-        _card_, payment = _paid_each_payday(seed_user)
-        _booked_at_75_and_reverted(_row(payment, _JAN_2))
-
-        due, _pulse = _due(seed_user, monkeypatch, _JAN_5)
-
-        assert [name for name, _amount in due] == ["Transfer to Visa"]
 
     def test_a_bill_of_zero_is_still_listed(self, seed_user, seed_periods, monkeypatch):
         """The control: a $0.00 bill of the owner's own is no card payment (finding N-344)."""
@@ -202,17 +167,6 @@ class TestTheCalendar:
 
         assert _drawn(january) == {2: [("Transfer to Visa", _ZERO)]}
         assert january.day_entries[2][0].is_paid
-
-    def test_one_a_tick_would_book_a_figure_for_is_drawn(
-        self, seed_user, seed_periods, monkeypatch,
-    ):
-        """Paid at a typed $75.00 and set back to Projected: drawn, as the grid draws it."""
-        _card_, payment = _paid_each_payday(seed_user)
-        _booked_at_75_and_reverted(_row(payment, _JAN_2))
-
-        january = _month(seed_user, monkeypatch, 1, _JAN_5)
-
-        assert [name for name, _amount in _drawn(january)[2]] == ["Transfer to Visa"]
 
     def test_past_the_last_saved_paycheck_only_a_payment_that_pays_is_estimated(
         self, seed_user, seed_periods, monkeypatch,

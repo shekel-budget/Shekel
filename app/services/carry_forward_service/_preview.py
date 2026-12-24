@@ -3,10 +3,7 @@
 ``preview_carry_forward`` mirrors ``carry_forward_unpaid``'s decision
 tree without mutating a single row, returning one ``CarryForwardPlan``
 per source row so the carry-forward modal can show the user exactly what
-would happen before any database writes -- including the bank lines the
-batch would leave unexplained again (plan step ``credit_card:CC-5-4a-5``,
-leaf 5c-2c-2, rulings **R-CC76** and **R-CC135**), which the modal's Confirm
-posts back for the batch's one check.
+would happen before any database writes.
 """
 
 from dataclasses import dataclass, replace
@@ -22,10 +19,6 @@ from app.services.cash_ledger import (
     amounts_by_key,
     stated_prices,
     unspent_budget,
-)
-from app.services.match_withdrawal import (
-    MatchWithdrawal,
-    pending_alone_and_together,
 )
 from app.services.one_off import due_date_for
 from app.services.pay_calendar import DerivedPeriod
@@ -81,34 +74,6 @@ BLOCK_EARLIER_PAYCHECK = "earlier_paycheck"
 
 
 # ── Plan dataclasses ─────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class SharedClose:
-    """One accepted match that only several envelopes' closes, made together, withdraw.
-
-    Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2c-2), ruling **R-CC135**
-    (developer 2026-10-04, "One check per save"): *"Carry-forward's Confirm
-    is one save of every envelope and names each match once."*  A match
-    naming the kept payments of two envelopes in the batch is emptied only
-    when both close, so neither close frees its line alone
-    (``match_withdrawal.RemovalWithdrawals.alone``); every envelope closes in
-    the one save, so the match is withdrawn, and the modal names it ONCE, in
-    the panel's sentence (``_withdrawal_macros.shared_match``: *"Matched with
-    Dining to one bank line: closing both from their purchases withdraws that
-    match, so ... is unexplained again on your statement screen."*), under
-    the first of its envelopes the modal lists.
-
-    Attributes:
-        withdrawal: What withdrawing the match frees -- one act.
-        partners: The names of the OTHER envelopes it needs, in the order the
-            modal lists them.  A name alone, with no paycheck beside it:
-            every envelope in the batch is in the one paycheck the modal is
-            titled with.
-    """
-
-    withdrawal: MatchWithdrawal
-    partners: "tuple[str, ...]"
 
 
 @dataclass(frozen=True)
@@ -173,18 +138,6 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             template, finalised-only or soft-deleted-only destination).
             ``False`` when the row already exists, or when an envelope of
             the same definition listed above this one creates it.
-        withdraws: Envelope-only.  The accepted matches this envelope's
-            close withdraws BY ITSELF, and the bank lines that leaves
-            unexplained again (plan step ``credit_card:CC-5-4a-5``, leaf
-            5c-2c-2, ruling **R-CC76**: *"carry forward's confirmation for
-            each envelope it would settle"*): the close takes the payment a
-            revert kept off the books (``status_seam._covering._withdraw``),
-            and any match left naming no row goes with it.  ``None`` for an
-            envelope holding no such payment, and for every other kind.
-        shared: Envelope-only.  The matches only this envelope's close and
-            others' in the batch withdraw together, named here because this
-            is the first of their envelopes the modal lists (ruling
-            **R-CC135**, :class:`SharedClose`); empty everywhere else.
         due_after: The date a PLACED row or transfer, or a repeating one on a card, is
             left with (rulings **R-BAL33**, **R-BAL93**, **ruling#2976**,
             **ruling#2991**), so the modal says which
@@ -195,15 +148,14 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             (``transfer_service.PayoffMove.says``).  ``None`` for every other
             kind, and for a blocked one, whose ``block_reason`` says why.
 
-    Pylint: ``too-many-instance-attributes`` (15/7) -- this is a cohesive
+    Pylint: ``too-many-instance-attributes`` (13/7) -- this is a cohesive
     value record -- one source row's planned carry-forward action -- read
     flat by its sole consumer, the carry-forward preview modal, which
     iterates ``preview.plans`` and renders one list item per plan.  The
     block metadata and the envelope rollover numbers are not read as
     separable units: the modal interleaves the rollover figures within a
     single rendered sentence and gates list-item styling on ``blocked``
-    apart from rendering ``block_reason``, and prints the two withdrawal
-    fields under the same item.  Every field is an irreducible column of the
+    apart from rendering ``block_reason``.  Every field is an irreducible column of the
     row; splitting it would fragment one domain concept for no design gain.
     """
 
@@ -218,8 +170,6 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     target_estimated_before: Optional[Decimal] = None
     target_estimated_after: Optional[Decimal] = None
     target_will_be_generated: bool = False
-    withdraws: Optional[MatchWithdrawal] = None
-    shared: "tuple[SharedClose, ...]" = ()
     due_after: Optional[date] = None
     payoff_says: Optional[str] = None
 
@@ -297,25 +247,6 @@ class CarryForwardPreview:
     def blocked_count(self) -> int:
         """Total number of blocked plans."""
         return sum(1 for p in self.plans if p.blocked)
-
-    @property
-    def named_line_ids(self) -> "frozenset[int]":
-        """Every bank line the modal names, which its Confirm posts back.
-
-        Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2c-2), rulings
-        **R-CC127** and **R-CC135**: the batch is ONE save of every envelope,
-        so what the page named is one set -- each envelope's own lines and
-        each shared match's -- and the save's press compares it, whole, with
-        what the batch frees (``carry_forward_unpaid``).  Empty when no close
-        frees a line, which the Confirm posts as a page that named nothing.
-        """
-        return frozenset().union(
-            *(p.withdraws.line_ids for p in self.plans if p.withdraws),
-            *(
-                shared.withdrawal.line_ids
-                for p in self.plans for shared in p.shared
-            ),
-        )
 
 
 def preview_carry_forward(
@@ -436,8 +367,7 @@ def _envelope_plans(
     any other, so it needs a row to point at and meets the same refusals.
     Every destination is priced in one ask per kind (:func:`_target_bases`),
     and each plan takes its destination half
-    (:func:`_resolve_envelope_target_fields`).  Each says what its close
-    frees, from ONE read for the batch (leaf 5c-2c-2).
+    (:func:`_resolve_envelope_target_fields`).
 
     **Several envelopes of one definition ACCUMULATE, in the modal's order**:
     the first takes the destination from what it stands at, and the next from
@@ -469,7 +399,6 @@ def _envelope_plans(
                 txn, ctx, empty.get(txn.template_id),
             )
     bases = _target_bases(ctx.envelope_txns, targets, ctx.basis)
-    frees = _what_each_close_frees(ctx.envelope_txns)
     reached: "dict[int, Decimal]" = {}
     finished = []
     for txn in ctx.envelope_txns:
@@ -481,7 +410,6 @@ def _envelope_plans(
             ))
             continue
         plan = _build_envelope_plan(txn, budgets[txn.id])
-        withdraws, shared = frees.get(txn.id, (None, ()))
         fields = _resolve_envelope_target_fields(
             target,
             reached.get(txn.template_id, bases.get(txn.template_id)),
@@ -491,66 +419,8 @@ def _envelope_plans(
             fields["target_will_be_generated"] = False
         if "target_estimated_after" in fields:
             reached[txn.template_id] = fields["target_estimated_after"]
-        finished.append(
-            replace(plan, withdraws=withdraws, shared=shared, **fields),
-        )
+        finished.append(replace(plan, **fields))
     return finished
-
-
-def _what_each_close_frees(
-    envelope_txns: "list[Transaction]",
-) -> "dict[int, tuple[MatchWithdrawal, tuple[SharedClose, ...]]]":
-    """Return what each envelope's close withdraws, as plan fields, from ONE read.
-
-    Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2c-2), rulings **R-CC76**
-    and **R-CC135**.  Every envelope the batch carries settles from its
-    purchases (``transaction_service.settle_from_entries``), and that
-    ``purchases`` record takes off the books whatever payment a revert kept
-    (``status_seam._covering._withdraw``, over
-    :attr:`~app.models.transaction.Transaction.covering_movements`) -- so
-    each close's removal is exactly those movements, read through the act's
-    own twin, ``match_withdrawal.pending_alone_and_together``, once for the
-    batch: one member query, and none at all when no envelope holds such a
-    payment (production held 0 un-dated covering movements under a
-    Projected row on 2026-09-30, the census behind ruling **R-CC125**).
-
-    A match one close empties by itself is that envelope's ``withdraws``.
-    A match only several closes empty together is ONE :class:`SharedClose`
-    under the first of them in *envelope_txns*' order -- the modal's -- since
-    every envelope closes in the one save (*"names each match once"*).  A
-    match naming a payment no close takes -- a discrete row's, which moves
-    whole, or a row outside the batch -- is neither: the batch only takes
-    its envelopes' payments out of it, and it stays.
-
-    Args:
-        envelope_txns: The batch's envelope rows, in the order the modal
-            lists them (``_build_carry_forward_context``).
-
-    Returns:
-        ``{transaction id: (withdraws, shared)}`` -- the plan's two fields --
-        for each envelope holding a kept payment; an envelope absent here
-        frees nothing and keeps the plan's defaults.
-    """
-    pending = pending_alone_and_together({
-        txn.id: txn.covering_movements
-        for txn in envelope_txns if txn.covering_movements
-    })
-    order = [txn.id for txn in envelope_txns]
-    names = {txn.id: txn.name for txn in envelope_txns}
-    frees = {}
-    for txn_id, each in pending.items():
-        frees[txn_id] = (each.alone, tuple(
-            SharedClose(
-                withdrawal=shared.withdrawal,
-                partners=tuple(
-                    names[key] for key in order
-                    if key in shared.keys and key != txn_id
-                ),
-            )
-            for shared in each.shared
-            if min(shared.keys, key=order.index) == txn_id
-        ))
-    return frees
 
 
 def _build_envelope_plan(
@@ -577,8 +447,6 @@ def _build_envelope_plan(
     Returns:
         The plan, its destination fields at their defaults.
     """
-    # The PURCHASES, never the family (ruling R-BAL68): a reverted manual
-    # close's kept movement is not spend, so the whole budget rolls.
     entries_sum = purchases_total(source_txn.purchases)
     # The leftover is the one producer's (``cash_ledger.unspent_budget``), the
     # term the amount model adds to the target once the source is linked: its

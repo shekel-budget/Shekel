@@ -153,13 +153,17 @@ class TestThePressPutsTheRowOnTheCard:
         assert [m.id for m in row.entries] == [movement_id]
         assert row.settled_on == _JAN_3
 
-    def test_a_reverted_rows_kept_payment_goes_on_the_card(self, seed_user, seed_periods):
-        """Paid on checking, reverted, then Credit: its one kept movement moves to the card."""
+    def test_a_row_paid_and_undone_goes_on_the_card(self, seed_user, seed_periods):
+        """Paid on checking, undone, then Credit: one $800.00 payment, new, on the card.
+
+        The undo took the checking payment away (step#6229); it was kept, and the
+        press moved it, until then.
+        """
         card = _card(seed_user)
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
         db.session.commit()
-        kept_id = row.entries[0].id
+        undone_id = row.entries[0].id
         transaction_service.apply_requested_status(
             row, ref_cache.status_id(StatusEnum.PROJECTED),
         )
@@ -167,9 +171,9 @@ class TestThePressPutsTheRowOnTheCard:
 
         row = _press(row)
 
-        assert [(m.id, m.account_id, m.amount) for m in row.entries] == [
-            (kept_id, card.id, _EIGHT_HUNDRED),
-        ]
+        (payment,) = row.entries
+        assert payment.id != undone_id
+        assert (payment.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 
 
 class TestTheDay:
@@ -235,7 +239,6 @@ class TestTheDayTyped:
         with pytest.raises(ValidationError, match=f"Money cannot have moved on {opened_on}"):
             transaction_service.mark_as_credit(row, day=opened_on)
         _assert_untouched(row.id)
-
 
     def test_a_typed_day_before_the_schedule_is_refused(self, seed_user, seed_periods):
         """Dec 1, 2025 typed, the schedule starting Jan 2, 2026: refused (R-EL), nothing written.
@@ -412,7 +415,7 @@ class TestWhichCard:
 
 
 class TestTheCardsAPressCouldMean:
-    """``credit_cards`` and ``credit_moves_payment``: what the popover and the C key ask.
+    """``credit_cards``: what the popover and the C key ask.
 
     ``credit_cards`` is ``movement_account``'s since task#2930, which
     moved it where the purchase doors' CC tick asks it too.
@@ -454,47 +457,6 @@ class TestTheCardsAPressCouldMean:
         row = _groceries(seed_user, seed_periods[0])
 
         assert transaction_service.credit_offered(row, self._cards(row)) is True
-
-    def test_only_a_kept_payment_off_the_card_is_moved(self, seed_user, seed_periods):
-        """No payment kept: no move; Paid on checking and reverted: its payment moves."""
-        _card(seed_user)
-        row = _groceries(seed_user, seed_periods[0])
-        assert not transaction_service.credit_moves_payment(row, self._cards(row))
-
-        transaction_service.settle_transaction(row)
-        db.session.commit()
-        transaction_service.apply_requested_status(
-            row, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.commit()
-
-        assert transaction_service.credit_moves_payment(row, self._cards(row))
-
-    def test_a_bill_on_the_card_moves_its_payment_only_onto_another(
-        self, seed_user, seed_periods,
-    ):
-        """A Visa bill, Paid and reverted: no move with the Visa alone; onto the Amex beside it.
-
-        Its payment is kept on the Visa.  Credit there means another card
-        (ruling#3225), so with the Visa alone it has none to press onto,
-        and beside the Amex it would move the payment there.
-        """
-        visa = _card(seed_user)
-        db.session.commit()
-        row = _groceries(seed_user, seed_periods[0], account=visa)
-        transaction_service.settle_transaction(row)
-        db.session.commit()
-        transaction_service.apply_requested_status(
-            row, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.commit()
-        assert [m.account_id for m in row.entries] == [visa.id], "precondition: kept on the Visa"
-        assert not transaction_service.credit_moves_payment(row, self._cards(row))
-
-        add_card(seed_user, name="Amex")
-        db.session.commit()
-
-        assert transaction_service.credit_moves_payment(row, self._cards(row))
 
 
 class TestTheDoor:

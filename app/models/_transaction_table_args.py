@@ -179,17 +179,10 @@ transaction_table_args = (
     # asserted for, or the owner's own entry
     # (:class:`app.enums.SettledDayBasisEnum`).
     #
-    # **It is a BICONDITIONAL, and the asymmetry with the record was the
-    # point** (developer, 2026-08-22): what moved outlives the assertion
-    # that recorded it -- a revert releases the day and KEEPS the covering
-    # movement, un-dated (plan step X-bi-3e-2) -- so the record's pairing
-    # was an IMPLICATION while the row still carried the figure columns
-    # (``ck_transactions_settle_day_needs_a_record``, deleted with them at
-    # plan step ``balance:X-bi-4b-2``, migration ``45f10b870c8b``).  The
-    # day and ITS basis have no such split lifetime: the basis describes
-    # the day, so the two are born and released together, and forbidding a
-    # basis left behind with no day costs nothing and removes the only
-    # residue a revert could leave.  ``settled_day_basis_id`` is
+    # **It is a BICONDITIONAL**: the basis describes the day, so the two are
+    # born and released together, and forbidding a basis left behind with no
+    # day costs nothing and removes the only residue an undo could leave on
+    # the row.  ``settled_day_basis_id`` is
     # written only through
     # :func:`app.services.settle_day.record_settle_day`, which assigns or
     # clears both columns in one statement; this is the storage tier that

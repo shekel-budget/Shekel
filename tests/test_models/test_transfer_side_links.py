@@ -13,18 +13,19 @@ gains its transfer arm, :data:`app.deleted_row_infrastructure.TRANSFER_ARM`.
 
 Each case writes the state with raw SQL or the bare ORM, the way a writer
 nobody enumerated would, against the database the suite runs on, and each
-refusal sits beside its control: the like write the rule lets through.  The
-records planted are KEPT
-un-dated ones (a revert's, ruling R-BAL61) under a Projected transfer, the one
-side-record state no settle verb is needed to reach.  A side's record states
+refusal sits beside its control: the like write the rule lets through.  A
+side's record is always dated and stands only under a paid transfer
+(step#6229; until then these cases planted a revert's kept, un-dated ones under
+a Projected transfer).  It states
 no figure: its transfer holds the one the records moved, and holds a record
 on both sides or on neither (the band's figure arm, graded at COMMIT), so a
-case that commits records plants the revert's kept PAIR and its transfer's
-figure (:func:`_kept_pair`).
+case that commits records plants a paid transfer's PAIR and its
+figure (:func:`_paid_pair`).
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -32,7 +33,7 @@ from sqlalchemy import exc as sa_exc
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
@@ -43,6 +44,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_transfer,
     refused_by_database_rule,
+    settle_day_columns,
 )
 
 #: The arrival arm's transfer refusal, as the database words it.
@@ -53,12 +55,17 @@ _HIDING_REFUSED = "transfer .* was deleted while it still holds a recorded payme
 
 
 def _accounts(seed_user):
-    """Return ``(checking, savings, van loan)`` -- the worked example's accounts."""
+    """Return ``(checking, savings, van loan)`` -- the worked example's accounts.
+
+    Each opens on the seeded paycheck's first day, so a payment dated the day
+    after it (:func:`_record`) is on its books.
+    """
+    opened = seed_user["bootstrap_period"].start_date
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Side Savings",
+        seed_user, _db.session, "Savings", "Side Savings", observed_on=opened,
     )
     van = create_account_of_type(
-        seed_user, _db.session, "Savings", "Side Van Fund",
+        seed_user, _db.session, "Savings", "Side Van Fund", observed_on=opened,
     )
     _db.session.commit()
     return seed_user["account"], savings, van
@@ -75,10 +82,10 @@ def _transfer(seed_user, from_account, to_account):
 
 
 def _record(xfer, *, income=False, account_id=None, covers=True, row_id=None):
-    """Stage one side's kept, un-dated payment record of *xfer*; returns it unflushed.
+    """Stage one side's payment record of *xfer*, the day after its paycheck; returns it unflushed.
 
     It states no figure and no source: its transfer holds both
-    (:func:`_kept_pair`).
+    (:func:`_paid_pair`).
 
     Args:
         xfer: The transfer.
@@ -89,6 +96,7 @@ def _record(xfer, *, income=False, account_id=None, covers=True, row_id=None):
     """
     if account_id is None:
         account_id = xfer.to_account_id if income else xfer.from_account_id
+    day = xfer.pay_period.start_date + timedelta(days=1)
     entry = TransactionEntry(
         transaction_id=row_id,
         expense_transfer_id=None if income else xfer.id,
@@ -97,20 +105,23 @@ def _record(xfer, *, income=False, account_id=None, covers=True, row_id=None):
         owner_id=xfer.user_id,
         user_id=xfer.user_id,
         description="Side record",
+        purchased_on=day,
         covers_settlement=covers,
+        **settle_day_columns(day),
     )
     _db.session.add(entry)
     return entry
 
 
-def _kept_pair(xfer):
-    """Stage both sides' kept records of *xfer* and the figure they moved; returns them.
+def _paid_pair(xfer):
+    """Stage *xfer* Paid: both sides' records and the figure they moved; returns the records.
 
-    A revert keeps both records and the figure, ``500.00`` resolved, on the
-    transfer (ruling R-BAL61); one record alone is a state the band's figure
-    arm refuses at COMMIT.  Returns ``(from-side record, to-side record)``,
+    What a settle writes: the status, the figure (``500.00`` resolved) on the
+    transfer and a record on each side; one record alone is a state the band
+    refuses at COMMIT.  Returns ``(from-side record, to-side record)``,
     unflushed.
     """
+    xfer.status_id = ref_cache.status_id(StatusEnum.DONE)
     xfer.settled_figure_pair = SettledFigure(
         Decimal("500.00"),
         ref_cache.movement_figure_source_id(MovementFigureSourceEnum.RESOLVED),
@@ -134,7 +145,7 @@ class TestTheSideKeys:
         del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        _kept_pair(xfer)
+        _paid_pair(xfer)
         _db.session.commit()
 
         stored = _db.session.execute(text(
@@ -183,7 +194,7 @@ class TestTheSideKeys:
         del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        _kept_pair(xfer)
+        _paid_pair(xfer)
         _db.session.commit()
         _record(xfer, income=income)
         _refused_by(
@@ -287,7 +298,7 @@ class TestTheSideKeysCarryAndKeep:
         del app
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        expense, income = _kept_pair(xfer)
+        expense, income = _paid_pair(xfer)
         _db.session.commit()
         expense_id, income_id = expense.id, income.id
 
@@ -315,7 +326,7 @@ class TestTheSideKeysCarryAndKeep:
         ``balance:X-bi-6-4d-2``'s 4d-4b review.
 
         The one record is staged inside the save, flushed and never
-        committed: one record alone is a state the band's figure arm refuses
+        committed: one record alone is a state the band refuses
         at COMMIT, and the side key refuses the DELETE at its own statement.
         """
         del app
@@ -370,7 +381,7 @@ class TestTheSideKeysCarryAndKeep:
         del app
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        from_record, to_record = _kept_pair(xfer)
+        from_record, to_record = _paid_pair(xfer)
         _db.session.commit()
         record_id = (to_record if income else from_record).id
         _hide_transfer(xfer.id)
@@ -395,11 +406,11 @@ def _hide_transfer(xfer_id):
 
 
 def _take_the_pair_off(xfer_id):
-    """Stage both sides' records of *xfer_id* off, and the figure they moved; the caller commits.
+    """Stage both sides' records of *xfer_id* off, back to a plan; the caller commits.
 
     The delete door's removal at head: every record either side holds, and
-    the transfer's figure released with them (a transfer holding no record
-    states no figure above zero).
+    the transfer's figure and Paid status released with them (a transfer
+    holding no record states no figure above zero, and a paid one states one).
     """
     _db.session.execute(
         text("DELETE FROM budget.transaction_entries "
@@ -408,8 +419,9 @@ def _take_the_pair_off(xfer_id):
     )
     _db.session.execute(
         text("UPDATE budget.transfers SET settled_figure = NULL, "
-             "settled_figure_source_id = NULL WHERE id = :t"),
-        {"t": xfer_id},
+             "settled_figure_source_id = NULL, status_id = :projected "
+             "WHERE id = :t"),
+        {"t": xfer_id, "projected": ref_cache.status_id(StatusEnum.PROJECTED)},
     )
 
 
@@ -492,7 +504,7 @@ class TestTheDeletedRowTransferArm:
         del app
         accounts = _accounts(seed_user)
         live = _transfer(seed_user, accounts[0], accounts[1])
-        _kept_pair(live)
+        _paid_pair(live)
         hidden = _sharing_the_side(seed_user, accounts, income)
         _hide_transfer(hidden.id)
         _db.session.commit()
@@ -510,18 +522,17 @@ class TestTheDeletedRowTransferArm:
         checkpoint, beside the refusal it controls; until then it moved the
         from-side link alone.
 
-        Planted as the refusal is (the kept pair, committed) and graded where
+        Planted as the refusal is (the paid pair, committed) and graded where
         the refusal is: at the ``UPDATE`` itself, which the arrival arm, a
         ``BEFORE`` trigger, lets through.  It is rolled back rather than
         committed: the move leaves each transfer holding one side's record,
-        which the band's figure arm refuses at COMMIT (plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half), and that rule is not the one
+        which the band refuses at COMMIT, and that rule is not the one
         this control grades.
         """
         del app
         accounts = _accounts(seed_user)
         first = _transfer(seed_user, accounts[0], accounts[1])
-        _kept_pair(first)
+        _paid_pair(first)
         second = _sharing_the_side(seed_user, accounts, income)
         _re_point(income, first.id, second.id)
         assert _db.session.execute(text(
@@ -543,21 +554,20 @@ class TestTheDeletedRowTransferArm:
         only failed no test in the suite (measured there); each side's record
         is planted with the bare ORM, as every record in this module is.
 
-        One side's record alone is a state the band's figure arm refuses at
-        COMMIT too (plan step ``balance:X-bi-6-4d-2``'s 4d-4 half), so it is
-        reached inside the save: the kept pair and its figure are committed,
+        One side's record alone is a state the band refuses at
+        COMMIT too, so it is
+        reached inside the save: the paid pair and its figure are committed,
         then ONE save hides the transfer FIRST and takes the OTHER side's
         record off.  PostgreSQL asks the deferred checks at COMMIT in the
         order their events were queued, so the hiding arm is asked before
-        the figure arm and its refusal is the one COMMIT raises (measured:
-        the two statements the other way round raise the figure arm's).  A
-        hiding arm that misread a link would leave the figure arm's refusal
+        the band and its refusal is the one COMMIT raises.  A
+        hiding arm that misread a link would leave the band's refusal
         to fire instead, so the refusal TEXT is what this case grades.
         """
         del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        _kept_pair(xfer)
+        _paid_pair(xfer)
         _db.session.commit()
         _hide_transfer(xfer.id)
         _db.session.execute(
@@ -576,7 +586,7 @@ class TestTheDeletedRowTransferArm:
         del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        _kept_pair(xfer)
+        _paid_pair(xfer)
         _db.session.commit()
         _hide_transfer(xfer.id)
         _take_the_pair_off(xfer.id)

@@ -2,7 +2,7 @@
 Shekel Budget App -- Transaction Service Tests
 
 Tests for ``app.services.transaction_service``: what settling a row
-means, the route layer's one status door, what a revert keeps, and the
+means, the route layer's one status door, what an undo takes away, and the
 delete door's owner check.  Each part's module docstring names which of
 these it grades.  The package began as one helper,
 ``settle_from_entries``, shared by the ``mark_done`` route and the

@@ -179,10 +179,9 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         Where and when this side's money moved -- its account and its day,
         never a figure (the transfer stores that once,
         :attr:`~app.models.transfer.Transfer.settled_figure`) -- written by
-        the status seam at the settle, dated when the money moved and kept
-        un-dated across a revert (ruling **R-BAL61**).  ``None`` when the side
-        holds none: one never settled, or closed at ``$0.00`` (ruling
-        **R-BAL82**).
+        the status seam at the settle and always dated.  ``None`` when the side
+        holds none: a transfer not paid, one whose payment was undone, or one
+        closed at ``$0.00`` (ruling **R-BAL82**).
 
         **Read where it is stored and stored nowhere else**
         (**ruling#1984**, finding **BAL-649**): the transfer's list for this side
@@ -229,7 +228,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         """The leg's identity on a grid: ``(transfer id, account id)``.
 
         The key every per-cell map the grid publishes (``budgets``,
-        ``settled``, ``retained``, ``due_captions``) holds a leg under, beside
+        ``settled``, ``due_captions``) holds a leg under, beside
         the plain rows' own ``id`` -- a tuple cannot collide with an ``int``,
         so one map serves both shapes.  Ruling **R-BAL87**.
         """
@@ -383,8 +382,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         """The leg's covering movement as a row answers the question: ``(record,)`` or ``()``.
 
         What ``Transaction.covering_movements`` answers for a plan row --
-        the status seam's movements, dated or kept un-dated across a revert
-        (ruling **R-BAL61**) -- asked of a leg, whose one possible movement
+        the status seam's movements -- asked of a leg, whose one possible movement
         is its :attr:`record` (a leg holds no purchase, :attr:`tracks_purchases`).
         So ``status_seam.covered_cash_leg`` values a row's payment and a leg's
         through ONE producer with no shape branch (leaf ``X-bi-6-4c-1``: the
@@ -401,8 +399,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         Read off the leg's RECORD -- its covering movement's ``settled_on``
         (a record says where and when its side's money moved; the transfer
         stores how much) -- and never off the parent: a leg whose money moved
-        carries a dated movement (ruling **R-BAL79**), a reverted one a
-        movement kept un-dated, a planned one none.  What
+        carries a dated movement (ruling **R-BAL79**), a planned one none.  What
         ``Transaction.settled_on`` states as a column for a row, for the
         readers that ask both shapes when a bill was paid
         (``spending_analysis.payment_timeliness_from_txns``).
@@ -453,13 +450,12 @@ def parent_of(item: PlanItem) -> PlanParent:
     apart for identity.  A page keys a map by the side and values it by the
     parent, ``{cell_key(item): value(parent_of(item))}``: a leg is a
     projection of its transfer that stores no money, and every one of its
-    pricing questions (the plan amount, the recorded figure, the retained
-    record) is a question about the transfer.  A plan row stores its own
-    money facts, so it is its own parent.  **The parent is also the row an
-    item is FILED as**: a leg's period is its transfer's, and the calendar
-    places a mapped row (``pay_calendar.FiledRow.for_row``), so the cash
-    fold's plan files each item under this answer
-    (``balance_at._cash_plan._cash_plan``).
+    pricing questions (the plan amount, the recorded figure) is a question
+    about the transfer.  A plan row stores its own money facts, so it is its
+    own parent.  **The parent is also the row an item is FILED as**: a leg's
+    period is its transfer's, and the calendar places a mapped row
+    (``pay_calendar.FiledRow.for_row``), so the cash fold's plan files each
+    item under this answer (``balance_at._cash_plan._cash_plan``).
 
     Args:
         item: A row or a leg.
@@ -524,7 +520,7 @@ def cell_key(item: PlanItem) -> int | tuple[int, int]:
     ``X-bi-6-1``, ruling **R-BAL87**): a plan row is keyed by its ``id`` and
     a transfer leg by :attr:`TransferLeg.cell_key`, the ``(transfer id,
     account id)`` pair.  An ``int`` and a tuple cannot collide, so a page's
-    ``budgets`` / ``settled`` / ``retained`` / ``due_captions`` maps, the
+    ``budgets`` / ``settled`` / ``due_captions`` maps, the
     dashboard's ``contributions`` and the calendar's hold both shapes in one
     dict and every reader subscripts them with the same expression -- the
     Jinja global of the same name (``app.jinja_filters``) is this function.

@@ -61,6 +61,7 @@ from ._refusals import (
     closed_purchases_refusal,
     deleted_row_purchase_refusal,
     hand_purchase_refusal,
+    purchases_are_closed,
 )
 from ._removals import (
     PurchaseControls,
@@ -84,6 +85,7 @@ __all__ = [
     "build_entry_lists_dict",
     "build_entry_sums_dict",
     "closed_purchases_refusal",
+    "purchases_are_closed",
     "compute_entry_sums",
     "CHARGE",
     "REFUND",

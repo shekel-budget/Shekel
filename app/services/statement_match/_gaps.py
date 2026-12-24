@@ -219,18 +219,17 @@ class ReviewBounds:
             reports them (:attr:`~._propose.ProposedMatches.crowded_days`).
         unpriceable_count: How many of the account's subjects could not be
             priced, so they could not be offered
-            (:attr:`~._subjects.Candidates.unpriceable`): a row or a row's
-            kept payment the amount model had no rule for, and a transfer's
+            (:attr:`~._subjects.Candidates.unpriceable`): a row the amount
+            model had no rule for, and a transfer's
             still-planned side whose price the amount model could not answer
             (a damaged shadow pair was counted here too, ruling **R-BAL158**,
             until ruling **R-BAL235** priced a leg off its transfer alone).
         unpriceable_elsewhere_count: The same of the owner's OTHER accounts
             (:attr:`~._other_accounts.RowsOnOtherAccounts.unpriceable_count`,
             step#5197): rows that could be a line's money and that nothing
-            could compare it with.  **Never added to the count above**: a bill
-            planned on this account whose kept payment is on another is
-            counted on both sides, so the sum says one too many.  **No
-            default**, because zero says every one of them was compared.
+            could compare it with.  **Never added to the count above**, which is
+            of this account's own.  **No default**, because zero says every one
+            of them was compared.
 
     **The near tier's bound is NOT here, and that is plan step
     ``bank_import:X-f6d-3``'s one deliberate exception to the paragraph above.**

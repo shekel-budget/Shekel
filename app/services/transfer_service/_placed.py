@@ -397,3 +397,55 @@ def restate_definition_price(
     )
     updates["amount_ownership"] = derived_ownership(AmountSourceEnum.TEMPLATE)
     updates["is_override"] = False
+
+
+def file_every_transfer(template: TransferTemplate) -> None:
+    """File every transfer of rule-less *template* under its category, whatever its state.
+
+    The transfer twin of ``definition_edit._file_every_row`` (step#6229): a
+    one-time transfer is one item, so its category reaches its paid,
+    cancelled, overridden and hidden transfers too.  No balance reads a
+    category, so no figure moves.  Through the ORM, so each transfer's version
+    counter moves and a stale page of it is told so.
+
+    Args:
+        template: The definition, its new category already applied.
+    """
+    for xfer in db.session.query(Transfer).filter(
+        Transfer.transfer_template_id == template.id,
+        Transfer.category_id.is_distinct_from(template.category_id),
+    ).order_by(Transfer.id):
+        xfer.category_id = template.category_id
+
+
+def refile_definition(
+    xfer: Transfer, updates: dict[str, object], *, placed: bool,
+) -> None:
+    """Take a placed transfer's changed category to its definition and its siblings.
+
+    A one-time transfer's category is its definition's, as a one-off bill's is
+    (step#6229).  Written to the transfer alone, the definition kept the old one
+    and the next save of the definition put it back on an unpaid transfer in
+    silence.  **Only a category this transfer does not already have**: the
+    popover posts the box on every save, and a transfer filed before its item
+    was re-filed posts its own old category back.
+
+    Before the transfer's own fields are written, like
+    :func:`restate_definition_price`, so the read here flushes no half-applied
+    transfer.
+
+    Args:
+        xfer: The transfer being updated, before any write; its ``template`` is
+            the definition re-filed.
+        updates: The update kwargs, read for ``category_id``, whose ownership
+            the caller has checked.
+        placed: Whether *xfer* is a rule-less definition's, read by the caller
+            before any write.
+    """
+    if (
+        not placed or "category_id" not in updates
+        or updates["category_id"] == xfer.category_id
+    ):
+        return
+    xfer.template.category_id = updates["category_id"]
+    file_every_transfer(xfer.template)

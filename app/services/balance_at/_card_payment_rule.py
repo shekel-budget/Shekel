@@ -111,6 +111,10 @@ class _Payment:
         counts_to: The latest date money can carry and still shrink it.
         transfer_id: Its row, whose own money is never a credit against it;
             ``None`` for one asked of a due date, which has no money of its own.
+        by_arrival: Whether a payment counts from the day it arrived
+            (:meth:`~._card_credits._Credit.as_arrived`) and not the day it is
+            dated: for what was left at a due date that has passed, and nothing
+            else (step#1246's Decision 9).
     """
 
     mode: CardPaymentModeEnum
@@ -119,6 +123,7 @@ class _Payment:
     on_paydays: bool
     counts_to: date
     transfer_id: "int | None"
+    by_arrival: bool
 
 
 class _Answer(NamedTuple):
@@ -208,6 +213,7 @@ def _payment_of(
         on_paydays=on_paydays,
         counts_to=max(paycheck.end_date, dated_on) if on_paydays else dated_on,
         transfer_id=transfer_id,
+        by_arrival=False,
     )
 
 
@@ -273,7 +279,9 @@ _MODE_RULES = {
 }
 
 
-def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
+def _asked_of(
+    due_on: date, on: date, *, by_arrival: bool = False,
+) -> "dict[CardPaymentModeEnum, _Payment]":
     """Return the payments a statement's due date asks, one per amount.
 
     The payment :mod:`._card_payment`'s statements still to fall due are priced
@@ -284,6 +292,7 @@ def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
     Args:
         due_on: The due date.
         on: The pass's day.
+        by_arrival: :attr:`_Payment.by_arrival`.
 
     Returns:
         One :class:`_Payment` per member.
@@ -293,6 +302,7 @@ def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
         mode: _Payment(
             mode=mode, dated_on=due_on, lands_on=lands_on,
             on_paydays=False, counts_to=due_on, transfer_id=None,
+            by_arrival=by_arrival,
         )
         for mode in CardPaymentModeEnum
     }

@@ -59,12 +59,12 @@ on the card, and the plan item never moves (3.2, `R-CC15`); a plan item's `accou
 money is EXPECTED to move through and the grid reads the owner's cash-flow accounts as one set (3.3,
 `R-CC16`); the statement is a derived cycle and its closing a LEVEL (3.4); the payment is ONE
 recurring transfer per card with a mode, priced by the card from the fold (3.5, `R-CC18` as amended
-by `R-CC22`); interest is a row of a card-owned definition priced by `recurrence:R16-d`'s one
-producer (3.6, `R-CC19`); the cutover puts the cheat's old rows on the card and the bank's real
-payments in its paybacks' place, once the card exists (3.10, ruling#5552, ruling#5572, ruling#5573);
-the card's statements come in by Capital One's OFX file (3.11). What the design deletes is its
-section 4; what it measured on production and what the neutral reviews refuted are sections 7 and 8
-of `docs/design/credit_card_from_scratch_record.md`.
+by `R-CC22`); interest is a row of a card-owned definition worked out from the card's daily balance
+(3.6, ruling#6125); the cutover puts the cheat's old rows on the card and the bank's real payments
+in its paybacks' place, once the card exists (3.10, ruling#5552, ruling#5572, ruling#5573); the
+card's statements come in by Capital One's OFX file (3.11). What the design deletes is its section
+4; what it measured on production and what the neutral reviews refuted are sections 7 and 8 of
+`docs/design/credit_card_from_scratch_record.md`.
 
 ## Verification standard
 

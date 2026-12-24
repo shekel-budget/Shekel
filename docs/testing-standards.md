@@ -99,10 +99,10 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   **The cwd locates a peer and the argv does not** -- a lane still before the lock links the main
   checkout's venv, so its command line names the main checkout whatever tree it is testing.
 
-- **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv:
-  `tools/quill/lane.py` builds a new lane's, and where the tree holds `uv.lock`, outside CI, the
-  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv
-  is the Dockerfile's, as CI's is, never the host's (ruling#4699): the wrapper exports it by
+- **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv: `lane`
+  builds it as each session starts, and where the tree holds `uv.lock`, outside CI, the wrapper
+  replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv is the
+  Dockerfile's, as CI's is, never the host's (ruling#4699): the wrapper exports it by
   `scripts/dockerfile_uv.sh`, CI's recipe, into `~/.cache/shekel-uv`, in a directory named by the
   Dockerfile's sha256, and puts it on `PATH` after the venv. So the first run on a Dockerfile asks
   docker for it, and the network where the daemon does not hold its stage; later runs ask for
@@ -110,17 +110,16 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   2026-12-16), or the `new.*` a run killed while it exports leaves inside one, and any of them may
   be deleted: the next run exports it again. Only what the wrapper runs takes that uv. Every other
   run of uv here is the host's: one typed by hand, the tools' own tests (`pytest tools/quill`, the
-  commit hook's too), `tools/quill/lane.py`'s first sync, the rehearsal bench and the image scan
-  (ruling#3877). Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved
-  and 0.06 s to build one with uv's cache warm, both also with no network; uv writes through a link
-  into its target, `rm` of the link leaves the target whole, a dangling link makes uv refuse
-  (`File exists`), and with `VIRTUAL_ENV` naming another venv uv warns and writes only the
-  project's. The wrapper puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`,
-  and a session an older lane's start began holds the main checkout's venv first there: replacing
-  the link alone left that session's suite stopping at `import valkey`. A lane's commands typed
-  before its first run after merging the lock still run its link. CI's install action builds each
-  job's own set, so the wrapper leaves CI's venv alone, reading `CI` through
-  `scripts/private_cluster.py`.
+  commit hook's too), `lane`'s sync, the rehearsal bench and the image scan (ruling#3877). Measured
+  2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved and 0.06 s to build one
+  with uv's cache warm, both also with no network; uv writes through a link into its target, `rm` of
+  the link leaves the target whole, a dangling link makes uv refuse (`File exists`), and with
+  `VIRTUAL_ENV` naming another venv uv warns and writes only the project's. The wrapper puts the
+  venv first on `PATH` as well, because it finds `pytest` on `PATH`, and a session an older lane's
+  start began holds the main checkout's venv first there: replacing the link alone left that
+  session's suite stopping at `import valkey`. A lane's commands typed before its first run after
+  merging the lock still run its link. CI's install action builds each job's own set, so the wrapper
+  leaves CI's venv alone, reading `CI` through `scripts/private_cluster.py`.
 
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper

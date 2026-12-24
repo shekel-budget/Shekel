@@ -22,6 +22,9 @@ from pathlib import Path
 
 import pytest
 
+from tools.ci import scratch
+from tools.ci.arcs import REPO
+
 from ._helpers import (
     _DOCKERFILE, _cache, _rootless_runtime, _run_wrapper, _stub_tree, _wrapper_tree)
 
@@ -442,7 +445,7 @@ class TestTheUvIsTheDockerfiles:
         assert (tree / ".venv").readlink() == tmp_path / "shared"
         assert not (tmp_path / "pytest-env.json").exists()
         assert _docker_calls(tmp_path, "run") == []
-        assert list(_kept_in(binaries).iterdir()) == []
+        assert not list(_kept_in(binaries).iterdir())
 
 
 class TestWhereTheWrapperLeavesTheVenvAlone:
@@ -507,3 +510,26 @@ class TestWhereTheWrapperLeavesTheVenvAlone:
         assert result.returncode == 0, result.stderr
         assert _uv_calls(tmp_path) == []
         assert (tree / ".venv").readlink() == tmp_path / "shared"
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["a-venv", "a-link"])
+def test_no_commit_can_carry_a_trees_venv_or_a_link_to_one(tmp_path: Path, linked: bool) -> None:
+    """The repository's own ``.gitignore``, read from this checkout, ignores both, whatever a
+    developer's own excludes say: ``git status`` is empty with either, so ``git add --all`` cannot
+    commit it.  The link is what an older lane holds until the wrapper replaces it, and ``.venv/``
+    would match only a directory.
+
+    Args:
+        tmp_path: scratch directory.
+        linked: whether the tree's ``.venv`` is a link.
+    """
+    tree = scratch.repository(tmp_path)
+    ignored = (REPO / ".gitignore").read_text(encoding="utf-8")
+    scratch.commit_files(tree, scratch.commit(tree, "root"), "base", {".gitignore": ignored})
+    venv = tmp_path / "shared" if linked else tree / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").write_text("", encoding="utf-8")
+    if linked:
+        (tree / ".venv").symlink_to(venv, target_is_directory=True)
+
+    assert scratch.run(tree, "-c", "core.excludesFile=/dev/null", "status", "--porcelain") == ""

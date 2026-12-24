@@ -254,6 +254,7 @@ class _Priced:
                 credit=_Credit(
                     dated_on=landing or _day(3, 1), held_from=landing or _day(3, 1),
                     amount=Decimal(amount), transfer_id=number, is_payment=True,
+                    recorded=False,
                 ),
                 credits_through=through, restated_on=restated or date.min,
             )

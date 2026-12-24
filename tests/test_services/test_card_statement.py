@@ -162,6 +162,15 @@ class TestTheClosingDayIsTheCyclesLast:
         assert window.contains(date(2026, 10, 20)) is True
         assert window.contains(date(2026, 10, 21)) is False
 
+    def test_its_days_are_the_ones_it_contains(self):
+        """Sep 21 through Oct 20, 30 days in order, neither close before nor day after."""
+        window = _closing_in(SERIES, 2026, 10)
+        around = [date(2026, 9, 10) + timedelta(days=number) for number in range(60)]
+        assert window.days == [day for day in around if window.contains(day)]
+        assert (window.days[0], window.days[-1], len(window.days)) == (
+            date(2026, 9, 21), date(2026, 10, 20), 30,
+        )
+
     def test_the_close_day_itself_is_in_the_cycle_it_ends(self):
         """Oct 20 belongs to the statement closing Oct 20."""
         assert cycle_containing(SERIES, date(2026, 10, 20)) == CycleWindow(

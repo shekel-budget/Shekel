@@ -218,14 +218,15 @@ def render_full_edit(txn, *, page_refusal):
         date_left_by_a_move=date_left_by_a_move(txn, calendar),
         page_refusal=page_refusal,
         # **What taking the row's payment out of its matches would WITHDRAW**
-        # -- read once, for the card's four captions: a different "Paid
+        # -- read once, for the card's captions: Status set back to
+        # Projected takes the payment away (step#6229), a different "Paid
         # from" pick re-points the payment (plan step
         # ``credit_card:CC-5-4a-1``, ruling **R-CC46**), and a ``$0.00``
         # Actual, a ``$0.00`` estimate saved as Paid (ruling **R-CC129**) or
         # Paid on a row whose purchases replace its payment takes it off the
         # books (plan step ``credit_card:CC-5-4a-3``, rulings **R-CC54** /
         # **R-CC56**).  Every accepted match names the row's payment, and
-        # none of the four keeps it named, so all four free the same lines
+        # none of these keeps it named, so all free the same lines
         # -- said BEFORE the press, the disclosure a delete makes through its
         # dialog, read through the seam's own twin of those writes
         # (``status_seam.pending_payment_withdrawal``, which the grid's cell
@@ -234,14 +235,14 @@ def render_full_edit(txn, *, page_refusal):
         payment_withdraws=payment_withdraws,
         # **Whether Undo CC takes the row's payment OFF THE CARD**
         # (task#3055): a row put on the card from another account, whose
-        # revert moves its payment home and out of every match naming it on
+        # undo takes its payment away and out of every match naming it on
         # the card -- the lines ``payment_withdraws`` names, so the card's
         # Undo CC caption reads them.  The seam asks the same predicate as
         # it reverts.  ``False`` for a bill that lives on the card.  The
         # card draws no "Paid from" box where it is ``True``, Undo CC being
         # the way off the card, and the seam's tender reading refuses a
         # re-point there by the same predicate (task#3289).
-        takes_off_the_card=status_seam.revert_moves_payment_home(txn),
+        takes_off_the_card=status_seam.is_put_on_a_card(txn),
         # **What the card holds once Undo CC has taken the row off it, when
         # that is in credit** (task#3095, ruling#3955): the
         # card's balance today with the row's payment left out, so a payoff
@@ -380,11 +381,9 @@ def render_full_edit(txn, *, page_refusal):
         # OWNER's that holds cash (ruling#3227; the SAME tuple the
         # add-purchase form renders and both doors gate on,
         # ``movement_account.paid_from_accounts``) -- and which one to preselect: what the row
-        # RECORDS as its tender (the kept payment's account, else the row's
-        # own; ``status_seam.tender_account_id_of``, the seam's one default),
-        # so an untouched Save posts an echo the door drops and a reverted
-        # bill paid from another account shows that account (ruling
-        # **R-CC42**; one put on the card is home again, ruling#3104).  The card
+        # RECORDS as its tender (a paid row's payment's account, else the
+        # row's own; ``status_seam.tender_account_id_of``, the seam's one
+        # default), so an untouched Save posts an echo the door drops.  The card
         # renders it only when there is a choice (ruling **R-CC34**), and
         # never on a row put on the card (``takes_off_the_card``, above).
         # Resolved for the OWNER (``txn.user_id``; this door is owner-only,

@@ -4,7 +4,10 @@ Shekel Budget App -- A reconcile panel lists the bill its account paid (credit_c
 Ruling **R-CC44**: the reconcile panel gains a list of UN-DATED payments on
 the statement's account whose row is planned on ANOTHER account -- a bill
 planned on Checking, marked paid from the card and then reopened, its payment
-KEPT on the card with no date (rulings **R-CC42**, **R-BAL61**).  It is the
+KEPT on the card with no date (rulings **R-CC42**, **R-BAL61**).  No door
+leaves that since step#6229, whose undo removes the payment, so the cases plant
+it (``tests._test_helpers.leave_a_kept_payment``) until task#6500 deletes this
+list.  It is the
 transaction arm's second scope (``reconcile_service._transactions``), headed
 "Paid from this account" (**R-CC111**), and every rule it answers to is
 graded here:
@@ -27,8 +30,8 @@ graded here:
 The worked example was the rulings' own: Groceries `$120.00` planned on
 Checking, paid from the card, reopened.  **ruling#3104 (developer
 2026-11-09) re-expressed it** under CLAUDE.md rule 5, its option text as
-picked: a revert of a row put on the card now takes its payment home
-(``status_seam._covering._move_home``), so "48 tests in 9 files that set
+picked: a revert of a row put on the card took its payment home
+from then until step#6229, so "48 tests in 9 files that set
 that state up move to a second checking or savings account, where it still
 works".  A payment may name the row's own account, primary Checking or a card
 (``movement_account.admitted_movement_account_id``), so the state this list
@@ -82,6 +85,7 @@ from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
     make_income_template,
     state_template_price,
@@ -136,10 +140,8 @@ def _row(seed_user, period, *, account=None, name="Groceries",
 
 
 def _revert(txn):
-    """Reopen *txn* through the door production reverts by (the payment is KEPT, un-dated)."""
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    """Leave *txn* Projected with its payment kept, un-dated, as a revert did before step#6229."""
+    leave_a_kept_payment(txn)
     db.session.commit()
 
 
@@ -482,8 +484,9 @@ class TestTheOffersWording:
             assert group.settle.closes_envelope is True
             assert group.settle_closes_an_envelope is True
             assert group.settle.is_correctable is True
-            # The kept STATED figure is honoured, not the plan's $300.00.
-            assert group.settle.amount == _GROCERIES
+            # What the tick books: the plan, not the $120.00 typed before the
+            # set-back, which was offered until step#6229.
+            assert group.settle.amount == Decimal("300.00")
 
 
 class TestTheTick:
@@ -659,12 +662,14 @@ class TestTheTick:
             )
             assert on_the_day == Decimal("45.00")
 
-    def test_a_ticked_empty_envelope_closes_at_its_kept_figure(
+    def test_a_ticked_empty_envelope_closes_at_its_plan(
         self, app, seed_user, seed_periods,
     ):
-        """R-CC119's act: the tick closes the envelope at the kept typed $120, on Checking.
+        """R-CC119's act: the tick closes the envelope at its $300.00 plan, on Checking.
 
-        Re-expressed by ruling#3104 (module docstring).
+        The $120.00 typed before it was set back is not booked again
+        (step#6229; it was until then).  Re-expressed by ruling#3104 (module
+        docstring).
         """
         with app.app_context():
             checking_id = seed_user["account"].id
@@ -681,7 +686,7 @@ class TestTheTick:
                 ref_cache.status_id(StatusEnum.DONE)
             )
             assert payment.account_id == checking_id
-            assert payment.amount == _GROCERIES
+            assert payment.amount == Decimal("300.00")
             assert payment.settled_on == _OBSERVED_ON
 
     def test_a_zero_tick_is_refused_and_changes_nothing(

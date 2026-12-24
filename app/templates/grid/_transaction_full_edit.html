@@ -84,7 +84,7 @@
 {% set tender_picker = tender_accounts is defined and tender_accounts|length > 1
    and correctable and not put_on_the_card
    and (txn.status_id == STATUS_PROJECTED or (txn.status and txn.status.is_settled)) %}
-{#- **The card's four payment captions, each predicate stated ONCE** (plan
+{#- **The card's payment captions, each predicate stated ONCE** (plan
     step credit_card:CC-5-4a-5, rulings R-CC56 / R-CC46 / R-CC127 /
     R-CC129).  Every caption names the lines `payment_withdraws` frees -- the
     route's one read of what the row's payment leaving its matches frees --
@@ -102,7 +102,9 @@
     `zero_caption`: a $0.00 typed in Actual takes it off, but on a row put on
     the card, where the seam refuses one and names Undo CC
     (task#5095).  `tender_caption`:
-    a different "Paid from" pick re-points it. -#}
+    a different "Paid from" pick re-points it.  `undo_caption`: setting Status
+    back to Projected takes the payment away (step#6229), said under the
+    Status box; on a row put on the card the Undo CC caption says it. -#}
 {% set withdraws_a_line = payment_withdraws and payment_withdraws.frees_a_line %}
 {% set paid_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
    and (not correctable or paid_records_nothing) %}
@@ -112,20 +114,21 @@
 {% set zero_caption = withdraws_a_line and txn.status and txn.status.is_settled
    and correctable and not put_on_the_card %}
 {% set tender_caption = withdraws_a_line and tender_picker %}
-{#- **The card's fifth caption: what Undo CC does to a row put on the card**
+{% set undo_caption = withdraws_a_line and txn.status and txn.status.is_settled
+   and not put_on_the_card %}
+{#- **What Undo CC does to a row put on the card, said before the press**
     (task#3055, ruling#3104: "the popover says so before you
-    press").  Undo CC, and a Save setting Status back to Projected -- the
-    unlock the settled row's notice below points to -- move its payment off
-    the card onto the row's own account, so a later Paid takes it from that
+    press").  Undo CC, and a Save setting Status back to Projected, take its
+    payment away (step#6229), so the row is planned on its own account: a
+    later Paid takes it from that
     account and a later Credit puts it back on the card, said only where
     Credit would be offered (`credit_returns_it`, task#5095: not
     onto an archived card, nor on a row tracking its purchases); said on EVERY
-    such row, matched or not, since the revert-to-edit case is where the owner
-    would otherwise press Paid unwarned.  Where a match names the payment on
+    such row, matched or not.  Where a match names the payment on
     the card it is withdrawn too, and the caption names those lines
     (`off_card_frees`, the lines `payment_withdraws` names).
-    `put_on_the_card` (set above; `status_seam.revert_moves_payment_home`)
-    says whether the revert moves it; a bill that lives on the card does not.
+    `put_on_the_card` (set above; `status_seam.is_put_on_a_card`)
+    says whether the row is one; a bill that lives on the card is not.
     Where the card would then be in credit, its last sentence says by how
     much (task#3095, ruling#3955): `left_in_credit`, the
     route's read of the card's balance without the payment, so a payoff
@@ -155,7 +158,7 @@
     read names them, the row's payment's. -#}
 {% set named_lines = shown_line_ids(payment_withdraws)
    if paid_caption or estimate_caption or zero_caption or tender_caption
-      or off_card_frees or credit_frees
+      or undo_caption or off_card_frees or credit_frees
    else '' %}
 {#- The card's root carries an id because a press refused as out of date
     REDRAWS it whole, retargeted here (ruling R-CC128, "Redraw all");
@@ -220,8 +223,8 @@
       <i class="bi bi-credit-card"></i> Credit
     </button>
     {#- Undo CC on a row DRAWN as Credit: a row on the card (task#3054),
-        whose press sets it back to Projected with its payment on the row's
-        own account (task#3055). -#}
+        whose press sets it back to Projected, planned on the row's own
+        account (task#3055). -#}
     {% elif drawn and drawn.on_card %}
     <button type="button" class="btn btn-xs btn-outline-warning flex-grow-1"
             hx-delete="{{ url_for('transactions.unmark_credit', txn_id=txn.id) }}"
@@ -613,6 +616,11 @@
           </option>
           {% endfor %}
         </select>
+        {%- if undo_caption %}
+        <div class="form-text" id="undo-withdraws-{{ txn.id }}">
+          Setting Status to Projected takes this payment away and {{ frees_lines(payment_withdraws) }}.
+        </div>
+        {%- endif %}
         {#- **What setting a carried envelope back takes out of the next
             paycheck** (ruling#4901), said before the Save: the link is
             cleared (ruling#3977) and Mark Paid makes none.  Drawn where

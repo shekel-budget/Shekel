@@ -19,8 +19,7 @@ at $1,000.  Each test holds the day it reads on.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.services import calendar_service, dashboard_service, transfer_service
 from app.services.settle_day import SettleDay
@@ -29,6 +28,7 @@ from tests._test_helpers import (
     bare_expense_template,
     dashboard_section,
     freeze_today,
+    leave_a_kept_payment,
     make_cadence_rule,
     on_both_sides,
     state_template_price,
@@ -81,7 +81,7 @@ def _drawn(summary):
 
 
 def _booked_at_75_and_reverted(row):
-    """Settle *row* at a typed $75.00 on Jan 2, then set it back to Projected."""
+    """Settle *row* at a typed $75.00 on Jan 2, its payment then kept as before step#6229."""
     transfer_service.settle_transfer(
         row.id, row.user_id, submitted=typed(Decimal("75.00")),
         side_days=on_both_sides(
@@ -90,9 +90,7 @@ def _booked_at_75_and_reverted(row):
         ),
     )
     db.session.commit()
-    transfer_service.update_transfer(
-        row.id, row.user_id, status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(row)
     db.session.commit()
 
 

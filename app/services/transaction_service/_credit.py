@@ -26,8 +26,8 @@ predicates a further settled status would state the fact twice.
 **Undo CC takes the row off the card** (task#3055,
 ruling#2887: "Paid means paid"): :func:`undo_credit` sets it back to Projected
 through the one status door Status -> Projected takes, and the status seam
-moves its kept payment onto the row's own account as it reverts, so a later
-Paid leaves checking and a later Credit puts it back on the card.  Where the
+takes its payment away (step#6229), so the row is planned on its own account
+again: a later Paid leaves checking and a later Credit puts it back on the card.  Where the
 card's payoff already sent the money, the card keeps it, and the popover says
 by how much before the press (:func:`undo_credit_leaves_in_credit`,
 task#3095).
@@ -89,7 +89,7 @@ from app.services.status_seam import (
     card_paid_on,
     covering_movement_of,
     pending_payment_withdrawals,
-    revert_moves_payment_home,
+    is_put_on_a_card,
     settle_day_for_status,
     settled_on_a_card,
 )
@@ -155,8 +155,8 @@ def mark_as_credit(
             ``._card_day.credit_day``.  Entered either way, as the press is the
             owner's statement that the money went on the card.
         press: The save's :class:`~app.services.match_press.Press`, for the
-            settle's removal act: putting a reverted row's kept payment on
-            the card takes it out of any match naming it on its old account.
+            settle.  A Projected row holds no payment, so the press frees no
+            bank line.
 
     Raises:
         ValidationError: On the refusals above, or when no card or more than
@@ -274,14 +274,13 @@ def undo_credit(txn: Transaction, *, press: Press | None = None) -> None:
 
     **A row put on the card** (:func:`mark_as_credit`, drawn Credit) goes
     back through ``apply_requested_status``, the door the popover's Status
-    -> Projected takes, so the two are one act: the status seam releases its
-    day and moves its kept payment onto the row's own account
-    (``status_seam._covering._move_home``), out of every match naming it on
-    the card, under *press*.  The figure stays with the payment, as every
-    revert keeps it (ruling **R-BAL61**), so a later Paid leaves checking at
-    that figure and a later Credit puts it back on the card.  The seam logs
-    the move (``credit_unmarked``), so the dropdown's door logs it too.  A
-    bill that lives on the card keeps its payment there and logs nothing.
+    -> Projected takes, so the two are one act: the status seam takes its
+    payment away (``status_seam._covering._undo_payment``, step#6229), out of
+    every match naming it on the card, under *press*.  The figure goes with it,
+    so a later Paid leaves checking, and a later Credit goes on the card, at
+    the plan's figure or the one typed then.  The seam logs it
+    (``credit_unmarked``), so the dropdown's door logs it too.  A
+    bill that lives on the card loses its payment the same way and logs nothing.
 
     **Every other row is refused in words**: a row not drawn Credit has
     nothing on a card to take off.  An old Credit row's press deleted its CC
@@ -329,8 +328,8 @@ def undo_credit_leaves_in_credit(
 
     **Undo CC's credit line** (task#3095, ruling#3955), said
     beside the press, and beside Status set back to Projected, which is the
-    same act.  The press moves the row's payment off the card
-    (``status_seam.revert_moves_payment_home``, the one answer the press
+    same act.  The press takes the row's payment off the card
+    (``status_seam.is_put_on_a_card``, the one answer the press
     asks too), so what the card holds after it is the card's balance with
     that payment left out (``balance_at.cash_balance_without_movement``),
     read at the pass's day as every card balance is.  Where the payoff row
@@ -359,7 +358,7 @@ def undo_credit_leaves_in_credit(
             holding two covering movements.
         ForeignAccountError: When *ctx* is another owner's pass.
     """
-    if not revert_moves_payment_home(txn):
+    if not is_put_on_a_card(txn):
         return None
     movement = covering_movement_of(txn)
     card = movement.account

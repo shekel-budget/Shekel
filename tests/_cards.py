@@ -265,9 +265,9 @@ def move_definition_to_checking(seed_user, txn: Transaction) -> None:
     **The one way left to keep a bill's payment on a card under a row that is
     not the card's** (ruling#3104, finding#3105).  A refund received
     into the card and reopened keeps its money there too, but it is income and
-    never drawn Credit.  A revert of a row put on the card takes its payment
-    home (``status_seam._covering._move_home``), but
-    a bill that LIVES on the card keeps its payment there when reopened, and
+    never drawn Credit.  An undo takes the payment away since step#6229, so the
+    suites standing on this keep a bill's payment on the card by
+    ``tests._test_helpers.leave_a_kept_payment``, and
     the maintain pass then moves the row with its definition while the payment
     stays where its money moved (ruling R-CC42's moved-definition clause).
     The pass is the door that moves a row's account in production

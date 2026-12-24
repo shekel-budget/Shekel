@@ -163,15 +163,13 @@ def test_the_cards_own_calendar_counts_the_bill_put_on_it(world):
 def test_a_savings_bill_whose_payment_was_undone_is_not_drawn(world):
     """Paid from checking, then set back to Projected: checking's calendar drops it.
 
-    The undone payment is kept as a record, with no day, still naming checking
-    (ruling R-BAL61).  It moves nothing, so the row is Savings' alone again.
+    The undo took the payment away (step#6229), so the row is Savings' alone again.
     """
     row = world.bill("Vet", "120.00", account=world.savings)
     world.paid(row, world.checking)
     assert [e.name for e in _january(world).day_entries[7]] == ["Vet"]
 
     world.undo(row)
-    assert [entry.account_id for entry in row.entries] == [world.checking.id]
 
     january = _january(world)
 

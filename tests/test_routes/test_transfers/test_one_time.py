@@ -15,6 +15,7 @@ from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
     cadence_payload,
+    leave_a_kept_payment,
     override_anchor,
     transfer_side_figure,
     transfer_side_record,
@@ -520,8 +521,8 @@ class TestOneTimeTransfer:
         on a RECURRING template was retained and reported.  That is the very
         inconsistency the step removed, re-created in the opposite direction.
 
-        The record is the one ``status_seam`` keeps when the owner reverts in
-        order to edit, beside the figure the TRANSFER keeps (its one home since
+        The record is the one a revert kept until step#6229, when the owner
+        reverted in order to edit, beside the figure the TRANSFER kept (its one home since
         plan step ``balance:X-bi-6-4d-2``'s 4d-4 half, ruling **R-BAL366**;
         each record carried a copy until then): a figure read off the OLD
         destination's statement, which re-pointing the pair would re-file
@@ -553,10 +554,7 @@ class TestOneTimeTransfer:
             transfer_service.settle_transfer(
                 xfer.id, seed_user["user"].id, submitted=typed(Decimal("412.90")),
             )
-            transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            leave_a_kept_payment(xfer)
             db.session.commit()
             tmpl_id, xfer_id, other_id = tmpl.id, xfer.id, other.id
             savings_id = savings.id

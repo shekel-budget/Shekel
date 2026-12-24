@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.exceptions import AmountUnresolvable
@@ -45,7 +45,6 @@ from app.services.transfer_legs import (
 from app.services.transfer_service import (
     delete_transfer,
     settle_transfer,
-    update_transfer,
 )
 from app.services.account_resolver import resolve_cash_flow_set
 from tests._test_helpers import (
@@ -54,6 +53,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
+    leave_a_kept_payment,
     one_off_row_of,
     side_records_by_key,
     transfer_side_settle_day,
@@ -414,10 +414,7 @@ class TestTheLegMapProducers:
             )
             db.session.commit()
             for transfer in (typed, resolved):
-                update_transfer(
-                    transfer.id, owner_id,
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                )
+                leave_a_kept_payment(transfer)
             db.session.commit()
 
             typed_leg = leg_of(typed, checking.id)

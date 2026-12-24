@@ -31,7 +31,7 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum, TxnTypeEnum
+from app.enums import SettledDayBasisEnum, TxnTypeEnum
 from app.extensions import db as _db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
@@ -53,6 +53,7 @@ from tests._test_helpers import (
     add_entry,
     create_account_of_type,
     generate_row_of,
+    leave_a_kept_payment,
     load_migration_module,
     make_expense_template,
     one_off_row_of,
@@ -664,7 +665,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         )
         hotel = _settled_bill(seed_user)
         act = _matched(seed_user, hotel)
-        apply_requested_status(hotel, ref_cache.status_id(StatusEnum.PROJECTED))
+        leave_a_kept_payment(hotel)
         db.session.commit()
         payment = _payment(hotel)
         assert payment.settled_on is None
@@ -718,7 +719,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         ))
         db.session.commit()
         act = _matched(seed_user, row)
-        apply_requested_status(row, ref_cache.status_id(StatusEnum.PROJECTED))
+        leave_a_kept_payment(row)
         db.session.commit()
         payment = _payment(row)
         template_id = row.template_id

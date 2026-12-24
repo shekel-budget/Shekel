@@ -20,9 +20,10 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, leave_a_kept_payment
 
 from ._helpers import (
     _add_card,
@@ -67,9 +68,9 @@ class TestArchivingACardArchivesItsPayment:
     def test_a_row_holding_a_recorded_payment_stays(
         self, app, auth_client, seed_user,
     ):
-        """A payment row marked Paid and set back to Projected keeps its payment, and stays.
+        """A Projected payment row still holding its payment on each leg stays.
 
-        A revert keeps the settle's payment on each leg (ruling R-BAL61), so
+        A revert kept them until step#6229 (ruling R-BAL61), so
         the row is history the archive leaves on the budget, as the Recurring
         page's Archive does (ruling R-CC65).  The card is re-typed from a
         Savings account owing $500.00 so its first row is dated this paycheck
@@ -78,12 +79,12 @@ class TestArchivingACardArchivesItsPayment:
         with app.app_context():
             savings, payment = _retype_into_a_card(auth_client, seed_user)
             first, *later = _live_rows(payment.id)
-            for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
-                transfer_service.update_transfer(
-                    first, seed_user["user"].id,
-                    status_id=ref_cache.status_id(status),
-                )
-                db.session.commit()
+            transfer_service.update_transfer(
+                first, seed_user["user"].id,
+                status_id=ref_cache.status_id(StatusEnum.DONE),
+            )
+            leave_a_kept_payment(db.session.get(Transfer, first))
+            db.session.commit()
 
             auth_client.post(f"/accounts/{savings.id}/archive")
 

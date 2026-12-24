@@ -23,7 +23,14 @@ from tests.test_integration.test_loan_transfer_live_amount._helpers import _side
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
 
-from ._helpers import _STALE, _derived_loan_transfer, _plain_transfer, _sides, _side_settlement
+from ._helpers import (
+    _LIVE_PITI,
+    _STALE,
+    _derived_loan_transfer,
+    _plain_transfer,
+    _side_settlement,
+    _sides,
+)
 
 
 class TestTheNamedVerbItself:
@@ -218,27 +225,14 @@ class TestTheNamedVerbItself:
                     db.session, xfer.id, account_id,
                 ) == _STALE
 
-    def test_a_re_settle_HONOURS_a_retained_correction(
-        self, app, db, seed_user, seed_periods, caplog,
+    def test_an_undone_payment_settles_again_at_its_derivation(
+        self, app, db, seed_user, seed_periods,
     ):
-        """A re-settle honours the figure a human retained.
+        """Corrected to $1,512.44, undone, settled with nothing typed: $1,499.10.
 
-        **Renamed at plan step X-au-f** with ``EVT_TRANSFER_AMOUNT_FROZEN``
-        (ruling **R-BAL12**); the money assertion is what it always graded.
-
-        Settle with a correction, revert -- which RELEASES the assertion and
-        KEEPS what moved (plan step X-au-c3) -- then settle again with nobody
-        typing anything.  The second settle HONOURS the retained ``$1,512.44``,
-        so no derivation decided the figure.
-
-        **The guard did not test ``held`` until this step**, so that second
-        settle logged ``transfer_amount_frozen`` carrying the DERIVATION's
-        ``$1,499.10`` as though it were the booked figure -- two numbers apart,
-        in a record whose whole purpose is to say which was booked.  The fix
-        shipped with no test until this case; the ``frozen_amount`` assertion in
-        its sibling above cannot see it, because that path never retains.
-        Each side's figure is read off its record, not its twin row (ruling
-        R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
+        The undo takes both sides' records and the figure (step#6229,
+        ruling#2030), so the second settle books what the loan asks.  From plan
+        step X-au-c3 until step#6229 it booked the $1,512.44 again.
         """
         with app.app_context():
             xfer = _derived_loan_transfer(seed_user, seed_periods)
@@ -255,15 +249,14 @@ class TestTheNamedVerbItself:
             )
             db.session.commit()
 
-            with caplog.at_level(logging.INFO):
-                transfer_service.settle_transfer(xfer.id, user_id)
-                db.session.commit()
+            transfer_service.settle_transfer(xfer.id, user_id)
+            db.session.commit()
 
             db.session.expire_all()
             for account_id in _sides(xfer.id):
                 assert transfer_side_figure(
                     db.session, xfer.id, account_id,
-                ) == corrected
+                ) == _LIVE_PITI
 
     def test_a_settle_carrying_a_CORRECTION_books_the_humans_figure(
         self, app, db, seed_user, seed_periods, caplog,
@@ -312,18 +305,17 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
     correction independently, so the mutant separates the two -- the panel
     offers the row's derived figure and the tick books the retained one, which
     is exactly the defect the transaction side documents and refuses.
+
+    An undo takes the retained figure away since step#6229, so both are the plan's.
     """
 
-    def test_the_offer_equals_the_booking_on_a_reverted_transfer(
+    def test_the_offer_equals_the_booking_on_an_undone_transfer(
         self, app, db, seed_user, seed_periods,
     ):
-        """A reverted transfer offers the figure it will re-book, not its plan.
+        """Paid at a typed $95.50 and undone: offered and booked at its $250.00 plan.
 
-        Shown to FIRE (against ``settle_amount``, before plan step
-        ``balance:X-bi-6-4d-2``): dropping its ``honoured_correction`` arm
-        makes the offer ``$250.00`` while the settle still books ``$95.50``.
-
-        The retained figure is the transfer's, and the offer is asked of the
+        The $95.50 went with the undo (step#6229, ruling#2030); until then both
+        the offer and the booking were $95.50.  The offer is asked of the
         from-side LEG, a set of one (``settle_amounts_by_key([leg])``, since
         step#4093, ruling#4123: callers price a set), which
         values it as its parent; it asked ``settle_amount(parent_of(leg))``
@@ -351,23 +343,14 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
             db.session.expire_all()
 
             checking = xfer.from_account_id
-            # The record SURVIVES the revert and the assertion does not.
-            assert _side_settlement(xfer_id, checking) == status_seam.Settlement(
-                Decimal("95.50"), MovementFigureSourceEnum.TYPED,
-            )
-            assert transfer_side_record(
-                db.session, xfer_id, checking,
-            ).settled_on is None
+            assert transfer_side_record(db.session, xfer_id, checking) is None
 
             # THE CLAIM: what the panel would offer is what a tick will book.
             leg = _side_leg(xfer_id, checking)
             offered = transaction_service.settle_amounts_by_key(
                 [leg], amount_basis_for(leg),
             )[leg.cell_key]
-            assert offered == Decimal("95.50"), (
-                f"the panel would offer {offered} for a transfer whose "
-                "re-settle books its retained correction"
-            )
+            assert offered == Decimal("250.00")
 
             transfer_service.settle_transfer(xfer_id, owner)
             db.session.commit()

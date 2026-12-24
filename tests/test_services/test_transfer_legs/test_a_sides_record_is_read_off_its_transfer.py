@@ -15,8 +15,6 @@ from datetime import date
 import pytest
 from sqlalchemy import inspect
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.models.transaction_entry import TransactionEntry
 from app.services.transfer_legs import (
     TransferLeg,
@@ -28,11 +26,11 @@ from app.services.transfer_legs import (
     transfer_side_leg,
 )
 from app.services.transfer_legs._leg import side_movements_key
-from app.services.transfer_service import update_transfer
 from tests._test_helpers import (
     capture_sql_statements,
     create_settled_transfer,
     create_transfer,
+    leave_a_kept_payment,
     transfer_side_record,
 )
 
@@ -62,10 +60,7 @@ class TestASideReadsItsRecordOffItsTransfer:
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             db.session.commit()
-            update_transfer(
-                reverted.id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            leave_a_kept_payment(reverted)
             db.session.commit()
             db.session.expire_all()
 

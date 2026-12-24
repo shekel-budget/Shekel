@@ -201,17 +201,18 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
                 (savings.id, True, savings.name),
             ]
 
-    def test_a_reverted_bill_preselects_its_tender_too(
+    def test_an_undone_bill_preselects_its_own_account(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The kept record's account, on a Projected row, so an untouched re-settle keeps it.
+        """The undo took the payment and the account it named (step#6229): Savings again.
 
         Re-expressed by ruling#3104 (:func:`tests._cards.add_savings`): a Savings bill
         paid from Checking, where it was a Checking bill paid from the card.
         """
         with app.app_context():
             checking = seed_user["account"]
-            txn = _bill(seed_user, seed_periods_today[4], account=add_savings(seed_user))
+            savings = add_savings(seed_user)
+            txn = _bill(seed_user, seed_periods_today[4], account=savings)
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
             auth_client.patch(f"/transactions/{txn.id}", data={
@@ -223,7 +224,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             html = _popover(auth_client, txn.id)
             selected = [acct for acct, chosen, _ in _picker(html) if chosen]
-            assert selected == [checking.id]
+            assert selected == [savings.id]
 
     def test_a_since_archived_tender_is_still_the_selected_option(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -237,10 +238,10 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
         onto checking, both links released, silent 200) and the documented
         unlock path (Status = Projected) was refused for a tender nobody
         changed.  Four doors graded: the render, the untouched Save (an echo:
-        no version bump, the movement where it was), the revert, and the
-        Paid button on the reverted row, which posts the echo the picker
-        shows and keeps the payment on the archived account (ruling R-CC42:
-        where the money moved survives a revert).  The account was a card
+        no version bump, the movement where it was), the undo, and the
+        Paid button on the undone row: its payment went with the undo
+        (step#6229), so checking is the only account left, no picker is
+        drawn, and Paid books there.  The account was a card
         until task#3232, which re-expressed it on Savings
         (ruling#3227: "Paid from" names no card; ruling#3104 takes a
         revert off a card, which a Savings payment is not).
@@ -276,17 +277,10 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
                 StatusEnum.PROJECTED,
             )
 
-            html = _popover(auth_client, txn.id)
-            assert _picker(html) == [
-                (checking.id, False, checking.name),
-                (savings.id, True, savings.name),
-            ]
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={"tender_account_id": _form_fields(html)["tender_account_id"]},
-            )
+            assert _picker(_popover(auth_client, txn.id)) is None
+            response = auth_client.post(f"/transactions/{txn.id}/mark-done")
             assert response.status_code == 200
-            assert _movement(txn.id).account_id == savings.id
+            assert _movement(txn.id).account_id == checking.id
 
     def test_an_envelope_holding_purchases_renders_no_picker(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -561,8 +555,8 @@ class TestThePatchDoorTakesTheTender:
 
         Re-expressed by ruling#3104 (:func:`tests._cards.add_savings`): a Savings bill
         paid from Checking, where it was a Checking bill paid from the card,
-        whose revert now takes the payment home
-        (``test_undo_cc_on_the_card``'s Save with Status on Projected).
+        whose undo is ``test_undo_cc_on_the_card``'s.  The payment goes with
+        the undo (step#6229).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -577,9 +571,7 @@ class TestThePatchDoorTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            kept = _movement(txn.id)
-            assert kept.settled_on is None
-            assert kept.account_id == checking.id
+            assert fresh.entries == []
 
     def test_a_changed_picker_beside_a_revert_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,

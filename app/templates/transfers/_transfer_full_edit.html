@@ -33,11 +33,12 @@
 #}
 {% set locked = xfer.status and xfer.status.is_immutable %}
 {% set target_id = leg_dom_id(xfer.id, leg_account_id) if leg_account_id else "xfer-cell-" ~ xfer.id %}
-{#- **The card's one payment caption, its predicate stated ONCE** (plan step
-    credit_card:CC-5-4a-5, rulings R-CC59 / R-CC127): a $0.00 typed in Actual
-    names the lines `payment_withdraws` frees -- the route's one read of what
-    taking BOTH legs' payments off frees -- and the card posts those ids back
-    (`shown_lines`, below) exactly when it rendered.  Paid names nothing and
+{#- **The card's two payment captions, their one predicate stated ONCE** (plan
+    step credit_card:CC-5-4a-5, rulings R-CC59 / R-CC127): a $0.00 typed in
+    Actual, and Status set back to Projected (step#6229), each take BOTH legs'
+    payments off the books, so each names the lines `payment_withdraws` frees
+    -- the route's one read of that -- and the card posts those ids back
+    (`shown_lines`, below) exactly when they rendered.  Paid names nothing and
     posts that, and the one way it could take a payment off is a price of
     $0.00 over a kept, matched payment: a stated price is positive
     (ck_transfers_positive_amount,
@@ -49,7 +50,7 @@
     above zero and matched would have this Paid refused as out of date
     (R-CC127), and the grid leg's one-click Mark Paid withdraw it silently
     under R-CC56 -- never this card unnamed. -#}
-{% set zero_caption = payment_withdraws and payment_withdraws.frees_a_line
+{% set payment_captions = payment_withdraws and payment_withdraws.frees_a_line
    and xfer.status and xfer.status.is_settled %}
 {#- The root's id is what a press refused as out of date redraws (ruling
     R-CC128, "Redraw all"); `card_id` is the route's one spelling of it. -#}
@@ -76,12 +77,12 @@
     <input type="hidden" name="version_id" value="{{ xfer.version_id }}">
     {#- **What this card's caption NAMED** (plan step
         credit_card:CC-5-4a-5, ruling R-CC127): the lines `payment_withdraws`
-        frees when the $0.00 caption rendered, else nothing -- posted on every
+        frees when the two captions rendered, else nothing -- posted on every
         Save and, through `hx-include`, by Paid.  ALWAYS rendered: a card that
         named nothing says so, where the grid leg's one-click Mark Paid posts
         no field at all (R-CC56). -#}
     <input type="hidden" name="shown_lines" id="xfer-shown-lines-{{ xfer.id }}"
-           value="{{ shown_line_ids(payment_withdraws) if zero_caption else '' }}">
+           value="{{ shown_line_ids(payment_withdraws) if payment_captions else '' }}">
 
     {# Pass leg_account_id so the transfer route handler renders the
        leg's grid cell rather than the transfers page's cell.  Only
@@ -157,8 +158,9 @@
          **Until this box existed the transfer card was inconsistent with
          itself**: the settle DAY was correctable in place and the FIGURE was
          not, so restating what moved meant reverting the transfer, editing, and
-         settling again -- and a revert RETAINS the recorded figure, so the
-         re-settle silently re-booked the old number over the re-planned one.
+         settling again -- and a revert RETAINED the recorded figure (until
+         step#6229), so the re-settle silently re-booked the old number over the
+         re-planned one.
          The lock produced a wrong figure, not friction.
 
          Rendered for any SETTLED transfer, because that is exactly when the
@@ -208,7 +210,7 @@
             withdrawn -- said here, under the box, before the Save.
             `payment_withdraws` is the route's one read of what the two
             payments' leaving frees. -#}
-        {%- if zero_caption %}
+        {%- if payment_captions %}
         <div class="form-text" id="zero-withdraws-{{ xfer.id }}">
           Recording $0.00 {{ frees_lines(payment_withdraws) }}.
         </div>
@@ -262,6 +264,11 @@
         </option>
         {% endfor %}
       </select>
+      {%- if payment_captions %}
+      <div class="form-text" id="undo-withdraws-{{ xfer.id }}">
+        Setting Status to Projected takes this payment away and {{ frees_lines(payment_withdraws) }}.
+      </div>
+      {%- endif %}
     </div>
 
     {# Pay period selector -- move this transfer to a different period;

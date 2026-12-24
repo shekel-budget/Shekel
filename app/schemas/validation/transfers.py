@@ -323,8 +323,9 @@ class TransferUpdateSchema(BaseSchema):
     # DECISIONS from being rewritten, and what the bank took is an OBSERVED
     # FACT, corrected when the statement disagrees.  Until this field existed a
     # transfer's DAY was correctable in place and its FIGURE was not, so
-    # restating what moved meant reverting -- and a revert RETAINS the recorded
-    # figure, so the re-settle re-booked the old number over the re-planned one.
+    # restating what moved meant reverting -- and a revert RETAINED the recorded
+    # figure (until step#6229), so the re-settle re-booked the old number over
+    # the re-planned one.
     #
     # A figure riding a settling ``status_id`` is the settle's; one on a pair
     # that stays settled is a CORRECTION; one on any other status is refused by

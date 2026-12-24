@@ -623,7 +623,7 @@ def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
             moved through (the popover's "Paid from" picker, plan step
             ``credit_card:CC-5-3``), or ``None`` when the surface carried
             none -- the cell's checkmark, the mobile card -- and the verb's
-            seam books on its default (ruling **R-CC42**).
+            seam books on its default, the row's own account.
         posted: What the surface said about the bank lines the settle frees:
             the popover's captions, or the one-click's silence (ruling
             **R-CC56**).

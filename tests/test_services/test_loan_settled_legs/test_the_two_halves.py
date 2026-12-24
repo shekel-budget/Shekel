@@ -86,10 +86,10 @@ class TestTheSettledHalfComplementsThePlanHalf:
         * Projected, nothing moved                    -> planned;
         * Paid with its movements                     -> settled;
         * a $0.00 close (Paid, no movement)           -> settled;
-        * Paid, then reverted to Projected through the
-          door, its records kept un-dated             -> planned;
+        * Paid, then undone through the door, its
+          records gone                                -> planned;
         * Cancelled                                   -> neither;
-        * Cancelled over its kept un-dated records    -> neither (excluded);
+        * Paid, undone, then Cancelled                -> neither (excluded);
         * Paid, its loan side's record staged
           un-dated                                    -> refused at commit
           (rolled back: Paid and dated, settled).
@@ -112,24 +112,19 @@ class TestTheSettledHalfComplementsThePlanHalf:
         its own figure because ``uq_transfers_adhoc_dedupe`` refuses two
         identical ad-hoc transfers in one period.
 
-        **The reverted member is the boundary of "its money moved"** (ruling
-        **R-BAL140**): the revert KEEPS its records and releases their days
-        (ruling **R-BAL61**), so records EXIST and none is DATED; the plan
-        emits a leg for it because its transfer is Projected (the status
-        alone since plan step ``balance:X-bi-6-5``'s third leaf; ruling
-        **R-BAL79** also asked for a side with no dated movement until
-        then), and the settled half, the plan half's complement, does not
-        hold it.
-        It is a NEW member at plan step ``balance:X-bi-6-4d-2``: no member
-        stood in that state before.
+        **The undone member** is planned because its transfer is Projected
+        (the status alone since plan step ``balance:X-bi-6-5``'s third leaf),
+        and the settled half, the plan half's complement, does not hold it.
+        Its two records went with the undo (step#6229); they stayed, un-dated,
+        until then, the boundary of "its money moved" (ruling **R-BAL140**).
 
         **Since plan step ``balance:X-bi-6-4d-2``** each side's record hangs
         off the transfer (ruling **R-BAL88**) and no reader reads a twin
         (ruling **R-BAL167**).  Two plants are REFUSED at commit (class 2)
         and asserted so: Cancelling the Cancelled-over-records member over
         its two DATED records (the status-band rule; it was "Cancelled over a
-        dated movement", and its storable neighbour -- Paid, reverted and
-        Cancelled through the door, its records kept un-dated -- is what
+        dated movement", and its storable neighbour -- Paid, undone and
+        Cancelled through the door -- is what
         stands, excluded as before); and un-dating the last member's loan
         side under its Paid parent (the band again; rolled back, Paid and
         dated, settled as it was -- the walk's refusal of it was graded
@@ -192,11 +187,9 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
             db.session.commit()
             assert [
-                transfer_side_record(
-                    db.session, reverted.id, account.id,
-                ).settled_on
+                transfer_side_record(db.session, reverted.id, account.id)
                 for account in (checking, loan)
-            ] == [None, None], "the member: Projected over its two kept records"
+            ] == [None, None], "the member: Projected, its two records gone"
             cancelled = projected("1006.00")
             db.session.get(Transfer, cancelled.id).status_id = (
                 ref_cache.status_id(StatusEnum.CANCELLED)
@@ -222,11 +215,9 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 )
             db.session.commit()
             assert [
-                transfer_side_record(
-                    db.session, cancelled_moved.id, account.id,
-                ).settled_on
+                transfer_side_record(db.session, cancelled_moved.id, account.id)
                 for account in (checking, loan)
-            ] == [None, None], "the plant: Cancelled over its two kept records"
+            ] == [None, None], "the member: Cancelled, its two records gone"
             paid_loan_side_undated = create_settled_transfer(
                 seed_user, db.session, checking, loan, period,
                 amount=Decimal("1009.00"), settled_on=_CLOSED_ON, due_date=_DUE,

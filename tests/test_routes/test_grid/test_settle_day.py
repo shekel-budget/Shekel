@@ -8,7 +8,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.services import balance_at, status_seam, transaction_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
@@ -23,6 +23,7 @@ from tests._test_helpers import (
     an_entered_day,
     current_pay_period,
     field_is_disabled,
+    leave_a_kept_payment,
     one_off_row_of,
     settlement_if_settling,
     typed as typed_figure,
@@ -741,9 +742,10 @@ class TestSettleDayLifecycle:
 class TestARevertedRowShowsWhatARePayWillBook:
     """The developer's 2026-08-17 rule: one figure, shown everywhere.
 
-    A row reverted out of the settled band KEEPS what it recorded and a
-    re-settle honours it, so its PLAN is what the balance counts and its
-    RETAINED figure is what marking it paid will book.  Those are two different
+    A row reverted out of the settled band KEPT what it recorded and a
+    re-settle honoured it until step#6229, so its PLAN is what the balance
+    counts and its RETAINED figure is what these surfaces name beside it; a
+    database can hold such rows until task#6500 deletes this reader.  Those are two different
     numbers about one row, and until this the second was visible on no surface
     but the reconcile panel: the grid and the full-edit popover both showed a
     ``$500.00`` plan for a row that would book ``$245.32``.
@@ -756,7 +758,7 @@ class TestARevertedRowShowsWhatARePayWillBook:
 
     @staticmethod
     def _reverted_corrected_row(seed_user, period):
-        """Settle a bill at a human's figure, then revert it -- through the doors."""
+        """Settle a bill at a human's figure, then keep it as a revert did before step#6229."""
         txn = one_off_row_of(
             period,
             name="Reverted Bill",
@@ -771,9 +773,7 @@ class TestARevertedRowShowsWhatARePayWillBook:
         transaction_service.settle_transaction(
             txn, submitted=typed_figure(Decimal("245.32")),
         )
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(txn)
         db.session.commit()
         return txn
 

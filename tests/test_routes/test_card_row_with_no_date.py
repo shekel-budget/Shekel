@@ -338,8 +338,9 @@ class TestABankLinesRow:
         on a card that is a row of its own there (ruling R-HT(a)): a refund goes back
         into its envelope (ruling#5048) and cash back goes under the card's Cash back
         item (ruling#5812), each as an entry.  Recorded, the card owes
-        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected the row
-        still counts from Jan 22 (ruling#2926), so nothing moves and checking ends
+        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected, the bank
+        line the page named free again (step#6229), the row still counts from Jan 22
+        (ruling#2926), so nothing moves and checking ends
         1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16, the true-up
         would hold the undone row: Jan 30 $500.00, checking $500.00.
         """
@@ -367,11 +368,13 @@ class TestABankLinesRow:
         response = auth_client.patch(f"/transactions/{row.id}", data={
             "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
             "version_id": row.version_id,
+            "shown_lines": str(line.id),
         })
 
         assert response.status_code == 200, response.data[:400]
         db.session.refresh(row)
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        assert row.entries == []
         assert row.due_date == _JAN_22
         assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
         assert _balances(seed_user, card, _JAN_25, _JAN_30) == (

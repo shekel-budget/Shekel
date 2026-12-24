@@ -200,17 +200,35 @@ class TestThePopoverSaysWhatUndoCcDoes:
         )
         assert _undo_cc_shown_lines(html) == ""
 
-    def test_a_bill_that_lives_on_the_card_draws_no_caption(
+    def test_a_bill_that_lives_on_the_card_is_not_said_to_leave_it(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Its payment is on its own account, the Visa: Undo CC moves nothing, frees nothing."""
+        """The Visa's own bill, matched: no "takes this off the card"; its line named and freed.
+
+        Undo CC takes its payment away (step#6229; it kept it, and freed
+        nothing, until then), so the button posts the line the card names under
+        Status, and the bill is still planned on the Visa.
+        """
         card, row = _on_the_card(seed_user, seed_periods_today, account="card")
-        _matched_on_the_card(seed_user, card, row)
+        line = _matched_on_the_card(seed_user, card, row)
 
         html = _popover(auth_client, row.id)
 
         assert "Undo CC" in html
         assert f'id="off-card-{row.id}"' not in html
+        assert f'id="undo-withdraws-{row.id}"' in html
+        assert _undo_cc_shown_lines(html) == str(line.id)
+
+        response = auth_client.delete(
+            f"/transactions/{row.id}/unmark-credit?shown_lines={_undo_cc_shown_lines(html)}",
+        )
+
+        assert response.status_code == 200
+        db.session.expire_all()
+        row = db.session.get(Transaction, row.id)
+        assert row.entries == []
+        assert row.account_id == card.id
+        assert matched_subjects(card.id).lines == set()
 
 
 class TestTheCaptionPromisesCreditOnlyWhereItIsOffered:
@@ -373,7 +391,7 @@ class TestTheUndoCcPress:
     def test_the_press_takes_the_row_off_the_card(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """200: Projected, the payment on checking, and the cell offers the Paid tick."""
+        """200: Projected, the payment gone, and the cell offers the Paid tick."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         response = auth_client.delete(f"/transactions/{row.id}/unmark-credit")
@@ -381,13 +399,13 @@ class TestTheUndoCcPress:
         assert response.status_code == 200
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert [m.account_id for m in after.entries] == [seed_user["account"].id]
+        assert after.entries == []
         body = response.get_data(as_text=True)
         assert "st-credit" not in body
         assert "paybtn" in body
 
     def test_naming_the_line_frees_it(self, auth_client, seed_user, seed_periods_today):
-        """The line posted back: 200, the match withdrawn, the payment on checking."""
+        """The line posted back: 200, the match withdrawn, the payment gone."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         line = _matched_on_the_card(seed_user, card, row)
 
@@ -399,7 +417,7 @@ class TestTheUndoCcPress:
         assert matched_subjects(card.id).lines == set()
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert [m.account_id for m in after.entries] == [seed_user["account"].id]
+        assert after.entries == []
 
     def test_naming_no_line_is_refused_and_moves_nothing(
         self, auth_client, seed_user, seed_periods_today,
@@ -451,7 +469,7 @@ class TestStatusSetBackToProjected:
     def test_the_save_takes_the_row_off_the_card(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Status = Projected: 200, Projected, the payment on checking, the match withdrawn."""
+        """Status = Projected: 200, Projected, the payment gone, the match withdrawn."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         _matched_on_the_card(seed_user, card, row)
         payload = _the_save(_popover(auth_client, row.id))
@@ -462,6 +480,6 @@ class TestStatusSetBackToProjected:
         assert response.status_code == 200
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert [m.account_id for m in after.entries] == [seed_user["account"].id]
+        assert after.entries == []
         assert matched_subjects(card.id).lines == set()
         assert db.session.get(Transaction, row.id).settled_on is None

@@ -385,10 +385,10 @@ class TestPurchasesIffNoStoredFigure:
     def test_stated_is_a_person_or_the_bank_and_never_the_settle_itself(
         self, app, source, stated,
     ):
-        """``stated`` is what a re-settle HONOURS, stated once (X-bi-4b-1).
+        """``stated``: somebody other than the settle said the figure, stated once (X-bi-4b-1).
 
-        ``Settlement.from_settle`` keeps a retained record and
-        ``status_seam.honoured_correction`` publishes it exactly when somebody
+        A payment into a card reads it (``transfer_service._card_dates``), and
+        ``status_seam.honoured_correction`` publishes a kept record exactly when somebody
         stated the figure -- a person (``typed``) or the bank's line
         (``observed``); the settle's own ``resolved`` pricing is re-derived,
         and a ``purchases`` record states nothing.  It read ``basis is

@@ -50,6 +50,7 @@ from app.services.statement_match import (
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._test_helpers import (
     create_account_of_type,
+    leave_a_kept_payment,
     side_records_by_key,
     typed,
 )
@@ -162,16 +163,14 @@ def _committed():
 
 
 def _zero_estimate_reverted_bill(seed_user, auth_client):
-    """A Paid $120.00 Hotel whose payment is matched, reverted, its estimate set to $0.00.
+    """A Projected Hotel still holding its matched $120.00 payment, its estimate set to $0.00.
 
     The estimate is changed through the card's own Save, as the owner would:
-    reverting keeps the payment un-dated (R-BAL61) and its match standing, and
+    the payment is kept un-dated with its match, as a revert did before step#6229, and
     a Paid that books the $0.00 estimate takes that payment off the books.
     """
     txn, line = _hotel(seed_user)
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(txn)
     db.session.commit()
     fields = _form_fields(_popover(auth_client, txn.id))
     fields["estimated_amount"] = "0.00"
@@ -182,10 +181,8 @@ def _zero_estimate_reverted_bill(seed_user, auth_client):
 
 
 def _reverted(txn):
-    """Set *txn* back to Projected, as the card's Status dropdown would; commit."""
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    """Leave *txn* Projected with its payment kept, as a revert did before step#6229; commit."""
+    leave_a_kept_payment(txn)
     db.session.commit()
 
 
@@ -356,9 +353,10 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
         """'Paid from' another account re-points a kept payment holding a typed figure.
 
         Review finding M2 (MF): on this row the "Paid from" caption is the
-        card's ONLY caption -- the typed $120.00 outranks the $125.00
-        estimate, so neither Paid's $0.00 arm nor the Estimated box's
-        (ruling R-CC129) applies -- and Paid must still post its line.  The
+        card's ONLY caption -- neither Paid's $0.00 arm nor the Estimated box's
+        (ruling R-CC129) applies -- and Paid must still post its line.  It books
+        the plan's $125.00, not the $120.00 typed before the set-back
+        (step#6229; it booked the $120.00 again until then).  The
         other account was a card until task#3232, which made it
         Savings: "Paid from" lists no card since ruling#3227.
         """
@@ -395,7 +393,7 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
             assert not _claimed(seed_user, line)
             (movement,) = db.session.get(Transaction, txn.id).covering_movements
             assert movement.account_id == savings.id
-            assert movement.amount == Decimal("120.00")
+            assert movement.amount == Decimal("125.00")
 
 
 class TestACompanionsMarkPaidMayFreeNoLine:

@@ -10,9 +10,7 @@ Split out of the single ``status_seam`` module at plan step **X-au-c3**, on the
 ground ``transfer_service`` and ``cash_ledger`` were split on before it: the
 module reached the 1000-line ceiling, and the split is BY RESPONSIBILITY rather
 than by line count.  The record is a different subject from the status: a status
-says where a row IS and a record says what its money DID, and the second
-outlives a change to the first (a revert releases the assertion and keeps what
-moved).
+says where a row IS and a record says what its money DID.
 
 **The record carries WHO WROTE the figure since plan step X-bi-3e-1** (rulings
 **R-BAL61**, **R-BAL69**), and whether somebody STATED it -- the one reading
@@ -44,7 +42,7 @@ transfer's settled-figure columns and the ref cache, constructs values.  No
 query of its own, no session, no mutation, no Flask.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
@@ -111,12 +109,9 @@ class Settlement:
     bill the owner charged; the row's own account for every settle through
     ``CC-5-2``.  It is a WRITE-side field: ``None`` means the door named no
     tender and the seam books on its one default
-    (:func:`tender_account_id_of`: the kept record's account, else the
-    row's), so a re-settle after a revert keeps where the money moved exactly
-    as it keeps a stated figure (R-CC42).  A record READ back
-    (:func:`recorded_settlement`) leaves it ``None``, because a read
-    carries no instruction: :meth:`from_settle` gives a re-settle the
-    door's own *tender* whatever the retained record held.  No transfer
+    (:func:`tender_account_id_of`: a settled row's payment's account, else the
+    row's own).  A record READ back (:func:`recorded_settlement`) leaves it
+    ``None``, because a read carries no instruction.  No transfer
     door names a tender: each side's record books on its side's endpoint
     (:mod:`._side`).
 
@@ -216,14 +211,13 @@ class Settlement:
     def stated(self) -> bool:
         """Return whether somebody STATED this figure: a person or the bank.
 
-        **The one reading of "a correction"** (plan step ``balance:X-bi-4b-1``),
-        asked by :meth:`from_settle` to honour a retained record and by
-        :func:`honoured_correction` to publish it: a figure the settle
-        priced itself (``resolved``) is an inference about a moment that has
-        passed, re-derived rather than reused; a figure a person typed or
-        the bank's line stated is a FACT, and it outlives the settle that
-        recorded it.  A record with no figure states nothing (its entries
-        do).  It was read as ``basis is CORRECTED`` off the row's own
+        **The one reading of "a correction"** (plan step ``balance:X-bi-4b-1``):
+        a figure the settle priced itself (``resolved``) is the app's
+        inference, and one a person typed or the bank's line stated is a FACT.
+        A card asks it of the figure a payment records
+        (``transfer_service._card_dates``: an amount somebody stated is the
+        real payment, never the app's payoff figure).  A record with no figure
+        states nothing (its entries do).  It was read as ``basis is CORRECTED`` off the row's own
         ``settled_basis_id`` through ``X-bi-4a``; that catalogue had no
         member for the bank, and the movement's has.
 
@@ -238,10 +232,9 @@ class Settlement:
         cls,
         booked: Decimal,
         correction: "StatedFigure | None",
-        retained: "Settlement | None" = None,
         tender: Optional[int] = None,
     ) -> "Settlement":
-        """Return the record a settle makes, given every figure it may have.
+        """Return the record a settle makes: the figure somebody stated, else the app's own.
 
         **A stated figure beats the app's, and the rule is stated ONCE here**
         because both settle verbs make the same choice -- the transaction's
@@ -262,27 +255,10 @@ class Settlement:
         get here (finding **N-231**).  So a ``None`` here means "nobody stated
         a different number", not "nobody stated one".
 
-        **A RETAINED correction outlives the settle that recorded it, and
-        honouring it here is what makes a revert non-destructive** (plan step
-        X-au-c3, developer 2026-08-17).  A revert releases the assertion --
-        ``settled_on`` and the clearing link -- and keeps what moved, so a row
-        the user reverted in order to edit still carries the figure they read
-        off their statement.  Re-deriving over it would delete that figure one
-        step later than the release used to, which is the same data loss with an
-        extra hop: the popover TELLS the user to revert in order to edit, so the
-        round trip has to be lossless or the instruction is a trap.  The
-        retained record is returned WHOLE, its source with it: who wrote a
-        figure does not change because the row was reverted.
-
-        Only a STATED record is honoured (:attr:`stated`).  A ``resolved`` one
-        is the app's own inference about a moment that has passed, and
-        re-resolving it is strictly better than reusing it -- the plan may
-        legitimately have been re-priced meanwhile.  A ``purchases`` record
-        stores no figure at all, so there is nothing to retain: its entries
-        still state it.  And a ``$0.00`` stated figure is retained by
-        NOTHING (ruling **R-BAL82**): a movement of nothing is not one, so
-        the revert keeps no movement and the re-settle re-prices; the owner
-        re-types ``$0.00`` if that is still what the bank took.
+        **Nothing an earlier settle recorded is read** (step#6229): a row out
+        of the settled band holds no payment, so a settle prices from the plan
+        or records what is stated now.  A revert kept the figure and this
+        honoured it from plan step X-au-c3 until then.
 
         Args:
             booked: What the app resolved this row to be worth at the moment of
@@ -290,30 +266,19 @@ class Settlement:
             correction: The figure a door stated and who wrote it
                 (:class:`~app.services.stated_figure.StatedFigure`), when it
                 differs from *booked*; ``None`` otherwise.
-            retained: What the row already records, when it still carries a
-                record from an earlier settle it has since been reverted out of
-                (``status_seam.recorded_settlement``); ``None`` when it carries
-                none.
             tender: The account the door named for the covering movement,
                 already gated (plan step ``credit_card:CC-5-3``), or ``None``
-                for the seam's default.  It rides every arm alike: the
-                retained record is honoured WHOLE for its figure and source,
-                and its tender is the seam's default anyway (the kept
-                movement's own account, ruling **R-CC42**), so a named tender
-                replaces nothing the retained record states.
+                for the seam's default.
 
         Returns:
-            A ``corrected`` record for a figure stated now or stated before and
-            not withdrawn, else a ``derived`` one on the ``resolved`` source;
-            each carrying *tender*.
+            A record of the stated figure on its own source, else of *booked*
+            on the ``resolved`` source; each carrying *tender*.
         """
         if correction is not None:
             return cls(
                 amount=correction.amount, source=correction.source,
                 account_id=tender,
             )
-        if retained is not None and retained.stated:
-            return replace(retained, account_id=tender)
         return cls(
             amount=booked, source=MovementFigureSourceEnum.RESOLVED,
             account_id=tender,
@@ -342,14 +307,10 @@ def _source_named(figure_source_id: int) -> MovementFigureSourceEnum:
 def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     """Return the settlement *parent* already records, or ``None`` if it has none.
 
-    The read half of the record, for the callers that must carry a parent's
-    record forward without inventing either term: the two settle verbs
-    honouring a RETAINED correction across a revert
-    (:meth:`Settlement.from_settle`; ``transaction_service._settle
-    .settle_transaction`` for a row, ``transfer_service._settle.settle`` for
-    a transfer; :func:`honoured_correction` is the same read's projection),
-    and ``transaction_service._door``'s tender-only correction, which
-    re-points a row's record whole.
+    The read half of the record, for ``transaction_service._door``'s
+    tender-only correction, which re-points a settled row's record whole, and
+    for :func:`honoured_correction`.  Both settle verbs read it too, to honour
+    a figure a revert had kept, until step#6229: a revert keeps none.
 
     **The retained-record fact, and its ONE branch on the parent's table**
     (**ruling#1983**, "price the parent, draw the side").  A transfer
@@ -359,28 +320,21 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     transfer arm spelled again for a leg (leaf ``balance:X-bi-6-4d-1``)
     until that ruling.  Every rule above the read -- the settled-band gate
     (``transaction_service.retained_amounts_by_key``), the stated-only
-    honour (:func:`honoured_figure`) -- is written once against a parent.
+    honour (:func:`honoured_correction`) -- is written once against a parent.
 
     **A plan row's record is read off its COVERING MOVEMENT** (plan step
     ``balance:X-bi-4b-1``, ruling **R-BAL80**): the row stores no writer --
     it never did -- and the movement the seam wrote for the record is where
     the figure and its source live (``amount``, ``figure_source_id``; the
     row's own ``settled_amount`` / ``settled_basis_id`` were a stale cache of
-    it, read by nothing here since 4b-1 and deleted at ``X-bi-4b-2``).  A
-    row reverted out of the band KEEPS that movement, un-dated, since plan
-    step ``X-bi-3e-2`` (ruling **R-BAL61**,
-    :attr:`~app.models.transaction.Transaction.covering_movements`), so a
-    reverted row's retained record is read where it was written, whatever
-    its status.  Three answers, total over what a row can hold:
+    it, read by nothing here since 4b-1 and deleted at ``X-bi-4b-2``).
+    Three answers, total over what a row can hold:
 
-    * a covering movement -- its figure and its source, dated or kept;
+    * a covering movement -- its figure and its source;
     * none, and the row is SETTLED -- ``Settlement(None, None)``: the row's
       entries ARE its record (an envelope's purchases; a close of nothing,
       ruling **R-BAL82**);
-    * none, and the row is not settled -- ``None``: it records nothing a
-      re-settle could honour.  A ``$0.00`` stated figure lands here after a
-      revert, and is honoured by nothing (R-BAL82): a movement of nothing
-      is not one, so nothing carried it across.
+    * none, and the row is not settled -- ``None``: nothing has moved.
 
     Ruling **R-BAL70**'s cutover mapping -- a record with no movement read
     ``derived`` -> ``resolved``, ``corrected`` -> ``typed`` off the row's
@@ -395,13 +349,9 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     :attr:`~app.models.transfer.Transfer.settled_figure_pair`).  Two
     answers, total over what a transfer can store:
 
-    * a stored figure -- it and who wrote it, settled or kept across a revert
-      (ruling **R-BAL61**); ``0.00`` for a close of nothing (ruling
-      **R-BAL365**);
-    * none -- ``None``: the transfer records nothing a re-settle could honour
-      (never settled; a reverted ``$0.00`` close, whose figure the revert
-      cleared; or a soft-deleted transfer whose delete took its records off,
-      and its figure with them).
+    * a stored figure -- it and who wrote it; ``0.00`` for a close of nothing
+      (ruling **R-BAL365**);
+    * none -- ``None``: the transfer is not settled, and nothing has moved.
 
     Args:
         parent: The plan row (with ``entries`` loaded or loadable) or the
@@ -446,12 +396,12 @@ def _recorded(
 
 
 def covering_movement_of(row: Transaction) -> Optional[TransactionEntry]:
-    """Return the ONE covering movement *row* holds, dated or kept, or ``None``.
+    """Return the ONE covering movement *row* holds, or ``None``.
 
     The read every reader of the record shares -- :func:`recorded_settlement`
     for the figure and its source, :func:`tender_account_id_of` for the
-    account, and the seam's own ``_covering._cover`` for the row it re-dates
-    on a re-settle -- so the count invariant is stated once rather than at
+    account, and the seam's own ``_covering._cover`` for the row a correction
+    writes onto -- so the count invariant is stated once rather than at
     each of them.
 
     Args:
@@ -490,35 +440,19 @@ def tender_account_id_of(row: Transaction) -> int:
     books cannot differ, and an untouched picker posts an ECHO the door
     drops (``_seam.tender_for_status``).
 
-    **Where the money moved is retained across a revert** (plan step
-    ``credit_card:CC-5-3``, ruling **R-CC42**, developer 2026-09-21), exactly
-    as a stated figure is (:meth:`Settlement.from_settle`): a row holding a
-    kept record answers that record's account, so the one-click re-settle of
-    a reverted bill planned on Savings and paid from Checking keeps its
-    ``$120`` on Checking; a row holding none answers its own account -- where
-    it is EXPECTED to be paid from (ruling **R-CC16**).  This AMENDS ruling
-    **R-CC36**'s re-point clause: a Projected row whose definition moved
-    accounts keeps its kept record where the money moved, and only a NAMED
-    tender moves it (the refused alternative booked the reverted bill on its
-    own account silently, the tender ``$120`` high and the row's account
-    ``$120`` low).  R-CC42's own example was a Checking bill paid from the
-    card; that one moves home now (below).
-
-    **Except off the card** (task#3055, ruling#2887: "Paid
-    means paid"; it amends R-CC42 here).  A row put on the card is drawn
-    Credit, and a revert of one -- Undo CC, or Status set back to Projected
-    -- says its money did not go on the card, so the seam moves the kept
-    payment onto the row's own account as it reverts
-    (``_covering._move_home``), and this reads it there: the one-click Paid
-    after Undo CC books on checking.  The rule is unchanged, only the record
-    it reads moved; a bill that lives on the card keeps its payment there.
+    **A settled row answers its payment's account and every other row its own**
+    -- where it is EXPECTED to be paid from (ruling **R-CC16**).  A payment is
+    held only while its row is paid (step#6229), so a bill planned on Savings,
+    paid from Checking and then undone is on Savings again, and the next Paid
+    books it there unless "Paid from" names another.  Under ruling **R-CC42** a
+    revert kept the account with the figure; ruling#2030 takes the payment
+    away whole.
 
     Args:
-        row: The transaction about to settle, re-settle or be drawn.
+        row: The transaction about to settle, be corrected or be drawn.
 
     Returns:
-        A ``budget.accounts.id``: the kept covering movement's, else the
-        row's own.
+        A ``budget.accounts.id``: the covering movement's, else the row's own.
 
     Raises:
         ValueError: From :func:`covering_movement_of`, on a row holding two.
@@ -619,17 +553,16 @@ def settled_on_a_card(row: Transaction) -> bool:
     return card_paid_on(row) is not None
 
 
-def revert_moves_payment_home(row: Transaction) -> bool:
-    """Return whether setting *row* back to Projected moves its payment off a card.
+def is_put_on_a_card(row: Transaction) -> bool:
+    """Return whether *row* is Paid on a credit card it does not live on.
 
-    **The one answer to "does Undo CC take this off the card"**
-    (task#3055, ruling#2887), asked by the status seam as it reverts
-    (``_seam.apply_status_change``, which then moves the payment through
-    ``_covering._move_home``) and by the full-edit popover for the caption
-    that names the bank lines the move frees, so the caption and the act
-    cannot part.  True for a row put on the card from another account; a
-    bill that lives on the card is drawn Credit too, and its payment is
-    already on its own account, so nothing moves.
+    **The one answer to "was this row put on the card from another account"**
+    (task#3055, ruling#2887), so to "does Undo CC take it off the card": the
+    undo removes the payment, and the reopened row is planned on its own
+    account again.  A bill that lives on the card is drawn Credit too, and
+    undoing it leaves it planned on the card.  Asked by the popover for the
+    caption that says so, by the status seam for what an undo logs, and by
+    ``transaction_service._credit`` for what the card is left holding.
 
     **And so to "is Undo CC this row's way off the card"**
     (task#3289, ruling#3227): the popover draws no "Paid from" box where
@@ -681,42 +614,12 @@ def _movement_settlement(movement) -> Settlement:
 def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     """Return the figure a RETAINED correction still states, or ``None``.
 
-    **The ONE statement of "a human's figure outlives the settle that recorded
-    it"**, asked by ``transaction_service.settle_amounts_by_key`` -- what the
-    reconcile panel OFFERS -- and by :func:`settle_transaction` -- what a tick
-    BOOKS -- so the two cannot answer differently (plan step X-au-c3,
-    developer 2026-08-17).  It is asked of a PARENT (**ruling#1983**): a
-    row, or a transfer, whose ``settle_amounts_by_key`` answer both settle
-    verbs book and the offers show a leg at, and which
-    ``transaction_service.retained_amounts_by_key`` draws on a leg's cell.
-
-    A revert releases the ASSERTION and keeps what moved
-    (``status_seam.apply_status_change``), so a row the user reverted in order
-    to edit still carries the figure they read off their statement.  This is
-    what makes that figure AUTHORITATIVE rather than merely remembered: it is
-    what a re-settle books, and therefore what the panel must show.
-
-    **Both halves are load-bearing, and the first draft had only the second.**
-    ``Settlement.from_settle`` honoured a retained correction while
-    the settle composition (``settle_amount`` then) went on pricing the PLAN,
-    so a reverted ``$500.00`` bill that had been corrected to ``$245.32`` was
-    OFFERED at ``$500.00`` and BOOKED at ``$245.32`` -- measured end to end
-    through the panel.  Two
-    consequences, and the second is worse than the drift: the figure a tick
-    booked was one the screen never showed, and because a submitted figure
-    counts as a correction only when it DIFFERS from the offer
-    (:func:`_is_correction`), no input the user could give meant "book the
-    plan".  Answering here fixes both -- the offer equals the booking, and
-    typing any other number is a genuine correction that displaces this one.
-
-    Only a STATED record is honoured (:attr:`Settlement.stated`): the
-    retained movement's figure when a person typed it or the bank's line
-    stated it.  A ``resolved`` one is the app's own inference about a moment
-    that has passed, and re-resolving it is strictly better -- the plan may
-    legitimately have been re-priced meanwhile.  A ``purchases`` record
-    stores no figure, and this is not reached for such a row:
-    ``transaction_service.settle_amounts_by_key`` takes the entries branch
-    above it.
+    It is asked of a PARENT (**ruling#1983**), a row or a transfer.  The offers
+    and both settle verbs asked it from plan step X-au-c3 until step#6229 made
+    a revert take the payment away, so a parent out of the settled band holds
+    no record for it to read.  Its one reader is
+    ``transaction_service.retained_amount``'s display map, and task#6500
+    deletes the two together.
 
     **It is :func:`recorded_settlement`'s one-line projection** (plan step
     ``balance:X-bi-4b-1``), so for a row it reads the covering movement -- it
@@ -734,24 +637,7 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
         The retained correction's figure, or ``None`` when *parent* holds no
         stated record.
     """
-    return honoured_figure(recorded_settlement(parent))
-
-
-def honoured_figure(recorded: Optional[Settlement]) -> Optional[Decimal]:
-    """Return the figure *recorded* still states, or ``None``.
-
-    :func:`honoured_correction`'s rule over a record already read, so a
-    settle that reads its parent's record ONCE and carries it into the
-    :class:`Settlement` it writes (``transfer_service._settle.settle``)
-    applies the SAME rule rather than restating it: only a STATED record is
-    honoured, for the reason :func:`honoured_correction` gives.
-
-    Args:
-        recorded: What :func:`recorded_settlement` answered, or ``None``.
-
-    Returns:
-        The retained correction's figure, or ``None``.
-    """
+    recorded = recorded_settlement(parent)
     if recorded is None or not recorded.stated:
         return None
     return recorded.amount

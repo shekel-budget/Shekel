@@ -57,6 +57,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
     one_off_row_of,
     repriced_by_the_owner,
@@ -258,14 +259,12 @@ class TestPC524AllSevenAreRefused:
 
 
 def _settle_and_revert(row):
-    """Mark *row* Paid today, then set it back: its payment is KEPT (R-BAL61)."""
+    """Mark *row* Paid today, then keep its payment as a revert did before step#6229."""
     transaction_service.settle_transaction(row, settle_day=SettleDay(
         day=display_today(), basis=SettledDayBasisEnum.ENTERED,
     ))
     _db.session.commit()
-    transaction_service.apply_requested_status(
-        row, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(row)
     _db.session.commit()
 
 
@@ -394,10 +393,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
                     settled_on=display_today(), name=name,
                 )
                 db.session.commit()
-                transfer_service.update_transfer(
-                    xfer.id, seed_user["user"].id,
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                )
+                leave_a_kept_payment(xfer)
                 db.session.commit()
             xfer.name = None
             db.session.commit()
@@ -506,10 +502,7 @@ class TestTheNamedReaderIsTheLocksReading:
                 settled_on=display_today(), name="Emergency",
             )
             db.session.commit()
-            transfer_service.update_transfer(
-                live.id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            leave_a_kept_payment(live)
             transfer_service.delete_transfer(
                 hidden.id, seed_user["user"].id, soft=True,
             )

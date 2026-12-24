@@ -45,6 +45,7 @@ from tests._test_helpers import (
     capture_sql_statements,
     create_transfer,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
 )
 
@@ -184,7 +185,7 @@ class TestTheCellSaysPressOrOpen:
         assert _OPENS_POPOVER in span
 
     def test_a_kept_payment_no_match_names_presses_at_once(self, auth_client, seed_user, seed_periods_today):
-        """$800 Paid on checking and set back, never matched: the Visa alone, so it presses.
+        """$800 Paid on checking, its payment kept, never matched: the Visa alone, so it presses.
 
         Credit moves the kept payment onto the Visa (``credit_moves_payment``
         is true), but no match names it, so the press frees no line: 200, the
@@ -195,9 +196,7 @@ class TestTheCellSaysPressOrOpen:
         row = _groceries(seed_user, seed_periods_today)
         transaction_service.settle_transaction(row)
         db.session.commit()
-        transaction_service.apply_requested_status(
-            row, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(row)
         db.session.commit()
         assert _payment(row.id)[1].account_id == seed_user["account"].id, (
             "precondition: the payment kept on checking"
@@ -437,16 +436,14 @@ class TestTheMapIsReadOnceForThePage:
 
     @staticmethod
     def _kept(seed_user, name):
-        """*name*, $800.00, Paid on checking and set back to Projected, matched to nothing."""
+        """*name*, $800.00, Paid on checking, its payment kept, matched to nothing."""
         row = add_txn(
             db.session, seed_user, seed_user["bootstrap_period"], name, _EIGHT_HUNDRED,
         )
         db.session.commit()
         transaction_service.settle_transaction(row)
         db.session.commit()
-        transaction_service.apply_requested_status(
-            row, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(row)
         db.session.commit()
         return row
 

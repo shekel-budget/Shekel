@@ -362,8 +362,9 @@ class MarkDoneSchema(BaseSchema):
     # Paid / Received buttons, which include its "Paid from" picker; absent
     # when the surface carries no picker (the cell's checkmark, the mobile
     # card, a one-account owner: ruling **R-CC34**), and then the settle
-    # verb's seam books on its default -- the kept record's account, else the
-    # row's (ruling **R-CC42**).  Gated by the verb against the ROW's owner.
+    # verb's seam books on its default, the row's own account
+    # (``status_seam.tender_account_id_of``).  Gated by the verb against the
+    # ROW's owner.
     tender_account_id = RowId()
     # The bank lines the popover's captions NAMED, posted by its Paid /
     # Received buttons (plan step ``credit_card:CC-5-4a-5``, ruling

@@ -30,7 +30,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import PayPeriodResetBlocked
 from app.extensions import db
@@ -50,6 +49,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
+    leave_a_kept_payment,
     refused_by_database_rule,
     rhythm_of,
     transfer_side_record,
@@ -79,19 +79,16 @@ def _paid_500(seed_user, periods):
 
 
 def _reverted_500(seed_user, periods):
-    """The $500.00 transfer Paid, then set back: each side KEEPS its payment.
+    """The $500.00 transfer Projected, each side KEEPING its payment.
 
-    Ruling **R-BAL61**: a revert keeps the covering movement, un-dated, so a
-    bank match on it still stands.  The transfer is Projected and holds two
+    Ruling **R-BAL61**, until step#6229: a revert kept the covering movement,
+    un-dated, so a bank match on it still stands.  The transfer is Projected and holds two
     records, one per side -- on the TRANSFER since plan step
     ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), where they hung off its
     legs until then.
     """
     xfer = _paid_500(seed_user, periods)
-    transfer_service.update_transfer(
-        xfer.id, seed_user["user"].id,
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(xfer)
     db.session.commit()
     return xfer
 

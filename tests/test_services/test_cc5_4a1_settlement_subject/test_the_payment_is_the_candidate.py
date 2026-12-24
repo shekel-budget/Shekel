@@ -480,11 +480,13 @@ class TestAProjectedRowIsOfferedOnceAndItsKeptPaymentWhereTheRowIsNot:
             db.session.rollback()
             assert db.session.query(StatementMatch).count() == 0
 
-    def test_a_kept_STATED_payment_is_priced_at_the_honoured_figure(
+    def test_a_kept_STATED_payment_is_priced_at_the_plan(
         self, app, seed_user,
     ):
-        """A typed figure survives the revert (R-BAL61) and the offer honours it.
+        """Paid at a typed $130.00, the payment kept, re-planned $160.00: offered at $160.00.
 
+        Paid books the plan (step#6229, ruling#2030), so the offer is the plan's.
+        Until then a kept typed figure was honoured and the offer was $130.00.
         See :data:`_RE_EXPRESSED`: offered on Checking, where it was the card.
         """
         with app.app_context():
@@ -504,7 +506,7 @@ class TestAProjectedRowIsOfferedOnceAndItsKeptPaymentWhereTheRowIsNot:
 
             (on_checking,) = _offered_for(seed_user, checking, txn)
 
-            assert on_checking.cash_amount == Decimal("-130.00")
+            assert on_checking.cash_amount == Decimal("-160.00")
 
     def test_a_settled_row_on_its_own_screen_is_offered_as_its_payment_only(
         self, app, seed_user,

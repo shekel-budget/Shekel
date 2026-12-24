@@ -27,7 +27,9 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.services import (
-    entry_service, transaction_service, transfer_legs, transfer_service,
+    entry_service,
+    transfer_legs,
+    transfer_service,
 )
 from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects
@@ -36,6 +38,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
     typed,
 )
@@ -88,7 +91,7 @@ def _hotel(seed_user):
 
 
 def _reverted_envelope(seed_user, *, with_purchase, companion_visible=False):
-    """A matched $120.00 envelope reverted to Projected, its payment kept un-dated.
+    """A matched $120.00 envelope, Projected, its payment kept as a revert did before step#6229.
 
     *companion_visible* lets the owner's companion see (and press) its row.
     """
@@ -101,9 +104,7 @@ def _reverted_envelope(seed_user, *, with_purchase, companion_visible=False):
     db.session.commit()
     _settle(seed_user, txn)
     line = _matched(seed_user, txn)
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(txn)
     db.session.commit()
     if with_purchase:
         entry_service.create_entry(

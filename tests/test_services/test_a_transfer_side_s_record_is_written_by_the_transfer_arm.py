@@ -203,13 +203,13 @@ class TestASettleWritesOneRecordPerSide:
             assert income.expense_transfer_id is None
 
 
-class TestARevertKeepsTheRecords:
-    """Ruling R-BAL61: a revert un-dates each side's record and keeps it."""
+class TestAnUndoRemovesTheRecords:
+    """step#6229: an undo takes each side's record and the figure (R-BAL61 kept them)."""
 
-    def test_a_revert_un_dates_both_and_a_re_settle_re_dates_the_same_rows(
+    def test_an_undo_removes_both_and_the_next_settle_writes_new_ones(
         self, app, seed_user,
     ):
-        """Same ids across settle, revert and re-settle; the revert releases each link."""
+        """One side's record linked by its statement: both go; paid again: two new ones, today."""
         with app.app_context():
             xfer = _transfer(seed_user)
             owner = _owner(seed_user)
@@ -220,7 +220,7 @@ class TestARevertKeepsTheRecords:
                 ),),
             )
             db.session.commit()
-            first = _records(xfer.id)
+            first_ids = {record.id for record in _records(xfer.id)}
             anchor_id = db.session.query(AccountAnchorHistory.id).filter_by(
                 account_id=xfer.from_account_id,
             ).order_by(AccountAnchorHistory.id).first()[0]
@@ -236,22 +236,15 @@ class TestARevertKeepsTheRecords:
                 xfer.id, owner, status_id=_status(StatusEnum.PROJECTED),
             )
             db.session.commit()
-            reverted = _records(xfer.id)
-            assert [r.id for r in reverted] == [r.id for r in first]
-            for record in reverted:
-                assert record.settled_on is None
-                assert record.settled_day_basis_id is None
-                assert record.reconciled_by_id is None
-            # What moved is kept on the TRANSFER, its one home since plan step
-            # balance:X-bi-6-4d-2's 4d-4 half (ruling R-BAL366), where each
-            # record carried a copy until then.
-            assert db.session.get(Transfer, xfer.id).settled_figure == _AMOUNT
+            assert _records(xfer.id) == (None, None)
+            assert db.session.get(Transfer, xfer.id).settled_figure is None
 
             transfer_service.settle_transfer(xfer.id, owner)
             db.session.commit()
             resettled = _records(xfer.id)
-            assert [r.id for r in resettled] == [r.id for r in first]
+            assert {r.id for r in resettled}.isdisjoint(first_ids)
             assert all(r.settled_on == display_today() for r in resettled)
+            assert db.session.get(Transfer, xfer.id).settled_figure == _AMOUNT
 
 
 class TestAZeroCloseKeepsNoRecord:

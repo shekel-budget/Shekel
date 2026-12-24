@@ -269,7 +269,7 @@ class TestATickPutsItInsideThatBalance:
         transaction_service.undo_credit(row)
         db.session.commit()
 
-        assert _payment(row).reconciled_by_id is None
+        assert row.entries == []
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
         assert _credit(row).reconciled_by_id is None

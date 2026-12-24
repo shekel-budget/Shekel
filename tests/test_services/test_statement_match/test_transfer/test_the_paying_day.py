@@ -26,6 +26,8 @@ from app.services.one_time_transfer import (
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.utils.dates import display_today
 
+from tests._test_helpers import leave_a_kept_payment
+
 from .._builders import a_scope, a_submission
 from ._helpers import (
     MOVED,
@@ -240,10 +242,7 @@ class TestMatchingThePayingLineMovesIt:
         settles it, stating the move in the same call.
         """
         card, transfer = _pressed_on_the_cards_line(seed_user)
-        transfer_service.update_transfer(
-            transfer.id, seed_user["user"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(transfer)
         db.session.commit()
         assert len(matches_of(seed_user)) == 1
 

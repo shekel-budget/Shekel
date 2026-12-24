@@ -109,7 +109,7 @@ def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | No
 
     The account the payment lands on is the one the seam books it on
     (``status_seam.booked_tender_id``: the tender the door named, already
-    gated, else the kept payment's account, else the row's own).  The day is
+    gated, else the row's own).  The day is
     bounded as Credit's is: not in the future (:func:`credit_day`), and not
     on or before the card's books open (``settle_day.record_settle_day``,
     which refuses it in words: such a bill is inside the card's opening

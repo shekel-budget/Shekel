@@ -36,6 +36,7 @@ from tests._test_helpers import (
     add_txn,
     create_account_via_service,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
     open_books_before_the_first_assertion,
 )
@@ -153,13 +154,17 @@ class TestThePressPutsTheRowOnTheCard:
         assert [m.id for m in row.entries] == [movement_id]
         assert row.settled_on == _JAN_3
 
-    def test_a_reverted_rows_kept_payment_goes_on_the_card(self, seed_user, seed_periods):
-        """Paid on checking, reverted, then Credit: its one kept movement moves to the card."""
+    def test_a_row_paid_and_undone_goes_on_the_card(self, seed_user, seed_periods):
+        """Paid on checking, undone, then Credit: one $800.00 payment, new, on the card.
+
+        The undo took the checking payment away (step#6229); it was kept, and the
+        press moved it, until then.
+        """
         card = _card(seed_user)
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
         db.session.commit()
-        kept_id = row.entries[0].id
+        undone_id = row.entries[0].id
         transaction_service.apply_requested_status(
             row, ref_cache.status_id(StatusEnum.PROJECTED),
         )
@@ -167,9 +172,9 @@ class TestThePressPutsTheRowOnTheCard:
 
         row = _press(row)
 
-        assert [(m.id, m.account_id, m.amount) for m in row.entries] == [
-            (kept_id, card.id, _EIGHT_HUNDRED),
-        ]
+        (payment,) = row.entries
+        assert payment.id != undone_id
+        assert (payment.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 
 
 class TestTheDay:
@@ -463,9 +468,7 @@ class TestTheCardsAPressCouldMean:
 
         transaction_service.settle_transaction(row)
         db.session.commit()
-        transaction_service.apply_requested_status(
-            row, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(row)
         db.session.commit()
 
         assert transaction_service.credit_moves_payment(row, self._cards(row))
@@ -484,9 +487,7 @@ class TestTheCardsAPressCouldMean:
         row = _groceries(seed_user, seed_periods[0], account=visa)
         transaction_service.settle_transaction(row)
         db.session.commit()
-        transaction_service.apply_requested_status(
-            row, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(row)
         db.session.commit()
         assert [m.account_id for m in row.entries] == [visa.id], "precondition: kept on the Visa"
         assert not transaction_service.credit_moves_payment(row, self._cards(row))
@@ -495,6 +496,7 @@ class TestTheCardsAPressCouldMean:
         db.session.commit()
 
         assert transaction_service.credit_moves_payment(row, self._cards(row))
+
 
 
 class TestTheDoor:

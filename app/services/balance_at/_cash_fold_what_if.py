@@ -30,14 +30,14 @@ def fold_without_movement(
     """Return *account*'s fold as if one of its movements were not on it.
 
     **The what-if read Undo CC's credit line asks** (task#3095,
-    ruling#3955): Undo CC moves a row's payment off the card it was put
-    on (``status_seam._covering._move_home``), so what the card holds after
+    ruling#3955): Undo CC takes a row's payment off the card it was put
+    on (``status_seam._covering._undo_payment``), so what the card holds after
     the press is this fold with that movement left out of the card's walk.
     The same fold the card's balance always is
     (:func:`~._cash_fold._fold_walk`), so the card's worked-out payments
     re-price without the movement, a true-up after it absorbs it, and a
     payment already marked stays on the card; the row's own plan item is the
-    row's account's after the move, never the card's, so the card's plan does
+    row's account's after the undo, never the card's, so the card's plan does
     not change.  The plan and the ESTIMATED tier are the real fold's own
     (:attr:`~._cash_fold.AssembledCashFold.plan`,
     :attr:`~._cash_fold.AssembledCashFold.estimate`): a plan reads only the

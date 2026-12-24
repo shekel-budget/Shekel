@@ -697,19 +697,18 @@ class TestTheRetainedReadTakesTheSourceOffTheMovement:
                 assert retained.source is MovementFigureSourceEnum.TYPED
 
 
-class TestTheRetainedReadSurvivesARevert:
-    """The 3e-1 interval pin, INVERTED at leaf X-bi-3e-2 (ruling R-BAL61).
+class TestABanksFigureGoesWithTheUndo:
+    """Who wrote a figure is the payment's fact, and an undo takes the payment away.
 
-    Through 3e-1 a revert deleted the covering movement and the retained
-    record read by ruling R-BAL70's mapping alone, so a figure the BANK
-    stated, reverted and re-settled, read ``typed``.  The movement now
-    survives a revert un-dated, and the retained read takes the source off
-    it: the bank's figure re-settles ``observed`` on the same row.
+    step#6229's first Decision.  From leaf X-bi-3e-2 until then a revert kept
+    the payment, and the bank's figure re-settled ``observed`` on the same row
+    (ruling R-BAL61).
     """
 
-    def test_a_reverted_bank_figure_re_settles_observed_off_the_surviving_movement(
+    def test_an_undone_bank_figure_is_not_booked_by_the_next_settle(
         self, app, seed_user, seed_periods,
     ):
+        """The bank's ``$148.40``, undone, paid with nothing stated: the plan's ``$148.32``."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(
@@ -727,18 +726,13 @@ class TestTheRetainedReadSurvivesARevert:
             )
             _revert(txn)
             db.session.flush()
-            survivor = _only_movement(txn)
-            assert survivor.id == first_id
-            assert survivor.settled_on is None
-            retained = status_seam.recorded_settlement(txn)
-            assert retained.amount == Decimal("148.40")
-            assert retained.source is MovementFigureSourceEnum.OBSERVED
+            assert status_seam.recorded_settlement(txn) is None
             _settle(txn)
             db.session.flush()
             movement = _only_movement(txn)
-            assert movement.id == first_id
-            assert movement.amount == Decimal("148.40"), "the figure is honoured"
+            assert movement.id != first_id
+            assert movement.amount == Decimal("148.32")
             assert movement.figure_source_id == _source(
-                MovementFigureSourceEnum.OBSERVED,
-            ), "who wrote a figure does not change because the row was reverted"
+                MovementFigureSourceEnum.RESOLVED,
+            )
             assert movement.settled_on == txn.settled_on

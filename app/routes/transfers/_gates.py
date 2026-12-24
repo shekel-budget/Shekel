@@ -57,8 +57,8 @@ TYPED_AMOUNT_MUST_BE_ABOVE_ZERO = flatten_schema_errors(
 # rewritten; an observation gets corrected when the statement disagrees, and
 # neither correction requires reverting the transfer.  That matters beyond
 # convenience for the figure: revert-then-re-settle was the only path, and a
-# revert RETAINS the recorded figure, so the re-settle silently re-booked the
-# old number over the re-planned one.
+# revert RETAINED the recorded figure (until step#6229), so the re-settle
+# silently re-booked the old number over the re-planned one.
 #
 # ``name`` / ``notes`` stay editable; the ``status_id`` transition is guarded
 # by the service's :func:`verify_transition` call.

@@ -67,8 +67,8 @@ class TestCreditWorkflowLogging:
         """Undo CC, or Status set back to Projected, logs ``credit_unmarked`` naming the card.
 
         task#3055: the two doors are one act, so the seam logs the
-        move where both reach it (``status_seam._covering._move_home``); the
-        row goes back to Projected with its payment on checking, and the
+        act where both reach it (``status_seam._covering._undo_payment``); the
+        row goes back to Projected with no payment, and the
         event names the card it left.
         """
         with app.app_context():
@@ -94,7 +94,7 @@ class TestCreditWorkflowLogging:
     def test_undo_cc_on_a_bill_that_lives_on_the_card_emits_nothing(
         self, app, db, seed_user, seed_periods,
     ):
-        """A bill on the card, Paid there and Undo CC'd: its payment stays, so nothing is logged."""
+        """A bill on the card, Paid there and Undo CC'd: still the card's bill, nothing logged."""
         with app.app_context():
             card = add_card(seed_user)
             row = add_txn(
@@ -108,7 +108,8 @@ class TestCreditWorkflowLogging:
                 transaction_service.undo_credit(row)
 
             assert cap.find(EVT_CREDIT_UNMARKED) is None
-            assert [m.account_id for m in row.entries] == [card.id]
+            assert row.entries == []
+            assert row.account_id == card.id
 
 
 class TestEntryServiceLogging:

@@ -1,4 +1,4 @@
-"""What a revert keeps, a replayed settle, and where the retained map answers."""
+"""What an undo takes away, a replayed settle, and where the retained map answers."""
 
 from decimal import Decimal
 
@@ -22,15 +22,15 @@ from app.services.amount_ownership import state_own_amount
 from ._helpers import _make_entry, _make_template
 
 
-class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
-    """The retention round trips, end to end through the real verbs.
+class TestAnUndoTakesWhatMovedWithTheAssertion:
+    """Pay, undo, pay again, end to end through the real verbs.
 
-    **The whole of plan step X-au-c3's third design**, and the arm the suite
-    could not see before: a row carries THREE facts with THREE lifetimes -- the
-    PLAN, WHAT MOVED, and the ASSERTION -- and no column belongs to two.  A
-    revert releases the assertion (``settled_on``, ``reconciled_by_id``) and
-    keeps what moved, so the revert / edit / re-settle round trip the full-edit
-    popover INSTRUCTS the user to perform is lossless.
+    step#6229's first Decision, under ruling#2030: a payment is stored only
+    while its row is paid, so leaving the band takes the figure away with the
+    day and the link, and the next settle prices from the plan.  From plan step
+    X-au-c3 until then a revert kept what moved, because the full-edit popover
+    told the owner to revert in order to edit, and a re-settle booked a stated
+    figure again; each changed value below says what it was.
 
     Every case below drives ``status_seam.apply_status_change`` and
     ``transaction_service.settle_transaction`` -- the doors -- rather than
@@ -49,15 +49,10 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             txn, ref_cache.status_id(StatusEnum.PROJECTED),
         )
 
-    def test_a_revert_keeps_the_figure_and_drops_the_day(
+    def test_an_undo_takes_the_figure_the_day_and_the_link(
         self, app, db, seed_user, seed_periods,
     ):
-        """The asymmetry, stated as an assertion instead of a comment.
-
-        A first version of this step released all four columns together, under
-        a CHECK that paired the day with the basis -- and it cost the user real
-        data, because the popover tells them to revert in order to edit.
-        """
+        """A typed ``$245.32`` on a statement's day: nothing of it is left."""
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
@@ -70,8 +65,7 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             # A statement is recorded as having SHOWN this money, so the
             # release below has something to release.  Asserting
             # ``reconciled_by_id is None`` after a revert without this is
-            # vacuous -- it passes on a build that never clears the link, which
-            # is half of what "a revert releases the ASSERTION" claims (found
+            # vacuous -- it passes on a build that never clears the link (found
             # by adversarial review, 2026-08-17).
             anchor = (
                 db.session.query(AccountAnchorHistory)
@@ -87,26 +81,19 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             self._revert(txn)
             db.session.flush()
 
-            # The ASSERTION is withdrawn -- BOTH of its columns ...
             assert txn.settled_on is None
             assert txn.reconciled_by_id is None
-            # ... and WHAT MOVED survives it, on the kept movement.
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
-            )
-            # But nothing counts it: the STATUS decides, not the record.
+            assert txn.entries == []
+            assert status_seam.recorded_settlement(txn) is None
             assert settled_figure(txn) is None
 
-    def test_revert_edit_the_plan_re_settle_books_the_HUMANS_figure(
+    def test_undo_edit_the_plan_and_pay_again_books_the_plan(
         self, app, db, seed_user, seed_periods,
     ):
-        """The round trip the popover instructs, with an edit in the middle.
+        """Typed ``$245.32``, undone, re-planned at ``$610.00``, paid: ``$610.00``.
 
-        The user reverts to change the PLAN, changes it, and marks the row paid
-        again without typing an amount.  The re-settle must book the figure they
-        read off their statement -- not the plan they just edited, and not a
-        fresh derivation of it.  This is the case a ``derived``-only retention
-        rule would get wrong in the direction that loses the user's number.
+        The undo said the ``$245.32`` never happened, so nothing books it again
+        (it was booked again, as typed, until step#6229).
         """
         with app.app_context():
             template = _make_template(seed_user)
@@ -122,10 +109,9 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             db.session.flush()
 
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
+                Decimal("610.00"), MovementFigureSourceEnum.RESOLVED,
             )
-            assert settled_figure(txn) == Decimal("245.32")
-            # The plan edit stands, and is a different fact from what moved.
+            assert settled_figure(txn) == Decimal("610.00")
             assert txn.estimated_amount == Decimal("610.00")
             # Nobody typed anything at THIS tick, so the reconcile writer's
             # correction count does not count it (finding N-231).
@@ -136,11 +122,9 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
     ):
         """Finding C1, pinned: the offer and the booking are one expression.
 
-        Measured before ``honoured_correction`` answered both: the panel offered
-        a reverted row at its ``$500.00`` plan and the tick booked ``$245.32``.
-        Worse than the drift, no input meant "book the plan" -- a submitted
-        figure counts as a correction only when it DIFFERS from the offer, so
-        typing ``$500.00`` was read as an echo of a figure never shown.
+        Both are the ``$500.00`` plan after an undo.  Measured at X-au-c3, the
+        panel offered the ``$500.00`` and the tick booked the ``$245.32`` the
+        revert had kept; from then until step#6229 both said ``$245.32``.
         """
         with app.app_context():
             template = _make_template(seed_user)
@@ -153,24 +137,16 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             offered = priced_alone(
                 transaction_service.settle_amounts_by_key, txn, amount_basis_for(txn),
             )
-            assert offered == Decimal("245.32")
+            assert offered == Decimal("500.00")
 
             self._settle(txn)
             db.session.flush()
             assert settled_figure(txn) == offered
 
-    def test_a_retained_DERIVED_record_is_RE_DERIVED_not_reused(
+    def test_a_figure_the_app_worked_out_is_worked_out_again(
         self, app, db, seed_user, seed_periods,
     ):
-        """Only a HUMAN's figure is honoured; the app's own inference is redone.
-
-        A ``resolved`` record is what the app resolved at a moment that has
-        passed, and re-resolving is strictly better -- the plan may legitimately
-        have been re-priced meanwhile.  **This is the case a mutant dropping
-        ``retained.stated`` from ``Settlement.from_settle`` survives**: with a
-        stated record the two arms agree, so only a retained RESOLVED record
-        whose plan has since MOVED can tell them apart.
-        """
+        """Paid at the plan's ``$500.00``, undone, re-planned: offered, booked at ``$610.00``."""
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
@@ -183,8 +159,6 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             self._revert(txn)
             state_own_amount(txn, Decimal("610.00"))
             db.session.flush()
-            # Nothing is OFFERED from the retained record either -- the offer
-            # and the booking are one expression, so both re-derive.
             assert priced_alone(
                 transaction_service.settle_amounts_by_key, txn, amount_basis_for(txn),
             ) == Decimal("610.00")
@@ -199,13 +173,10 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
     def test_a_reverted_PURCHASES_row_re_sums_its_entries(
         self, app, db, seed_user, seed_periods,
     ):
-        """An envelope retains a record that stores NO figure, and re-derives.
+        """An undo leaves an envelope its purchases, and the next close sums them.
 
-        ``purchases`` is the basis with nothing to retain: the row's own
-        children state the figure, so a revert leaves the record naming a basis
-        and no amount, and a re-settle re-sums whatever the entries now say.
-        The re-sum is the point -- an envelope reverted in order to CHANGE its
-        purchases must close at what it now holds.
+        ``$40.00`` bought and closed, undone, ``$12.50`` more bought: it closes
+        at 40.00 + 12.50 = ``$52.50``.
         """
         with app.app_context():
             template = _make_template(seed_user)
@@ -223,8 +194,8 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
 
             self._revert(txn)
             db.session.flush()
-            # The row records nothing of its own to survive the revert: its
-            # entries are the record, and they stand (ruling **R-BAL82**).
+            # The row has no payment of its own to take: its purchases are the
+            # record, and they stand (rulings **R-BAL82**, **R-BAL375**).
             assert status_seam.recorded_settlement(txn) is None
             assert txn.covering_movements == []
             assert settled_figure(txn) is None
@@ -247,13 +218,7 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
     def test_a_reverted_row_that_is_then_CANCELLED_counts_nothing(
         self, app, db, seed_user, seed_periods,
     ):
-        """The retained figure never leaks back through a non-settled status.
-
-        Cancelled is ``excludes_from_balance``, so the row is worth ``0`` -- and
-        the arm that says so sits ABOVE the settlement read in
-        ``row_valuation.fixed_contribution``, which is what makes the order of
-        those two arms load-bearing rather than incidental.
-        """
+        """Undone, then cancelled: the row holds no payment and is worth ``0``."""
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
@@ -265,9 +230,7 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             )
             db.session.flush()
 
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
-            )
+            assert status_seam.recorded_settlement(txn) is None
             assert settled_figure(txn) is None
             assert settled_contribution(txn) == Decimal("0")
 
@@ -279,10 +242,8 @@ class TestAReplayedSettleIsANoOp:
     disabled.**  A guard whose removal no test can see is not a guard, and this
     class is what makes it one.
 
-    The defect the guard was written for is now closed twice over --
-    ``Settlement.from_settle`` honours a retained ``corrected`` record, so a
-    replayed manual settle no longer destroys provenance by re-deriving.  What
-    it still UNIQUELY protects is the ENVELOPE replay: ``settle_from_entries``
+    It was written for a replayed manual settle, which re-derived the row and
+    destroyed who wrote its figure.  It protects the ENVELOPE replay too: ``settle_from_entries``
     has preconditions a settled row fails, so without the early return a
     double-clicked Mark Paid on an already-Paid envelope answers 400 where the
     user has done nothing wrong and nothing needs doing.
@@ -371,11 +332,10 @@ class TestTheRetainedMapAnswersOnlyWhereTheGapIsREAL:
     def test_a_SETTLED_row_is_not_in_the_map(
         self, app, db, seed_user, seed_periods,
     ):
-        """The gate, from both sides in one case.
+        """Settled at a typed ``$245.32``: no entry, and none after an undo either.
 
-        The same row is asked twice -- once settled, once reverted -- so the
-        test cannot pass by answering ``None`` for everything, which is the
-        shape a one-sided assertion would admit.
+        The undone row's entry was the ``$245.32`` a revert kept, until
+        step#6229 left it nothing to keep.
         """
         with app.app_context():
             template = _make_template(seed_user)
@@ -401,7 +361,7 @@ class TestTheRetainedMapAnswersOnlyWhereTheGapIsREAL:
             reverted_map = transaction_service.retained_amounts_by_key(
                 [txn],
             )
-            assert reverted_map[txn.id] == Decimal("245.32")
+            assert reverted_map[txn.id] is None
 
 
 class TestTheRetainedMapAnswersOnlyARetainedCORRECTION:
@@ -432,59 +392,6 @@ class TestTheRetainedMapAnswersOnlyARetainedCORRECTION:
             db.session.flush()
 
             assert status_seam.recorded_settlement(txn) is None, "fixture: nothing recorded"
-            assert transaction_service.retained_amounts_by_key(
-                [txn],
-            ) == {txn.id: None}
-
-    def test_a_reverted_row_holding_a_correction_DOES_get_one(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The firing control, and the case the badge exists for.
-
-        A revert releases the assertion and KEEPS what moved, so this row's plan
-        is what the balance counts while a re-settle books the retained
-        `$245.32` -- two numbers about one row, and the second is on no other
-        surface.
-        """
-        with app.app_context():
-            template = _make_template(seed_user, is_envelope=False)
-            txn = generate_row_of(template, seed_periods[0])
-            db.session.flush()
-            transaction_service.apply_requested_status(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("245.32"))),
-            )
-            transaction_service.apply_requested_status(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
-
-            assert transaction_service.retained_amounts_by_key(
-                [txn],
-            ) == {txn.id: Decimal("245.32")}
-
-    def test_a_reverted_row_holding_a_DERIVED_record_gets_none(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The second control: only a HUMAN's figure outlives the revert.
-
-        A ``derived`` record is the app's own inference about a moment that has
-        passed, and a re-settle re-resolves it -- so the row's plan IS what a
-        tick books and the badge would state a difference that does not exist.
-        """
-        with app.app_context():
-            template = _make_template(seed_user, is_envelope=False)
-            txn = generate_row_of(template, seed_periods[0])
-            db.session.flush()
-            transaction_service.apply_requested_status(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-            )
-            transaction_service.apply_requested_status(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
-
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
             assert transaction_service.retained_amounts_by_key(
                 [txn],
             ) == {txn.id: None}

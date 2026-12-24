@@ -7,8 +7,6 @@ from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app import ref_cache
-from app.enums import StatusEnum
 from app.services import transfer_recurrence, transfer_service
 from app.exceptions import RecurrenceConflict
 from app.utils.log_events import (
@@ -19,6 +17,7 @@ from app.utils.log_events import (
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
+    leave_a_kept_payment,
     typed,
     create_account_of_type,
     last_covered_day,
@@ -114,13 +113,14 @@ class TestTransferMaintain:
     def _settle_then_revert(self, xfer, seed_user, figure):
         """Leave *xfer* Projected while both sides still record what moved.
 
-        The state ruling X-au-c3 creates deliberately: ``status_seam`` releases
+        The state ruling X-au-c3 created deliberately, and step#6229 ended
+        (its undo removes the payment, so this plants it): ``status_seam`` released
         the ASSERTION on the way out of the settled band (``settled_on``,
-        ``reconciled_by_id``) and KEEPS what moved (each side's covering
+        ``reconciled_by_id``) and KEPT what moved (each side's covering
         movement, un-dated, and the figure the TRANSFER stores, its one home
         since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half, ruling
         **R-BAL366**, where each movement carried a copy until then), because
-        the full-edit popover instructs the owner to revert in order to
+        the full-edit popover instructed the owner to revert in order to
         edit.  So the row is the rule's own again -- and it carries a figure
         read off a bank statement.
 
@@ -132,10 +132,7 @@ class TestTransferMaintain:
         transfer_service.settle_transfer(
             xfer.id, seed_user["user"].id, submitted=typed(figure),
         )
-        transfer_service.update_transfer(
-            xfer.id, seed_user["user"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(xfer)
         db.session.flush()
         records = self._side_records(xfer)
         # The figure is the transfer's, read once per side holding a record.

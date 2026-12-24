@@ -16,11 +16,9 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import transaction_service
 from app.services.statement_match import RowKind, accept_match, review_set
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_card, add_savings
@@ -29,6 +27,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
+    leave_a_kept_payment,
 )
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -83,9 +82,7 @@ def _reopened(seed_user, *, planned_on, paid_from, period=None, name="Hotel"):
     )
     settle_transaction(bill, tender_account_id=paid_from.id)
     db.session.commit()
-    transaction_service.apply_requested_status(
-        bill, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(bill)
     db.session.commit()
     return bill
 
@@ -354,9 +351,7 @@ class TestAnAcceptedMatchTakesARowOut:
             )
             db.session.commit()
             for bill in (water, power):
-                transaction_service.apply_requested_status(
-                    bill, ref_cache.status_id(StatusEnum.PROJECTED),
-                )
+                leave_a_kept_payment(bill)
             db.session.commit()
 
             assert _held(a_scope(seed_user, card)) == {

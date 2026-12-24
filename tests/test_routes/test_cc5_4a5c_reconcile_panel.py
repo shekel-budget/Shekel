@@ -50,7 +50,7 @@ from app.models.account import Account
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import entry_service, statement_match, transaction_service
+from app.services import entry_service, statement_match
 from app.services.statement_match import accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
@@ -59,6 +59,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
     make_income_template,
     typed,
@@ -171,10 +172,8 @@ def _match(seed_user, txn, amount, description, account=None):
 
 
 def _revert(txn):
-    """Reopen *txn* through the door production reverts by: its payment is KEPT, un-dated."""
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    """Leave *txn* Projected with its payment KEPT, un-dated, as a revert did before step#6229."""
+    leave_a_kept_payment(txn)
     db.session.commit()
 
 

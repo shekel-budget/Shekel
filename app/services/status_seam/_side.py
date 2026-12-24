@@ -19,8 +19,7 @@ for both sides, under ONE press.
 * the FIGURE and who wrote it, ONCE, on the TRANSFER (plan step
   ``balance:X-bi-6-4d-2``, rulings **R-BAL365**, **R-BAL366**:
   :attr:`~app.models.transfer.Transfer.settled_figure_pair`), ``0.00`` for a
-  close of nothing; kept across a revert that keeps the records (ruling
-  **R-BAL61**) and released by a revert that keeps none.  A side's record
+  close of nothing; released when the transfer leaves the band.  A side's record
   states NO figure (ruling **R-BAL366**,
   ``ck_transaction_entries_side_record_states_no_figure``): it carries the
   side's leg label as its name, and the band's figure arm
@@ -31,19 +30,19 @@ for both sides, under ONE press.
   so the books boundary refuses a day the account's books do not reach; a
   payment's purchase day IS its settle day (ruling **R-BAL39**), so
   ``purchased_on`` follows a day that moves;
-* the STATEMENT LINK -- released whenever the day moves or the transfer
-  leaves the band (ruling **R-FL**: a link records that a statement showed
-  this money on that day); a day re-stated on the SAME day keeps it, and
-  raises the basis by :func:`._covering.raises_basis`, never lowering a
-  side's own evidence (``settle_day.is_evidence``);
-* a REVERT un-dates the record and keeps it (ruling **R-BAL61**), and the next
-  settle re-dates the same record;
-* a close at ``$0.00`` keeps NO record on either side (rulings **R-BAL82**,
-  **R-BAL141**): records a revert kept are taken off the books through the one
-  removal act (:mod:`app.services.movement_removal`), both sides in ONE call
-  under the save's press, so the dialog's figure and the receipt's are one
-  derivation and a matched line is freed only where the page named it
-  (rulings **R-CC127**, **R-CC135**).
+* the STATEMENT LINK -- released whenever the day moves (ruling **R-FL**: a
+  link records that a statement showed this money on that day); a day
+  re-stated on the SAME day keeps it, and raises the basis by
+  :func:`._covering.raises_basis`, never lowering a side's own evidence
+  (``settle_day.is_evidence``);
+* NO RECORD on either side where nothing moved: a payment UNDONE, the transfer
+  leaving the settled band (step#6229, ruling#2030; a revert un-dated both
+  records and kept them until then, ruling **R-BAL61**), and a close at
+  ``$0.00`` (rulings **R-BAL82**, **R-BAL141**).  Both sides' records are taken
+  off the books through the one removal act
+  (:mod:`app.services.movement_removal`) in ONE call under the save's press, so
+  a matched line is freed only where the page named it (rulings **R-CC127**,
+  **R-CC135**).
 
 **The transfer's optimistic-lock counter moves whenever its figure, or a
 side's record or day, nets a change** (developer ruling 2026-08-18, the
@@ -120,16 +119,18 @@ def sync_side_records(
     still the status the act is LEAVING -- which is what
     ``balance_predicates.enters_settled_band`` and ``touches_settled_band``
     read.
-    Three cases, total over what the writer can ask:
+    Four cases, total over what the writer can ask:
 
     * **neither before nor after in the settled band** -- a cancel of a
       Projected transfer: nothing moves;
-    * **in the band with a record** -- a settle, a re-settle after a revert or
-      a figure correction: the transfer carries the figure and each side's
-      record its own day (a new record when the side holds none), or, for a
-      ``$0.00`` figure, neither side keeps one;
-    * **otherwise each side's record follows its day** -- a revert un-dates
-      it, a day correction re-dates it, an identity re-submit moves nothing.
+    * **out of the band** -- the payment is undone: both sides' records are
+      taken off the books and the transfer's figure goes with them;
+    * **in the band with a record** -- a settle or a figure correction: the
+      transfer carries the figure and each side's record its own day (a new
+      record when the side holds none), or, for a ``$0.00`` figure, neither
+      side keeps one;
+    * **in the band with none** -- each side's record follows its day: a day
+      correction re-dates it, an identity re-submit moves nothing.
 
     Every refusal runs before the first write, for the seam's reason: a
     refused act leaves both records untouched.  That includes the books
@@ -140,29 +141,26 @@ def sync_side_records(
     side is written (the cp2a review's L1, measured: a settle naming the
     from-side's day onto a to-side whose books open later left the new
     from-side record staged when the to-side was refused).  The removal act
-    a ``$0.00`` close runs is the exception: it refuses a line the press did
-    not name before taking either record off, and the transfer's ``0.00`` is
-    written after it.
+    is the exception: it refuses a line the press did not name before taking
+    either record off, and the transfer's figure is written after it.
 
     Args:
         legs: The transfer's ``(expense, income)`` legs
             (``transfer_legs.transfer_side_leg``), each reading its side's
             record LIVE off the transfer's list for that side
             (**ruling#1984**), ``None`` when the side holds none -- so a record
-            this act appends or takes out is what a later read sees, which
-            is why whether a side held one is read before the first write.
+            this act appends or takes out is what a later read sees.
         new_status_id: The ``ref.statuses.id`` the transfer is moving to --
             its current one for a correction.
         days: Each side's day once the act lands, ``(expense, income)``, as
             the writer resolved them (ruling **R-BAL142**); ``(None, None)``
             out of the band.
         settlement: WHAT moved, when the act records a settle; ``None``
-            states no figure, so the transfer keeps the one it stores, save
-            an act leaving the band with no record on either side, which
-            releases it (:func:`_follow_figure`).
+            states no figure, so a transfer staying in the band keeps the one
+            it stores and one leaving it holds none (:func:`_follow_figure`).
         press: The save's :class:`~app.services.match_press.Press`, or
             ``None`` when its door named nothing -- asked by the one removal
-            act a ``$0.00`` close runs.
+            act an undo and a ``$0.00`` close run.
 
     Raises:
         ValidationError: When a day is stated beside a status that settles
@@ -192,14 +190,13 @@ def sync_side_records(
     if not touches_settled_band(transfer, new_status_id):
         return
     now_settled = new_status_id in settled_status_ids()
-    # As the act FOUND them: a side's record is read live, and the writes
-    # below append one (a first settle) or take both out (a ``$0.00`` close).
-    held = bool(held_records(legs))
-    covers = now_settled and settlement is not None and settlement.amount != 0
-    withdraws = now_settled and settlement is not None and not covers
+    # A record is refused above beside a status that settles nothing, so a
+    # figure here is one that moved.
+    covers = settlement is not None and settlement.amount != 0
+    withdraws = not now_settled or (settlement is not None and not covers)
     # The sides this act writes a day onto, each with its day: every side
-    # when the act records a figure, none when a ``$0.00`` close takes both
-    # records off, else each side holding a record.  One list, read by the
+    # when the act records a figure, none when an undo or a ``$0.00`` close
+    # takes both records off, else each side holding a record.  One list, read by the
     # books grade and by the writes, so the grade asks of exactly the days
     # the writes write.
     if covers:
@@ -215,12 +212,16 @@ def sync_side_records(
     if covers:
         moved = [_cover_side(leg, day) for leg, day in written]
     elif withdraws:
-        moved = [_withdraw_sides(legs, press)]
+        moved = [_withdraw_sides(
+            legs, press,
+            because=(
+                match_withdrawal.RE_RECORDED if now_settled
+                else match_withdrawal.UNDONE
+            ),
+        )]
     else:
         moved = [_follow_day(leg.record, day) for leg, day in written]
-    _follow_figure(
-        transfer, settlement, now_settled=now_settled, holds_record=held,
-    )
+    _follow_figure(transfer, settlement, now_settled=now_settled)
     if any(moved):
         # ``status_id`` for the row arm's reason (``_covering._record_moved``):
         # the one column every path here has loaded, re-written at its value.
@@ -228,7 +229,7 @@ def sync_side_records(
 
 
 def _reject_days_before_books(
-    written: "tuple[tuple[TransferLeg, Optional[SettleDay]], ...]",
+    written: "tuple[tuple[TransferLeg, SettleDay], ...]",
 ) -> None:
     """Refuse the act when a day it writes is one its side's books do not reach.
 
@@ -243,29 +244,26 @@ def _reject_days_before_books(
             books.
     """
     for leg, day in written:
-        if day is not None and _writes_day(leg.record, day):
+        if _writes_day(leg.record, day):
             reject_movement_before_books_open(_endpoint(leg).id, day.day)
 
 
 def _follow_figure(
-    transfer, settlement: Optional[Settlement], *,
-    now_settled: bool, holds_record: bool,
+    transfer, settlement: Optional[Settlement], *, now_settled: bool,
 ) -> None:
     """Bring *transfer*'s ONE settled figure to the act: stated, kept or released.
 
-    * A settle, a re-settle or a correction (the act lands settled with a
-      *settlement*): the figure and who wrote it, ``0.00`` for a close of
-      nothing (ruling **R-BAL365**).
-    * Out of the band with no record on either side (*holds_record* as the
-      act found them): released -- the revert of a ``$0.00`` close, which
-      ruling R-BAL365 says clears it so a re-settle re-prices, and the
-      delete's return to plan after its removal act took the records off.
-    * Otherwise kept: a revert keeps the records and the figure they moved
-      (ruling **R-BAL61**), and an act stating no figure leaves it alone.
+    * A settle or a correction (the act carries a *settlement*): the figure
+      and who wrote it, ``0.00`` for a close of nothing (ruling **R-BAL365**).
+    * Out of the band: released, whether the undo took two records off or the
+      close was of nothing, so the next settle prices from the plan (step#6229,
+      ruling#2030); the delete's return to plan is the same move, after its own
+      removal act.
+    * Otherwise kept: an act in the band stating no figure leaves it alone.
     """
-    if now_settled and settlement is not None:
+    if settlement is not None:
         _state_figure(transfer, settlement)
-    elif not now_settled and not holds_record:
+    elif not now_settled:
         release_side_figure(transfer)
 
 
@@ -286,9 +284,8 @@ def _state_figure(transfer, settlement: Settlement) -> None:
 def release_side_figure(transfer) -> None:
     """Clear *transfer*'s settled figure: no record is left to have moved it.
 
-    The figure's lifetime is its records' (the build plan's O4): kept while a
-    side holds a record, settled or reverted, and released when none is left
-    out of the band -- the revert of a ``$0.00`` close, and the delete, whose
+    The figure's lifetime is its records' (the build plan's O4): released when
+    the transfer leaves the settled band, and by the delete, whose
     removal act takes every record off (``transfer_service._delete``, which
     asks this for a transfer its writer does not move).  A ``$0.00`` close
     still SETTLED keeps its ``0.00``: it never held a record.
@@ -305,8 +302,8 @@ def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
 
     The record states no figure: the act's figure is the transfer's
     (:func:`_state_figure`, ruling **R-BAL366**).  A side holding a record --
-    kept un-dated across a revert, or dated -- takes the side's leg label
-    as its name and is (re-)dated, so its id survives and a match or a log
+    a correction of a settled transfer -- takes the side's leg label
+    as its name and its day, so its id survives and a match or a log
     line naming it still names it.  A side holding none gets a new record,
     filed under the transfer by its side link, on the side's endpoint
     (:func:`_endpoint`), owned and authored by the transfer's owner, marked
@@ -345,14 +342,12 @@ def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
     return True
 
 
-def _follow_day(record: TransactionEntry, day: Optional[SettleDay]) -> bool:
+def _follow_day(record: TransactionEntry, day: SettleDay) -> bool:
     """Bring *record*'s day pair and statement link to *day*; say whether it moved.
 
-    * The civil day DIFFERS -- a settle, a re-settle, a correction, a revert
-      (``None``): the record takes the pair, its purchase day follows a day
-      that is set (ruling **R-BAL39**), and its statement link is released
-      (ruling **R-FL**), which ``ck_transaction_entries_cleared_needs_settle_day``
-      would demand of a revert anyway.
+    * The civil day DIFFERS -- a settle or a correction: the record takes the
+      pair, its purchase day follows it (ruling **R-BAL39**), and its statement
+      link is released (ruling **R-FL**).
     * The day is the SAME: the pair is re-stated only where *day* raises the
       basis (:func:`~._covering.raises_basis`), and the link stands.
 
@@ -361,8 +356,8 @@ def _follow_day(record: TransactionEntry, day: Optional[SettleDay]) -> bool:
     """
     if not _writes_day(record, day):
         return False
-    moves = record.settled_on != (None if day is None else day.day)
-    if moves and day is not None:
+    moves = record.settled_on != day.day
+    if moves:
         record.purchased_on = day.day
     record_settle_day(record, day)
     if moves:
@@ -370,9 +365,7 @@ def _follow_day(record: TransactionEntry, day: Optional[SettleDay]) -> bool:
     return True
 
 
-def _writes_day(
-    record: Optional[TransactionEntry], day: Optional[SettleDay],
-) -> bool:
+def _writes_day(record: Optional[TransactionEntry], day: SettleDay) -> bool:
     """Return whether this arm writes *day*'s pair onto a side holding *record*.
 
     The one predicate :func:`_follow_day` writes by and
@@ -384,17 +377,14 @@ def _writes_day(
 
     Args:
         record: The side's record, or ``None`` when it holds none.
-        day: The day the act resolved for the side, or ``None`` out of the
-            band.
+        day: The day the act resolved for the side.
 
     Returns:
         Whether the record's day pair is (re-)written.
     """
-    if record is None:
-        return day is not None
-    if record.settled_on != (None if day is None else day.day):
+    if record is None or record.settled_on != day.day:
         return True
-    return day is not None and raises_basis(day, recorded_settle_day(record))
+    return raises_basis(day, recorded_settle_day(record))
 
 
 def _endpoint(leg: "TransferLeg") -> Account:
@@ -408,13 +398,23 @@ def _endpoint(leg: "TransferLeg") -> Account:
     return transfer.to_account if leg.is_income else transfer.from_account
 
 
-def _withdraw_sides(legs: "tuple[TransferLeg, TransferLeg]", press: Press | None) -> bool:
-    """Take every record the two sides hold off the books: a close that moved nothing.
+def _withdraw_sides(
+    legs: "tuple[TransferLeg, TransferLeg]", press: Press | None, *,
+    because: str,
+) -> bool:
+    """Take every record the two sides hold off the books: nothing moved.
 
-    A ``$0.00`` close keeps no record (rulings **R-BAL82**, **R-BAL141**: no
-    day and no link either), and the band's figure arm ties a stored
-    ``0.00`` to no record on either side at commit (ruling **R-BAL365**).
-    Both sides in ONE call of the one removal act, under the save's press.
+    A payment undone keeps none (step#6229), and nor does a ``$0.00`` close
+    (rulings **R-BAL82**, **R-BAL141**: no day and no link either); the band's
+    figure arm ties a stored ``0.00`` to no record on either side at commit
+    (ruling **R-BAL365**).  Both sides in ONE call of the one removal act,
+    under the save's press.
+
+    Args:
+        legs: The ``(expense, income)`` legs with their records.
+        press: The save's press, or ``None`` when its door named nothing.
+        because: The withdrawal event's sentence
+            (``match_withdrawal.UNDONE`` or ``RE_RECORDED``).
 
     Returns:
         Whether any record was taken off.
@@ -424,7 +424,7 @@ def _withdraw_sides(legs: "tuple[TransferLeg, TransferLeg]", press: Press | None
         return False
     movement_removal.remove_movements(
         records, legs[0].transfer.user_id,
-        because=match_withdrawal.RE_RECORDED, press=press,
+        because=because, press=press,
     )
     return True
 
@@ -439,8 +439,7 @@ def record_side_clearing(leg: "TransferLeg", anchor_id: int) -> None:
     account's statement is a document nobody read in this act.  A side
     holding no record -- a ``$0.00`` close -- keeps no link (ruling
     **R-BAL141**): there is no money on that account for the statement to
-    have shown.  The caller settles first; a link on an un-dated record is
-    unstorable (``ck_transaction_entries_cleared_needs_settle_day``).
+    have shown.  The caller settles first, so the record it links exists.
 
     The account is read off the assertion the link names, never passed beside
     it, for the row arm's reason (rule 14).
@@ -497,7 +496,7 @@ def free_moving_side_record(
 
 
 def land_moved_side_record(
-    record: TransactionEntry, account: Account, day: Optional[SettleDay],
+    record: TransactionEntry, account: Account, day: SettleDay,
 ) -> None:
     """Land a freed side record on its side's NEW endpoint, on its borrowed day.
 
@@ -505,29 +504,25 @@ def land_moved_side_record(
     transfer's accounts are assigned.  The account is assigned in the session
     as both the column and the relationship (ruling **R-BAL46**: the ORM never
     learns what a cascade writes, and the books boundary below reads the
-    column).  A DATED record takes *day* -- the moved side's day, now
+    column).  The record takes *day* -- the moved side's day, now
     ``borrowed`` (ruling **R-BAL168**: its evidence was about the old
     account) -- through ``settle_day.record_settle_day``, whose books boundary
     refuses, by the day's name, a day the NEW account's books do not reach
     before any flush, rather than meeting the deferred
     ``ck_movement_after_books_open`` at COMMIT.  This is the one place a
     side's evidence is LOWERED, because the move voids it; the arm's follow
-    rule never lowers it.  An un-dated record (a revert kept it) moves with no
-    day.
+    rule never lowers it.
 
     Args:
         record: The freed record.
         account: The side's new endpoint (:class:`~app.models.account.Account`).
-        day: The moved side's ``borrowed`` day, or ``None`` for an un-dated
-            record.
+        day: The moved side's ``borrowed`` day.
 
     Raises:
         ValidationError: When *day* is on or before the new account's opening.
     """
     record.account_id = account.id
     record.account = account
-    if day is None:
-        return
     if record.settled_on != day.day:
         record.purchased_on = day.day
     record_settle_day(record, day)

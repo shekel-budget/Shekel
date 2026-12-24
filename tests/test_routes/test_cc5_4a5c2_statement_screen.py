@@ -41,7 +41,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatch
-from app.services import entry_service, transaction_service
+from app.services import entry_service
 from app.services.statement_match import RowKind, accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
@@ -55,6 +55,7 @@ from tests._cards import add_savings
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
     make_income_template,
     state_template_price,
@@ -134,10 +135,8 @@ def _card(seed_user):
 
 
 def _revert(row):
-    """Set *row* back to Projected through the door production reverts by."""
-    transaction_service.apply_requested_status(
-        row, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    """Leave *row* Projected with its payment kept, as a revert did before step#6229."""
+    leave_a_kept_payment(row)
     db.session.commit()
 
 
@@ -314,17 +313,14 @@ class TestTheScreenSaysWhatItWithholds:
                 savings.id, bank_day,
             )
 
-    def test_a_typed_figure_kept_across_the_revert_is_the_figure_named(
+    def test_the_plan_not_the_kept_figure_is_the_figure_named(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """What Paid records honours a figure the owner typed (R-BAL61), plan edit or not.
+        """Paid at a typed `$118.00`, the payment kept, the plan edited to `$135.00`.
 
-        The lane's application of ruling **balance:R-BAL207** to the case the
-        R-CC139 question never showed: Hotel paid from the card at a typed
-        `$118.00`, set back to Projected, its plan edited to `$135.00`.
-        The card's screen offers `-118.00` and Paid records `$118.00`, so
-        the note names `$118.00`.  (The grid cell shows the plan's `$135.00`,
-        which the balance counts, with the kept `$118.00` beside it.)
+        Paid books the plan (step#6229, ruling#2030), so Checking's screen
+        offers `-135.00`, the note names `$135.00` and Paid from Savings
+        records it.  Until then all three were the kept `$118.00`.
         Re-expressed by ruling#3104 (module docstring): planned on
         Savings and paid from Checking, Paid from Savings.
         """
@@ -344,14 +340,14 @@ class TestTheScreenSaysWhatItWithholds:
             body = _screen(auth_client, savings.id)
 
             assert (
-                f"Hotel $118.00 is not listed here because the app has it as "
+                f"Hotel $135.00 is not listed here because the app has it as "
                 f"paid from {checking.name}. To change that, edit Hotel on the grid."
             ) in body
             (on_checking,) = [
                 row for row in a_scope(seed_user, checking).candidates.rows
                 if row.transaction_id == hotel.id
             ]
-            assert on_checking.cash_amount == Decimal("-118.00")
+            assert on_checking.cash_amount == Decimal("-135.00")
 
             assert _press_paid(
                 auth_client, hotel.id, savings.id,
@@ -359,7 +355,7 @@ class TestTheScreenSaysWhatItWithholds:
             db.session.expire_all()
             (payment,) = hotel.covering_movements
             assert (payment.account_id, payment.amount) == (
-                savings.id, Decimal("118.00"),
+                savings.id, Decimal("135.00"),
             )
 
     def test_an_envelope_holding_purchases_is_not_named_and_its_purchase_is_offered(
@@ -472,11 +468,8 @@ class TestTheKeptPaymentOfAnEnvelopeHoldingAPurchaseIsOfferedNowhere:
             db.session.commit()
             paid = _press_paid(auth_client, envelope.id, checking.id)
             assert paid.status_code == 200, paid.data.decode()
-            set_back = auth_client.patch(f"/transactions/{envelope.id}", data={
-                "status_id": str(ref_cache.status_id(StatusEnum.PROJECTED)),
-            })
-            assert set_back.status_code == 200, set_back.data.decode()
             db.session.expire_all()
+            _revert(envelope)
             (payment,) = envelope.covering_movements
             assert (payment.account_id, payment.settled_on) == (checking.id, None)
             assert [

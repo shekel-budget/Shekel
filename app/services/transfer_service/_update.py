@@ -294,9 +294,10 @@ def _apply_remaining_fields(
     # was not**, which is the exact asymmetry that ruling objects to: the day
     # travelled through its own correction door and the figure was
     # REFUSED outright, so the only way to restate what the bank took was to
-    # revert the transfer, edit, and settle it again -- and a revert RETAINS
-    # the recorded figure, so the re-settle silently re-booked the old number
-    # over the re-planned one.  The lock produced a wrong figure, not friction.
+    # revert the transfer, edit, and settle it again -- and a revert RETAINED
+    # the recorded figure (until step#6229), so the re-settle silently
+    # re-booked the old number over the re-planned one.  The lock produced a
+    # wrong figure, not friction.
     #
     # ``new_status_id`` defaults to the pair's CURRENT status, so a figure or a
     # day arriving alone reaches the seam as an identity transition, the

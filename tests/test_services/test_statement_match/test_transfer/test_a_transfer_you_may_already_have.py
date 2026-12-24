@@ -31,7 +31,7 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
-from tests._test_helpers import create_transfer, transfer_amount
+from tests._test_helpers import create_transfer, leave_a_kept_payment, transfer_amount
 
 from .._builders import a_scope, a_submission, a_transaction
 from ._helpers import (
@@ -212,10 +212,7 @@ class TestYesIsAMatchAtTheBanksAmount:
             seed_user, account=card, amount=str(PLANNED), ordinal=1,
         )
         _match(seed_user, cards_line, transfer, account=card)
-        transfer_service.update_transfer(
-            transfer.id, seed_user["user"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(transfer)
         db.session.commit()
         line = a_line(seed_user)
         assert _held_side(seed_user, transfer).other_side_matched is True

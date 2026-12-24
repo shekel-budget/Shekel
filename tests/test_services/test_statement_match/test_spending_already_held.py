@@ -47,7 +47,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
@@ -57,6 +56,7 @@ from app.services.statement_match._pairing import (  # pylint: disable=protected
 )
 
 from tests._cards import add_savings
+from tests._test_helpers import leave_a_kept_payment
 
 from ._builders import (
     a_bank_line,
@@ -569,9 +569,7 @@ class TestWhatIsNotSpendingTheBooksHold:
             envelope, tender_account_id=seed_user["account"].id,
         )
         db.session.flush()
-        transaction_service.apply_requested_status(
-            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(envelope)
         db.session.flush()
         (payment,) = envelope.covering_movements
         assert (payment.account_id, payment.settled_on) == (

@@ -66,6 +66,7 @@ from app.services.statement_match._valuation import repriced
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
+    leave_a_kept_payment,
     on_both_sides,
     open_books_before_the_first_assertion,
     typed,
@@ -162,11 +163,8 @@ def _settle(seed_user, transfer, days_in=3):
 
 
 def _revert(seed_user, transfer):
-    """Revert *transfer* to Projected through its own door (its sides' movements are kept un-dated, R-BAL61)."""
-    transfer_service.update_transfer(
-        transfer.id, seed_user["user"].id,
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    """Leave *transfer* Projected, each side's payment kept, as a revert did before step#6229."""
+    leave_a_kept_payment(transfer)
     db.session.flush()
 
 

@@ -233,15 +233,13 @@ class TestDeleteTransfer:
             assert db.session.get(Transfer, xfer_id).status_id == paid_id
             assert self._sides(td, xfer_id) == (None, None)
 
-    def test_a_cancelled_transfer_whose_kept_records_came_off_stays_cancelled(
+    def test_a_cancelled_transfer_stays_cancelled(
         self, app, db, transfer_data,
     ):
         """Only a SETTLED transfer is set back: a Cancelled one keeps its status.
 
-        Paid, reverted (each side keeps its record un-dated and the transfer
-        its $250.00 figure, ruling R-BAL61), then cancelled: the delete takes
-        both records off, and the transfer it hides is still Cancelled.  The
-        case a set-back keyed on the records alone would move to Projected.
+        Paid, undone (both records and the $250.00 figure go, step#6229), then
+        cancelled: the delete hides it, still Cancelled.
         """
         with app.app_context():
             td = transfer_data
@@ -251,9 +249,7 @@ class TestDeleteTransfer:
                     xfer_id, td["user"].id, status_id=ref_cache.status_id(status),
                 )
             db.session.commit()
-            assert self._sides(td, xfer_id) == (
-                (Decimal("250.00"), None), (Decimal("250.00"), None),
-            ), "precondition: the cancelled transfer kept both records un-dated"
+            assert self._sides(td, xfer_id) == (None, None)
 
             transfer_service.delete_transfer(xfer_id, td["user"].id, soft=True)
             db.session.commit()

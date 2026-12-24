@@ -23,7 +23,11 @@ from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.amount_ownership import owns_its_amount
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import (
+    generate_row_of,
+    leave_a_kept_payment,
+    make_expense_template,
+)
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
@@ -279,9 +283,9 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
     ):
         """Own `$0.00` beside Paid books the `$100.00` carried in, and the match stands.
 
-        A `$120.00` envelope paid, matched to its bank line and set back to Projected
-        keeps its payment, and the card warns that `$0.00` saved as Paid would free that
-        line.  Once `120 - 20 = $100.00` is carried in, the same save records `$100.00`,
+        A Projected `$120.00` envelope still holds a payment matched to its bank line, as
+        a revert left it before step#6229, and the card warns that `$0.00` saved as Paid
+        would free that line.  Once `120 - 20 = $100.00` is carried in, the same save records `$100.00`,
         which frees nothing, so a card still warning would name an act it does not do.
         """
         with app.app_context():
@@ -295,9 +299,7 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
             db.session.commit()
             _settle(seed_user, target)
             line = _matched(seed_user, target)
-            transaction_service.apply_requested_status(
-                target, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            leave_a_kept_payment(target)
             db.session.commit()
             caption = f'id="estimate-withdraws-{target.id}"'
             assert caption in _popover(auth_client, target.id), "control: no carry"

@@ -83,6 +83,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
     generate_row_of,
+    leave_a_kept_payment,
     load_migration_module,
     make_expense_template,
     run_migration_callable as _run,
@@ -290,7 +291,7 @@ class TestTheRoundTrip:
         _settle(envelope)
         reverted = _bill(seed_user, period, "120.00", name="Reverted typed")
         _settle(reverted, submitted=typed(Decimal("95.50")))
-        _revert(reverted)
+        leave_a_kept_payment(reverted)
         never = _bill(seed_user, period, name="Never settled")
         savings = create_savings_account(
             seed_user, db.session, "Round-trip Savings", Decimal("0.00"),
@@ -485,7 +486,7 @@ class TestTheUpgradeRefusesALossyRow:
         """Predicate 3: out of the band, ``corrected``, non-zero, and no movement."""
         txn = _bill(seed_user, seed_periods[0], "120.00")
         _settle(txn, submitted=typed(Decimal("95.50")))
-        _revert(txn)
+        leave_a_kept_payment(txn)
         db.session.commit()
         row_id = txn.id
         _run(_M.downgrade, db.session)

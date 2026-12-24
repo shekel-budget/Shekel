@@ -7,8 +7,7 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatchMember
 from app.services import match_press, match_withdrawal, transaction_service
@@ -16,7 +15,12 @@ from app.services.cash_ledger import settled_cash_facts
 from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
 from tests._cards import add_savings
-from tests._test_helpers import create_account_of_type, generate_row_of, make_expense_template
+from tests._test_helpers import (
+    create_account_of_type,
+    generate_row_of,
+    leave_a_kept_payment,
+    make_expense_template,
+)
 from tests.test_services.test_statement_match._builders import a_scope, a_submission
 
 
@@ -62,10 +66,8 @@ def _movement(txn):
 
 
 def _revert(txn):
-    """Put *txn* back to Projected through the door production reverts by."""
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    """Leave *txn* Projected with its payment kept, as a revert did before step#6229."""
+    leave_a_kept_payment(txn)
     db.session.commit()
 
 

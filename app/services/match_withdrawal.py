@@ -79,8 +79,8 @@ app row -- before that act deletes them (it reversed their ledger first
 until task#3097).
 The doors that remove a movement call THAT act rather than this module: the
 transaction delete verb, the purchase delete, the
-transfer delete, and the status seam's ``$0.00`` / ``purchases`` record
-(finding **CC-358**: until this step the seam deleted the payment itself and
+transfer delete, and the status seam's undo of a payment and its ``$0.00`` /
+``purchases`` record (finding **CC-358**: until this step the seam deleted the payment itself and
 withdrew nothing, so the act kept its line alone and a re-match raised on
 ``uq_statement_match_members_line``).  The member of an act that KEEPS
 another app row is taken out explicitly, as the move always did: the act is
@@ -538,6 +538,14 @@ RE_RECORDED = (
 )
 
 
+#: What the status seam's event says when a payment is UNDONE: its row or
+#: transfer left the settled band, so nothing moved (step#6229).
+UNDONE = (
+    "A payment was undone and took the last app row of the matches naming "
+    "it; those bank lines are unexplained again."
+)
+
+
 def _withdraw(
     acts, planned: MatchWithdrawal, owner_id: int, *, press: Press,
     because: str, **fields,
@@ -878,7 +886,7 @@ def take_out_of_matches(
             once and a creation naming one is not reported as kept.
         owner_id: The owner under whose books the acts are filed.
         because: The event's sentence (:data:`LEFT_THE_BOOKS`,
-            :data:`RE_RECORDED`, :data:`MOVED_ACCOUNTS`).
+            :data:`RE_RECORDED`, :data:`UNDONE`, :data:`MOVED_ACCOUNTS`).
         press: The door's open :class:`Press`, or ``None`` for a door that
             named nothing.
         rows_leaving: The plan parents going in the same press, soft or hard

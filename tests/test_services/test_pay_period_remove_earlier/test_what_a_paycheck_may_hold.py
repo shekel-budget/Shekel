@@ -16,7 +16,7 @@ from app.extensions import db as _db
 from app.models.pay_stub import PayStub
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import pay_period_admin, status_seam, transfer_service
+from app.services import pay_period_admin, transfer_service
 from app.services.ledger_lines import linked_key
 from app.models.amount_ownership import AmountOwnership
 from tests._ledger_reads import (
@@ -30,6 +30,7 @@ from tests._test_helpers import (
     add_txn,
     create_loan_account,
     create_savings_account,
+    leave_a_kept_payment,
     make_salary_profile,
     refused_by_database_rule,
     restate_account_opening,
@@ -241,9 +242,7 @@ class TestWhatAPaycheckMayHold:
             settle_cash_row(row, settled_on=head[1].start_date)
             db.session.commit()
             # Set back through the seam, as the route's status verb does it.
-            status_seam.apply_status_change(
-                row, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            leave_a_kept_payment(row)
             db.session.commit()
             assert row.entries and not row.purchases, (
                 "the revert must leave the covering mark and no purchase"
@@ -299,10 +298,7 @@ class TestWhatAPaycheckMayHold:
             ).one()
             transfer_service.settle_transfer(transfer.id, user_id)
             db.session.commit()
-            transfer_service.update_transfer(
-                transfer.id, user_id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            leave_a_kept_payment(transfer)
             db.session.commit()
             if deleted:
                 db.session.execute(

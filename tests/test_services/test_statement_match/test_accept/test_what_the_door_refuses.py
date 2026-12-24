@@ -8,16 +8,15 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.statement_match import StatementMatch, StatementMatchMember
-from app.services import entry_service, statement_match, status_seam, transaction_service
+from app.services import entry_service, statement_match, transaction_service
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import ReviewedLine
 
 from tests._cards import add_card
-from tests._test_helpers import an_entered_day, typed
+from tests._test_helpers import an_entered_day, leave_a_kept_payment, typed
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -502,9 +501,7 @@ class TestEveryOtherRefusalFires:
         _submit(seed_user, lines=[whole_line], transactions=[envelope])
         assert envelope.status.is_settled
 
-        status_seam.apply_status_change(
-            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(envelope)
         db.session.flush()
         assert envelope.status.is_settled is False
         purchase = a_purchase(

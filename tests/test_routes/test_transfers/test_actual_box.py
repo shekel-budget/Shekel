@@ -402,14 +402,8 @@ class TestTransferActualBox:
         path keeps working; a service caller asserting both on purpose is still
         refused (see the service tests).
 
-        What moved is RETAINED, because a revert releases the ASSERTION and
-        keeps the fact -- the two have different lifetimes.  The assertion is
-        read off each side's payment record, kept un-dated across the revert,
-        and what moved off the TRANSFER, its one home since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
-        **R-BAL366**), where each record carried a copy until then; neither
-        off the twins (ruling R-BAL167 class 1, plan step
-        balance:X-bi-6-4d-2).
+        What moved goes with the undo (step#6229): both sides' payment
+        records, and the figure the TRANSFER held.
         """
         with app.app_context():
             xfer = self._settled_transfer(
@@ -431,11 +425,8 @@ class TestTransferActualBox:
             assert db.session.get(Transfer, xfer.id).status_id == (
                 ref_cache.status_id(StatusEnum.PROJECTED)
             ), "the unlock path was broken by the echoed figure"
-            for record in self._side_records(xfer.id):
-                assert record.settled_on is None, "a revert keeps the assertion"
-            assert db.session.get(Transfer, xfer.id).settled_figure == (
-                Decimal("200.00")
-            ), "a revert destroyed what moved"
+            assert self._side_records(xfer.id) == (None, None)
+            assert db.session.get(Transfer, xfer.id).settled_figure is None
 
     def test_a_figure_on_a_PROJECTED_transfer_is_REFUSED(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -703,16 +694,13 @@ class TestTransferActualBox:
                 typed_id
             )
 
-    def test_the_rebook_notice_shows_what_a_re_settle_will_book(
+    def test_an_undone_transfers_card_names_its_plan_alone(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A reverted transfer's card names the figure a re-settle re-books.
+        """Corrected to $214.37 and undone: the $200.00 plan is what a tick will book.
 
-        This card TELLS the user to set Status to Projected in order to edit the
-        amount, so the transfer they are most likely looking at here is exactly
-        the one carrying a retained correction -- and its plan ($200.00) is not
-        what a tick will book ($214.37).  Two numbers about one transfer, and
-        the second was visible on no surface but the reconcile panel.
+        The correction went with the undo (step#6229); until then a re-settle
+        re-booked it and this card named it.
         """
         with app.app_context():
             xfer = self._settled_transfer(
@@ -730,10 +718,8 @@ class TestTransferActualBox:
             body = auth_client.get(
                 f"/transfers/{xfer.id}/full-edit"
             ).get_data(as_text=True)
-            assert "$214.37" in body, (
-                "the card showed a $200.00 plan for a transfer that will book "
-                "$214.37, with the real figure on no surface"
-            )
+            assert "200.00" in body
+            assert "214.37" not in body
 
     def test_the_notice_is_absent_when_the_plan_IS_what_a_tick_books(
         self, app, auth_client, seed_user, seed_periods_today,

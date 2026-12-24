@@ -44,7 +44,7 @@ from app.services.state_machine import verify_transition
 from app.services.stated_figure import StatedFigure
 from app.services.status_seam._record import (
     Settlement,
-    revert_moves_payment_home,
+    is_put_on_a_card,
 )
 from app.services.status_seam._covering import sync_covering_movement
 from app.services.status_seam._refusals import (
@@ -240,10 +240,9 @@ def figure_for_status(
     number the user had just retyped, and it discarded both.  Measured end to
     end -- a bill settled at a hand-typed ``$245.32``, re-read off the statement
     as ``$214.37``, corrected and reverted in one Save: HTTP 200, no message,
-    and the row still recording ``$245.32``, which is what
-    :meth:`Settlement.from_settle` then re-books.  Worse than the day's
-    analogue, because a revert CLEARS the day and RETAINS the figure, so a
-    silent drop there becomes a silently wrong booking here.
+    and the row still recording ``$245.32``, which the next settle then
+    re-booked (a revert kept the figure until step#6229 made it take the
+    payment away).
 
     Such a submission asserts two contradictory things -- "this much moved" and
     "it did not move" -- so it is REFUSED, in the sentence
@@ -310,7 +309,7 @@ def tender_for_status(
     off the card is Undo CC, so the popover draws no box there and "Paid
     from" may not move its payment off the card.  Asked before the
     not-settling refusal, so a revert naming another account on such a row
-    is told Undo CC (which takes the payment home) rather than that nothing
+    is told Undo CC (which takes the payment away) rather than that nothing
     is settling; a door that reads a submitted FIGURE first
     (``transaction_service._door._correction_for_status``) may refuse that
     figure before this is reached.
@@ -321,8 +320,8 @@ def tender_for_status(
             SUBMITTED status when the form carried one, else the row's own.
         submitted_account_id: The account the form named, or ``None`` when it
             carried no picker (one member: ruling **R-CC34**).
-        recorded_account_id: What the row records as its tender -- the
-            kept movement's account, else the row's own -- which is what the
+        recorded_account_id: What the row records as its tender -- its
+            payment's account, else the row's own -- which is what the
             picker was preselected from, so equality here is exactly "the
             user did not touch it".
 
@@ -406,10 +405,10 @@ def apply_status_change(
     payment a ``$0.00`` or ``purchases`` record takes off the books has its
     matches withdrawn before it is deleted (``_covering._withdraw`` through
     ``movement_removal.remove_movements``, plan step
-    ``credit_card:CC-5-4a-3``), because those members must go while the
-    rows they link still exist; and a re-pointed payment -- a named
-    tender's, or a revert's that takes a row off the card
-    (task#3055) -- leaves its matches before its account moves
+    ``credit_card:CC-5-4a-3``), as has one an undo takes off (step#6229),
+    because those members must go while the
+    rows they link still exist; and a payment re-pointed by a named
+    tender leaves its matches before its account moves
     (``_covering._re_point``), because the member's composite key would
     refuse the account change while it stands.
 
@@ -505,16 +504,14 @@ def apply_status_change(
             could not move a figure the bank had already taken.  A mandatory
             record is what leaves nothing to freeze.
 
-            ``None`` leaves whatever the row already records untouched -- which
-            is what an identity re-submit, a settle-day correction, an archive
-            and a REVERT each mean.  A revert releases the ASSERTION
-            (``settled_on``, ``settled_day_basis_id`` and ``reconciled_by_id``,
-            above) and keeps what moved, because the two are different facts
-            with different lifetimes; the comment at that assignment carries the
-            argument.
+            ``None`` on a row staying in the band leaves what it records
+            untouched, which is what an identity re-submit and a settle-day
+            correction mean.  A row LEAVING the band records nothing: its day,
+            its clearing link and its payment all go (step#6229; the comment
+            at that assignment carries the argument).
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
-            what the door's page NAMED -- the bank lines a ``$0.00`` or
-            ``purchases`` record or a re-point would free -- or what lets the
+            what the door's page NAMED -- the bank lines an undo, a ``$0.00``
+            or ``purchases`` record or a re-point would free -- or what lets the
             door stay silent (plan step ``credit_card:CC-5-4a-5``, rulings
             **R-CC81** / **R-CC127**).  It rides to the act that takes the
             payment out of its matches, which refuses a line the page did not
@@ -662,12 +659,12 @@ def apply_status_change(
     # revert takes a row OFF THE CARD is a question about the status it is
     # leaving (task#3055).  A row put on the card is stored Paid
     # with its payment on the card and drawn Credit, and leaving that state
-    # is Undo CC whichever door asks for it, so the covering arm below moves
-    # its kept payment home (``revert_moves_payment_home``).
+    # is Undo CC whichever door asks for it, so the covering arm below logs it
+    # as one when it takes the payment away.
     off_the_card = (
         isinstance(row, Transaction)
         and new_status_id not in settled_status_ids()
-        and revert_moves_payment_home(row)
+        and is_put_on_a_card(row)
     )
     row.status_id = new_status_id
 
@@ -756,36 +753,17 @@ def apply_status_change(
         # admits say nothing about where its budget went.
         if settlement is not None and settlement.rolled_into is not None:
             row.rolled_into = settlement.rolled_into
-        # **WHAT MOVED IS RETAINED WHEN THE ASSERTION IS RELEASED**, and that
-        # asymmetry with the two lines above is the whole point (plan step
-        # X-au-c3).  ``settled_on``, ``settled_day_basis_id`` and
-        # ``reconciled_by_id`` are the ASSERTION -- "this money moved, on this
-        # day, that is what kind of day it is, and that statement showed it" --
-        # so a revert withdraws all three, and the carry with them (above:
-        # where the rest of the budget went was the settle's decision, not
-        # something the bank took).  What moved is a fact about the row
-        # and not about the assertion, and its home is the COVERING MOVEMENT
-        # written below: a revert un-dates that movement and keeps it (plan
-        # step X-bi-3e-2, ruling **R-BAL61**), so nothing here destroys it.
+        # **WHAT MOVED GOES WITH THE ASSERTION** (step#6229, ruling#2030).
+        # Leaving the band says the money did not move, so the record of it --
+        # the COVERING MOVEMENT written below -- is taken away with the day,
+        # its basis and the link, and the next Paid prices from the plan.
         #
-        # A first version of this step released everything together, under a
-        # CHECK that paired the day with the record.  That pairing was the same
-        # defect the step exists to remove (finding **N-241**: one column
-        # answering two questions) rebuilt as two facts forced to share one
-        # lifetime -- and it cost the user real data, because the full-edit
-        # popover TELLS them to revert in order to edit, so following the app's
-        # own instruction silently deleted a figure they had read off a
-        # statement.  Every reconciliation system this was checked against
-        # separates the two: an amount belongs to the transaction and
-        # cleared-ness is metadata over it, so un-clearing never touches the
-        # amount (developer, 2026-08-17).
-        #
-        # Nothing is lost by retaining it and one thing is gained: a re-settle
-        # HONOURS a retained correction (:meth:`Settlement.from_settle`), so the
-        # revert / edit / re-settle round trip the popover describes is lossless.
-        # What keeps a retained figure out of every balance is not its absence
-        # but the STATUS -- ``row_valuation.settled_figure`` answers ``None`` for
-        # a row that is not settled, whatever it still carries.
+        # From plan step X-au-c3 until then a revert kept what moved, because
+        # the popover TOLD the owner to revert in order to edit, and deleting
+        # the figure on that instruction lost one they had read off a
+        # statement (ruling **R-BAL61**).  A payment that happened with a wrong
+        # fact is corrected in place now, so the one act left on this path is
+        # taking back a payment that never happened, and nothing is kept for it.
         #
         # The row's own ``settled_amount`` / ``settled_basis_id`` were written
         # here beside the movement from X-au-c3 until plan step
@@ -795,12 +773,10 @@ def apply_status_change(
         # **The record's home** (plan step **X-bi-3a**, ruling **R-BAL39**):
         # a settle on the manual branch is recorded as ONE covering movement,
         # the payment row that records a bill's money the way a purchase
-        # records an envelope's, and leaving the band un-dates it and keeps
-        # it (plan step X-bi-3e-2, ruling R-BAL61: the movement follows the
-        # row's released assertion and outlives it).  Written LAST so every
-        # value it carries -- the day pair, the link, the figure and its
-        # source -- is the row's final one for this act.  The rule and the
-        # lifecycle are
+        # records an envelope's, and leaving the band takes it off the books.
+        # Written LAST so every value it carries -- the day pair, the link,
+        # the figure and its source -- is the row's final one for this act.
+        # The rule and the lifecycle are
         # :mod:`app.services.status_seam._covering`'s; it covers every kind
         # of row (expense since 3a, income since 3b), and a transfer's sides
         # are the Transfer arm's (``_side``) since plan step

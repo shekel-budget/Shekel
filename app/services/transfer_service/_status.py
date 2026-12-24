@@ -401,11 +401,12 @@ def apply_status_to_all_three(
             once, on the transfer, while each side's record takes its day (a
             ``$0.00`` figure leaves neither side a record).  **A move INTO the
             settled band must carry one**, which the arm refuses otherwise.
-            ``None`` on any other move keeps the transfer's figure, save a move
-            out of the band with no record on either side, which releases it.
+            ``None`` on a correction of a settled pair keeps the transfer's
+            figure, and a move out of the band releases it with the records.
         press: The save's :class:`~app.services.match_press.Press` (ruling
-            **R-CC135**), or ``None`` when its door named nothing.  A
-            ``$0.00`` record takes both sides' kept payments off the books in
+            **R-CC135**), or ``None`` when its door named nothing.  A move
+            out of the band and a ``$0.00`` record take both sides' payments
+            off the books in
             ONE call of the removal act, which refuses a line the page did not
             name, and the door's close compares what the pair freed with what
             the page named, whole.
@@ -440,7 +441,7 @@ def apply_status_to_all_three(
     )
     reject_stated_day_on_a_zero_close(legs, stated, settlement)
     # Each SIDE's day, resolved before either side is written; out of the
-    # band the arm un-dates both, so nothing is resolved there.
+    # band the arm takes both records off, so nothing is resolved there.
     settles = new_status_id in settled_status_ids()
     days, after = (
         _resolved_days(legs, stated, settlement) if settles else (NO_DAYS, None)
@@ -452,7 +453,9 @@ def apply_status_to_all_three(
         press=press,
     )
     if settles:
-        # Kept across a revert, as the settled figure is: the next Paid reads it.
+        # Kept when the payment is undone, where the figure is not: it is what
+        # the owner said about the plan, not about the payment, and the next
+        # Paid reads it (step#6229's first Decision).
         transfer.after_balance_id = None if after is None else after.anchor_id
     status_seam.apply_status_change(transfer, new_status_id)
 

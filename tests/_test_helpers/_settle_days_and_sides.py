@@ -115,7 +115,7 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     producing a record no door can write builds a row the app could never have
     created, and every test over that row grades the wrong branch in silence.
 
-    The three arms, mirroring
+    The two arms, mirroring
     ``transaction_service._settle.settle_transaction`` and
     ``transfer_service._settle.settle``:
 
@@ -124,17 +124,13 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
         ``derived`` arm here stored the PLAN instead, so
         ``row_valuation.settled_figure`` answered a stored column for every
         fixture-built settled envelope where the app answers from its children;
-      * a RETAINED ``corrected`` record outlives the settle that made it and a
-        re-settle honours it, so it is threaded into
-        :meth:`~app.services.status_seam.Settlement.from_settle`;
       * the ECHO rule (finding **N-231**): a *submitted* figure equal to what
         the row would book anyway is not a correction, so it records
         ``derived`` rather than manufacturing a human's figure nobody typed.
 
     ``None`` for a move that does not ENTER the settled band, which the seam
     requires: a record offered beside a Projected / Cancelled status is
-    refused, and leaving the band releases the ASSERTION while KEEPING the
-    record.
+    refused, and leaving the band takes the payment away (step#6229).
 
     **What the settle BOOKS is the app's own published rule**
     (``transaction_service.settle_amounts_by_key``, asked of the row alone
@@ -161,7 +157,7 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     """
     # pylint: disable=import-outside-toplevel  -- the lazy-app-import
     # convention every helper in this module follows.
-    from app.services.status_seam import Settlement, recorded_settlement
+    from app.services.status_seam import Settlement
     from app.services.cash_ledger import derived_amount_basis
     from app.services.transaction_service import (
         settle_amounts_by_key,
@@ -173,10 +169,7 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
         return None
     if settles_from_entries(txn):
         return Settlement(amount=None, source=None)
-    # ONE basis for the whole act, exactly as ``settle_transaction`` builds it,
-    # and the settle door's second arm IS the retained correction -- so this
-    # asks the same rule once rather than re-branching on
-    # ``honoured_correction`` beside it.
+    # ONE basis for the whole act, exactly as ``settle_transaction`` builds it.
     booked = priced_alone(
         settle_amounts_by_key, txn,
         derived_amount_basis(txn.account.user_id, txn.scenario_id),
@@ -187,7 +180,7 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
         typed(submitted) if submitted is not None and submitted != booked
         else None
     )
-    return Settlement.from_settle(booked, correction, recorded_settlement(txn))
+    return Settlement.from_settle(booked, correction)
 
 
 def settled_day_basis_id(basis):
@@ -560,6 +553,60 @@ def transfer_side_settle_day(db_session, transfer_id, account_id):
     return SettleDay(
         day=stored.settled_on, basis=SettledDayBasisEnum(stored.name),
     )
+
+
+def leave_a_kept_payment(item):
+    """Set a paid row or transfer back to Projected as the app did before step#6229.
+
+    An undo removes a payment now.  A revert KEPT it (ruling **R-BAL61**):
+    un-dated, its statement link released, any bank match still naming it, and
+    a transfer's ``settled_figure`` standing.  No door writes that state any
+    more, but a database can still hold rows of it, which the readers of a
+    kept payment serve until task#6500 deletes them, and the migrations older
+    than step#6229 must still cross.  Planted by SQL, each row's counter
+    moved as the seam's write moved it.  Flushes; the caller commits.
+
+    Args:
+        item: A settled :class:`~app.models.transaction.Transaction` or
+            :class:`~app.models.transfer.Transfer` whose payment is dated.
+    """
+    # pylint: disable=import-outside-toplevel -- same lazy-app-import
+    # convention every helper in this module follows.
+    from sqlalchemy import text
+
+    from app import ref_cache
+    from app.enums import StatusEnum
+    from app.extensions import db
+    from app.models.transfer import Transfer
+
+    db.session.flush()
+    is_transfer = isinstance(item, Transfer)
+    holder = (
+        "expense_transfer_id = :id OR income_transfer_id = :id" if is_transfer
+        else "transaction_id = :id"
+    )
+    kept = db.session.execute(
+        text(
+            "UPDATE budget.transaction_entries SET settled_on = NULL, "
+            "settled_day_basis_id = NULL, reconciled_by_id = NULL, "
+            "version_id = version_id + 1 "
+            f"WHERE covers_settlement AND ({holder})"
+        ),
+        {"id": item.id},
+    ).rowcount
+    assert kept == (2 if is_transfer else 1), f"{kept} payments kept"
+    released = "" if is_transfer else (
+        "settled_on = NULL, settled_day_basis_id = NULL, reconciled_by_id = NULL, "
+    )
+    db.session.execute(
+        text(
+            f"UPDATE budget.{'transfers' if is_transfer else 'transactions'} "
+            f"SET {released}status_id = :projected, version_id = version_id + 1 "
+            "WHERE id = :id"
+        ),
+        {"id": item.id, "projected": ref_cache.status_id(StatusEnum.PROJECTED)},
+    )
+    db.session.expire_all()
 
 
 def purchases_of(txn):

@@ -248,7 +248,7 @@ def _apply_endpoint_move(
 
     **A side's payment record moves with its side** (ruling **R-BAL168**, plan
     step ``balance:X-bi-6-4d-2``, design D5; the carry is rulings **R-BAL46** /
-    **R-BAL72**'s, for every record, dated or kept un-dated across a revert).
+    **R-BAL72**'s).
     The record hangs off the TRANSFER, keyed with its account onto the side's
     endpoint, and the side key is ``ON UPDATE CASCADE``: the transfer's own
     ``UPDATE`` carries the record's account in the database.  In order:
@@ -264,7 +264,7 @@ def _apply_endpoint_move(
     2. **The transfer's accounts are assigned.**
     3. **Each record lands on its new endpoint** (``status_seam.
        land_moved_side_record``): assigned in the session too, because the ORM
-       never learns what a cascade writes; and a DATED record's day becomes
+       never learns what a cascade writes; and the record's day becomes
        ``borrowed`` (its evidence was about the old account), derived by the
        one rule (``_side_days.resolve_pair_days``, the moved side's evidence
        dropped) and graded against the NEW account's books by name before any
@@ -334,16 +334,15 @@ def _moved_days(
     re-derives them.  (A card's side is as stable: the next save re-derives it
     from the same date.)  Decided under ruling **R-BAL207** (the cp2a
     review's p1): no door moves a settled transfer's accounts (the definition
-    edit skips a transfer holding a record, R-BAL168's own premise).  Only a
-    DATED record's day is ever written from this; an un-dated one (a revert
-    kept it) moves with no day.
+    edit skips a transfer holding a record, R-BAL168's own premise).
 
     Args:
         moving: Each side's ``(leg with its record, account after the move)``,
             ``(expense, income)``.
 
     Returns:
-        Both sides' days after the move.
+        Both sides' days after the move; no day on either for a pair holding
+        no record (one not settled, or a ``$0.00`` close).
     """
     held = tuple(
         None if leg.record is None else recorded_settle_day(leg.record)
@@ -355,7 +354,7 @@ def _moved_days(
     )
     if held == (None, None):
         return NO_DAYS
-    days = resolve_pair_days(
+    return resolve_pair_days(
         PairDays(expense=kept[0], income=kept[1]), NO_DAYS,
         pair_fallback_day(held, display_today()),
         pair_card_dates(
@@ -364,8 +363,4 @@ def _moved_days(
             named_balance(moving[0][0].transfer)
             if moving[1][0].account_id == moving[1][1].id else None,
         ),
-    )
-    return PairDays(
-        expense=days.expense if held[0] is not None else None,
-        income=days.income if held[1] is not None else None,
     )

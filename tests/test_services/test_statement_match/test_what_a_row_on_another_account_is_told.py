@@ -21,13 +21,12 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.services import transaction_service
 from app.services.statement_match import file_new_swipes, review_set
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_card, add_savings
+from tests._test_helpers import leave_a_kept_payment
 
 from ._builders import (
     a_purchase,
@@ -157,9 +156,7 @@ class TestWhatToDoAboutIt:
         )
         settle_transaction(bill, tender_account_id=checking.id)
         db.session.commit()
-        transaction_service.apply_requested_status(
-            bill, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        leave_a_kept_payment(bill)
         db.session.commit()
 
         held = held_as(seed_user, card, a_line(seed_user, card))

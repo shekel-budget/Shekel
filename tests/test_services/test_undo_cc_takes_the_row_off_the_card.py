@@ -4,11 +4,12 @@ Shekel Budget App -- Undo CC takes the row off the card (task#3055)
 **ruling#2887**, "Paid means paid": a Credit press puts the row on the card
 (task#2929), stored Paid with its payment on the card and drawn Credit
 (task#3054).  Undo CC says the money did not go on the card, so it sets the row
-back to Projected and the status seam moves the payment it keeps onto the row's
-own account (``status_seam._covering._move_home``); a later Paid leaves
+back to Projected and the status seam takes its payment away
+(``status_seam._covering._undo_payment``, step#6229; it kept the payment and
+moved it onto the row's own account until then): a later Paid leaves
 checking, and a later Credit puts it back on the card.  Setting Status back to
 Projected is the same act (``transaction_service.apply_requested_status``, the
-door ``undo_credit`` takes).  It amends ruling **R-CC42** for this state only.
+door ``undo_credit`` takes).
 
 **The one example**: $800 of groceries dated Jan 3, its row in the Jan 2
 paycheck, on a card whose books open before Jan 2, closing on the 5th and due
@@ -26,6 +27,7 @@ from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, status_seam, transaction_service
 from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.services.ledger_lines import linked_key
@@ -67,24 +69,25 @@ def _paid_on(row, day):
 
 
 class TestUndoCcTakesTheRowOffTheCard:
-    """The row goes back to Projected and its payment back to checking."""
+    """The row goes back to Projected, planned on checking, its payment gone."""
 
-    def test_the_row_is_projected_with_its_payment_waiting_on_checking(
+    def test_the_row_is_projected_on_checking_with_no_payment(
         self, seed_user, seed_periods,
     ):
-        """The same $800.00 movement (its id kept), un-dated, on checking; drawn Projected."""
+        """The $800.00 payment is gone; drawn Projected, to be paid from checking.
+
+        The same movement waited on checking, un-dated, until step#6229.
+        """
         _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         movement_id = status_seam.covering_movement_of(row).id
 
         row = _undo(row)
 
-        movement = status_seam.covering_movement_of(row)
         assert row.status_id == _status(StatusEnum.PROJECTED)
         assert row.settled_on is None
-        assert (movement.id, movement.account_id, movement.amount, movement.settled_on) == (
-            movement_id, seed_user["account"].id, _EIGHT_HUNDRED, None,
-        )
+        assert row.entries == []
+        assert db.session.get(TransactionEntry, movement_id) is None
         assert drawn_status(row) == DrawnStatus(
             name="Projected", is_settled=False, on_card=False,
         )
@@ -104,8 +107,8 @@ class TestUndoCcTakesTheRowOffTheCard:
         """Undo CC, then Paid on Jan 10: checking 1,000 - 800 = $200.00, the card $0.00.
 
         The one-click tick names no account, so it books on the default
-        (``tender_account_id_of``), which reads the payment where Undo CC put
-        it.  Before this task it stayed on the card (trace S12): checking
+        (``tender_account_id_of``), the row's own account.  Before task#3055 the
+        payment stayed on the card (trace S12): checking
         $1,000.00, the card -$800.00, and the row drawn Credit again.
         """
         card = _card(seed_user)
@@ -118,27 +121,27 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
     def test_a_later_credit_puts_it_back_on_the_card(self, seed_user, seed_periods):
-        """Undo CC, then Credit: the same movement on the card from Jan 3 again, -$800.00."""
+        """Undo CC, then Credit: $800.00 on the card from Jan 3 again, -$800.00."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
-        movement_id = status_seam.covering_movement_of(row).id
 
         row = _press(_undo(row))
 
         movement = status_seam.covering_movement_of(row)
-        assert (movement.id, movement.account_id, movement.settled_on) == (
-            movement_id, card.id, _JAN_3,
+        assert (movement.account_id, movement.amount, movement.settled_on) == (
+            card.id, _EIGHT_HUNDRED, _JAN_3,
         )
         assert drawn_status(row) == DRAWN_CREDIT
         assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-800.00"),
         )
 
-    def test_a_figure_typed_on_the_card_survives_undo_cc(self, seed_user, seed_periods):
-        """$812.00 typed as what the card took, Undo CC, Paid: $812.00 leaves checking.
+    def test_a_figure_typed_on_the_card_goes_with_undo_cc(self, seed_user, seed_periods):
+        """$812.00 typed as what the card took, Undo CC, Paid: the plan's $800.00 leaves checking.
 
-        A revert keeps what moved (ruling R-BAL61) and a re-settle honours a
-        figure a person typed, so 1,000 - 812 = $188.00 on Jan 10.
+        The figure goes with the payment it recorded (step#6229), so
+        1,000 - 800 = $200.00 on Jan 10.  A revert kept it until then (ruling
+        R-BAL61): $812.00 left checking, 1,000 - 812 = $188.00.
         """
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
@@ -152,24 +155,20 @@ class TestUndoCcTakesTheRowOffTheCard:
 
         movement = status_seam.covering_movement_of(row)
         assert (movement.account_id, movement.amount) == (
-            seed_user["account"].id, Decimal("812.00"),
+            seed_user["account"].id, _EIGHT_HUNDRED,
         )
         assert movement.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.TYPED,
+            MovementFigureSourceEnum.RESOLVED,
         )
-        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("188.00"), _ZERO)
+        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
-    def test_the_card_statements_link_is_released_as_it_leaves_the_card(
+    def test_a_payment_the_cards_statement_cleared_is_taken_away(
         self, seed_user, seed_periods,
     ):
-        """A payment the card's statement cleared: Undo CC releases the link, then moves it home.
+        """Undo CC on a payment the card's statement showed: it goes, its link with it.
 
-        A movement's link holds to its own account's assertion
-        (``fk_transaction_entries_reconciled_by``), so a move with the link
-        standing is unstorable: the revert releases it with the day
-        (``_covering._follow_assertion``) before ``_move_home`` re-points the
-        payment.  The link is planted as the card's reconcile panel writes
-        it, on the card's governing assertion.
+        The link is planted as the card's reconcile panel writes it, on the
+        card's governing assertion.
         """
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
@@ -180,14 +179,11 @@ class TestUndoCcTakesTheRowOffTheCard:
 
         row = _undo(row)
 
-        movement = status_seam.covering_movement_of(row)
-        assert (movement.account_id, movement.settled_on, movement.reconciled_by_id) == (
-            seed_user["account"].id, None, None,
-        )
+        assert row.entries == []
         assert row.reconciled_by_id is None
         assert row.status_id == _status(StatusEnum.PROJECTED)
 
-    def test_the_posted_ledger_follows_the_payment_home(self, seed_user, seed_periods):
+    def test_the_posted_ledger_follows_the_payment(self, seed_user, seed_periods):
         """Credit posts -800.00 on the card, Undo CC reverses it, a later Paid posts it on checking.
 
         Each account's line of the ledger, as a change from before the press:
@@ -215,7 +211,7 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert moved() == (-_EIGHT_HUNDRED, _ZERO)
 
     def test_a_second_undo_cc_is_refused_and_changes_nothing(self, seed_user, seed_periods):
-        """Undo CC on a row already off the card (a stale tab): refused in words, still on checking."""
+        """Undo CC on a row already off the card (a stale tab): refused in words, still a plan."""
         _card(seed_user)
         row = _undo(_press(_groceries(seed_user, seed_periods[0])))
 
@@ -228,10 +224,10 @@ class TestUndoCcTakesTheRowOffTheCard:
         db.session.expire_all()
         row = db.session.get(Transaction, row.id)
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert [m.account_id for m in row.entries] == [seed_user["account"].id]
+        assert row.entries == []
 
     def test_setting_status_back_to_projected_is_the_same_act(self, seed_user, seed_periods):
-        """The Status dropdown's door: the payment on checking, the card back to $0.00."""
+        """The Status dropdown's door: the payment gone, the card back to $0.00."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
 
@@ -241,18 +237,18 @@ class TestUndoCcTakesTheRowOffTheCard:
         row = db.session.get(Transaction, row.id)
 
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert [m.account_id for m in row.entries] == [seed_user["account"].id]
+        assert row.entries == []
         assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == _ZERO
 
 
 class TestABillThatLivesOnTheCard:
-    """A row whose own account is the card keeps its payment there."""
+    """A row whose own account is the card is planned there after its payment is undone."""
 
-    def test_undo_cc_leaves_its_payment_on_the_card(self, seed_user, seed_periods):
-        """Paid on the card (drawn Credit), Undo CC: Projected, the payment kept on the card.
+    def test_undo_cc_leaves_it_planned_on_the_card(self, seed_user, seed_periods):
+        """Paid on the card (drawn Credit), Undo CC: Projected, still the card's bill.
 
-        The card is the account the bill names (ruling#2926), so nothing
-        moves home, and a bill on the card counts from its date marked or not
+        The card is the account the bill names (ruling#2926), so it is
+        planned there, and a bill on the card counts from its date marked or not
         (task#2928): the card still reads 0 - 800 = -$800.00 on Jan 3.  Whether
         a later Paid on such a row should leave checking instead is task#2931's,
         which stops offering Paid on it.
@@ -261,13 +257,13 @@ class TestABillThatLivesOnTheCard:
         row = _groceries(seed_user, seed_periods[0], account=card)
         row = _paid_on(row, _JAN_3)
         assert drawn_status(row) == DRAWN_CREDIT
-        assert status_seam.revert_moves_payment_home(row) is False
+        assert status_seam.is_put_on_a_card(row) is False
 
         row = _undo(row)
 
-        movement = status_seam.covering_movement_of(row)
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert (movement.account_id, movement.settled_on) == (card.id, None)
+        assert row.entries == []
+        assert status_seam.tender_account_id_of(row) == card.id
         assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
 
 

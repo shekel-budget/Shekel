@@ -67,6 +67,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     generate_row_of,
     generate_transfer_of,
+    leave_a_kept_payment,
     make_expense_template,
     make_transfer_template,
     one_off_row_of,
@@ -239,12 +240,11 @@ class TestTheTemplateDoors:
 
 
 def _settle_and_revert(seed_user, txn):
-    """Mark *txn* Paid on :func:`_day`, then Projected: the payment is KEPT."""
+    """Mark *txn* Paid on :func:`_day`, then keep its payment as a revert did before step#6229."""
     # Pylint: ``import-outside-toplevel`` -- only the kept-payment staging
     # needs the seam's doors; the module's other classes never touch them.
     # pylint: disable=import-outside-toplevel
     from app.enums import SettledDayBasisEnum
-    from app.services import transaction_service
     from app.services.settle_day import SettleDay
     from app.services.transaction_service import settle_transaction
 
@@ -254,9 +254,7 @@ def _settle_and_revert(seed_user, txn):
         ),
     )
     db.session.commit()
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(txn)
     db.session.commit()
 
 
@@ -321,7 +319,7 @@ class TestTheAccountDoor:
 
 
 def _kept_transfer_payment(seed_user):
-    """A $500 recurring transfer paid, its Checking leg matched, then reverted.
+    """A $500 recurring transfer paid, its Checking leg matched, its payment kept.
 
     The example ruling R-CC65 was asked with.  Returns the template, the
     transfer and the bank line its kept payment is matched to.
@@ -357,10 +355,7 @@ def _kept_transfer_payment(seed_user):
     scope = a_scope(seed_user)
     accept_match(a_submission(scope, lines=[line], transfers=[xfer]), scope)
     db.session.commit()
-    transfer_service.update_transfer(
-        xfer.id, seed_user["user"].id,
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(xfer)
     db.session.commit()
     return template, xfer, line
 

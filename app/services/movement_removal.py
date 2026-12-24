@@ -11,7 +11,8 @@ writing the stored ledger), so the act is the match step and the delete.
 **Why it is one act.**  A movement -- a purchase, or the covering movement a
 settle wrote (ruling **R-BAL80**: the movement IS the money) -- was taken off
 the books by each door's own spelling of the same three steps: the purchase
-delete, the status seam's ``$0.00`` / ``purchases`` record, and the row,
+delete, the status seam's ``$0.00`` / ``purchases`` record (and since
+step#6229 its undo of a payment), and the row,
 payback and transfer deletes, each reversing the ledger and deleting in its
 own code, and only some of them asking :mod:`app.services.match_withdrawal`.
 The seam was one that did not (finding **CC-358**): a matched Paid bill
@@ -127,7 +128,8 @@ def remove_movements(
             necessarily the requester, so a companion's delete is filed under
             the books it changed.
         because: The withdrawal event's sentence
-            (``match_withdrawal.LEFT_THE_BOOKS`` / ``RE_RECORDED``).
+            (``match_withdrawal.LEFT_THE_BOOKS`` / ``RE_RECORDED`` /
+            ``UNDONE``).
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
             what the door's page named or what lets it stay silent; ``None``
             when the door named nothing.

@@ -220,14 +220,9 @@ class TestRevertedTransactionReconcilesAtZero:
         """Settle +50 expense, revert; the ledger nets to zero and ties.
 
         Arithmetic: a $50 Groceries expense books -50 / +50, then a revert to
-        Projected UN-DATES the row's kept covering movement, so it books
-        nothing and drops from the source effect too: Groceries-Expense nets
+        Projected takes the row's covering movement off the books (step#6229),
+        so it drops from the source effect too: Groceries-Expense nets
         to zero and Checking lands back on its $1000.00 opening.
-
-        **The stored pair's LINK assertion went at step#2914** with the suite's
-        grading of the store; what stays of ruling **R-BAL61**'s clause "a
-        revert UN-DATES the covering movement and keeps it" is the kept,
-        un-dated movement asserted below.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -259,11 +254,7 @@ class TestRevertedTransactionReconcilesAtZero:
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            # The revert KEEPS the covering movement (plan step X-bi-3a)
-            # un-dated (plan step X-bi-3e-2, ruling R-BAL61), so it books
-            # nothing.  (Through 3e-1 the revert deleted it.)
-            (survivor,) = txn.covering_movements
-            assert survivor.settled_on is None
+            assert txn.covering_movements == []
             _assert_full_reconciliation(scenario_id)
 
 

@@ -23,7 +23,7 @@ from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
-from tests._test_helpers import create_transfer, typed
+from tests._test_helpers import create_transfer, leave_a_kept_payment, typed
 
 from ._helpers import (
     _add_card,
@@ -254,21 +254,21 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
     def test_a_row_holding_a_recorded_payment_archives_and_stays(
         self, app, auth_client, seed_user,
     ):
-        """A payment row marked Paid and set back to Projected: history, and it stays.
+        """A Projected payment row still holding its payment: history, and it stays.
 
-        A revert keeps the settle's payment on each leg (ruling R-BAL61); the
+        A revert kept one on each leg until step#6229 (ruling R-BAL61); the
         row is not settled, so only the holding question sees it (ruling
         R-CC65), and the archive leaves it on the budget, named.
         """
         with app.app_context():
             card, payment = _retype_into_a_card(auth_client, seed_user)
             first, *later = _live_rows(payment.id)
-            for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
-                transfer_service.update_transfer(
-                    first, seed_user["user"].id,
-                    status_id=ref_cache.status_id(status),
-                )
-                db.session.commit()
+            transfer_service.update_transfer(
+                first, seed_user["user"].id,
+                status_id=ref_cache.status_id(StatusEnum.DONE),
+            )
+            leave_a_kept_payment(db.session.get(Transfer, first))
+            db.session.commit()
 
             auth_client.post(f"/accounts/{card.id}/hard-delete")
 

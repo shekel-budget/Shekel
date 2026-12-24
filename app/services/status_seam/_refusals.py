@@ -55,7 +55,7 @@ from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
     card_paid_on,
-    revert_moves_payment_home,
+    is_put_on_a_card,
 )
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
@@ -234,7 +234,7 @@ def reject_tender_off_the_card(row: Transaction) -> None:
     box on such a row, and a submission naming another account than the card
     is refused here rather than re-pointing the payment off the card under
     Paid.  The predicate is the one that box and the card's Undo CC caption
-    read (:func:`~._record.revert_moves_payment_home`), so the box and this
+    read (:func:`~._record.is_put_on_a_card`), so the box and this
     refusal cannot part.  A bill that lives on the card is not such a row:
     its payment is on its own account.
 
@@ -248,7 +248,7 @@ def reject_tender_off_the_card(row: Transaction) -> None:
         ValidationError: When *row* is on a card and its payment is not on
             the row's own account.  A 400 at the route.
     """
-    if not revert_moves_payment_home(row):
+    if not is_put_on_a_card(row):
         return
     raise ValidationError(
         f"{row.name} is on {card_paid_on(row).name}, so "
@@ -283,13 +283,13 @@ def reject_nothing_moved_on_the_card(
 
     Raises:
         ValidationError: When *settlement* states $0.00 and *row* is on a card
-            and not filed on it (:func:`~._record.revert_moves_payment_home`).
+            and not filed on it (:func:`~._record.is_put_on_a_card`).
             A 400: reachable from the Actual box.
     """
     if (
         settlement is None
         or settlement.amount != ZERO
-        or not revert_moves_payment_home(row)
+        or not is_put_on_a_card(row)
     ):
         return
     card = card_paid_on(row).name

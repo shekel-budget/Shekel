@@ -30,12 +30,12 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import cash_ledger, transaction_service
+from app.services import cash_ledger
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
 from tests._test_helpers import (
-    create_account_of_type,
     generate_row_of,
+    leave_a_kept_payment,
     make_expense_template,
     typed,
 )
@@ -85,7 +85,7 @@ def _checking_panel(auth_client, seed_user):
 
 
 def _reopened_savings_bill(seed_user, period, *, is_envelope=False):
-    """Return a Savings row marked paid from Checking and reopened (its payment kept, un-dated)."""
+    """Return a Savings row paid from Checking, its payment kept as before step#6229."""
     savings = add_savings(seed_user)
     template = make_expense_template(
         db.session, seed_user,
@@ -100,9 +100,7 @@ def _reopened_savings_bill(seed_user, period, *, is_envelope=False):
         tender_account_id=seed_user["account"].id,
     )
     db.session.commit()
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(txn)
     db.session.commit()
     return txn
 

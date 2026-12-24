@@ -367,6 +367,31 @@ def reverts_to_projected(row: Transaction | Transfer, new_status_id: int) -> boo
     )
 
 
+def starts_or_stops_a_cancel(row: Transaction | Transfer, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* cancels it, or undoes its cancel.
+
+    **The moves that take an item out of the forecast or put it back** without
+    any money having moved (step#6583).  Asked by a bill's Save
+    (``routes/transactions/mutations._apply_regular_update``), whose answer
+    swaps one cell: a card's worked-out payment is priced from that forecast,
+    so another cell can change with this one.  Polymorphic over both
+    status-bearing models for the reason :func:`enters_settled_band` states.
+
+    Args:
+        row: The :class:`~app.models.transaction.Transaction` or
+            :class:`~app.models.transfer.Transfer`, read for its CURRENT
+            ``status_id``.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when exactly one of *row*'s current status and *new_status_id*
+        is Cancelled.
+    """
+    return is_cancelled(row) != (
+        new_status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+    )
+
+
 def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bool:
     """Return whether the delete that took *row*'s payments off sets it back to Projected.
 
@@ -594,16 +619,16 @@ def is_projected(row: Transaction | Transfer) -> bool:
 def is_cancelled(txn: Transaction) -> bool:
     """Return True iff *txn*'s status is ``Cancelled``.
 
-    Centralizes the inline ``status_id == cancelled_id`` comparisons
-    in ``app/routes/grid/`` (skip-cancelled row-key collection,
-    mirroring the templates' ``!= STATUS_CANCELLED`` guards in
-    ``grid.html``, ``_mobile_grid.html``) and ``entry_service.py``
-    (block entries on cancelled-status transactions). Pure status
-    equality, does not consider ``is_deleted``.
+    What an item IS, not what a door asks it to become
+    (:func:`starts_or_stops_a_cancel`).  The grid asks it to draw a cancelled
+    item after a live one in a shared cell and to leave it off the phone's
+    Plan tab, an item's card to offer Undo cancel, and the purchase door to
+    refuse a purchase.  Pure status equality, does not consider
+    ``is_deleted``: a different question from ``is_balance_contributing``,
+    which leaves out a soft-deleted row too.
 
-    Note that this predicate asks another question than
-    ``is_balance_contributing``, which leaves out a soft-deleted row too:
-    a Cancelled row is the one the grid omits from the row-key set.
+    A transfer or one side of it answers as a row does: only its
+    ``status_id`` is read.
 
     Args:
         txn: a ``Transaction`` instance with ``status_id`` populated.

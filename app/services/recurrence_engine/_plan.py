@@ -396,10 +396,7 @@ def resolve_generation_plan(
         line=(*reading.placements, *reading.below_the_books),
         dates=LineDates.of(
             reading, schedule.calendar, schedule.ctx.as_of,
-            typed_place=(
-                None if schedule.comes_on is None else schedule.comes_on.typed_place
-            ),
-            is_an_edit=schedule.is_an_edit,
+            comes_on=schedule.comes_on, is_an_edit=schedule.is_an_edit,
         ),
         projected_id=ref_cache.status_id(StatusEnum.PROJECTED),
     )

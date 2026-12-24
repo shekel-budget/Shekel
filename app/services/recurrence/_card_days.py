@@ -71,11 +71,17 @@ class RowsComeOn:
             typed for (:attr:`~app.services.recurrence.RecurrenceSubmission.taken_by`), or
             ``None`` where none was.  Not a row it adds but one it moves, and carried here
             because this is the one value a save hands its refusal and its pass alike.
+        changes_the_end: Whether the save states another end than the rule stored
+            (:meth:`~app.services.recurrence.RecurrenceSubmission.changes_the_end`), which
+            alone stops a bill from before the schedule's current dates
+            (:func:`~app.services._line_dates.stays_from_before`).  Carried here as
+            :attr:`typed_place` is.
     """
 
     day: date
     named_before: frozenset[date] = frozenset()
     typed_place: int | None = None
+    changes_the_end: bool = False
 
     def of(self, occurrence: date, period: DerivedPeriod) -> date | None:
         """Return the day a row this save adds for *occurrence* comes on, or ``None``.

@@ -57,7 +57,8 @@ class StayingRow(NamedTuple):
         day: The day it is due.
         pay_period_id: The paycheck it sits in.
         is_asked_about: Whether the save asks if it is to be kept: its owner changed it by
-            hand, no earlier save left it off the schedule, and nothing else keeps it.
+            hand, no earlier save left it off the schedule, and nothing else keeps it.  A
+            save of an archived definition asks nothing.
     """
 
     day: date
@@ -99,7 +100,10 @@ class _OnceSaved(NamedTuple):
 def _unpaid_rows(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> list[Transaction | Transfer]:
-    """Return *template*'s live unpaid rows that have a date, in date order.
+    """Return *template*'s unpaid rows that have a date, in date order.
+
+    **An archived definition's are the ones its archive hid too**, by the flag that deletes
+    one: unarchiving brings them back.
 
     Args:
         template: The definition, owner-checked by the caller.
@@ -115,10 +119,10 @@ def _unpaid_rows(
         row for row in db.session.query(rows.model).filter(
             rows.template_fk_col == template.id,
             rows.model.scenario_id == ctx.scenario_id,
-            rows.model.is_deleted.is_(False),
             rows.model.occurs_on.isnot(None),
         ).order_by(rows.model.occurs_on, rows.model.id)
         if not row.status.is_immutable
+        and not (row.is_deleted and template.is_active)
     ]
 
 
@@ -153,13 +157,17 @@ def by_hand_off_schedule(
     )
     if resolved is None:
         return frozenset(row.id for row in by_hand if row.place_in_line is None)
+    # Each is asked whether the stored end reaches it, as the save that typed that end
+    # asked: one kept past it then is one that save has an answer for.
     return frozenset(
-        row.id for row in by_hand if not schedule_names(resolved, ctx.calendar(), row)
+        row.id for row in by_hand
+        if not schedule_names(resolved, ctx.calendar(), row, changes_the_end=True)
     )
 
 
 def taken_off_schedule(
-    line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None,
+    line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None, *,
+    changes_the_end: bool,
 ) -> OffSchedule:
     """Return the unpaid rows *saved* does not name: those that stay due, and those gone for good.
 
@@ -168,6 +176,8 @@ def taken_off_schedule(
         saved: What its schedule means once saved, its end the one that stops it.
         begins: The line the save begins, where it changes how often the definition
             repeats, which says the place each row has then; ``None`` where it does not.
+        changes_the_end: Whether the save changes when the definition ends
+            (:func:`~app.services._line_dates.stays_from_before`).
 
     Returns:
         The :class:`OffSchedule`.  A row the pass removes and the schedule still dates is in
@@ -183,7 +193,9 @@ def taken_off_schedule(
 
     off = [
         row for row in _unpaid_rows(template, ctx)
-        if not schedule_names(saved, ctx.calendar(), as_saved(row))
+        if not schedule_names(
+            saved, ctx.calendar(), as_saved(row), changes_the_end=changes_the_end,
+        )
     ]
     if not off:
         return OffSchedule()
@@ -198,36 +210,29 @@ def taken_off_schedule(
         staying=tuple(
             StayingRow(
                 row.occurs_on, row.pay_period_id,
-                is_asked_about=row.id not in not_asked,
+                is_asked_about=template.is_active and row.id not in not_asked,
             )
             for row in off if row.id in stays
         ),
         gone_for_good=_priced([
             row for row in off
-            if row.id not in stays and _is_dated_by_its_row_alone(as_saved(row), saved)
+            if row.id not in stays and _is_from_before(as_saved(row), saved)
         ], ctx),
     )
 
 
-def _is_dated_by_its_row_alone(row: _OnceSaved, saved: ResolvedRecurrence) -> bool:
-    """Whether *row*, which *saved* does not name, is stopped by its end and dated by nothing else.
+def _is_from_before(row: _OnceSaved, saved: ResolvedRecurrence) -> bool:
+    """Whether *row* is from before *saved*'s current dates, so its row alone dates it.
 
     Args:
-        row: The row, as it is once saved.
+        row: The row, as it is once saved, one *saved* does not name: the end its owner
+            changed stops it (:func:`~app.services._line_dates.stays_from_before`).
         saved: The schedule.
 
     Returns:
-        ``True`` for one at a place before the schedule's current dates begin that the end its
-        owner states does not reach.  A loan's payoff is no such end: nobody can take it away.
+        ``True`` for one with a place there.
     """
-    place = row.place_in_line
-    return (
-        place is not None
-        and place < saved.starts_at_place
-        and not saved.closing.authored.admits(
-            place_in_line=place, occurrence=row.occurs_on,
-        )
-    )
+    return row.place_in_line is not None and row.place_in_line < saved.starts_at_place
 
 
 def _priced(

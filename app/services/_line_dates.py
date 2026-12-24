@@ -18,6 +18,10 @@ stores what the owner stated and no cut worked out from it, so this is the one p
 their own, and both read the line as if it had no end (:func:`without_its_end`) and move an
 end date with the last bill it admits (:func:`last_admitted`, :func:`end_that_follows`).
 
+**A bill from before the current dates is dropped by its owner's word alone**
+(:func:`stays_from_before`, task#6607): it is dated by its own row, so a pass that deleted it
+would delete it for good.
+
 **So a row's ``occurs_on`` is its date and not its name.**  It equals the walk's date for
 the row's place while the row moves with its line, and parts from it for a row that kept
 its old day, a settled one and a deleted one, none of which a re-dating writes.
@@ -42,6 +46,7 @@ from app.services.recurrence import (
     OccurrencePlacement,
     RecurrenceSpec,
     ResolvedRecurrence,
+    RowsComeOn,
     RuleReading,
     occurrences,
     resolve,
@@ -72,8 +77,11 @@ class LineDates:
             it (:attr:`~app.services.generation_schedule.GenerationSchedule.is_an_edit`).
         calendar: The owner's pay calendar.
         today: The owner's day.
-        typed_place: The place this pass's save was given a date for
-            (:attr:`~app.services.recurrence.RowsComeOn.typed_place`), or ``None``.
+        comes_on: What the save this pass is says of its rows
+            (:class:`~app.services.recurrence.RowsComeOn`), or ``None`` for a pass that is no
+            save.  Read for the place its date was typed for, whose row moves wherever its
+            owner put it, and for whether it changes when the definition ends
+            (:func:`stays_from_before`).
     """
 
     resolved: ResolvedRecurrence
@@ -81,13 +89,18 @@ class LineDates:
     today: date
     dates: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
     open_to_rows: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
-    typed_place: int | None = None
+    comes_on: RowsComeOn | None = None
     inside_the_books: frozenset[int] = frozenset()
+
+    @property
+    def changes_the_end(self) -> bool:
+        """Whether this pass is a save whose owner changed when the definition ends."""
+        return self.comes_on is not None and self.comes_on.changes_the_end
 
     @classmethod
     def of(
         cls, reading: RuleReading, calendar: PayCalendar, today: date, *,
-        typed_place: int | None = None, is_an_edit: bool = True,
+        comes_on: RowsComeOn | None = None, is_an_edit: bool = True,
     ) -> "LineDates | None":
         """Return the line's dates from one reading of its definition.
 
@@ -96,7 +109,7 @@ class LineDates:
                 books drop included.
             calendar: See :attr:`calendar`.
             today: See :attr:`today`.
-            typed_place: See :attr:`typed_place`.
+            comes_on: See :attr:`comes_on`.
             is_an_edit: Whether an owner's save runs the pass.
 
         Returns:
@@ -119,7 +132,7 @@ class LineDates:
                 if placement.period is not None
                 and placement.period.period_id is not None
             },
-            typed_place=typed_place,
+            comes_on=comes_on,
             inside_the_books=frozenset() if is_an_edit else frozenset(
                 placement.place_in_line for placement in reading.below_the_books
             ),
@@ -158,7 +171,10 @@ class LineDates:
         if not takes_its_new_day(
             placement.occurrence, self.today,
             by_hand=put_by_hand(row, self.calendar),
-            is_typed=row.place_in_line == self.typed_place,
+            is_typed=(
+                self.comes_on is not None
+                and row.place_in_line == self.comes_on.typed_place
+            ),
         ):
             return None
         return placement
@@ -170,9 +186,8 @@ class LineDates:
         dropped:
 
         * **one at a place before the current dates start** (``starts_at_place``,
-          **ruling#5685**): an occurrence of the dates before a re-dating.  It is in the
-          line while the schedule's end admits it, so a schedule cut short afterwards still
-          drops it;
+          **ruling#5685**): an occurrence of the dates before a re-dating, which stays but
+          for an end this pass's save sets before it (:func:`stays_from_before`);
         * **one whose place's new date has passed** (**ruling#5204**), or is
           :attr:`inside_the_books`.
 
@@ -186,8 +201,9 @@ class LineDates:
         if place is None:
             return False
         if place < self.resolved.starts_at_place:
-            return self.resolved.closing.admits(
-                place_in_line=place, occurrence=row.occurs_on,
+            return stays_from_before(
+                self.resolved, place, row.occurs_on,
+                changes_the_end=self.changes_the_end,
             )
         placement = self.dates.get(place)
         return (
@@ -234,8 +250,39 @@ def takes_its_new_day(
     return new_day >= today and (is_typed or not by_hand)
 
 
+def stays_from_before(
+    resolved: ResolvedRecurrence, place_in_line: int, day: date, *,
+    changes_the_end: bool,
+) -> bool:
+    """Whether an unpaid bill from before a schedule's current dates is still due on *day*.
+
+    **Its row alone holds its day** (**ruling#5685**), so nothing plans it again once it is
+    deleted, and only its owner says it is not owed (task#6607): by changing when the bill
+    ends to a day before it, which the edit page's list names it under before the save.
+
+    **No later pass asks that end again.**  New paydays can move it: $50.00 due Feb 28 beside
+    a schedule from Mar 1, ended Feb 28, whose Mar 1 becomes Feb 27, ends Feb 26 so that Feb
+    27's stays stopped.  **Nor does a loan's payoff stop one**: the payment that paid the loan
+    off can be deleted, and then every date the schedule gives is back and this one is not.
+
+    Args:
+        resolved: The schedule, its end the one that stops it.
+        place_in_line: The bill's place, before ``resolved.starts_at_place``.
+        day: The day it is due.
+        changes_the_end: Whether what is being asked about is a save whose owner changed
+            when the definition ends.
+
+    Returns:
+        ``False`` only for one past the end such a save states.
+    """
+    return not changes_the_end or resolved.closing.authored.admits(
+        place_in_line=place_in_line, occurrence=day,
+    )
+
+
 def schedule_names(
-    resolved: ResolvedRecurrence, calendar: PayCalendar, row: Transaction | Transfer,
+    resolved: ResolvedRecurrence, calendar: PayCalendar, row: Transaction | Transfer, *,
+    changes_the_end: bool,
 ) -> bool:
     """Whether *row* still answers one of a schedule's occurrences.
 
@@ -253,6 +300,7 @@ def schedule_names(
         calendar: The owner's pay calendar.
         row: A dated row of the definition, holding the place it has under *resolved*.
             Read for ``place_in_line`` and ``occurs_on`` alone.
+        changes_the_end: See :func:`stays_from_before`.
 
     Returns:
         Whether the line reaches its place.  ``False`` for a row with none: which row answers
@@ -263,7 +311,9 @@ def schedule_names(
     if place is None:
         return False
     if place < resolved.starts_at_place:
-        return resolved.closing.admits(place_in_line=place, occurrence=row.occurs_on)
+        return stays_from_before(
+            resolved, place, row.occurs_on, changes_the_end=changes_the_end,
+        )
     return any(
         occurrence.place_in_line == place
         for occurrence in occurrences(resolved, calendar, through=CALENDAR_DATE_MAX)
@@ -350,6 +400,7 @@ __all__ = [
     "last_admitted",
     "put_by_hand",
     "schedule_names",
+    "stays_from_before",
     "takes_its_new_day",
     "without_its_end",
 ]

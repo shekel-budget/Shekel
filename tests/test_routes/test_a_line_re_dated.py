@@ -30,6 +30,7 @@ from app.services.definition_unarchive import own_books_day
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     EndsAfterOccurrences,
+    RowsComeOn,
     reauthor_rule,
     recurrence_spec,
 )
@@ -310,7 +311,9 @@ def test_the_months_before_the_new_dates_start_keep_theirs(
     """On the 1st from Feb 1; from April, on the 20th: Feb 1 and Mar 1 stay as they are.
 
     Then the schedule is cut to one time: Mar 1, the second, goes with the later ones
-    though its dates are not the current ones, and Feb 1 stays.
+    though its dates are not the current ones, and Feb 1 stays.  Its owner's save says so
+    (task#6607): a pass that is no such save takes the later ones alone, which the schedule
+    can plan again.
     """
     definition = _monthly(seed_user, kind, _FEB_1)
 
@@ -322,6 +325,12 @@ def test_the_months_before_the_new_dates_start_keep_theirs(
 
     _re_date(definition, _APR_20, 3, end_bound=EndsAfterOccurrences(1))
     assert _regenerate(definition, seed_user["scenario"].id) is None
+    assert [entry[:2] for entry in _line(definition, seed_periods)] == [
+        (1, _FEB_1), (2, _MAR_1),
+    ]
+
+    save = RowsComeOn(_FEB_16, changes_the_end=True)
+    assert _regenerate(definition, seed_user["scenario"].id, save) is None
     assert [entry[:2] for entry in _line(definition, seed_periods)] == [(1, _FEB_1)]
 
 

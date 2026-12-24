@@ -318,6 +318,7 @@ class TestWhatAnEndDropsForGood:
             def gone(closing):
                 off = taken_off_schedule(
                     line, replace(line.resolved, closing=closing), None,
+                    changes_the_end=True,
                 )
                 return [(one.day, one.amount) for one in off.gone_for_good]
 

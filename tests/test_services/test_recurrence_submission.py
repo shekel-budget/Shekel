@@ -319,6 +319,38 @@ class TestOnlyANamedCadenceIsApplied:
             RecurrenceSubmission(cadence=cadence).applied_to(rule)
 
 
+class TestWhetherTheEndIsChanged:
+    """:meth:`changes_the_end`: a stated end the rule does not already have (task#6607)."""
+
+    @pytest.mark.parametrize("cadence, end, changes", [
+        (_MONTHLY, _STORED_STOP, False),
+        (_MONTHLY, UNSET, False),
+        (_MONTHLY, EndsOnDate(on=date(2026, 12, 30)), True),
+        (_MONTHLY, EndsAfterOccurrences(count=11), True),
+        (_MONTHLY, NEVER_ENDS, True),
+        (_EVERY_PAYCHECK, _STORED_STOP, False),
+        (UNSET, NEVER_ENDS, False),
+        (None, NEVER_ENDS, False),
+    ])
+    def test_against_the_stored_end(self, db, seed_user, cadence, end, changes):
+        """The form posts the stored end back on every save, which changes nothing.
+
+        Nor does one naming no repeat, whose end no door applies.  A count of 11 stops where
+        the stored date does, Dec 10, and is another end all the same: more bills later, or a
+        start moved, part the two.
+        """
+        rule = _stored_monthly_rule(db, seed_user)
+        submission = RecurrenceSubmission(cadence=cadence, end_bound=end)
+
+        assert submission.changes_the_end(rule) is changes
+
+    def test_a_definition_with_no_rule(self):
+        """There is no stored end to change."""
+        submission = RecurrenceSubmission(cadence=_MONTHLY, end_bound=_STORED_STOP)
+
+        assert submission.changes_the_end(None) is False
+
+
 class TestACreateAuthorsFromTheSubmission:
     """What a create authors: the stated fields, and the defaults for the rest."""
 

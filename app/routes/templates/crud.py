@@ -468,11 +468,7 @@ def update_template(template_id):
         account_id=template.account_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).
-        comes_on=rows_an_edit_adds(
-            template, pass_ctx,
-            submission.rows_come_on(template.recurrence_rule, display_today()),
-            submission.typed_place,
-        ),
+        comes_on=rows_an_edit_adds(template, pass_ctx, submission, display_today()),
         # The save asks about none of these again (task#6204).
         by_hand_off_schedule=by_hand_off_schedule(template, pass_ctx),
     )

@@ -48,6 +48,7 @@ from typing import NamedTuple
 
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
+from app.services._line_dates import stays_from_before
 from app.services._occurrence_claims import (
     AnswersBy,
     answer_key,
@@ -56,15 +57,18 @@ from app.services._occurrence_claims import (
 )
 from app.services._recurrence_common import check_scenario_ownership
 from app.services._recurrence_maintain import (
+    BLOCK_DELETED,
     MaintainOutcome,
     NamedOccurrences,
     classify_maintain_work,
+    owner_hold_on,
     rows_this_pass_may_maintain,
 )
 from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import owns_its_amount
 from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._plan import resolve_generation_plan
+from app.services.recurring_definition import resolved_definition
 from app.utils.log_events import BUSINESS, log_event
 
 
@@ -223,7 +227,48 @@ class RowAsLeft(NamedTuple):
         )
 
 
-def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
+def _ended_while_archived(
+    template, existing, schedule, effective_from,
+) -> frozenset[int]:
+    """Return which hidden rows of an archived *template* the end this save states stops for good.
+
+    **Asked by the save, because the unarchive cannot** (step#5216's task#6607).  A bill from
+    before the schedule's current dates is stopped by its owner changing when it ends and by
+    nothing else (:func:`~app.services._line_dates.stays_from_before`), and by the unarchive
+    nothing says whether the end stored was typed or moved with the paydays.  Every other row
+    waits for it: the schedule dates those, so the pass it runs settles them.
+
+    Args:
+        template: The definition, its edit applied.
+        existing: The rows the pass may touch, hidden ones among them.
+        schedule: The pass's
+            :class:`~app.services.generation_schedule.GenerationSchedule`.
+        effective_from: The pass's bound.
+
+    Returns:
+        Their ids; none for an active definition or a save that leaves the end alone.  One
+        its owner changed by hand is not among them, and nor is one left over from an ended
+        paycheck (**ruling#4960**): both stay on an active definition too.
+    """
+    comes_on = schedule.comes_on
+    if template.is_active or comes_on is None or not comes_on.changes_the_end:
+        return frozenset()
+    resolved = resolved_definition(template, schedule.ctx, comes_on)
+    if resolved is None:
+        return frozenset()
+    return frozenset(
+        row.id for row in existing
+        if owner_hold_on(row) == BLOCK_DELETED
+        and row.place_in_line is not None
+        and row.place_in_line < resolved.starts_at_place
+        and not stays_from_before(
+            resolved, row.place_in_line, row.occurs_on, changes_the_end=True,
+        )
+        and not schedule.is_left_over(row, effective_from)
+    )
+
+
+def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurrences:
     """Return what this pass creates rows for and which existing rows it keeps.
 
     **A row is asked by its place in its schedule's line** (step#5216,
@@ -249,6 +294,7 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
       whatever the rule names now (**ruling#4960**).
 
     Args:
+        template: The updated definition.
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a definition
             that repeats no more, its recurrence CLEARED or itself archived.  Such a
             one names nothing, and a row left over from its repeat stays all the same.
@@ -293,6 +339,9 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
         dates=dates,
         before_the_edit=frozenset(
             row.id for row in existing if schedule.is_before_the_edit(row)
+        ),
+        ended_while_archived=_ended_while_archived(
+            template, existing, schedule, effective_from,
         ),
     )
 
@@ -497,7 +546,7 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
     existing = rows_this_pass_may_maintain(
         row_selector_for(template, scenario_id), schedule, effective_from,
     )
-    named = _named_by(plan, existing, schedule, effective_from)
+    named = _named_by(template, plan, existing, schedule, effective_from)
     work = classify_maintain_work(
         row_selector_for(template, scenario_id), existing, named,
         with_records=acts.owner_records(existing),

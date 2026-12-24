@@ -202,6 +202,9 @@ class NamedOccurrences(NamedTuple):
             (:meth:`~app.services.generation_schedule.GenerationSchedule.is_before_the_edit`):
             one the schedule still names is left as it is.  Empty for a pass that is no
             owner's save.
+        ended_while_archived: The ids of the hidden rows of an archived definition that the
+            end this save states stops for good
+            (``recurrence_engine._pass._ended_while_archived``).
     """
 
     placements: tuple
@@ -209,6 +212,7 @@ class NamedOccurrences(NamedTuple):
     line: tuple
     dates: object
     before_the_edit: frozenset
+    ended_while_archived: frozenset
 
 
 class ReDatedRow(NamedTuple):
@@ -558,6 +562,9 @@ def classify_maintain_work(
         hold = owner_hold_on(row)
         if hold == BLOCK_IMMUTABLE:
             continue
+        if row.id in named.ended_while_archived and row.id not in with_records:
+            work.retire.append(row)
+            continue
         if hold is not None:
             _hold_back(work, row, hold, named, with_records)
             continue
@@ -638,7 +645,10 @@ def _hold_back(
     held.append(row.id)
     if (
         named.dates is None or row.occurs_on is None or row.id in named.kept
-        or schedule_names(named.dates.resolved, named.dates.calendar, row)
+        or schedule_names(
+            named.dates.resolved, named.dates.calendar, row,
+            changes_the_end=named.dates.changes_the_end,
+        )
     ):
         return
     work.off_schedule_ids.append(row.id)

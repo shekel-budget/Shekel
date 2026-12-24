@@ -111,6 +111,7 @@ from app.services.recurrence import (
     RecurrenceOwner,
     RecurrenceResolutionError,
     RecurrenceSpec,
+    RecurrenceSubmission,
     ResolvedRecurrence,
     RowsComeOn,
     RuleReading,
@@ -504,17 +505,18 @@ def read_definition(
 
 
 def rows_an_edit_adds(
-    template: RecurrenceOwner, ctx: BalanceContext, day: date,
-    typed_place: int | None = None,
+    template: RecurrenceOwner, ctx: BalanceContext, submission: RecurrenceSubmission,
+    today: date,
 ) -> RowsComeOn:
-    """Return what an edit of *template* will say of the rows it adds, asked BEFORE it.
+    """Return what an edit of *template* will say of its rows, asked BEFORE it.
 
-    The day they come onto a card, and every occurrence the definition names as it
+    The day those it adds come onto a card, and every occurrence the definition names as it
     stands, the ones its books drop included
     (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
-    date).  Each edit door asks this where it captures its other before-images, since
-    the edit overwrites the rule and the accounts it is read off, and hands the one
-    answer to both the save's refusal and its regeneration.
+    date); the place its typed date is for; and whether it changes when the bill ends.
+    Each edit door asks this where it captures its other before-images, since the edit
+    overwrites the rule and the accounts it is read off, and hands the one answer to both
+    the save's refusal and its regeneration.
 
     **Under the rule's own closing**, without a loan's derived stop: an occurrence a
     payoff had stopped is one no card charged, and it is ahead of the payoff, where a
@@ -528,9 +530,8 @@ def rows_an_edit_adds(
         template: The owner-checked transaction or transfer template, no field of the
             edit yet applied.
         ctx: The edit door's PRE-WRITE read pass.
-        day: The day the rows come on
-            (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`).
-        typed_place: See :attr:`~app.services.recurrence.RowsComeOn.typed_place`.
+        submission: What the form states, its "Next due" date settled.
+        today: The owner's day.
 
     Returns:
         The :class:`~app.services.recurrence.RowsComeOn`.
@@ -546,11 +547,12 @@ def rows_an_edit_adds(
         )
         walk = None
     return RowsComeOn(
-        day,
+        submission.rows_come_on(template.recurrence_rule, today),
         frozenset() if walk is None else frozenset(
             placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
         ),
-        typed_place,
+        typed_place=submission.typed_place,
+        changes_the_end=submission.changes_the_end(template.recurrence_rule),
     )
 
 

@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from heapq import merge
 
-from app.services._line_dates import takes_its_new_day
+from app.services._line_dates import stays_from_before, takes_its_new_day
 from app.services.line_places import DefinitionLine, LinePlace
 from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
@@ -159,7 +159,9 @@ def coming_dates(
         return ComingDates(refusal=settled.refusal)
     saved = _as_saved(line, settled.submission, definition)
     begins = once_it_begins(line, saved) if settled.starts_a_new_rhythm else None
-    off = taken_off_schedule(line, saved, begins)
+    off = taken_off_schedule(
+        line, saved, begins, changes_the_end=_changes_the_end(line, settled),
+    )
     return ComingDates(
         dates=_listed(settled, merge(
             _from_an_older_rhythm(line, saved, settled),
@@ -229,11 +231,7 @@ def _as_saved(
     template, ctx = line.template, line.ctx
     return resolved_submission(
         submission.applied_to(template.recurrence_rule), definition, ctx,
-        rows_an_edit_adds(
-            template, ctx,
-            submission.rows_come_on(template.recurrence_rule, line.today),
-            submission.typed_place,
-        ),
+        rows_an_edit_adds(template, ctx, submission, line.today),
     )
 
 
@@ -252,14 +250,14 @@ def _from_an_older_rhythm(
         settled: What the date typed came to.
 
     Returns:
-        Each on its own day while the schedule's end keeps it
-        (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`).
+        Each on its own day, but for one an end the save changes stops
+        (:func:`~app.services._line_dates.stays_from_before`).
     """
     begins = _rhythm_begins(line, saved, settled)
     return [
         _staying(line, row)
         for row in sorted(line.rows.values(), key=lambda row: (row.day, row.number))
-        if row.number < begins and _stays_due(row, saved)
+        if row.number < begins and _stays_due(line, row, saved, settled)
     ]
 
 
@@ -272,10 +270,18 @@ def _rhythm_begins(
     return min(line.rhythm_starts_at, saved.starts_at_place)
 
 
-def _stays_due(place: LinePlace, saved: ResolvedRecurrence) -> bool:
+def _changes_the_end(line: DefinitionLine, settled: SettledNextDue) -> bool:
+    """Whether the save changes when *line*'s definition ends, as its pass will be told."""
+    return settled.submission.changes_the_end(line.template.recurrence_rule)
+
+
+def _stays_due(
+    line: DefinitionLine, place: LinePlace, saved: ResolvedRecurrence,
+    settled: SettledNextDue,
+) -> bool:
     """Whether *place*, before *saved*'s dates start, is still to be paid once it is saved."""
-    return place.is_unpaid and saved.closing.admits(
-        place_in_line=place.number, occurrence=place.day,
+    return place.is_unpaid and stays_from_before(
+        saved, place.number, place.day, changes_the_end=_changes_the_end(line, settled),
     )
 
 
@@ -292,9 +298,9 @@ def _of_this_rhythm(
         begins: The line the save begins, or ``None`` where it repeats as often as it did.
 
     Yields:
-        The unpaid rows from before the saved dates start, each on its own day while the
-        schedule's end keeps it (:meth:`~app.services._line_dates.LineDates
-        .leaves_on_its_own_day`); then each date of the schedule, less the paid and
+        The unpaid rows from before the saved dates start, each on its own day but for one
+        an end the save changes stops (:func:`~app.services._line_dates
+        .stays_from_before`); then each date of the schedule, less the paid and
         deleted ones.  A row that stays off the schedule is not among them
         (:func:`~app.services.off_schedule.taken_off_schedule`).
     """
@@ -308,7 +314,7 @@ def _of_this_rhythm(
     stood = (place for place in line.places() if place.number >= first_place)
     now = next(stood, None)
     while now is not None and now.number < saved.starts_at_place:
-        if now.number in line.rows and _stays_due(now, saved):
+        if now.number in line.rows and _stays_due(line, now, saved, settled):
             yield _staying(line, now)
         now = next(stood, None)
     for occurrence in occurrences(saved, line.ctx.calendar(), through=CALENDAR_DATE_MAX):

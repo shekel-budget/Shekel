@@ -36,6 +36,7 @@ from app.services.definition_unarchive import (
     unarchive_scope_on,
 )
 from app.services.generation_schedule import GenerationSchedule
+from app.services.recurrence import RowsComeOn
 from app.services.recurring_definition import read_definition
 
 
@@ -223,7 +224,13 @@ def _keeps_its_place(
     if row.occurs_on is None:
         return True
     reading = read_definition(row.template, ctx)
-    dates = LineDates.of(reading, ctx.calendar(), ctx.as_of)
+    # Asked as of a save that changes when the bill ends, which may be this one: a bill from
+    # before the current dates that the end does not reach is handed back without its hold,
+    # and the pass that follows, which knows what the save changed, drops it or leaves it due.
+    dates = LineDates.of(
+        reading, ctx.calendar(), ctx.as_of,
+        comes_on=RowsComeOn(ctx.as_of, changes_the_end=True),
+    )
     if dates is not None and dates.leaves_on_its_own_day(row):
         return True
     if any(

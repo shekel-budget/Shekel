@@ -31,7 +31,11 @@ from typing import TypeVar
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
-from app.services.recurrence._bounds import NEVER_ENDS, EndBound
+from app.services.recurrence._bounds import (
+    NEVER_ENDS,
+    EndBound,
+    end_bound_from_columns,
+)
 from app.services.recurrence._picker import MonthReading
 from app.services.recurrence._reading import recurrence_spec_with_cadence
 from app.services.recurrence._spec import RecurrenceSpec
@@ -247,6 +251,23 @@ class RecurrenceSubmission:
             return today if stated is None else stated
         stated = self.starts_on_over(rule.starts_on)
         return today if stated == rule.starts_on else max(stated, today)
+
+    def changes_the_end(self, rule: RecurrenceRule | None) -> bool:
+        """Whether this EDIT states another end than *rule* stores.
+
+        The form posts its "Ends" controls on every save, so an end equal to the stored one
+        was not typed.  Read before the save writes the rule, as :meth:`rows_come_on` is.
+
+        Args:
+            rule: The stored rule, or ``None`` where the definition has none.
+
+        Returns:
+            ``False`` too for a submission that applies no end: one that names no cadence.
+        """
+        if rule is None or self.named_cadence is None:
+            return False
+        stored = end_bound_from_columns(rule.end_date, rule.max_occurrences)
+        return self.end_bound_over(stored) != stored
 
     def end_bound_over(self, stored: EndBound | None) -> EndBound | None:
         """Return the closing bound the definition has once this is applied.

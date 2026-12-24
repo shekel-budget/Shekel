@@ -249,7 +249,8 @@ that.
 
 **OVERRIDDEN IN PART by `event_model.md` (step#2024, 2026-12-22)**, which governs wherever the two
 differ. What stands: plans and what happened are recorded apart, a balance adds up only what
-happened, and `is_envelope` is the plan's kind. What does not:
+happened, and `is_envelope` is the plan's kind, until `envelopes.md` (step#1101) replaces it with
+what the item does with money left over. What does not:
 
 - `budget.transaction_entries` does not stay the general movement table. An event, its sides and its
   shares replace it;

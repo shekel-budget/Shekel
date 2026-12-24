@@ -148,9 +148,15 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             }
             assert counter.ledger_class is LedgerAccountClassEnum.INCOME
 
-    def test_a_revert_un_dates_it_and_the_ledger_moves_back(
+    def test_an_undo_removes_it_and_the_ledger_moves_back(
         self, app, seed_user, seed_periods,
     ):
+        """A ``$2,572.78`` paycheck received and undone, then received again from the plan.
+
+        The payment goes with the undo (step#6229; it was kept un-dated until
+        then), the ledger is as before, and the next Received books the plan's
+        ``$2,572.78`` on a new movement.
+        """
         with app.app_context():
             txn = _paycheck(seed_user, seed_periods[0])
             cash = linked_key_of(db.session, txn.account_id)
@@ -161,11 +167,14 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             assert ledger_net(db.session, cash, txn.scenario_id) - before == Decimal("2572.78")
             _revert(txn)
             db.session.flush()
-            survivor = _only_movement(txn)
-            assert survivor.id == movement_id
-            assert survivor.settled_on is None
-            assert survivor.amount == Decimal("2572.78")
+            assert txn.entries == []
+            assert db.session.get(TransactionEntry, movement_id) is None
             assert ledger_net(db.session, cash, txn.scenario_id) == before
+            _settle(txn)
+            db.session.flush()
+            again = _only_movement(txn)
+            assert again.id != movement_id
+            assert again.amount == Decimal("2572.78")
 
 
 def _leg_again(leg):
@@ -310,9 +319,10 @@ class TestATransferIsCoveredOnBothLegs:
                     + posted_purchase_effect(account.id, scenario_id)
                 )
 
-    def test_a_revert_un_dates_both_movements_and_the_pairs_lines_go(
+    def test_an_undo_removes_both_movements_and_the_pairs_lines_go(
         self, app, seed_user, seed_periods,
     ):
+        """Both sides' records and the transfer's one figure go with the undo (step#6229)."""
         with app.app_context():
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("0.00"),
@@ -334,17 +344,13 @@ class TestATransferIsCoveredOnBothLegs:
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
             db.session.flush()
-            # The transfer says Projected and each side's record is kept
-            # un-dated (R-BAL167 class 1, plan step balance:X-bi-6-4d-2); the
-            # figure the records moved is kept on the TRANSFER, its one home
-            # since that step's 4d-4 half.
+            # Each kept its record un-dated, and the transfer its ``$500.00``,
+            # until step#6229 (ruling R-BAL61).
             for leg, movement_id in zip(_legs_of(xfer), movement_ids):
                 assert not leg.status.is_settled
-                survivor = _only_movement(leg)
-                assert survivor.id == movement_id
-                assert survivor.settled_on is None
-                assert survivor.reconciled_by_id is None
-                assert leg.transfer.settled_figure == Decimal("500.00")
+                assert leg.record is None
+                assert db.session.get(TransactionEntry, movement_id) is None
+            assert xfer.settled_figure is None
             assert {
                 account_id: account_net(db.session, account_id, scenario_id)
                 for account_id in account_ids
@@ -427,20 +433,15 @@ class TestATransfersMovementsFollowItsLifecycle:
                 assert leg.record is None
                 assert settled_cash_facts(leg.account_id, leg.scenario_id) == []
 
-    def test_a_reverted_transfers_kept_records_leave_with_its_delete(
+    def test_an_undone_transfer_deleted_and_restored_is_a_plan(
         self, app, seed_user, seed_periods,
     ):
-        """A reverted transfer's kept un-dated records leave with its delete.
+        """The undo took both sides' records, so the delete has none to take.
 
-        Each side is read as its transfer and its record since plan step
-        balance:X-bi-6-4d-2, its shadow row until then (ruling R-BAL167
-        classes 1 and 4).  A revert keeps each side's record un-dated (ruling
-        R-BAL61), and the restore's identity pass kept both survivors (same
-        ids, un-dated, same labels) until that step's soft delete took every
-        record either side holds off the books (ruling
-        **credit_card:R-CC75**).  The transfer was Projected already, so it
-        stays Projected (ruling **R-BAL246** sets back only a settled one) and
-        the restore returns a plan holding no record.
+        The transfer is Projected already, so it stays Projected (ruling
+        **R-BAL246** sets back only a settled one) and the restore returns a
+        plan holding no record.  The delete took the two records a revert had
+        kept until step#6229.
         """
         with app.app_context():
             xfer, _, _ = _settled_pair(seed_user, seed_periods[0])
@@ -450,11 +451,9 @@ class TestATransfersMovementsFollowItsLifecycle:
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
             db.session.flush()
-            movement_ids = {leg.cell_key: _only_movement(leg).id for leg in _legs_of(xfer)}
+            assert [leg.record for leg in _legs_of(xfer)] == [None, None]
             transfer_service.delete_transfer(xfer.id, user_id, soft=True)
             db.session.flush()
-            for movement_id in movement_ids.values():
-                assert db.session.get(TransactionEntry, movement_id) is None
             transfer_service.restore_transfer(xfer.id, user_id)
             db.session.flush()
             for leg in _legs_of(xfer):

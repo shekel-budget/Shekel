@@ -43,6 +43,7 @@ from app.services.transfer_service._endpoints import (
 )
 from app.services.transfer_service._placed import (
     re_place_and_grade_the_day,
+    refile_definition,
     restate_definition_price,
 )
 from app.services.transfer_service._ownership import (
@@ -135,10 +136,10 @@ def _grade_submitted_figure(
 
     **An ECHO is DROPPED rather than refused, and that is why this mutates
     *updates* instead of only raising.**  Both full-edit forms re-submit the
-    whole row, and the documented way to unlock a finalised transfer is to set
-    Status to Projected in that same form -- so a revert arrives carrying the
-    Actual box's untouched contents.  Refusing that would break the unlock path
-    on every settled transfer, which is the trap ruling **R-EG** removed for the
+    whole row, and a page drawn before step#6229 undid a payment by setting its
+    own Status box to Projected -- so a revert can arrive carrying the amount
+    box's untouched contents.  Refusing that would refuse such a page's undo of
+    every settled transfer, which is the trap ruling **R-EG** removed for the
     settle day.  A figure the user CHANGED is a different thing and is refused.
 
     The record is the transfer's one settled figure, read off the transfer
@@ -168,7 +169,6 @@ def _grade_submitted_figure(
 
 def _dispatch_settle(
     transfer: Transfer, updates: "dict[str, object]", stated: PairDays,
-    press: Press | None,
 ) -> "bool | None":
     """Run the SETTLE when *updates* moves this transfer into the settled band.
 
@@ -199,7 +199,6 @@ def _dispatch_settle(
         updates: The update kwargs as submitted.
         stated: The days stated by side, which a settle entering the band
             admits whole.
-        press: The save's press, or ``None`` (:func:`update_transfer`).
 
     Returns:
         ``None`` when this update does not settle -- so the caller leaves every
@@ -215,7 +214,7 @@ def _dispatch_settle(
         return None
     return _settle.settle(
         transfer, updates["status_id"],
-        submitted=updates.get("figure"), stated=stated, press=press,
+        submitted=updates.get("figure"), stated=stated,
     )
 
 
@@ -294,9 +293,10 @@ def _apply_remaining_fields(
     # was not**, which is the exact asymmetry that ruling objects to: the day
     # travelled through its own correction door and the figure was
     # REFUSED outright, so the only way to restate what the bank took was to
-    # revert the transfer, edit, and settle it again -- and a revert RETAINS
-    # the recorded figure, so the re-settle silently re-booked the old number
-    # over the re-planned one.  The lock produced a wrong figure, not friction.
+    # revert the transfer, edit, and settle it again -- and a revert RETAINED
+    # the recorded figure (until step#6229), so the re-settle silently
+    # re-booked the old number over the re-planned one.  The lock produced a
+    # wrong figure, not friction.
     #
     # ``new_status_id`` defaults to the pair's CURRENT status, so a figure or a
     # day arriving alone reaches the seam as an identity transition, the
@@ -433,7 +433,9 @@ def _reject_unowned_references(
         _get_owned_category(updates["category_id"], user_id)
 
 
-def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False, press):
+def _apply_transfer_updates(
+    transfer_id, user_id, updates, *, settle_only=False, press=None,
+):
     """Apply *kwargs* to a transfer and its sides' records; report the settle's answer.
 
     **The body both public doors share** -- :func:`update_transfer`, which takes
@@ -459,7 +461,8 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
             returning ``False`` to say it had booked nothing.  A caller that
             genuinely means "edit these fields on a settled transfer" says so by
             calling :func:`update_transfer`.
-        press: The save's press, or ``None`` (:func:`update_transfer`).
+        press: The save's press, or ``None`` (:func:`update_transfer`); a
+            settle needs none, since it takes no payment out of a match.
     """
     transfer = _get_transfer_or_raise(transfer_id, user_id)
     # The transfer's SHAPE, read before any write for the reason the
@@ -490,8 +493,9 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # resolution is itself the submitted ``pay_period_id``'s ownership check
     # -- an id another owner holds is absent from the calendar, one answer for
     # "no such period" and "not yours".  Resolved exactly when one of the
-    # three installment-relevant fields is named (which includes every move),
-    # the guard's own trigger; ``None`` otherwise, and read by nothing.  Until
+    # three installment-relevant fields is named (which includes every move);
+    # ``None`` otherwise, and read by nothing, the guard asking only of a
+    # field that changes.  Until
     # this leaf the guard and :func:`_reject_unowned_references` each derived
     # the calendar for it -- the second walk C13-b measured at two statements
     # and left; a third reader is what made one producer worth the change.
@@ -558,6 +562,8 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # legs book.  It writes the ownership and the flag into ``updates`` for
     # the arms below to apply, and does nothing when no figure was typed.
     restate_definition_price(transfer, updates, placed=placed)
+    # And its changed category files its definition and every transfer of it.
+    refile_definition(transfer, updates, placed=placed)
 
     # The AMOUNT's own refusal, ahead of the first write
     # (:func:`~._amount.grade_amount_ownership`).
@@ -605,7 +611,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # own day (a ``$0.00`` close keeps none); the three kwargs it consumes are
     # then dropped so the field application below cannot write any of them a
     # second time.
-    settled = _dispatch_settle(transfer, updates, stated, press)
+    settled = _dispatch_settle(transfer, updates, stated)
     if settled is not None:
         remaining = _fields_the_settle_left(updates)
         stated = NO_DAYS
@@ -677,7 +683,6 @@ def settle_transfer(
     *,
     submitted: StatedFigure | None = None,
     side_days: "tuple[SideDay, ...]" = (),
-    press: Press | None = None,
 ) -> bool:
     """Settle a transfer: both legs and the parent, on the day the money moved.
 
@@ -718,9 +723,6 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
-        press: The save's press, or ``None`` when its door named nothing: a
-            ``$0.00`` settle takes each leg's kept payment off
-            (:func:`update_transfer`).
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -744,7 +746,7 @@ def settle_transfer(
     if side_days:
         updates["side_days"] = side_days
     _, corrected = _apply_transfer_updates(
-        transfer_id, user_id, updates, settle_only=True, press=press,
+        transfer_id, user_id, updates, settle_only=True,
     )
     return corrected
 
@@ -811,7 +813,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           account, likewise.  Re-grades the payment
                           against the destination loan's origination (ruling
                           R-C).
-        category_id    -- New category for the transfer.
+        category_id    -- New category for the transfer; a PLACED one's goes
+                          to its definition and every transfer of it
+                          (:func:`._placed.refile_definition`).
         name           -- New display name for the transfer.
         notes          -- New notes for the transfer.
         figure         -- What MOVED and WHO WROTE the figure, as one

@@ -3,12 +3,12 @@ Shekel Budget App -- a row whose payment is on the card is drawn as Credit (task
 
 Since task#2929 a Credit press stores the row as Paid with its one movement on
 the card (ruling#2887, ruling#2888), and the trace on task#2890 decided it
-is DRAWN as Credit: the CC badge, Undo CC and the Status dropdown's Credit, and
-no Paid offered.  ``grid_view_service.drawn_status`` is the one answer, worked
-out from the payment's account, Credit being no status (ruling#5810); the
-dropdown offers the stored statuses (``transaction_service
-.offerable_status_ids``), the row's own labelled as it is drawn, so its Credit
-posts Paid.
+is DRAWN as Credit: the CC badge, the word in its labels, and no Paid offered.
+``grid_view_service.drawn_status`` is the one answer, worked out from the
+payment's account, Credit being no status (ruling#5810).  Its page is any paid
+row's (ruling#6495): the boxes open, "Paid from" among them (ruling#6496), and
+Undo payment; it had an "Undo CC" of its own, and a Status box saying Credit,
+until task#6502.
 
 **The example**: a $800.00 Groceries row in the paycheck holding today, dated
 today, put on the Visa by the Credit press.  Checking holds the row; the card's
@@ -32,6 +32,7 @@ from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._test_helpers import add_txn
 from tests.test_routes._statement_forms import ReconcileFormReader
+from tests.test_routes._undo_button import undo_button
 
 _EIGHT_HUNDRED = Decimal("800.00")
 # The paycheck ``seed_periods_today`` puts today in.
@@ -93,17 +94,6 @@ def _popover(auth_client, row_id):
     return response.get_data(as_text=True)
 
 
-def _status_options(html):
-    """The popover's Status options, ``{posted id: (label, selected, disabled)}``."""
-    select = re.search(r'<select name="status_id".*?</select>', html, re.S).group(0)
-    return {
-        int(re.search(r'value="(\d+)"', attrs).group(1)): (
-            label, "selected" in attrs, "disabled" in attrs,
-        )
-        for attrs, label in re.findall(r"<option([^>]*)>\s*([^<]*?)\s*</option>", select, re.S)
-    }
-
-
 def _the_save(html):
     """What a browser submits for the popover's PATCH form, control by control.
 
@@ -163,8 +153,12 @@ class TestWhatTheRowIsDrawnAs:
         )
 
 
-class TestWhatTheDropdownOffers:
-    """The set is of stored statuses, one for a row on the card and one on checking alike."""
+class TestWhereItsStatusMayGo:
+    """The set is of stored statuses, one for a row on the card and one on checking alike.
+
+    A save's own check reads it (``transactions.mutations``); a paid row's page
+    draws no Status box to offer it.
+    """
 
     @pytest.mark.parametrize("on_the_card", [True, False])
     def test_a_paid_row_offers_itself_and_projected(
@@ -237,22 +231,14 @@ class TestTheCell:
         assert "$800.00 -- Paid" in html
 
 
-class TestThePopover:
-    """The full-edit popover: Credit named, Undo CC, the dropdown on Credit, no Paid."""
+class TestThePage:
+    """The row's page: Credit named, Undo payment, its account open, no Paid and no Status box."""
 
-    def test_a_row_on_the_card_is_credit_with_undo_cc_and_no_paid(
+    def test_a_row_on_the_card_is_credit_with_undo_payment_and_no_paid(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Context line Credit; Undo CC; no Paid, no Credit press; no "Paid from" box.
-
-        Undo CC is the row's way off the card (task#3289,
-        ruling#3227).  A Savings account is planted so the box would have a
-        choice: checking and Savings, beside the Visa it records, so only
-        that rule can withhold it (ruling R-CC34 draws none with one choice).
-        """
+        """Context line Credit; Undo payment; no Paid, no Credit press, no Status box."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
-        add_savings(seed_user)
-        db.session.commit()
 
         html = _popover(auth_client, row.id)
 
@@ -260,29 +246,42 @@ class TestThePopover:
         assert re.sub(r"\s+", " ", meta).strip().endswith("&middot; Credit &middot; Due " + (
             display_today().strftime("%-m/%-d")
         ))
-        assert "Undo CC" in html
+        assert undo_button(html).words == "Undo payment"
         assert 'aria-label="Mark as paid"' not in html
         assert 'aria-label="Mark as credit card"' not in html
-        assert 'name="tender_account_id"' not in html
-        assert "Paid from" not in html
+        assert 'name="status_id"' not in html
 
-    def test_the_status_dropdown_says_credit_and_posts_paid(
+    def test_paid_from_lists_the_card_beside_the_owners_cash_accounts(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Paid's option is selected and says Credit; Projected open, the others not reachable."""
-        _card, row = _on_the_card(seed_user, seed_periods_today)
+        """Checking, Savings and the Visa, A to Z, the Visa picked (ruling#6496).
 
-        options = _status_options(_popover(auth_client, row.id))
+        No box was drawn on a row on a card until then (task#3289): Undo CC was
+        its one way off.
+        """
+        card, row = _on_the_card(seed_user, seed_periods_today)
+        savings = add_savings(seed_user)
+        db.session.commit()
 
-        assert options[_status(StatusEnum.DONE)] == ("Credit", True, False)
-        assert options[_status(StatusEnum.PROJECTED)] == ("Projected", False, False)
-        assert options[_status(StatusEnum.RECEIVED)] == ("Received", False, True)
-        assert options[_status(StatusEnum.CANCELLED)] == ("Cancelled", False, True)
+        picker = re.search(
+            r'<select name="tender_account_id".*?</select>',
+            _popover(auth_client, row.id), re.S,
+        ).group(0)
+
+        options = re.findall(r'<option value="(\d+)"([^>]*)>([^<]*)<', picker)
+        assert [name for _id, _rest, name in options] == [
+            account.name for account in sorted(
+                (seed_user["account"], savings, card), key=lambda one: one.name,
+            )
+        ]
+        assert [int(value) for value, rest, _name in options if "selected" in rest] == [
+            card.id,
+        ]
 
     def test_what_the_card_took_and_when_stay_correctable(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The Actual box holds $800.00 and "Money moved on" today: facts about the card."""
+        """"Amount paid" holds $800.00 and "Money moved on" today: facts about the card."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         html = _popover(auth_client, row.id)
@@ -292,24 +291,22 @@ class TestThePopover:
             rf'name="settled_on"[^>]*value="{display_today().isoformat()}"', html, re.S,
         )
 
-    def test_a_row_paid_from_checking_keeps_paid_and_its_picker(
+    def test_a_row_paid_from_checking_has_the_same_page(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The control: Paid on checking selects Paid, draws the picker, offers no Undo CC.
+        """The control: Paid on checking says Paid, and draws the same button and picker.
 
-        A Savings account is planted so the picker has a choice: the Visa is
-        none since ruling#3227 (task#3232), so with checking
-        and the Visa alone no picker is drawn.
+        The Visa is a choice there, as checking is on the row above
+        (ruling#6496).
         """
         row = _paid_on_checking(seed_user, seed_periods_today)
-        add_savings(seed_user)
-        db.session.commit()
 
         html = _popover(auth_client, row.id)
 
-        assert _status_options(html)[_status(StatusEnum.DONE)] == ("Paid", True, False)
+        assert "&middot;\n    Paid &middot;" in html
+        assert undo_button(html).words == "Undo payment"
         assert 'name="tender_account_id"' in html
-        assert "Undo CC" not in html
+        assert 'name="status_id"' not in html
 
 
 class TestTheSave:
@@ -318,13 +315,14 @@ class TestTheSave:
     def test_an_untouched_save_keeps_the_row_on_the_card(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Its own option posts Paid: 200, the same $800.00 movement on the Visa, drawn CC."""
+        """No status posted: 200, the same $800.00 movement on the Visa, drawn CC."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         before = _fresh(row.id)
         movement = status_seam.covering_movement_of(before)
         snapshot = (before.version_id, movement.id, movement.amount, before.settled_on)
         payload = _the_save(_popover(auth_client, row.id))
-        assert payload["status_id"] == str(_status(StatusEnum.DONE))
+        assert "status_id" not in payload
+        assert payload["tender_account_id"] == str(card.id)
 
         response = auth_client.patch(f"/transactions/{row.id}", data=payload)
 
@@ -337,50 +335,31 @@ class TestTheSave:
         assert "st-credit" in response.get_data(as_text=True)
 
     @pytest.mark.parametrize("names", ["checking", "savings"])
-    def test_a_paid_from_posted_off_the_card_is_refused(
+    def test_a_paid_from_picked_off_the_card_moves_the_payment(
         self, auth_client, seed_user, seed_periods_today, names,
     ):
-        """A hand-built Save naming checking, or Savings: 400 naming Undo CC, still on the Visa.
+        """Checking, or Savings, picked: 200, the $800.00 there on its own day, drawn Paid.
 
-        The popover draws no box here (task#3289), so only a
-        hand-built post names an account; the door refuses it rather than
-        move the payment off the card under Paid.
+        Refused, naming Undo CC, until ruling#6496 ("It works the other way
+        too, from the card back to checking"): a payment is corrected in place.
         """
-        card, row = _on_the_card(seed_user, seed_periods_today)
+        _card, row = _on_the_card(seed_user, seed_periods_today)
         savings = add_savings(seed_user)
         db.session.commit()
         account = seed_user["account"] if names == "checking" else savings
-        before = _fresh(row.id)
-        movement = status_seam.covering_movement_of(before)
-        snapshot = (before.version_id, movement.id, movement.amount, before.settled_on)
+        moved_on = _fresh(row.id).settled_on
         payload = _the_save(_popover(auth_client, row.id))
         payload["tender_account_id"] = str(account.id)
-
-        response = auth_client.patch(f"/transactions/{row.id}", data=payload)
-
-        assert response.status_code == 400
-        assert b"Press Undo CC to take it off the card" in response.data
-        after = _fresh(row.id)
-        movement = status_seam.covering_movement_of(after)
-        assert after.status_id == _status(StatusEnum.DONE)
-        assert movement.account_id == card.id
-        assert (after.version_id, movement.id, movement.amount, after.settled_on) == snapshot
-
-    def test_a_save_naming_the_card_itself_moves_nothing(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """A hand-built Save naming the Visa: the echo, 200, the $800.00 still on the Visa."""
-        card, row = _on_the_card(seed_user, seed_periods_today)
-        payload = _the_save(_popover(auth_client, row.id))
-        payload["tender_account_id"] = str(card.id)
 
         response = auth_client.patch(f"/transactions/{row.id}", data=payload)
 
         assert response.status_code == 200
         after = _fresh(row.id)
         movement = status_seam.covering_movement_of(after)
-        assert after.status_id == _status(StatusEnum.DONE)
-        assert (movement.account_id, movement.amount) == (card.id, _EIGHT_HUNDRED)
+        assert (after.status_id, after.settled_on) == (_status(StatusEnum.DONE), moved_on)
+        assert (movement.account_id, movement.amount) == (account.id, _EIGHT_HUNDRED)
+        assert drawn_status(after) == DRAWN_PAID
+        assert "st-credit" not in response.get_data(as_text=True)
 
     def test_a_note_and_a_corrected_figure_save_on_the_card(
         self, auth_client, seed_user, seed_periods_today,

@@ -34,7 +34,6 @@ from app.models.transfer import Transfer
 from app.services import (
     match_withdrawal,
     movement_removal,
-    status_seam,
     transfer_legs,
 )
 from app.services.transfer_service._status import return_to_plan
@@ -109,9 +108,8 @@ def delete_transfer(transfer_id, user_id, soft=False, *, press=None):
     # both arms.  A matched record frees its line only where the press NAMED
     # it, else nothing saves (ruling **R-BAL229**): no page captions this
     # delete today, so a matched record refuses it.  The template archive
-    # soft-deletes only transfers holding nothing
-    # (``archive_helpers.transfer_holds_nothing``), so for it the act takes
-    # nothing off.
+    # soft-deletes only Projected transfers, which hold no record (step#6229),
+    # so for it the act takes nothing off.
     #
     # **Which movements go is asked of ``transfer_legs``** (leaf
     # ``balance:X-bi-6-4d-1``): every record either side of the transfer
@@ -142,15 +140,10 @@ def delete_transfer(transfer_id, user_id, soft=False, *, press=None):
         # close held nothing and keeps Paid.  After the hide, because the
         # books' revert refusal does not reach a hidden row (ruling
         # **R-BAL248**, "Plan, kept deleted"); the hard arm below removes
-        # the row and has no status to set.
+        # the row and has no status to set.  The figure leaves with the
+        # records there: only a settled transfer holds either (step#6229), so
+        # the writer's move out of the band is the one release.
         return_to_plan(xfer, took_off=bool(held))
-        if held:
-            # The figure leaves with the records (the build plan's O4): a
-            # settled transfer's return to plan released it through the
-            # writer, and a Projected or Cancelled one holding records a
-            # revert kept is not moved by that writer, so the delete releases
-            # it here.
-            status_seam.release_side_figure(xfer)
         db.session.flush()
         log_event(
             logger, logging.INFO, EVT_TRANSFER_SOFT_DELETED, BUSINESS,

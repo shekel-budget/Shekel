@@ -26,19 +26,24 @@ from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from tests._events import events_of
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_income._helpers import _record
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
     _payoff,
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _card, _price
+
+# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
+# line and records income from it (``test_an_undo_names_the_line_it_frees``'s).
+# pylint: disable=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_rule,
+    an_import,
+)
+from tests.test_services.test_statement_match.test_income._helpers import _record
 
 _ZERO = Decimal("0.00")
 _JAN_10 = date(2026, 1, 10)
@@ -108,10 +113,14 @@ def _on_feb_13():
         yield
 
 
-def _add_bill(
+def _add_bill(  # pylint: disable=too-many-arguments
     client, seed_user, account, period, *, door=_THE_CELL, typed=None, envelope=False,
 ):
-    """Add a $100.00 bill to *period* on *account* through *door*, and return its row."""
+    """Add a $100.00 bill to *period* on *account* through *door*, and return its row.
+
+    Pylint: ``too-many-arguments`` (7/5) -- the client, the bill's place and the three ways
+    a case varies it, each by name.
+    """
     form = {
         "name": "Groceries",
         "estimated_amount": "100.00",
@@ -338,8 +347,9 @@ class TestABankLinesRow:
         on a card that is a row of its own there (ruling R-HT(a)): a refund goes back
         into its envelope (ruling#5048) and cash back goes under the card's Cash back
         item (ruling#5812), each as an entry.  Recorded, the card owes
-        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected the row
-        still counts from Jan 22 (ruling#2926), so nothing moves and checking ends
+        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected, the bank
+        line the page named free again (step#6229), the row still counts from Jan 22
+        (ruling#2926), so nothing moves and checking ends
         1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16, the true-up
         would hold the undone row: Jan 30 $500.00, checking $500.00.
         """
@@ -367,11 +377,13 @@ class TestABankLinesRow:
         response = auth_client.patch(f"/transactions/{row.id}", data={
             "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
             "version_id": row.version_id,
+            "shown_lines": str(line.id),
         })
 
         assert response.status_code == 200, response.data[:400]
         db.session.refresh(row)
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        assert not events_of(row)
         assert row.due_date == _JAN_22
         assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
         assert _balances(seed_user, card, _JAN_25, _JAN_30) == (

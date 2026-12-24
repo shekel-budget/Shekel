@@ -3,13 +3,12 @@ Shekel Budget App -- Status seam: what READERS ask of the covering movement.
 
 The read half of :mod:`._covering`, which writes a row's covering movement
 (plan step **balance:X-bi-3a**, rulings **R-BAL39** and **R-BAL41**): the
-movement asked of a QUERY -- the seam's mark (:func:`covering_clause`), a
-row holding no purchase (:func:`holds_no_purchase_clause`), a payment kept
-on another account (:func:`payment_recorded_elsewhere_clause`) -- and what a
-settled row is WORTH on an account (:func:`covered_cash_leg`).  Moved out of
-``_covering`` unchanged at task#3055, when that module neared
-the 1,000-line ceiling: the writer is one responsibility and these four
-readers, which write nothing, are another.
+seam's mark asked of a QUERY (:func:`covering_clause`), and what a settled
+row is WORTH on an account (:func:`covered_cash_leg`).  Moved out of
+``_covering`` at task#3055, when that module neared the 1,000-line ceiling:
+the writer is one responsibility and these readers, which write nothing, are
+another.  Two more readers found a payment a revert had KEPT, until an undo
+took the payment away (step#6229).
 
 Pure: builds SQL expressions and sums a loaded row's movements.  No session,
 no mutation, no Flask.
@@ -20,9 +19,6 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import and_
-
-from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import movement_cash_leg
 
@@ -44,69 +40,6 @@ def covering_clause():
         A SQLAlchemy boolean expression over ``TransactionEntry``.
     """
     return TransactionEntry.covers_settlement.is_(True)
-
-
-def holds_no_purchase_clause():
-    """Return the SQL form of *this row holds no purchase*.
-
-    :attr:`~app.models.transaction.Transaction.purchases` empty, asked of a
-    query over ``Transaction``: no entry under the row lacks the seam's mark
-    (:func:`covering_clause`).  It is the settle verb's own branch predicate
-    (``transaction_service.settles_from_entries``: a row holding purchases
-    settles FROM them) in SQL, for the screens that must cut on it in a
-    query -- the reconcile panel's "Paid from this account" list (ruling
-    **R-CC113**) and :func:`payment_recorded_elsewhere_clause`.  It lived in
-    ``reconcile_service._transactions`` as ``_holds_no_purchase`` until plan
-    step ``credit_card:CC-5-4a-5`` (leaf 5c-2a), when the statement matcher
-    needed the same cut (ruling **R-CC137**) and a private helper of one
-    package could not be its one home.
-
-    Returns:
-        A SQLAlchemy boolean expression over ``Transaction``.
-    """
-    return ~Transaction.entries.any(~covering_clause())
-
-
-def payment_recorded_elsewhere_clause():
-    """Return the SQL form of *this row's payment is recorded on another account*.
-
-    A row holding no purchase (:func:`holds_no_purchase_clause`) whose
-    covering movement -- its payment, dated or kept un-dated by a revert --
-    sits on an account other than the ROW'S OWN: a bill planned on Savings,
-    marked paid from Checking and reopened (one put on the card and reopened
-    takes its payment home, ruling#3104).  Such a row settles from its
-    figure, and a settle naming the row's account as the tender would move
-    that payment onto it (``_covering._re_point``).
-
-    **It compares the two accounts the books hold and takes none** (step#5197):
-    both of its readers ask it of rows ON the account whose statement is being
-    read, so the account they passed was the row's own said twice, and a
-    reader of several accounts at once has no one account to pass.
-
-    **ONE predicate for every screen that reads an account's own rows
-    against its statement** (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2a).  The
-    reconcile panel leaves such a row off the account's own list (ruling
-    **R-CC126**, developer 2026-09-30: *"Each list offers only money that
-    moved on its own account, so reconciling never moves a payment. A bill
-    paid by its own purchases stays on its own list."*), and the statement
-    matcher does not offer it on that account's screen and says why (ruling
-    **R-CC137**, developer 2026-10-04: *"Checking's statement screen does not
-    offer Hotel while its payment is recorded on the Visa (the reconcile
-    panel's test, R-CC126), and says so on that screen"*).  A row holding
-    purchases is NOT one of these: it settles from them and never re-points,
-    which is the ruling's "stays on its own list".  So the popover's 'Paid
-    from' is the one door that moves a bill's payment between accounts.
-
-    Returns:
-        A SQLAlchemy boolean expression over ``Transaction``.
-    """
-    return and_(
-        holds_no_purchase_clause(),
-        Transaction.entries.any(and_(
-            covering_clause(),
-            TransactionEntry.account_id != Transaction.account_id,
-        )),
-    )
 
 
 def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
@@ -132,8 +65,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     this too through plan step ``credit_card:CC-5-3``, when a settled row was
     its candidate; since ``credit_card:CC-5-4a-1`` (ruling **R-CC43**) the
     movement is the candidate and is priced as a movement
-    (``statement_match._valuation.settlement_prices``), so the offer no
-    longer asks the row.
+    (``cash_ledger.movement_cash_leg``), so the offer no longer asks the row.
 
     **Worth it ON THE ACCOUNT ASKED ABOUT** (plan step ``credit_card:CC-5-3``,
     ruling **R-CC40**, developer 2026-09-21).  Every reader here is a
@@ -160,14 +92,11 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     and let an accept date a day the fold no longer read (X-bi-4a's review
     H1).  One producer is the remedy, not three patches; and the MOVEMENT
     is the matcher's subject since ruling **R-CC43** (plan step
-    ``credit_card:CC-5-4a-1``).  An UN-DATED movement -- a reverted row's, kept since plan step
-    ``X-bi-3e-2`` -- is worth nothing here, as the ledger and the fold load
-    the dated movements alone (``cash_ledger._movement_scope._dated_arms``):
-    the same three-way agreement, stated by the day rather than by the row's
-    status, so a member reverted since its match was accepted reads ``0.00``
-    and the match stops holding by arithmetic.
+    ``credit_card:CC-5-4a-1``).  Every covering movement is DATED
+    (``ck_transaction_entries_payment_record_is_dated``, step#6229), so none
+    is left out here for having no day.
 
-    Each posted covering movement is worth
+    Each covering movement is worth
     :func:`app.services.cash_ledger.movement_cash_leg` -- the ONE valuation
     of a movement, its whole figure (for a transfer side's record, its
     transfer's) in its PARENT's direction (plan step
@@ -178,35 +107,31 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     spelling that agrees today is still two spellings (rule 14); one producer
     is what deleted it.
 
-    **TOTAL over the parent's contributing gate, as every reader of a
-    purchase is** (ruling **R-FM**): a soft-deleted or Cancelled
-    parent's purchases post nothing and fold to nothing
-    (``cash_ledger._movement_scope._movements_of``), so its covering
-    movement is worth nothing here too -- the producer's own gate, and this
-    module's ``is_balance_contributing`` guard went with the spelling.  The
-    first cut summed the movement regardless and the accepted register read a
-    soft-deleted bill as still holding (``test_withdrawal``'s soft-delete
-    case, 2026-09-16).  It raises nothing: a movement's figure is stored, so
-    there is no amount model to refuse, and the three readers no longer guard
-    a refusal that cannot come.
+    **It asks nothing of the row's state, as no reader of money that moved
+    does** (step#6230): a covering movement is worth what it moved for as long
+    as it stands.  The database keeps one only under a live row that is Paid
+    or Received (:mod:`app.side_band_infrastructure`,
+    :mod:`app.deleted_row_infrastructure`), so a deleted or Cancelled row is
+    worth ``0`` here because it holds none.  It raises nothing: a movement's
+    figure is stored, so there is no amount model to refuse, and the three
+    readers no longer guard a refusal that cannot come.
 
     Args:
         row: The transaction, with ``entries`` loaded or loadable -- or a
-            :class:`~app.services.transfer_legs.TransferLeg`, whose contributing
-            gate and direction are its transfer's and side's.
+            :class:`~app.services.transfer_legs.TransferLeg`, whose direction
+            is its side's.
         account_id: The account whose statement is asking -- the only
             account a covering movement is worth anything on.
 
     Returns:
-        The signed sum, ``Decimal("0")`` when nothing is covered, posted,
-        contributing or on *account_id*.
+        The signed sum, ``Decimal("0")`` when nothing is covered on
+        *account_id*.
     """
     return sum(
         (
             movement_cash_leg(row, movement)
             for movement in row.covering_movements
-            if movement.settled_on is not None
-            and movement.account_id == account_id
+            if movement.account_id == account_id
         ),
         Decimal("0"),
     )

@@ -1,9 +1,10 @@
 """Both reports over the ledger, line by line, by chart account.
 
 ``income/<window>/<section>/<chart account>`` and ``sheet/<day>/<section>/<chart account>``, with
-each section's ``total`` and each report's own totals beside them.  The two lines of a balance
-sheet that close the books are on no chart account, so their label names them.  No other label is
-read here: the pages that show them are.
+each section's ``total`` and each report's own totals beside them.  A line's ``.../called`` is the
+name its amount is shown under, and ``income/<window>/called`` the window's: a page is read for its
+amounts alone, so money under the wrong name shows nowhere else.  The two lines of a balance sheet
+that close the books are on no chart account, so what they are called names them.
 """
 
 from collections.abc import Iterator
@@ -30,6 +31,7 @@ def read_income(owner: Owner) -> "Iterator[tuple[tuple[str, ...], object]]":
     for window, selected in windows(ctx):
         report = compute_income_statement(ctx, StatementWindow(**selected))
         yield from _sections(window, report, ("income", "expense", "unrealized"))
+        yield (window, "called"), report.window_label
         yield (window, "net_income"), report.net_income
         yield (window, "comprehensive_income"), report.comprehensive_income
 
@@ -54,10 +56,14 @@ def _sections(
     report: "IncomeStatementReport | BalanceSheetReport",
     sections: "tuple[str, ...]",
 ) -> "Iterator[tuple[tuple[date | str, ...], object]]":
-    """Yield each line and the total of each of a report's *sections*."""
+    """Yield each line, what it is called and the total of each of a report's *sections*."""
     for name in sections:
         section = getattr(report, name)
         for line in section.lines:
-            booked_on = line.label if line.key is None else chart_name(line.key)
+            if line.key is None:
+                yield (where, name, line.label), line.amount
+                continue
+            booked_on = chart_name(line.key)
             yield (where, name, booked_on), line.amount
+            yield (where, name, booked_on, "called"), line.label
         yield (where, name, "total"), section.total

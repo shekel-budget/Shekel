@@ -42,12 +42,10 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import status_seam
 from app.services.balance_at import BalanceContext, movements_on_top
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import OfferKind, OutstandingPurchase
-from app.utils.balance_predicates import balance_contributing_clause
 from app.utils.log_events import (
     BUSINESS,
     EVT_ENTRIES_SETTLED_DAY_RECORDED,
@@ -102,16 +100,18 @@ def _outstanding_scope(
     makes the per-arm reading the obvious one: this function is not visible
     outside its own arm.
 
-    Six clauses, each load-bearing (a seventh, the old CC flag's
+    Five clauses, each load-bearing (a sixth, the old CC flag's
     ``is_credit IS FALSE``, spelled the account clause again for lines that
     carried the flag with no account of their own, until step#1034 put each
-    on the card: ruling#5552, finding#2975), the three about WHEN and WHAT KIND
-    (``settled_on``, ``covers_settlement``, ``purchased_on``) met on a card by being
-    in *on_top* instead, as a row Credit put there is, and not yet ticked: a list
-    drawn for one balance and saved after another was typed and ticked moves no tick:
+    on the card: ruling#5552, finding#2975), the two about WHEN
+    (``settled_on``, ``purchased_on``) met on a card by being in *on_top*
+    instead, as a row Credit put there is, and not yet ticked: a list drawn for
+    one balance and saved after another was typed and ticked moves no tick:
 
     * ``settled_on IS NULL`` -- the definition itself.  A purchase whose
       posting day is already recorded is not outstanding, whatever that day is.
+      It is what leaves a row's own PAYMENT out too: that one always has a day
+      (``ck_transaction_entries_payment_record_is_dated``, step#6229).
     * the PURCHASE is on THIS account -- ``TransactionEntry.account_id``, the
       account its money moved through (plan step ``credit_card:CC-5-2``,
       rulings **R-CC15** and **R-BAL75**).  It was the PARENT's account
@@ -123,17 +123,6 @@ def _outstanding_scope(
       where it was filed.  ``_refresh_stamped_purchases`` re-scopes the STAMPED
       set by the movement's account already; the offer and the tick now ask
       one column.
-    * ``NOT covers_settlement`` -- a PURCHASE, never the row's own payment
-      record (plan step ``balance:X-bi-3e-2``, ruling **R-BAL68**).  The
-      status seam's covering movement is a ``transaction_entries`` row too,
-      and since that step a revert KEEPS it, un-dated, under a Projected
-      parent -- every other clause here admits it.  Offered, it would be a
-      phantom purchase of the row's whole close (a `$100.00` envelope
-      reverted after a typed `$120.00` close would offer `$120.00`), and
-      ticking it would date and post the seam's own mirror around the seam.
-      Stated through ``status_seam.covering_clause()``, the query-side twin
-      of :attr:`~app.models.transaction.Transaction.purchases`, so this
-      scope and the fold's reservation exclude the mark by one spelling.
     * ``purchased_on <= observed_on`` -- a purchase made AFTER the day the
       balance was read cannot be inside it.  Offering one would let the user
       record a posting day earlier than the purchase, which
@@ -166,15 +155,14 @@ def _outstanding_scope(
       base alike.  Worth planting because the clone carries no outstanding
       purchase of its own, so the whole before/after would have diffed clean
       over an arm it never ran.
-    * the parent is CONTRIBUTING -- a Cancelled parent's purchases
-      are not money this account owes, and a soft-deleted one's are not money
-      at all (``movement_cash_leg`` and ``_events.settled_cash_facts`` both
-      zero the whole family for such a row).  Routed through the shared
-      ``balance_contributing_clause`` so this filter and the plan loader cannot
-      come to disagree about which parent rows exist at all -- the soft-delete
-      half was a hand-written ``is_deleted.is_(False)`` until plan step X-f2-c2.
 
-    **The parent is NOT required to be PROJECTED, and dropping that clause is
+    **The parent's STATE is not asked at all** (step#6230): a purchase the
+    balance counts is one the bank has still to be seen to take, whatever
+    became of its plan (``cash_ledger._movement_scope._movements_of``), so
+    leaving out a Cancelled parent's would hold money back with no tick to
+    release it.  A Cancelled or soft-deleted parent's were left out until then.
+
+    **Nor was it required to be PROJECTED before that, and dropping that clause was
     the developer's 2026-08-17 ruling** (plan step X-au-c3).  It was here on the
     premise that "the entry reservation prices only projected rows
     (``cash_ledger._amounts._entry_aware_amount``), so an entry on a settled
@@ -212,7 +200,6 @@ def _outstanding_scope(
     """
     waiting = and_(
         TransactionEntry.settled_on.is_(None),
-        ~status_seam.covering_clause(),
         TransactionEntry.purchased_on <= statement.observed_on,
     )
     if on_top:
@@ -226,7 +213,6 @@ def _outstanding_scope(
         TransactionEntry.transaction_id.in_(
             db.session.query(Transaction.id).filter(
                 Transaction.pay_period_id.in_(statement.owned_period_ids),
-                balance_contributing_clause(),
             )
         ),
     ]
@@ -505,11 +491,12 @@ def record_settled_days(
 
     **Every id is re-scoped through :func:`_outstanding_scope` rather than
     trusted.**  The ids arrive from a form, so an id belonging to another
-    user, another account, a credit purchase, a NON-CONTRIBUTING parent
-    (Cancelled, soft-deleted) or an already-reconciled entry simply
+    user, another account, a purchase made after the statement's day or an
+    already-reconciled entry simply
     does not match and is silently skipped.  A SETTLED parent's purchase is no
     longer in that list and that is the developer's 2026-08-17 ruling: it
-    matches, and recording its day is the point.  Skipping is --
+    matches, and recording its day is the point.  Nor is a Cancelled parent's
+    since step#6230.  Skipping is --
     the same "404 for both not-found and not-yours" posture the ownership
     helpers take, expressed as a filter because this is a set operation.
     The count returned is what actually changed, not what was asked for.

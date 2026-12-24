@@ -112,9 +112,9 @@ def _saved_on_the_page(auth_client, transfer, **typed):
     """The owner saves the transfer's DEFINITION on the Transfers page, as a browser posts it.
 
     Every control the edit form renders, as rendered, with *typed* over
-    it, through the page's own POST (task#5699).  The category select
-    renders no empty option, so a browser posts its first category over
-    the none the button left: any save there gives the definition one.
+    it, through the page's own POST (task#5699).  The button gave the
+    definition no category, and the select says so and posts none until the
+    owner picks one (step#6229).
 
     Args:
         auth_client: The signed-in owner's client.
@@ -536,9 +536,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
     ):
         """$450.00 stated on the definition; the books keep the bank's $500.00 on both sides.
 
-        The browser posts the category select's first option too, over the
-        none the button left, so this save gives the definition a category
-        as well: no save on the page can do otherwise.  That a price alone
+        The category stays the none the button left.  That a price alone
         moves the definition's revision is
         ``test_a_price_edit_bumps_the_definitions_counter``'s.
         """

@@ -348,7 +348,7 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
 
     **Since ruling R-BAL81 (plan step balance:X-bi-4a) nothing here can fail
     to price.**  A row is worth what its covering movement moves, a stored
-    figure: a REVERTED subject's kept movement is un-dated, so it is worth
+    figure: a REVERTED subject holds no movement (step#6229), so it is worth
     ``0.00`` (``status_seam.covered_cash_leg``), and the version test refuses
     the undo as the edit it is -- the same row and the same sentence the
     catching arm produced.  The catches and the second sentence ("the app
@@ -359,8 +359,8 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
 
     The reachable shape is an ordinary REVERT.  A subject a match minted is
     settled when the act records it, so reverting that row to Projected both
-    bumps ``version_id`` (the owner has edited it) and un-dates its covering
-    movement (it is worth nothing to the undo).
+    bumps ``version_id`` (the owner has edited it) and takes its covering
+    movement away (it is worth nothing to the undo).
     """
 
     def test_a_REVERTED_subject_is_refused_for_the_EDIT_not_for_the_price(
@@ -402,8 +402,8 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
         db.session.flush()
         assert subject.version_id != creation.created_version_id
         # The precondition the case rests on: the reverted row is worth
-        # nothing (its kept movement is un-dated, ruling R-BAL81), and
-        # nothing refuses to say so.
+        # nothing (the revert took its movement away), and nothing refuses to
+        # say so.
         assert status_seam.covered_cash_leg(subject, subject.account_id) == Decimal("0.00")
 
         row, refusal = statement_match._release._subject_removal(  # pylint: disable=protected-access

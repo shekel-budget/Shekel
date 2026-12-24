@@ -121,10 +121,10 @@ class TestASaveCannotSetCredit:
         assert is_balance_contributing(after), "the $800 stays in checking's projection"
 
 
-class TestARowOnTheCardIsRefusedInItsDrawnWords:
-    """Review L4: a move a row on the card cannot make names Credit, never the stored Paid."""
+class TestARowOnTheCardIsRefusedAsAnyPaidOneIs:
+    """A row on the card is a paid row (step#6229): one sentence, and its way out is the undo."""
 
-    def test_cancelled_is_refused_naming_credit(
+    def test_cancelled_is_refused_naming_the_undo(
         self, auth_client, seed_user, seed_periods_today,
     ):
         """Cancelled posted for a row on the card: 400, it stays on the card."""
@@ -143,8 +143,6 @@ class TestARowOnTheCardIsRefusedInItsDrawnWords:
         assert response.status_code == 400
         body = response.get_data(as_text=True)
         assert (
-            "Groceries is on the card, so its Status can only stay Credit or go "
-            "back to Projected, which takes it off the card."
+            "Groceries is paid. To give it another status, undo the payment first."
         ) in body
-        assert "from Paid" not in body
         assert status_seam.settled_on_a_card(_fresh(row.id))

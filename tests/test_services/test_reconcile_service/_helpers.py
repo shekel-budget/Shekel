@@ -199,8 +199,12 @@ def _transaction_arm_settle(seed_user, ids, corrections=None,
     and the union is the door.  *ids* are the rows' ticks and
     *transfer_ids* the transfers' -- each arm's own form field since leaf
     ``balance:X-bi-6-4c-2`` (ruling **R-BAL145**), re-scoped by that arm.
+
+    Commits, as the panel's route does after the writer returns: the writer
+    leaves the session boundary to its caller, so a case that re-read the
+    rows without a commit would read what a flush happened to have sent.
     """
-    return reconcile_service.record_reconciliation(
+    landed = reconcile_service.record_reconciliation(
         reconcile_service.ReconcileSubmission(
             statement=_reconciled(seed_user, observed_on=observed_on),
             entry_ids=set(),
@@ -210,3 +214,5 @@ def _transaction_arm_settle(seed_user, ids, corrections=None,
             transfer_corrections=transfer_corrections or {},
         ),
     )
+    db.session.commit()
+    return landed

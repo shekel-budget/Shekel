@@ -66,7 +66,7 @@ kill.
   (``resolve_grid_account`` can point at any kind).  One what-if reads the
   same fold over the walk less one movement
   (:func:`cash_balance_without_movement`, task#3095): what a card
-  holds once Undo CC moves a row's payment off it.  A modelled return may
+  holds once a row's payment is off it.  A modelled return may
   reach such a surface only where a ROW explains it, which is ruling R-K's
   ``balance[p] - balance[p-1]
   == net[p] + period_timing[p] + book_vs_bank[p] + contribution[p]

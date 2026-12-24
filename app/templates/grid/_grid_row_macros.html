@@ -1,4 +1,4 @@
-{% from "_money_macros.html" import money, retained_badge %}
+{% from "_money_macros.html" import money %}
 {% from "grid/_refusal_banner.html" import refusal_banner %}
 {# Grid row macros -- the grid's shared display rules, stated once each.
 
@@ -23,7 +23,7 @@
    list[item]` with `.get(key, [])` for the empty case, where an item is a
    Transaction row or, since plan step balance:X-bi-6-1 (ruling R-BAL87), a
    TransferLeg -- one side of a transfer read off its parent rather than a
-   shadow row.  Every map the macros index (`budgets`, `settled`, `retained`,
+   shadow row.  Every map the macros index (`budgets`, `settled`,
    `due_captions`, `credit_opens_popover`, `redemption_notes`, `entry_sums`,
    `entry_lists`) is
    keyed by `cell_key(item)`
@@ -158,7 +158,7 @@
 {%- endif -%}
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, retained, due_captions, credit_opens_popover, redemption_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, due_captions, credit_opens_popover, redemption_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -250,7 +250,7 @@
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, retained, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
     Looks up the matched transactions for the cell and emits one card
@@ -276,11 +276,11 @@
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for txn in matched %}
-{{ render_one_card(rk, txn, entry_sums, budgets, settled, retained, redemption_notes, can_edit, id_prefix, entry_lists, today) }}
+{{ render_one_card(rk, txn, entry_sums, budgets, settled, redemption_notes, can_edit, id_prefix, entry_lists, today) }}
 {% endfor %}
 {%- endmacro %}
 
-{% macro render_one_card(rk, txn, entry_sums, budgets, settled, retained, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
+{% macro render_one_card(rk, txn, entry_sums, budgets, settled, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
 {#- Render exactly one mobile transaction card.
 
     It took a `period` between `rk` and `txn` until plan step C2-f2b and
@@ -416,13 +416,10 @@
      (plan step X-au-c3). #}
   {% set recorded = settled[key] %}
   {% set display_amount = recorded if recorded is not none else est_display %}
-  {# What a tick WOULD book, where that is neither the plan nor a recorded
-     figure (plan step X-au-c3).  ``none`` for every row without that gap. #}
-  {% set will_book = retained[key] %}
   {#- A card's payoff row with nothing to pay draws no figure
       (task#3698, `draws_blank`, as the desktop cell asks); the card's
       `aria-label` still says it. -#}
-  {% set blank = draws_blank(txn, display_amount, will_book) %}
+  {% set blank = draws_blank(txn, display_amount) %}
   {#- Why a card payment asks for less (ruling#5805), or none. -#}
   {% set redemption_note = redemption_notes[key] if is_leg else none %}
   {% set es = entry_sums.get(key) if entry_sums is defined else none %}
@@ -442,7 +439,7 @@
         role="button" tabindex="0"
         aria-expanded="false"
         aria-controls="{{ _aid }}"
-        aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {{ money(remaining|abs) }} {% if over_budget %}over{% else %}remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if will_book is not none %} -- marking paid records {{ money(will_book) }}{% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
+        aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {{ money(remaining|abs) }} {% if over_budget %}over{% else %}remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
       <span class="text-truncate me-2">
         {{ rk.display_name }}
         {% if drawn %}
@@ -465,7 +462,6 @@
         {% elif not blank %}
           {{ money(display_amount, cents=false) }}
         {% endif %}
-        {{ retained_badge(will_book) }}
       </span>
     </li>
     {# Unified expansion -- one Bootstrap collapse holding every
@@ -590,7 +586,7 @@
              as (task#3142).  `cards_on[entry.id]` over an
              Undefined raises, rather than drawing the pick unset. #}
           {% set cards_on = _entry_data.cards_on %}
-          {# Whether each purchase is on a card, which the CC badge and the
+          {# Whether each purchase is on a card, which the card mark and the
              tick read (task#3143).  `on_a_card[entry.id]` over an
              Undefined raises too. #}
           {% set on_a_card = _entry_data.on_a_card %}
@@ -624,7 +620,7 @@
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, budgets, settled, retained, redemption_notes) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, budgets, settled, redemption_notes) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
     `<li class="list-group-item">` rows, one per matched transaction
     for the given (rk, period) cell.  Used exclusively by the read-
@@ -685,13 +681,10 @@
      (plan step X-au-c3). #}
   {% set recorded = settled[key] %}
   {% set display_amount = recorded if recorded is not none else est_display %}
-  {# What a tick WOULD book, where that is neither the plan nor a recorded
-     figure (plan step X-au-c3).  ``none`` for every row without that gap. #}
-  {% set will_book = retained[key] %}
   {#- A card's payoff row with nothing to pay draws no figure
       (task#3698, `draws_blank`), which a screen reader still reads, since
       this row has no label of its own. -#}
-  {% set blank = draws_blank(txn, display_amount, will_book) %}
+  {% set blank = draws_blank(txn, display_amount) %}
   <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
     <span class="text-truncate me-2">
       {{ rk.display_name }}
@@ -711,7 +704,7 @@
       {%- if blank %}
       <span class="visually-hidden">{{ money(display_amount, cents=false) }}</span>
       {%- else %}
-      {{ money(display_amount, cents=false) }}{{ retained_badge(will_book) }}
+      {{ money(display_amount, cents=false) }}
       {%- endif %}
     </span>
   </li>

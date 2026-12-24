@@ -42,7 +42,7 @@ held on the fold that owns it: a later reader asking past it walks again to
 the new day.  The account paying the card reads these figures off the card's
 real fold (:meth:`occurrences_of`, reached through a function the fold's
 assembly hands its estimated tier), so the payer and the card cannot read two
-figures, and a what-if fold of the card (Undo CC's credit line) holds a walk
+figures, and a what-if fold of the card (a paid bill's left-in-credit line) holds a walk
 of its own, priced off its own balance.
 
 **A statement's warning reads the walk too** (ruling#4546 and

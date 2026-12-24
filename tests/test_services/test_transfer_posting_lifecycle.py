@@ -207,7 +207,7 @@ class TestSettleBooksBothSides:
 
         Arithmetic: the settle booked +100 to Savings (total 200.00 on the
         $100.00 opening); archiving Done -> Settled keeps both movements
-        dated under contributing parents, so nothing moves: Savings still
+        dated, so nothing moves: Savings still
         nets 200.00 and the ledger still reconciles.
         """
         with app.app_context():
@@ -246,9 +246,8 @@ class TestRevertReverses:
         """done -> projected takes the effect off; Savings is back on its opening.
 
         Arithmetic: the settle booked +100 on Savings and -100 on Checking
-        (each against transit); reverting UN-DATES both covering movements
-        (ruling **R-BAL61**), so neither side books anything.  The reverted
-        transfer's side records are un-dated, so it drops from
+        (each against transit); reverting takes both covering movements away
+        (step#6229), so neither side books anything: the transfer drops from
         settled_transfer_effect, and the Savings total lands back on its
         $100.00 opening.
         """

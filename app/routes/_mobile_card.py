@@ -256,7 +256,6 @@ def render_mobile_card(
         txn=item,
         budgets=budgets,
         settled=amounts.settled,
-        retained=amounts.retained,
         redemption_notes=grid_view_service.redemption_notes_by_key(
             [item], read_pass,
         ),

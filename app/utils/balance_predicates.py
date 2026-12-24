@@ -75,6 +75,18 @@ and SQL clause builders the residual sites consume:
   templates) and ``Transfer`` queries (transfer-template archive /
   unarchive / hard-delete) share one definition.
 
+**The contributing question is about a PLAN, never about money that moved**
+(step#6230).  It says whether a plan still stands: neither deleted nor
+Cancelled.  A purchase or a payment recorded under it has already happened, so
+the balance, the ledger, the reconcile list and the statement matcher do not
+ask it of one (``cash_ledger._movement_scope._movements_of``): while they did,
+cancelling an envelope raised the balance by what had been spent from it.
+Two readers of payments still ask some of it, and hide no money by it, since
+the database refuses money under a deleted plan and under an unpaid transfer:
+a loan's settled payments, of the transfers they start from
+(``loan_loaders._legs``, until step#6231 gives moved money one reader), and
+the pay-period gates, of ``is_deleted`` alone (``pay_period_gates``).
+
 Per E-15 / CLAUDE.md rule 4 ("IDs for logic, strings for display only"),
 every predicate in this module is implemented over the semantic boolean
 columns on the status row (``excludes_from_balance``) or over cached
@@ -183,12 +195,11 @@ def is_identity_move(row: Transaction | Transfer, new_status_id: int) -> bool:
     (the row's ``settled_basis_id`` then, the movement's ``figure_source_id``
     now; finding **N-241**).
 
-    **That measurement is now closed twice over, and what this UNIQUELY protects
-    is narrower than it was.**  ``Settlement.from_settle`` honours a RETAINED
-    ``corrected`` record, so a replayed MANUAL settle would re-book the same
-    figure on the same basis even without this.  What still needs it is the
-    ENVELOPE replay: ``transaction_service.settle_from_entries`` refuses an
-    immutable row by precondition, so a double-clicked Mark Paid on an
+    **A settle reads nothing an earlier one recorded** (step#6229), so without
+    this a replayed settle would re-price the row from its plan and lose the
+    correction whole.  An ENVELOPE replay needs it too:
+    ``transaction_service.settle_from_entries`` refuses an immutable row by
+    precondition, so a double-clicked Mark Paid on an
     already-Paid envelope would answer 400 where the user has done nothing wrong
     and nothing needs doing.  That is the case
     ``TestAReplayedSettleIsANoOp.test_a_replayed_close_on_an_ENVELOPE_is_a_no_op_not_a_400``
@@ -276,6 +287,27 @@ def enters_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool
     return row.status_id not in settled and new_status_id in settled
 
 
+def enters_cancelled(row: Transaction, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* CANCELS it.
+
+    Entering Cancelled from any other status.  A row that is Cancelled already
+    and is saved as it stands is not cancelled again, so what a cancel is
+    refused for (``status_seam._refusals.reject_cancelling_held_purchases``)
+    never stops that save.
+
+    Args:
+        row: The row, read for its CURRENT ``status_id``.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when the move crosses into Cancelled from outside it.
+    """
+    return (
+        new_status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+        and not is_cancelled(row)
+    )
+
+
 def touches_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool:
     """Return whether moving *row* to *new_status_id* starts or ends in the settled band.
 
@@ -344,9 +376,8 @@ def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bo
     brings back a plan -- never a ``$0.00`` close, "the bank took nothing",
     which a loan reads as a missed installment and charges its interest.  A
     settled item that held nothing IS a ``$0.00`` close and keeps its
-    status; an unsettled one keeps its status whatever came off -- a
-    Projected item is a plan already, and a Cancelled one stays Cancelled
-    even when kept payment records came off it.  Polymorphic over both
+    status; an unsettled one holds no payment to take off (step#6229) and keeps
+    its status too, a Projected item being a plan already.  Polymorphic over both
     status-bearing models for the reason :func:`enters_settled_band` states:
     the transfer delete asks it
     (``transfer_service._status.return_to_plan``), and the row delete is owed

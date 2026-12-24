@@ -87,7 +87,7 @@ logger = logging.getLogger(__name__)
 # origination can sit before loan B's without its own installment moving at all,
 # so an endpoint move re-asks the question even when neither date field is in
 # the payload.  Nothing else moves it -- an amount or status edit leaves both
-# the installment and the loan where they are -- so an edit touching none of the
+# the installment and the loan where they are -- so an edit CHANGING none of the
 # three is never re-checked, which is what keeps a pre-existing
 # pre-origination row (legacy data the C9a purge deliberately left, e.g. a
 # settled one) editable in every other respect.
@@ -95,9 +95,10 @@ logger = logging.getLogger(__name__)
 # **It was ``_POSTING_RELEVANT_INSTALLMENT_FIELDS`` until
 # task#3075**, which deleted the posting reconcile that followed an update and
 # measured what the set still answers: the trigger of
-# :func:`_reject_installment_move_before_loan`, and of ``._update``'s one
-# resolution of the paycheck an edit leaves the transfer in, which that refusal
-# and a placed transfer's re-placing both read.  Both are about the installment
+# :func:`_reject_installment_move_before_loan`, when one of them changes, and of
+# ``._update``'s one resolution of the paycheck an edit leaves the transfer in,
+# when one is named, which that refusal and a placed transfer's re-placing both
+# read.  Both are about the installment
 # and the paycheck, neither about a posting, so the set stays and its name lost
 # the word that was no longer true.
 _INSTALLMENT_RELEVANT_FIELDS = frozenset(
@@ -424,11 +425,14 @@ def _reject_installment_move_before_loan(
     for an illegal status transition.
 
     Only the three kwargs in :data:`_INSTALLMENT_RELEVANT_FIELDS` can put a
-    payment on the wrong side of an origination date, so an edit touching
+    payment on the wrong side of an origination date, so an edit CHANGING
     none of them is never re-checked.  That is deliberate: it keeps a
     PRE-EXISTING pre-origination row -- legacy data the C9a purge intentionally
     leaves behind, such as a settled payment whose cash really moved -- editable
-    in every other respect instead of frozen.
+    in every other respect instead of frozen.  **Changing, not naming**
+    (step#5160): the popover posts the paycheck and the due date it was drawn
+    with on every Save and Paid, so a presence test refused each on such a row
+    as a move, where the cell's one-click paid it.
 
     **The paycheck the edit leaves the transfer in arrives RESOLVED** (plan
     step ``balance:X-ci-1``, ruling **R-BAL96**), and this guard no longer
@@ -471,7 +475,10 @@ def _reject_installment_move_before_loan(
         ValidationError: If the resulting installment falls at or before the
             destination loan's origination.
     """
-    if not _INSTALLMENT_RELEVANT_FIELDS & updates.keys():
+    if all(
+        updates[field] == getattr(xfer, field)
+        for field in _INSTALLMENT_RELEVANT_FIELDS & updates.keys()
+    ):
         return
     _reject_payment_before_origination(
         to_account, period_after, updates.get("due_date", xfer.due_date),

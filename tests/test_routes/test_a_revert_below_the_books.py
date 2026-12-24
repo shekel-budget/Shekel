@@ -26,6 +26,7 @@ from app.models.transfer import Transfer
 from app.services import planned_rows_books, transfer_service
 from app.services.recurrence import RecurrenceResolutionError
 from tests._test_helpers import transfer_side_record
+from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_archived_rows_bound_the_books import (
     _forecast,
     _monthly_save_into,
@@ -192,6 +193,76 @@ class TestATransfersRevert:
             done = ref_cache.status_id(StatusEnum.DONE)
             assert {status for status, _day in before} == {done}
             assert _forecast(seed_user, savings) == forecast
+
+
+class TestThePaidPageSaysSo:
+    """The page draws the reason where its Undo button would stand (step#6229)."""
+
+    def test_a_paid_bill_on_its_books(self, app, auth_client, seed_user, seed_periods):
+        """No button, the refusal, and nothing sending the owner to an undo it refuses."""
+        with app.app_context():
+            account, first_id, first_due = _first_rent_row(seed_user, seed_periods)
+            assert auth_client.post(
+                f"/transactions/{first_id}/mark-done",
+            ).status_code == 200
+            page = f"/transactions/{first_id}/full-edit"
+            assert undo_button(auth_client.get(page).get_data(as_text=True)) is not None, (
+                "CONTROL: before its books reach it"
+            )
+            _restate_directly(account, first_due)
+            _db.session.expire_all()
+
+            _refused_in_place(
+                auth_client, page, f"/transactions/{first_id}",
+                _db.session.get(Transaction, first_id),
+            )
+
+            row = _db.session.get(Transaction, first_id)
+            assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
+            assert len(row.covering_movements) == 1
+
+    def test_a_paid_transfer_on_its_books(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The transfer's page the same, both its sides standing after the press."""
+        with app.app_context():
+            savings = _account_opened_early(seed_user, name="Revert savings")
+            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
+            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            first_id, first_due = first.id, first.due_date
+            assert auth_client.post(
+                f"/transfers/instance/{first_id}/mark-done",
+            ).status_code == 200
+            page = f"/transfers/{first_id}/full-edit"
+            assert undo_button(auth_client.get(page).get_data(as_text=True)) is not None, (
+                "CONTROL: before its books reach it"
+            )
+            _restate_directly(savings, first_due)
+            _db.session.expire_all()
+            before = _transfer_and_sides(first_id)
+
+            _refused_in_place(
+                auth_client, page, f"/transfers/instance/{first_id}",
+                _db.session.get(Transfer, first_id),
+            )
+
+            assert _transfer_and_sides(first_id) == before
+
+
+def _refused_in_place(client, page, door, item):
+    """*item*'s page says why it may not be undone, and a press made by hand meets the same."""
+    html = client.get(page).get_data(as_text=True)
+    assert undo_button(html) is None
+    assert "so it cannot be planned as unpaid." in said(html)
+    assert "undo the payment first" not in said(html)
+
+    response = client.patch(
+        door, data={"act": "undo", "version_id": str(item.version_id), "shown_lines": ""},
+    )
+
+    assert response.status_code == 400
+    assert b"so it cannot be planned as unpaid." in response.data
+    _db.session.expire_all()
 
 
 class TestADeletedTransferIsNotAPlan:

@@ -47,9 +47,10 @@ classes of ``test_amount_ownership.py`` and the pre-flight class of
 columns this migration deletes, a state no door at head can produce.  Those
 migrations' refusal, cover and restore ARMS are ungraded at head: they run only
 on an old-dump restore, and a template build replays the chain over an empty
-database.  The STATES they refused have homes -- a dateless settled row and an
-undated movement are ``integrity_check`` DC-11's two arms
-(``test_integrity_check/test_the_consistency_checks.py``); a shadow, broken or
+database.  The STATES they refused have homes -- a dateless settled row is
+``integrity_check`` DC-11 (``test_integrity_check/test_the_consistency_checks.py``);
+an undated movement is unstorable
+(``test_a_payment_stands_only_under_a_paid_item.py``); a shadow, broken or
 whole, is a row the database refuses since plan step ``balance:X-bi-6-4d-2``
 (``test_a_transfer_is_one_row/test_the_upgrade.py::TestTheUpgrade::
 test_the_database_refuses_a_twin``); a settled row recording nothing is the
@@ -83,6 +84,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
     generate_row_of,
+    leave_a_kept_payment,
     load_migration_module,
     make_expense_template,
     run_migration_callable as _run,
@@ -189,7 +191,10 @@ def _readers(row_ids):
         answers[row_id] = (
             row.status_id, row.settled_on, settled_figure(row),
             status_seam.recorded_settlement(row),
-            status_seam.honoured_correction(row),
+            tuple(
+                (record.amount, record.figure_source_id, record.settled_on)
+                for record in row.covering_movements
+            ),
         )
     return answers
 
@@ -290,7 +295,7 @@ class TestTheRoundTrip:
         _settle(envelope)
         reverted = _bill(seed_user, period, "120.00", name="Reverted typed")
         _settle(reverted, submitted=typed(Decimal("95.50")))
-        _revert(reverted)
+        leave_a_kept_payment(reverted)
         never = _bill(seed_user, period, name="Never settled")
         savings = create_savings_account(
             seed_user, db.session, "Round-trip Savings", Decimal("0.00"),
@@ -485,7 +490,7 @@ class TestTheUpgradeRefusesALossyRow:
         """Predicate 3: out of the band, ``corrected``, non-zero, and no movement."""
         txn = _bill(seed_user, seed_periods[0], "120.00")
         _settle(txn, submitted=typed(Decimal("95.50")))
-        _revert(txn)
+        leave_a_kept_payment(txn)
         db.session.commit()
         row_id = txn.id
         _run(_M.downgrade, db.session)

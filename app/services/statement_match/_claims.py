@@ -81,36 +81,24 @@ class MatchedSubjects(MatchedRows):
     **A row is CLAIMED through its PAYMENT** (plan steps
     ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``, rulings **R-CC43**,
     **R-CC45**): every act names the row's covering movement rather than the
-    row, so a Projected row whose kept movement an act still names is not
-    offered again (the act shows on the register as no longer holding, with
-    its Undo).  :attr:`transactions` holds the parents of the covering
-    movements among :attr:`entries` -- the ACCOUNT's own acts, every set here
-    the account's.  **It read the OWNER's acts until plan step
-    ``credit_card:CC-5-4a-5``** (leaf 5c-2b, finding **CC-385**): a payment
-    may sit on another account than its row since ``credit_card:CC-5-3``, and
-    a reverted card-paid bill was once offered on checking while the card's
-    act named its payment.  Since leaf 5c-2a (ruling **R-CC137**) such a bill
-    is withheld on Checking whether or not an act names its payment
-    (:func:`~._candidates._transaction_candidates`), so every row a screen offers has its
-    payment, if any, on that screen's account, where the account's own acts
-    claim it; and the two purchase readers the owner-wide reach still decided
-    refused an envelope whose lump an act names after the envelope was set
-    back to Projected -- falsely, because the revert keeps that lump UN-DATED
-    and it counts nothing (ruling **R-CC141**, and the developer's
-    2026-10-05 answer allowing the match).  :attr:`lines` and :attr:`entries`
+    row.  :attr:`transactions` holds the parents of the covering movements
+    among :attr:`entries` -- the ACCOUNT's own acts, every set here the
+    account's -- and what it claims is a row an EARLIER act of the same pass
+    has settled: the pass's offers were derived before that act and still hold
+    the row as planned.  A row planned when the offers are derived holds no
+    payment, so nothing claims it then (step#6229).  :attr:`lines` and :attr:`entries`
     are the account's: a line belongs to one account, and a movement is
     offered only where it is.
 
     **A transfer's LEG is claimed through its movement too** (leaf
     ``balance:X-bi-6-4c-1``): :attr:`legs` holds the transfers whose side on
-    THIS account an act names through that side's covering movement -- a
-    reverted transfer's kept, un-dated one -- so its still-planned leg is not
-    offered again while the act stands.  The account's own acts suffice, as
-    they do for a row's claims since finding **CC-385**: a transfer's
-    movement is always on its own side's account (``transfer_service`` names
-    no tender), and the member key holds a member to the act's account.
-    Keyed by the transfer alone because the account is this set's (ruling
-    **R-BAL159**).
+    THIS account an act names through that side's covering movement, so a leg
+    an earlier act of the same pass settled is not offered again.  The
+    account's own acts suffice, as they do for a row's claims since finding
+    **CC-385**: a transfer's movement is always on its own side's account
+    (``transfer_service`` names no tender), and the member key holds a member
+    to the act's account. Keyed by the transfer alone because the account is
+    this set's (ruling **R-BAL159**).
 
     Attributes:
         lines: The ``bank_statement_lines`` ids a match already explains.
@@ -278,9 +266,8 @@ def unmatched_rows(
     move within it.
 
     **A row is claimed through its PAYMENT** (plan step
-    ``credit_card:CC-5-4a-1``, ruling **R-CC43**): a TRANSACTION candidate --
-    a Projected row, perhaps a reverted one whose kept movement an act still
-    names -- is claimed when its row is in
+    ``credit_card:CC-5-4a-1``, ruling **R-CC43**): a TRANSACTION candidate is
+    claimed when its row is in
     :attr:`MatchedSubjects.transactions`, and a SETTLEMENT by its movement's
     own id.
     A PURCHASE is claimed by its own id alone: its envelope is a container,

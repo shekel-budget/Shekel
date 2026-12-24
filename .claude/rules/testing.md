@@ -71,6 +71,10 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **Use existing fixtures** from `conftest.py` (`seed_user`, `seed_second_user`,
   `auth_client`, `second_auth_client`, ...). No ad-hoc user setup in test methods.
 - **Check for existing coverage** before writing a new test.
+- **Money that moved is made and checked through `tests/_events/`** (`bought`, `paid`, `matched`,
+  `events_of`, ...), never by naming its tables, which step#6237 replaces. The files that still name
+  them are listed, one to a line, in `tests/test_events/still_name_the_tables.txt`; the test beside
+  it refuses a new one and says what to use.
 - Tests are **independent** -- each sets up its own preconditions, no ordering or shared mutable
   state. **No test depends on running in the same worker, process or session as another**
   (step#2954): there is no `xdist_group` (collection refuses one), any test can run on any worker

@@ -288,8 +288,8 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
     def test_the_two_counts_are_never_ADDED(self):
         """One bill counted on both sides is one bill.
 
-        Planned on this account with its kept payment on another, and nothing
-        can price it: each count holds it once, and two would be one too many.
+        Planned on this account and paid from another, and nothing can price
+        it: each count holds it once, and two would be one too many.
         """
         day = date(2026, 8, 17)
 

@@ -782,15 +782,14 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
     and repeating it for the DAY would be the same defect one column over.
     """
 
-    def test_a_revert_releases_the_day_pair_and_keeps_what_moved(
+    def test_an_undo_takes_the_day_pair_and_what_moved(
         self, app, db, seed_user, seed_periods,
     ):
-        """The asymmetry, end to end through the seam.
+        """Paid at a typed $287.31 and undone: the day, its basis, the link and the figure go.
 
-        A revert withdraws the ASSERTION -- the day, its basis and the clearing
-        link -- and KEEPS what moved, because the popover TELLS the user to
-        revert in order to edit and destroying their statement reading there is
-        the data loss **N-241**'s fix exists to prevent.
+        step#6229's first Decision.  The figure was kept until then: the
+        popover TOLD the user to revert in order to edit, and destroying their
+        statement reading there was the data loss **N-241**'s fix prevented.
         """
         # pylint: disable-next=import-outside-toplevel
         from app.services.status_seam import (
@@ -818,12 +817,9 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
             apply_status_change(txn, ref_cache.status_id(StatusEnum.PROJECTED))
             db.session.flush()
 
-            # The ASSERTION is gone, all three columns of it.
             assert txn.settled_on is None
             assert txn.settled_day_basis_id is None
             assert txn.reconciled_by_id is None
-            # WHAT MOVED is kept, which is the whole point of the split.
-            assert recorded_settlement(txn) == Settlement(
-                Decimal("287.31"), MovementFigureSourceEnum.TYPED,
-            )
+            assert txn.entries == []
+            assert recorded_settlement(txn) is None
             db.session.rollback()

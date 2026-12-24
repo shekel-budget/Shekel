@@ -22,7 +22,7 @@ from app.models.card_cash_back_item import CardCashBackItem
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
-from app.services import statement_match, transaction_service
+from app.services import statement_match
 from app.services.card_cash_back import (
     CASH_BACK_ITEM_NAME,
     NO_PRICE,
@@ -32,6 +32,7 @@ from app.services.one_off import place_row_of
 from app.services.statement_match._rules import is_inflow
 from tests._test_helpers import (
     create_account_of_type,
+    leave_a_kept_payment,
     make_cadence_rule,
     resolved_amount,
     run_migration_callable,
@@ -399,9 +400,7 @@ class TestTheUpgradeRefuses:
                 seed_user, card,
                 _line(seed_user, card, _CASH_BACK[0], "15.00", 5),
             )
-            transaction_service.apply_requested_status(
-                row, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            leave_a_kept_payment(row)
             db.session.commit()
             assert _match_of(_payment_of(row.id)) is not None
             before = _whole(row.id)

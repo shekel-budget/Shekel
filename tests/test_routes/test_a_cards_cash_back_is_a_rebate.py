@@ -153,7 +153,12 @@ class TestTheIncomeStatement:
     def test_it_is_an_expense_line_below_zero_and_no_income(
         self, auth_client, seed_user, redeemed,
     ):
-        """No income line at all; the one line below zero is -$25.00, Uncategorized."""
+        """No income line at all; the one line below zero is -$25.00, Uncategorized.
+
+        The groceries are on a line of their own whether they are in this
+        paycheck, from the Thursday of its first week, or in the one before
+        (``_posted`` files them), so the figure is the redemption alone every day.
+        """
         _, _row, paycheck = redeemed
 
         report = _statement(seed_user, paycheck)

@@ -209,17 +209,12 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     ``$0.00`` record.
 
     **THE STATUS DECIDES, NOT THE RECORD** (plan step X-au-c3, developer
-    2026-08-17).  A row that has been reverted out of the settled band still
-    CARRIES what it recorded -- a revert releases the assertion (``settled_on``
-    and the clearing link) and keeps what moved (the covering movement,
-    un-dated, ruling **R-BAL61**), so the revert / edit / re-settle round trip
-    the full-edit popover instructs the user to perform does not destroy a
-    figure they read off a statement (``status_seam.apply_status_change``).
-    What keeps that retained figure out of every balance is this gate: a row
-    that is not settled is worth its PLAN, whatever it still remembers.
-    Reading the record's presence here instead would be the same question
-    answered by the wrong fact -- and it is the reason a first version of
-    X-au-c3 had to DESTROY the figure on a revert.
+    2026-08-17).  A row that is not settled is worth its PLAN, whatever its
+    family holds: an open envelope holds purchases and is not worth their sum.
+    Undoing a payment takes it off the row (step#6229,
+    ``status_seam.apply_status_change``); from X-au-c3 until then a revert kept
+    it un-dated (ruling **R-BAL61**), and this gate was what kept that figure out
+    of every balance.
 
     Args:
         parent: The row or transfer being asked (a leg asks its

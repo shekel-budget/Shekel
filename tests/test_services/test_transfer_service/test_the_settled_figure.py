@@ -1,15 +1,15 @@
 """
-Tests for a transfer's settled figure: its ONE home, stated, kept and released.
+Tests for a transfer's settled figure: its ONE home, stated and released.
 
 Plan step ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
 **R-BAL366**).  A settled transfer stores what its money moved and who wrote
 the figure on the TRANSFER (``settled_figure`` / ``settled_figure_source_id``),
 written by the status seam's Transfer arm alone.  These cases grade the
 figure's lifetime at the stored columns, through the service doors: stated by
-a settle and a correction, ``0.00`` for a close of nothing, kept across a
-revert that keeps the records (ruling **R-BAL61**), and released by a revert
-that keeps none (R-BAL365: "Reverting a $0.00 close clears it, so a re-settle
-re-prices") and by the delete that takes the records off.
+a settle and a correction, ``0.00`` for a close of nothing, and released when
+the payment is undone (step#6229; R-BAL365 for a close of nothing: "Reverting a
+$0.00 close clears it, so a re-settle re-prices") and by the delete that takes
+the records off.
 """
 
 from decimal import Decimal
@@ -97,28 +97,32 @@ class TestTheFigureIsStatedOnce:
             assert transfer_side_record(db.session, xfer_id, savings_id) is None
 
 
-class TestARevert:
-    """A revert keeps the figure its kept records moved, and clears a close of nothing's."""
+class TestAnUndo:
+    """An undo clears the figure with the records it was moved by, a close of nothing's too."""
 
-    def test_a_revert_keeps_a_typed_figure_and_the_resettle_honours_it(
+    def test_an_undo_clears_a_typed_figure_and_the_next_settle_books_the_plan(
         self, app, seed_user, seed_periods,
     ):
-        """Typed ``$118.40``, reverted: kept; re-settled: ``$118.40`` again (R-BAL61)."""
+        """Typed ``$118.40``, undone: no figure, no record; paid again: the plan's ``$120.00``.
+
+        step#6229's first Decision.  A revert kept the ``$118.40`` and the
+        re-settle booked it again until then (ruling R-BAL61).
+        """
         with app.app_context():
             user_id = seed_user["user"].id
-            xfer_id, _ = _settled(seed_user, seed_periods)
+            xfer_id, savings_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
                 xfer_id, user_id, figure=typed(Decimal("118.40")),
             )
             db.session.commit()
             _move(xfer_id, user_id, StatusEnum.PROJECTED)
-            assert _stored(xfer_id) == (
-                Decimal("118.40"), MovementFigureSourceEnum.TYPED,
-            )
+            assert _stored(xfer_id) == (None, None)
+            assert transfer_side_record(db.session, xfer_id, savings_id) is None
             _move(xfer_id, user_id, StatusEnum.DONE)
             assert _stored(xfer_id) == (
-                Decimal("118.40"), MovementFigureSourceEnum.TYPED,
+                Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
             )
+            assert transfer_side_record(db.session, xfer_id, savings_id) is not None
 
     def test_a_reverted_close_of_nothing_is_cleared_and_reprices(
         self, app, seed_user, seed_periods,
@@ -159,15 +163,15 @@ class TestTheDeleteReleasesTheFigure:
             db.session.commit()
             assert _stored(xfer_id) == (None, None)
 
-    def test_a_reverted_transfer_keeping_its_records(
+    def test_an_undone_transfer(
         self, app, seed_user, seed_periods,
     ):
-        """Projected holding kept records, soft-deleted: the writer moves nothing, the delete releases."""
+        """Undone, it holds no record and no figure, and the delete leaves it so."""
         with app.app_context():
             user_id = seed_user["user"].id
             xfer_id, savings_id = _settled(seed_user, seed_periods)
             _move(xfer_id, user_id, StatusEnum.PROJECTED)
-            assert transfer_side_record(db.session, xfer_id, savings_id) is not None
+            assert transfer_side_record(db.session, xfer_id, savings_id) is None
             transfer_service.delete_transfer(xfer_id, user_id, soft=True)
             db.session.commit()
             assert _stored(xfer_id) == (None, None)

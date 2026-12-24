@@ -119,7 +119,6 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._opened import OpenedAsk, OpenedMatch
     from ._reads import ReviewSet
     from ._scope import ReviewScope
-    from ._subjects import HeldElsewhere
 
 
 class Tab(enum.Enum):
@@ -358,10 +357,6 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
             :class:`~._panel.VerbPanel` carried a ``MatchTab`` holding every
             card's rows until plan step ``bank_import:X-gj-1b`` deleted it for
             deriving 248 cards' worth of a value nobody read.
-        held_elsewhere: The rows this screen withholds because their payment
-            is recorded on another account (ruling **R-CC137**), each saying
-            its own sentence (:attr:`~._subjects.HeldElsewhere.said`).  Not
-            lines of :attr:`unexamined`: these were looked at and withheld.
     """
 
     tab: Tab
@@ -375,7 +370,6 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
     unexamined: "tuple[str, ...]"
     books_bound: "BooksBound | None"
     opened: "OpenedMatch | None"
-    held_elsewhere: "tuple[HeldElsewhere, ...]"
 
     @property
     def is_done(self) -> bool:
@@ -859,7 +853,6 @@ def reconcile_page(
         # no act to sweep at all.
         sweeps=_sweeps(sections) if tab is Tab.TO_EXPLAIN else (),
         unexamined=_unexamined(review),
-        held_elsewhere=scope.candidates.held_elsewhere,
     )
 
 

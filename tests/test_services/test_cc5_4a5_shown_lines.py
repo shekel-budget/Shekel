@@ -7,7 +7,8 @@ press, or to name the ruling that lets it stay silent (Mark Paid)."*  Ruling
 back the bank lines it named, and the function compares them with what it
 would undo.  At 10:10 they differ, so nothing is saved ... A button with no
 warning sends nothing, so it can undo a match only by naming its ruling in
-code."*
+code."*  Two buttons named one, and none can since step#6229: Paid and the
+panel's tick settle an unpaid row, which holds no payment to take off.
 
 Every case runs a production verb over a MATCHED payment: the Hotel bill's
 ``$120.00`` payment matched to the bank's ``HOTEL -$120.00`` line, which a
@@ -272,42 +273,6 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
 
             db.session.rollback()
             assert db.session.get(Transaction, hotel_id).covering_movements
-
-
-class TestANamedSilence:
-    """R-CC81: a no-caption door withdraws only by naming what lets it."""
-
-    def test_a_silent_door_withdraws_and_the_event_names_its_ruling(
-        self, app, seed_user,
-    ):
-        """The grid's Mark Paid (R-CC56): withdrawn, logged, and the log says why."""
-        with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
-
-            with _Events() as events:
-                with match_press.Press(match_press.MARK_PAID) as press:
-                    _record_zero(hotel, press=press)
-                db.session.commit()
-
-            assert db.session.get(StatementMatch, match_id) is None
-            (record,) = events.withdrawn()
-            assert record.silent_by == "R-CC56"
-            assert record.freed_line_ids == [line.id]
-
-    def test_a_shown_press_logs_no_silence(self, app, seed_user):
-        """A captioned press names no ruling: ``silent_by`` is empty."""
-        with app.app_context():
-            hotel, line, _match_id = _matched_hotel(seed_user)
-
-            with _Events() as events:
-                with match_press.Press(match_press.Shown(frozenset({line.id}))) as press:
-                    _record_zero(
-                        hotel, press=press,
-                    )
-                db.session.commit()
-
-            (record,) = events.withdrawn()
-            assert record.silent_by is None
 
 
 class TestATransfersTwoSidesAreOnePress:

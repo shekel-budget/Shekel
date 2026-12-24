@@ -71,19 +71,19 @@ class TestEachSideReadsItsOwnRecord:
             assert expense.record.id != income.record.id
 
 
-class TestAMoveAndSettleHonoursTheRetainedCorrection:
-    """One call re-points the source and settles; the typed $214.37 still books."""
+class TestAnUndoneTransferMovedAndSettledBooksThePlan:
+    """One call re-points the source and settles; the plan's $250.00 books on the new account."""
 
     def test_the_move_and_settle_with_the_entries_loaded(
         self, app, seed_user, seed_periods,
     ):
-        """$250.00 checking -> Rainy Day, corrected to $214.37, reverted, then moved and settled.
+        """$250.00 checking -> Rainy Day, corrected to $214.37, undone, then moved and settled.
 
-        Both sides' record lists are loaded before the update, so no lazy
-        load in the move autoflushes the re-pointed account.  The settle must
-        still find the expense side's kept record and honour the typed
-        $214.37 kept beside it on both legs, the source side now booked on the
-        new account.  The figure is the TRANSFER's, its one home since plan
+        Both sides' record lists are loaded, and empty, before the update, so
+        no lazy load in the move autoflushes the re-pointed account.  The
+        $214.37 went with the undo (step#6229; the settle booked it again until
+        then), so the plan's $250.00 books on both sides, the source side
+        on the new account.  The figure is the TRANSFER's, its one home since plan
         step balance:X-bi-6-4d-2's 4d-4 half; each side's record carried it
         until then and states none now.
         The records hang off the TRANSFER by their side links since plan step
@@ -118,7 +118,7 @@ class TestAMoveAndSettleHonoursTheRetainedCorrection:
             for side_records in (
                 transfer.expense_movements, transfer.income_movements,
             ):
-                assert len(list(side_records)) == 1
+                assert list(side_records) == []
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
@@ -142,5 +142,5 @@ class TestAMoveAndSettleHonoursTheRetainedCorrection:
             for record in records.values():
                 assert (
                     record.expense_transfer or record.income_transfer
-                ).settled_figure == Decimal("214.37")
+                ).settled_figure == Decimal("250.00")
                 assert record.settled_on is not None

@@ -64,12 +64,10 @@ class AcceptedRow:
         settled_on: The day it currently records, which is the bank's own day
             for a match still in agreement.
         cash_amount: Its signed cash effect NOW -- what its covering movement
-            or its own movement moves (ruling **R-BAL81**), ``0.00`` for a
-            member soft-deleted or reverted since.  Carried because
+            or its own movement moves (ruling **R-BAL81**), whatever became of
+            its plan (step#6230).  Carried because
             :func:`_still_holds` re-asks the balance the accept door checked,
-            and such a member contributes zero -- which no test over days
-            could see.  It was ``Decimal | None`` while a reverted member's
-            valuation could refuse (through ``X-bi-4a``'s first cut).
+            and a corrected figure is not one a test over days could see.
         agrees: Whether that day is still the one the match asserted.
     """
 
@@ -603,29 +601,19 @@ def _accepted_row(
 ) -> AcceptedRow:
     """Return one member of an accepted match, valued as it stands NOW.
 
-    **The valuation is the cash ledger's, and it is what makes a soft-deleted
-    member visible.**  ``covered_cash_leg`` answers ``0.00`` for a row that
-    contributes nothing -- soft-deleted or Cancelled -- and for one
-    whose covering movement is un-dated (REVERTED since the match was
-    accepted, plan step ``X-bi-3e-2``), so a member that has quietly left
-    the balance shows up in :func:`_still_holds`'s sum even though its
-    recorded day is untouched.  A purchase takes the same gate through its
-    PARENT, which is ruling **R-FM**: a non-contributing row's purchases post
-    nothing either.  Nothing here can fail to price: a movement's figure is
-    stored (ruling **R-BAL81**).  Through ``X-bi-4a``'s first cut the
-    transaction arm read ``settled_family_leg``, which REFUSED a reverted
-    member, and this caught the refusal as ``None`` so the group was offered
-    for re-review rather than the page raising (finding **N-302**'s shape);
-    the arithmetic says the same thing now.
+    **The valuation is the cash ledger's**: a member is worth what it moved,
+    whatever became of its plan (step#6230), and one that is taken off the
+    books takes its match with it (step#6229), so the figure moves only when
+    the movement's own does.  Nothing here can fail to price: a
+    movement's figure is stored (ruling **R-BAL81**).
 
     **A member that names a row's PAYMENT is valued as that row's payment ON
     THIS ACCOUNT** (plan steps ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``,
     rulings **R-CC43**, **R-CC45**): every act names the covering movement
     rather than the row, and the member key holds the MOVEMENT to the act's
-    account.  ``covered_cash_leg`` is that movement while it is dated and
-    ``0.00`` once a revert un-dates it (a "Paid from" correction cannot leave
-    it here: the member goes with the re-point, ruling **R-CC46**); and it is
-    labelled by the row it pays.  The acts recorded before ``CC-5-4a-1``
+    account.  ``covered_cash_leg`` is that movement (a "Paid from" correction
+    cannot leave it here: the member goes with the re-point, ruling
+    **R-CC46**); and it is labelled by the row it pays.  The acts recorded before ``CC-5-4a-1``
     named the ROW and were valued by the same ``covered_cash_leg`` on the
     row, so migration ``2eabfa596ee0`` re-keyed them onto the payment
     without moving a label or a figure.  The DAY (and so the agreement) is
@@ -640,11 +628,9 @@ def _accepted_row(
     the same question (a leg answers ``covering_movements`` with its
     record), so one expression values a bill's payment and a transfer's
     with no shape branch here.  Until that leaf a transfer's was read off
-    the SHADOW row the movement hangs off (its stored ``name``; its
-    contributing gate): the label is now the leg's, composed from the
-    endpoints' CURRENT names, and the gate the TRANSFER's (ruling **R-JM**:
-    the parent decides), which the shadow's equals on every door-written
-    state.
+    the SHADOW row the movement hangs off (its stored ``name``): the label is
+    now the leg's, composed from the endpoints' CURRENT names.  Neither is
+    asked its state (step#6230): a payment is worth what it moved.
 
     Args:
         entry: The :class:`~app.models.transaction_entry.TransactionEntry`
@@ -666,17 +652,15 @@ def _accepted_row(
             cash_amount=status_seam.covered_cash_leg(parent, account_id),
             agrees=entry.settled_on == posts_on,
         )
-    # **A purchase is valued, never read by its magnitude**: one under a
-    # parent that stopped contributing moves no cash, so a match naming it
-    # explains none.  (A purchase flipped to the old CC flag was a second such
-    # case, found by adversarial financial review 2026-08-17, until step#1034
-    # deleted the flag's arm, finding#2975; the CC tick MOVES a matched
-    # purchase off this account and out of its match since task#3142.)
+    # **A purchase is valued, never read by its magnitude**: its parent says
+    # which way it moved.  (A purchase flipped to the old CC flag moved no
+    # cash here, found by adversarial financial review 2026-08-17, until
+    # step#1034 deleted the flag's arm, finding#2975; the CC tick MOVES a
+    # matched purchase off this account and out of its match since task#3142.)
     return AcceptedRow(
         label=entry.description, settled_on=entry.settled_on,
         # The ONE valuation of a movement (plan step X-bi-3b): its figure in
-        # its parent's direction, ``0.00`` under a non-contributing parent --
-        # the clauses this spelled inline.
+        # its parent's direction, whatever became of that parent (step#6230).
         cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
         agrees=entry.settled_on == posts_on,
     )
@@ -689,8 +673,8 @@ def _still_holds(
 ) -> bool:
     """Return whether an accepted match still says what it said when accepted.
 
-    Two questions, because a group can lose a member, or a member stop
-    contributing, without touching a single day:
+    Two questions, because a group can lose a member, or a member's figure be
+    corrected, without touching a single day:
 
     * every row still carries the day the match asserted;
     * the rows still SUM to what the bank stated -- the invariant
@@ -712,9 +696,7 @@ def _still_holds(
         posts_on: The day it asserted.
 
     Returns:
-        Whether the match still holds.  A soft-deleted member is caught by the
-        SUM rather than by the day: it keeps its ``settled_on`` and contributes
-        nothing to any balance, so only the total can see it has gone.
+        Whether the match still holds.
     """
     if any(row.settled_on != posts_on for row in rows):
         return False

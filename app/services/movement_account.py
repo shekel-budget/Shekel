@@ -10,16 +10,23 @@ row's: the purchase door (``entry_service._doors.create_entry``, plan step
 where the covering movement takes the TENDER the owner names) and the
 settled row's "Paid from" correction
 (``transaction_service._door._correction_for_status``, the identity arm
-that re-points the kept movement).  All three admit exactly one set of
-accounts, the "Paid from" list (:func:`paid_from_accounts`), and it is
-spelled ONCE here so they cannot part: a door written against another door's
-body inherits its write and none of its refusals
-([[feedback_a_copied_write_inherits_no_refusal]]).
+that re-points the payment).  Which accounts each admits is spelled ONCE
+here, as the list its own box offers, so a door and its box cannot part: a
+door written against another door's body inherits its write and none of its
+refusals ([[feedback_a_copied_write_inherits_no_refusal]]).
 The gate lived inside the purchase door through ``CC-5-2``; ``CC-5-3`` moved
 the leaf rather than copying it (rule 14: where a layer puts the shared leaf
 out of reach, move the leaf).
 
-**What "Paid from" may name is the picker's predicate** (ruling#3227,
+**The list is by act** (ruling#6496).  Correcting a payment already recorded
+may name the owner's cards as well (:func:`payment_accounts`, on a paid row):
+the bill was paid, and the box says which account it really went on.  Worked:
+Checking holds $1,000.00 and the Visa owes $0.00; an $80.00 bill recorded paid
+from Checking on Oct 9 leaves $920.00, and moved to the Visa, Checking holds
+$1,000.00 again and the Visa owes $80.00, bought Oct 9.  Paid on a row waiting
+to be paid, and a purchase, name :func:`paid_from_accounts` alone.
+
+**What "Paid from" may name there is the picker's predicate** (ruling#3227,
 developer 2026-11-10, which replaces rulings **R-CC37** and **R-CC39**): the
 row's own account, then every active account of the ROW OWNER's that holds
 cash -- the types ``ref.account_types.is_liquid`` marks (Checking, Savings,
@@ -61,9 +68,9 @@ The refusals below the 404 are the predicate's consequences, each given the
 sentence that names its remedy: an ARCHIVED account is not an active one (the
 row doors admit an archived account, a pre-existing admission ruling
 **R-CC31**'s review named and a new door does not copy); a CARD is named by
-Credit or the CC tick, not "Paid from" (ruling#3225: Paid means the bill
-was paid, Credit that it went on a card), so a hand-built post naming one is
-refused rather than settled on the card; an account that is neither the
+Credit or the CC tick, not by Paid or a purchase's "Paid from" (ruling#3225:
+Paid means the bill was paid, Credit that it went on a card), so a hand-built
+post naming one is refused rather than settled on the card; an account that is neither the
 row's nor one holding cash -- a loan, a 401(k) -- is not one money can be
 recorded as paid from, nor, on money coming in, received into unless it is a
 card.
@@ -116,6 +123,7 @@ and write nothing; :func:`re_point_movement` mutates the movement in place, take
 it out of its matches (which flushes) and never commits.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
@@ -132,6 +140,7 @@ from app.services import account_service, match_withdrawal
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
+from app.utils.balance_predicates import settled_status_ids
 
 
 @dataclass(frozen=True)
@@ -150,8 +159,8 @@ class OwnerAccounts:
             row's own account (ruling#3227).  Never a card.
         cards: The owner's ACTIVE credit cards, in the same order: what
             Credit and the CC tick may put money on (:func:`credit_cards`),
-            and what "Received into" lists after the cash on money coming in
-            (ruling#3310).
+            and what the box lists after the cash on money coming in
+            (ruling#3310) and on a row already paid (ruling#6496).
     """
 
     cash: tuple[Account, ...]
@@ -192,21 +201,20 @@ def owner_accounts(owner_id: int) -> OwnerAccounts:
 
 
 def paid_from_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
-    """Return the accounts "Paid from" lists for *txn*, its own first.
+    """Return the accounts a NEW payment or purchase under *txn* may name, its own first.
 
-    **The ONE spelling of "which accounts may this row's money have moved
+    **The ONE spelling of "which accounts may this row's money move
     through"** (ruling#3227, task#3232): the row's own account,
     then every account of the owner's that holds cash, never a card other
     than the row's own; and on money coming in, where the box reads
     "Received into", every other active card of the owner's after the cash
-    (ruling#3310).  Read by the full-edit popover's box
-    (``routes.transactions.forms._tender_picker``), the add-purchase form's
-    (:func:`purchase_choices`), and the gate both doors ask
-    (:func:`admitted_movement_account_id`), so the box and the gate cannot
-    part.  The first member is the forms' default: a payment or a purchase
-    naming no account is on its row's.  A purchase is never under money
-    coming in (``entry_service._doors`` refuses one), so the add-purchase
-    form's list is always the cash one.
+    (ruling#3310).  Read by the add-purchase form's box
+    (:func:`purchase_choices`) and its gate
+    (:func:`admitted_purchase_account_id`), and by :func:`payment_accounts`,
+    so a box and its gate cannot part.  The first member is the forms'
+    default: a payment or a purchase naming no account is on its row's.  A
+    purchase is never under money coming in (``entry_service._doors``
+    refuses one), so the add-purchase form's list is always the cash one.
 
     Args:
         txn: The row, its ``account`` a joined load, so this reads no query.
@@ -217,33 +225,124 @@ def paid_from_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account,
         order, then, on money coming in, the owner's cards in account order;
         never empty.
     """
-    others = owner.cash + owner.cards if txn.is_income else owner.cash
-    return (
-        txn.account,
-        *[account for account in others if account.id != txn.account_id],
+    return _its_own_first(
+        txn, owner.cash + owner.cards if txn.is_income else owner.cash,
     )
 
 
-def admitted_movement_account_id(
-    txn: Transaction, account_id: int, *, movement: str,
-) -> int:
-    """Return *account_id* once it is one a movement under *txn* may name.
+def payment_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
+    """Return the accounts "Paid from" lists for *txn*'s own payment, its own first.
+
+    :func:`paid_from_accounts` while the row waits to be paid, and the owner's
+    cards after the cash once it is paid (ruling#6496): a payment recorded on
+    Checking that really went on the Visa is corrected here, its amount and
+    day kept, where setting the row back and pressing Credit made a new one.
+    An unpaid bill has its Credit button for that (ruling#3225), so its list
+    stays the cash.
+
+    **The row's own state decides, not the caller**: Paid is pressed on a row
+    not yet paid and a correction is made on one that is, so the popover's box
+    (``routes.transactions.forms._tender_picker``) and the gate both acts ask
+    (:func:`admitted_payment_account_id`) read one list, and neither says
+    which act it is.  A purchase has a list of its own because it can join a
+    paid envelope, where the CC tick puts it on a card.
 
     Args:
-        txn: The parent row, already proven the caller's.
-        account_id: The account the door was asked to write the movement on.
-        movement: What the door calls the movement in its refusal --
-            ``"purchase"`` at the purchase door, ``"payment"`` at the settle
-            verb -- so the sentence names the act the owner performed.
+        txn: The row, its ``account`` a joined load, so this reads no query.
+        owner: The row OWNER's :class:`OwnerAccounts`.
 
     Returns:
-        The ``budget.accounts.id`` to write onto the movement: *account_id*.
+        The row's own account first, then the owner's cash accounts, then, on
+        a paid row or money coming in, the owner's cards; never empty.
+    """
+    if txn.status_id not in settled_status_ids():
+        return paid_from_accounts(txn, owner)
+    return _its_own_first(txn, owner.cash + owner.cards)
+
+
+def _its_own_first(
+    txn: Transaction, accounts: tuple[Account, ...],
+) -> tuple[Account, ...]:
+    """Return *txn*'s own account, then the *accounts* that are not it, in their order.
+
+    Args:
+        txn: The row, its ``account`` loaded.
+        accounts: The owner's accounts the list offers.
+
+    Returns:
+        The list, never empty.
+    """
+    return (
+        txn.account,
+        *[account for account in accounts if account.id != txn.account_id],
+    )
+
+
+def admitted_payment_account_id(txn: Transaction, account_id: int) -> int:
+    """Return *account_id* once *txn*'s own payment may name it.
+
+    The gate of the two acts that name a payment's account, Paid and the "Paid
+    from" correction on a paid row, over the list their one box draws
+    (:func:`payment_accounts`).
+
+    Args:
+        txn: The row, already proven the caller's.
+        account_id: The account the door was asked to write the payment on.
+
+    Returns:
+        The ``budget.accounts.id`` to write onto the payment: *account_id*.
 
     Raises:
         NotFoundError: The account does not exist or is not the ROW's owner's.
         ValidationError: The account is archived, is a credit card other than
-            the row's own under money going out, or is neither the row's own
-            nor one :func:`paid_from_accounts` lists.
+            the row's own under a bill not yet paid, or is not one
+            :func:`payment_accounts` lists.
+    """
+    return _admitted(txn, account_id, payment_accounts, movement="payment")
+
+
+def admitted_purchase_account_id(txn: Transaction, account_id: int) -> int:
+    """Return *account_id* once a purchase under *txn* may name it.
+
+    The purchase door's gate, over the list the add-purchase form draws
+    (:func:`paid_from_accounts`).
+
+    Args:
+        txn: The purchase's row, already proven the caller's.
+        account_id: The account the door was asked to write the purchase on.
+
+    Returns:
+        The ``budget.accounts.id`` to write onto the purchase: *account_id*.
+
+    Raises:
+        NotFoundError: The account does not exist or is not the ROW's owner's.
+        ValidationError: The account is archived, is a credit card other than
+            the row's own, or is not one :func:`paid_from_accounts` lists.
+    """
+    return _admitted(txn, account_id, paid_from_accounts, movement="purchase")
+
+
+def _admitted(
+    txn: Transaction, account_id: int,
+    listed: Callable[[Transaction, OwnerAccounts], tuple[Account, ...]],
+    *, movement: str,
+) -> int:
+    """Return *account_id* once it is one *listed* offers *txn*.
+
+    Args:
+        txn: The parent row, already proven the caller's.
+        account_id: The account the door was asked to write the movement on.
+        listed: The list the act's own box draws.
+        movement: What the refusals call the movement: ``"payment"`` or
+            ``"purchase"``, the act the owner performed.
+
+    Returns:
+        *account_id*.
+
+    Raises:
+        NotFoundError: The account does not exist or is not the ROW's owner's.
+        ValidationError: The account is archived, or is not listed; a credit
+            card that is not is told which control puts money on one.
     """
     if account_id == txn.account_id:
         return txn.account_id
@@ -255,26 +354,27 @@ def admitted_movement_account_id(
             f"'{account.name}' is archived, so a {movement} cannot be filed "
             "on it. Unarchive the account first, or pick another."
         )
-    if is_revolving(account) and not txn.is_income:
+    offered = listed(txn, owner_accounts(txn.user_id))
+    if account.id in {a.id for a in offered}:
+        return account.id
+    if is_revolving(account):
         raise ValidationError(
             f"'{account.name}' is a credit card, so a {movement} cannot be "
             "paid from it: Credit puts a bill on a card, and CC puts a "
             "purchase on one."
         )
-    admitted = paid_from_accounts(txn, owner_accounts(txn.user_id))
-    if account.id in {a.id for a in admitted}:
-        return account.id
-    if txn.is_income:
-        raise ValidationError(
-            f"'{account.name}' is not an account money can be received "
-            "into: pick this row's own account, one that holds cash "
-            "(checking, savings, an HYSA or a money market account), or a "
-            "credit card."
-        )
+    refused = (
+        "money can be received into" if txn.is_income
+        else f"a {movement} can be paid from"
+    )
+    cash = (
+        "one that holds cash (checking, savings, an HYSA or a money market "
+        "account)"
+    )
+    lists_cards = txn.is_income or any(map(is_revolving, offered[1:]))
     raise ValidationError(
-        f"'{account.name}' is not an account a {movement} can be paid "
-        "from: pick this row's own account, or one that holds cash "
-        "(checking, savings, an HYSA or a money market account)."
+        f"'{account.name}' is not an account {refused}: pick this row's own "
+        f"account, {f'{cash}, or a credit card' if lists_cards else f'or {cash}'}."
     )
 
 
@@ -288,7 +388,7 @@ def re_point_movement(
     docstring), for its two callers: a settled row's payment when its tender
     changes (``status_seam._covering._re_point``, plan step
     ``credit_card:CC-5-3``: a re-settle naming another account, a "Paid
-    from" correction, Credit, Undo CC) and a recorded purchase when its CC
+    from" correction, Credit) and a recorded purchase when its CC
     tick changes (``entry_service._doors.update_entry``).  Four
     consequences, in this order:
 
@@ -302,7 +402,7 @@ def re_point_movement(
       in ONE popover Save, so the movement's old day is not what it ends up
       dated); a purchase's posting day as the same save leaves it, which the
       move voids unless the owner typed it (``_doors``).  ``None`` asks
-      nothing: an un-dated movement holds no day for the books to refuse;
+      nothing: a purchase left with no day has none for the books to refuse;
     * **every MATCH naming the movement is withdrawn** (plan step
       ``credit_card:CC-5-4a-1``, ruling **R-CC46**, developer 2026-09-21): a
       match asserts that a named account's bank line IS this movement, and
@@ -330,7 +430,7 @@ def re_point_movement(
     Args:
         movement: The movement, already proven the caller's by its door.
         account_id: The account it moves to, already gated
-            (:func:`admitted_movement_account_id`, :func:`the_card`, or the
+            (:func:`admitted_payment_account_id`, :func:`the_card`, or the
             row's own).
         day: The day the movement ends the act with, or ``None``.
         press: The save's press, or ``None`` when its door named nothing
@@ -449,10 +549,10 @@ def on_a_card(entry: TransactionEntry) -> bool:
 
     **The one predicate the screens mark a purchase CC by**
     (task#3143): the grid cell's and the phone card's "includes $X on CC"
-    (``entry_service.compute_entry_sums``), and the purchase list's CC badge
+    (``entry_service.compute_entry_sums``), and the purchase list's card mark
     and its edit tick's checked state (``entry_service.entry_list_view``),
-    so the cell's figure is the sum of the purchases the list badges.  Until
-    then the screen had two spellings: the sum and the badge read the old
+    so the cell's figure is the sum of the purchases the list marks.  Until
+    then the screen had two spellings: the sum and the mark read the old
     flag alone, so a purchase the CC tick put on the card
     (task#2930, task#3142), which carries no flag, read as a checking
     purchase beside an edit tick drawn ticked.
@@ -471,7 +571,7 @@ def on_a_card(entry: TransactionEntry) -> bool:
       Checking under a row that
       lives on a card, or under a row on Savings (ruling#3227: every
       row's "Paid from" offers its own account and every account that holds
-      cash).  It is on no card, and badging it CC would say the opposite of
+      cash).  It is on no card, and marking it as on one would say the opposite of
       the account the purchase list names beside it.  The reconcile panel's
       cash figure partitions on
       ``_moves_elsewhere`` and not on this, rightly: it says what the
@@ -481,7 +581,7 @@ def on_a_card(entry: TransactionEntry) -> bool:
       on the card a row lives on.  That purchase is on its row's account,
       which ``_moves_elsewhere`` does not count either: the row is the
       card's, and its edit form draws no tick
-      (:func:`tick_cards`), so a CC badge would mark a purchase its own form
+      (:func:`tick_cards`), so a card mark would mark a purchase its own form
       cannot un-tick.  A purchase on ANOTHER card under that row is on a
       card (the purchase list names that card, and its tick, un-ticked, moves
       it onto the row's), so the row's cell counts it, and only it, on CC.
@@ -533,7 +633,7 @@ def the_card(
 
     **The gate of the two acts that put money on a card**
     (task#3232): a NAMED card is :func:`_named_card`'s, a gate of its own
-    rather than "Paid from"'s (:func:`admitted_movement_account_id`), because
+    rather than "Paid from"'s (:func:`admitted_payment_account_id`), because
     the two acts admit different accounts (ruling#3227: "Paid from"
     lists the cash a bill was paid with, and Credit and the CC tick name the
     card it went on).  With none named, the choices are :func:`credit_cards`:
@@ -611,7 +711,7 @@ def _named_card(txn: Transaction, card_account_id: int, *, what: str) -> Account
     answer for "no such account" and "not the owner's", raised before the
     account's name is read (the security response rule), then an archived
     account in words; then an account that is not a card.  Until
-    task#3232 this asked :func:`admitted_movement_account_id` and then
+    task#3232 this asked "Paid from"'s gate and then
     whether the account was a card, which admitted the same cards while
     "Paid from" offered every card too.
 
@@ -656,7 +756,7 @@ class PurchaseChoices:
     Attributes:
         accounts: The accounts "Paid from" offers, the row's own first
             (:func:`paid_from_accounts`, the set
-            :func:`admitted_movement_account_id` admits); the picker is drawn
+            :func:`admitted_purchase_account_id` admits); the picker is drawn
             only when there are two or more (ruling **R-CC34**).
         cards: The cards the CC tick offers (:func:`tick_cards`): no tick
             when empty, a pick beside it when two or more.

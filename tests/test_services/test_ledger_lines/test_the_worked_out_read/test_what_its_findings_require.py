@@ -175,7 +175,7 @@ class TestASourceThatLeftHasNoLine:
         balance for a later day, absorbs it: the true-up becomes ``5,000.00
         - (1,000.00 - 148.32) = 4,148.32`` (the controls: the source entered
         the movement lines AND moved a correction).  Each exit takes the
-        movement out of the dated set -- a revert un-dates it, Cancel follows
+        movement off the books -- a revert takes it away, Cancel follows
         a revert, a delete removes the row with its movements -- and the
         whole read, the true-up back at 4,000.00 included, is then the read
         from before the settle.  An old Credit after a revert was an exit
@@ -212,8 +212,8 @@ class TestASourceThatLeftHasNoLine:
     ):
         """A settled $250.00 transfer soft-deleted or reverted: the read is as before it.
 
-        A soft delete takes both sides' records with it; a revert keeps them
-        and un-dates them, the most common way a transfer leaves.  Either
+        A soft delete takes both sides' records with it, and so does a revert
+        (step#6229), the most common way a transfer leaves.  Either
         way neither side's two lines stay, and the read is the one taken
         before the transfer.
         """

@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.exceptions import AmountUnresolvable
@@ -33,7 +33,6 @@ from app.services.row_valuation import (
     settled_contribution,
     settled_figure,
 )
-from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import (
     TransferLeg,
     cell_key,
@@ -45,7 +44,6 @@ from app.services.transfer_legs import (
 from app.services.transfer_service import (
     delete_transfer,
     settle_transfer,
-    update_transfer,
 )
 from app.services.account_resolver import resolve_cash_flow_set
 from tests._test_helpers import (
@@ -92,7 +90,7 @@ def _closed_at_zero(seed_user, session, period):
 # The leaf that widened this module's value from the fold's plan half to the
 # grid's whole view of a transfer: a leg carries its RECORD (the covering
 # movement, reached through the one join), the grid loader draws one leg per
-# side the cash-flow set shows, and three producers price a leg beside the
+# side the cash-flow set shows, and two producers price a leg beside the
 # rows' maps.  Each case below is the state the byte-identity harness could
 # not distinguish on the production restore.
 
@@ -305,7 +303,7 @@ class TestTheGridLoaderDrawsTheSetsSide:
 
 
 class TestTheLegMapProducers:
-    """The three leg-keyed maps beside their row twins, over the three states a leg can be in."""
+    """The two leg-keyed maps beside their row twins, over the states a leg can be in."""
 
     def test_a_projected_leg_is_priced_and_records_nothing(
         self, app, db, seed_user, seed_periods,
@@ -325,9 +323,8 @@ class TestTheLegMapProducers:
                 [leg], basis_for(checking, seed_user["scenario"]),
             ) == {key: _AMOUNT}
             assert settled_amounts_by_key([leg]) == {key: None}
-            assert retained_amounts_by_key([leg]) == {key: None}
 
-    def test_both_legs_of_a_settled_transfer_record_its_figure_beside_the_plan_and_retain_nothing(
+    def test_both_legs_of_a_settled_transfer_record_its_figure_beside_the_plan(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The recorded figure is the transfer's, not the plan's, on both sides.
@@ -364,9 +361,6 @@ class TestTheLegMapProducers:
                 (settled.id, checking.id): _AMOUNT,
                 (settled.id, savings.id): _AMOUNT,
             }
-            assert retained_amounts_by_key(legs) == {
-                (settled.id, checking.id): None, (settled.id, savings.id): None,
-            }
 
     def test_a_settled_leg_with_no_movement_is_the_zero_record(
         self, app, db, seed_user, seed_periods,
@@ -388,48 +382,6 @@ class TestTheLegMapProducers:
             assert settled_amounts_by_key(legs) == {
                 (closed.id, closed.from_account_id): Decimal("0"),
                 (closed.id, closed.to_account_id): Decimal("0"),
-            }
-
-    def test_a_reverted_leg_retains_a_stated_figure_and_not_a_resolved_one(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
-        """A typed correction outlives the revert; the plan's own price does not.
-
-        ``honoured_correction`` of the leg's transfer: only a STATED record is
-        honoured (ruling R-BAL61), the one rule a row and a transfer are asked
-        through (ruling#1983).
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            savings = _savings(seed_user)
-            owner_id = seed_user["user"].id
-            typed = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
-                amount=_AMOUNT, settled_amount=Decimal("240.00"),
-                settled_on=date(2026, 2, 3),
-            )
-            resolved = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
-                amount=_AMOUNT, settled_on=date(2026, 2, 17),
-            )
-            db.session.commit()
-            for transfer in (typed, resolved):
-                update_transfer(
-                    transfer.id, owner_id,
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                )
-            db.session.commit()
-
-            typed_leg = leg_of(typed, checking.id)
-            resolved_leg = leg_of(resolved, checking.id)
-
-            assert typed_leg.record is not None and typed_leg.record.settled_on is None
-            assert retained_amounts_by_key([typed_leg, resolved_leg]) == {
-                typed_leg.cell_key: Decimal("240.00"),
-                resolved_leg.cell_key: None,
-            }
-            assert settled_amounts_by_key([typed_leg, resolved_leg]) == {
-                typed_leg.cell_key: None, resolved_leg.cell_key: None,
             }
 
 
@@ -676,7 +628,6 @@ class TestTheSetsTransferHalf:
             assert [cell_key(item) for item in items] == [
                 rent.id, (transfer.id, checking.id),
             ]
-
 
     def test_both_endpoints_members_draws_the_balance_lines_leg_from_either_line(
         self, app, db, seed_user, seed_periods,

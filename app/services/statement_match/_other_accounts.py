@@ -85,9 +85,9 @@ class RowsOnOtherAccounts:
             planned by id, then the purchases by recorded day.  One whose own
             page only SUGGESTS a match is among them, since nobody has
             accepted it.
-        unpriceable_count: How many payments and planned rows there nothing
-            could price, inside the same bound.  They are in no list, so a
-            reader that finds nothing in :attr:`rows` has not looked at them
+        unpriceable_count: How many planned rows there nothing could price,
+            inside the same bound.  They are in no list, so a reader that finds
+            nothing in :attr:`rows` has not looked at them
             (:func:`~._gaps.search_gap`).
     """
 

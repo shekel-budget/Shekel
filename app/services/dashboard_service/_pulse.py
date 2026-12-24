@@ -22,7 +22,6 @@ from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
 from app.services.entry_service import compute_remaining
 from app.services.grid_view_service import draws_blank
-from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.money import round_money
 from app.utils.period_projections import SIX_MONTHS
@@ -907,12 +906,11 @@ def _due_soon(
         the extra ``day_offset`` and ``undated`` keys.
     """
     due_soon: list[dict] = []
-    retained = retained_amounts_by_key(rows)
     for txn in rows:
         if txn.pay_period_id != current_period.period_id:
             continue
         key = cell_key(txn)
-        if draws_blank(txn, contributions[key], retained[key]):
+        if draws_blank(txn, contributions[key]):
             continue
         bill = txn_to_bill_dict(
             txn, as_of, contributions[key], budgets[key],

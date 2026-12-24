@@ -131,15 +131,12 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             (movement,) = txn.covering_movements
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
-            assert _valuation.settlement_prices([movement], basis) == {
-                movement.id: -_HOTEL,
-            }
             on_savings = _valuation.settlement_candidate(
-                movement, calendar, -_HOTEL, savings.id,
+                movement, calendar, savings.id,
             )
             assert on_savings is not None and on_savings.cash_amount == -_HOTEL
             assert _valuation.settlement_candidate(
-                movement, calendar, -_HOTEL, checking.id,
+                movement, calendar, checking.id,
             ) is None
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
@@ -172,7 +169,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             candidate = _valuation.settlement_candidate(
-                movement, calendar, -_HOTEL, checking.id,
+                movement, calendar, checking.id,
             )
             assert candidate is not None
             register = _accepted_view._accepted_row  # pylint: disable=protected-access

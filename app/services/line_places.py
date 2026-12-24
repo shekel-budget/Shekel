@@ -42,6 +42,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import (
     EndBound,
     MonthReading,
+    Occurrence,
     ResolvedRecurrence,
     occurrences,
     stored_cadence,
@@ -235,6 +236,44 @@ class DefinitionLine:
         return self.authored.admits(
             place_in_line=place.number, occurrence=place.day,
         )
+
+    def dates_begin(self, dates: Iterator[Occurrence], end: EndBound) -> Occurrence:
+        """Return where the schedule's current dates begin, for a save that leaves *end*.
+
+        **A bill that kept its old day has two dates** (**ruling#5204**): its own, and the one
+        gone by that the schedule gives its place.  Due Feb 25 with "the 10th" typed on Feb 16,
+        "ends Feb 20" would be asked of Feb 10 and leave Feb 25's due after the end; due Feb 14
+        with Feb 17 typed on Feb 18, "ends Feb 15" would drop it from before the end.  So the
+        dates begin after it: it is then a bill from before them, judged by its own day like
+        every other (:func:`~app.services._line_dates.stays_from_before`), and no later pass
+        plans its place again on the date gone by.
+
+        **Worked out from the rows as they are, and only for a save that changes the end**
+        (task#6585): which bills keep their day depends on the rows and on today, and until an
+        end can delete the row, the pair the rule stores is what a card's corrected terms count
+        its statements from.
+
+        Args:
+            dates: The schedule's dates in order as the save leaves them, as if it had no end,
+                so they run on past today.
+            end: The end the save leaves.
+
+        Returns:
+            The date after the last one gone by whose row, in any state, is on another day
+            and which *end* does not admit on both; the first of *dates* where there is none.
+            A date gone by that no row answers moves nothing: its bill is still to be planned.
+        """
+        one = begins = next(dates)
+        while one.day < self.today:
+            place, day, following = one.place_in_line, one.day, next(dates)
+            held = self.rows.get(place)
+            if held is not None and held.day != day and not (
+                end.admits(place_in_line=place, occurrence=day)
+                and end.admits(place_in_line=place, occurrence=held.day)
+            ):
+                begins = following
+            one = following
+        return begins
 
     def first_unpaid(self) -> LinePlace | None:
         """Return this rhythm's first place still to be paid that the schedule's end admits.

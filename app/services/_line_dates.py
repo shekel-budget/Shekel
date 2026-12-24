@@ -9,8 +9,10 @@ terms.  :class:`LineDates` is one maintain pass's answer to what each row then d
 **An unpaid row moves to its place's new date only when that date is today or later**
 (**ruling#5204**), and otherwise keeps the day it has: rent on the 25th moved to the 10th
 on the 16th stays due the 25th this month and falls due the 10th from the next.  The rule
-stores what the owner stated and no cut worked out from it, so this is the one place the
-"today or later" is read.
+stores what the owner stated, so which rows stay is worked out here at each pass.  **A save
+that changes the end stores one cut from it** (task#6585,
+:meth:`~app.services.line_places.DefinitionLine.dates_begin`): its end is asked of the day such a
+row is due, and may delete the row that shows it.
 
 **A line's dates change in two ways that only move them**, a payday rebuilt on another day
 (:mod:`app.services.pay_period_lines`) and a card's corrected terms

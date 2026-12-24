@@ -321,7 +321,7 @@ def settle_on_line(
             phase_is_stated=not is_left_alone and submission.starts_on < line.today,
         ), is_left_alone=is_left_alone)
     if is_left_alone:
-        return _dates_kept(rule, submission, line)
+        return _dates_kept(rule, submission, line, pays_into)
     return _re_dated(rule, submission, line, pays_into)
 
 
@@ -404,8 +404,8 @@ def _in_a_new_rhythm(
 
 
 def _dates_kept(
-    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine, *,
-    notice: str | None = None,
+    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
+    pays_into: int | None, *, notice: str | None = None,
 ) -> SettledNextDue:
     """Return the settled answer for a save that re-dates nothing, whatever end it states.
 
@@ -414,6 +414,11 @@ def _dates_kept(
     Feb 25": its dates still begin Mar 6, none of them is reached, and taking the end away
     gives them back.
 
+    **A changed end is asked of the day each bill is due**: where one kept its old day and the
+    end parts that day from the schedule's, or stops both, the start stated is the first date
+    after it (:meth:`~app.services.line_places.DefinitionLine.dates_begin`, task#6585).  No date
+    still to come moves.
+
     **An end typed before every bill the line has is refused**: the line's older ones are its
     rows, which nothing stored on the rule says.
 
@@ -421,22 +426,37 @@ def _dates_kept(
         rule: The stored rule.
         submission: What the form stated.
         line: The line as it stands.
+        pays_into: See :func:`settle_next_due`.
         notice: What to tell the owner beside a save that goes ahead, or ``None``.
 
     Returns:
-        The :class:`SettledNextDue`, its submission stating neither a start nor a reading.  An
-        end left as it was refuses nothing: a schedule that has ended can be renamed, whatever
-        became of its bills since.
+        The :class:`SettledNextDue`, its submission stating neither a start nor a reading but
+        for the start above.  An end left as it was refuses nothing: a schedule that has ended
+        can be renamed, whatever became of its bills since.
     """
     kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
     end = submission.end_bound_over(line.authored)
-    first = min([rule.starts_on, *(
+    if end == line.authored:
+        return SettledNextDue(kept, notice=notice)
+    unended = line.ctx.resolved_for(
+        replace(kept.applied_to(rule), end_bound=NEVER_ENDS),
+        UnsavedDefinition(to_account_id=pays_into),
+    )
+    begins = line.dates_begin(
+        occurrences(unended, line.ctx.calendar(), through=CALENDAR_DATE_MAX), end,
+    )
+    first = min([begins.day, *(
         place.day for number, place in line.rows.items()
-        if number < rule.starts_at_place and (place.is_held or place.is_unpaid)
+        if number < begins.place_in_line and (place.is_held or place.is_unpaid)
     )])
-    if end != line.authored and end.end_date is not None and end.end_date < first:
+    if end.end_date is not None and end.end_date < first:
         return SettledNextDue(
             kept, refusal=end_bound_before_start_message(end.end_date, first),
+        )
+    if begins.place_in_line != rule.starts_at_place:
+        kept = replace(
+            kept, starts_on=begins.day, reading=reading_on(unended, begins.day),
+            starts_at_place=begins.place_in_line,
         )
     return SettledNextDue(kept, notice=notice)
 
@@ -501,7 +521,7 @@ def _re_dated(
         days_from(first), place.number, end, line.today,
     ):
         return _dates_kept(
-            rule, submission, line,
+            rule, submission, line, pays_into,
             notice=_NOTHING_LEFT_TO_MOVE.format(day=_worded(submission.starts_on)),
         )
     return SettledNextDue(

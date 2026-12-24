@@ -286,7 +286,7 @@ class TestATickPutsItInsideThatBalance:
             steps = [
                 *((item.day, item.net) for item in books.on_their_dates),
                 *cash_ledger.dated_deltas(walk),
-                *((c.observed_on, c.delta) for c in books.corrections),
+                *((c.observed_on.civil, c.delta) for c in books.corrections),
             ]
             return [
                 walk.opening.opening_equity

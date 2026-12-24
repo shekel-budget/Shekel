@@ -22,7 +22,8 @@ from app.services import (
     transfer_service,
 )
 from app.services.entry_service import EntryDetails
-from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.statement_match import PurchaseCreation
 from app.services.transfer_legs import parent_of
 from tests._events import (

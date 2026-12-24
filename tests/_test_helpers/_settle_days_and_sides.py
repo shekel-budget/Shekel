@@ -334,7 +334,7 @@ def settle_day_columns(settled_on, basis=None):
 
     Every bare builder goes through this rather than spelling the pair, for the
     reason the app has ONE writer for it
-    (:func:`app.services.settle_day.record_settle_day`): a fixture that states
+    (:func:`app.services.settle_day_writer.record_settle_day`): a fixture that states
     half of a pair builds a row no door could have written, and every test over
     that row grades a state the app cannot reach.
 

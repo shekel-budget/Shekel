@@ -211,10 +211,10 @@ def _rows_on(
     (:func:`~app.services.balance_at.books_lines_on`), the one a day's
     ``recorded`` and ``waiting`` are split by, so the rows sum to those two
     figures and each says which it is in (ruling#5371).  Every line that is a
-    movement is named by it (:attr:`~app.services.cash_ledger.CashSourceFact
-    .entry_id`; the fold reads movements and no row, ruling **R-BAL80**), and
-    every app-side match member names a movement (rulings **R-CC43**,
-    **R-CC45**), so the match state is the line's own movement, asked of the
+    movement is named by it (:attr:`app.services.money_moved.Side.id`; the
+    fold reads movements and no row, ruling **R-BAL80**), and every app-side
+    match member names a movement (rulings **R-CC43**, **R-CC45**), so the
+    match state is the line's own movement, asked of the
     ONE claims producer (:func:`~app.services.statement_match
     .matched_subjects`, its ``entries``) rather than a second query over the
     members that could drift from the review screen's.

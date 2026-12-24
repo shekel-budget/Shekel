@@ -312,7 +312,7 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
     # the helper written to prevent N-132.  A caller that wants the panel's own
     # state ticks through the panel.
     # pylint: disable-next=import-outside-toplevel
-    from app.services.settle_day import record_settle_day
+    from app.services.settle_day_writer import record_settle_day
 
     record_settle_day(entry, an_entered_day(settled_on))
     db_session.flush()

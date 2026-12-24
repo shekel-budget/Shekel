@@ -5,7 +5,8 @@ from decimal import Decimal
 
 import pytest
 
-from app.services.cash_ledger import settled_cash_facts, walk_cash_ledger
+from app.services.cash_ledger import walk_cash_ledger
+from app.services.money_moved import moved_on
 from app.services import transaction_service
 from app.services.row_valuation import purchases_total, settled_figure
 from app.enums import StatusEnum
@@ -24,7 +25,7 @@ from tests._test_helpers import (
     one_off_row_of,
     settle_day_columns,
 )
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import _instant, _opened_at, _money_facts, _running_balance
 
@@ -98,7 +99,7 @@ class TestSourceFactValuation:
         )
         db.session.commit()
 
-        assert settled_cash_facts(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == []
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
     def test_a_credit_card_entry_never_leaves_checking(
@@ -172,11 +173,11 @@ class TestSourceFactValuation:
         record_settle_day(txn, an_entered_day(date(2026, 2, 1)))
         db.session.commit()
 
-        [purchase_fact] = settled_cash_facts(account.id, scenario.id)
-        assert (purchase_fact.settled_on, purchase_fact.delta) == (
+        [purchase_fact] = moved_on(account.id, scenario.id)
+        assert (purchase_fact.side.bank_day.civil, purchase_fact.amount) == (
             date(2026, 1, 5), Decimal("-120.00"),
         )
-        assert purchase_fact.entry_id is not None
+        assert purchase_fact.side.id is not None
         assert _running_balance(account, scenario) == Decimal("880.00")
         # The claim the row-leg move to ``cash_ledger`` rested on (plan step
         # X-a), and the movement's fact inherits it: the walk's delta IS the
@@ -185,7 +186,7 @@ class TestSourceFactValuation:
         # nothing else would catch it.
         assert budgeted_nets_by_day(
             db.session, linked_key(account), scenario.id,
-        ) == {purchase_fact.settled_on: purchase_fact.delta}
+        ) == {purchase_fact.side.bank_day.civil: purchase_fact.amount}
 
     def test_a_settled_transfer_out_reduces_the_walk_like_any_other_row(
         self, db, seed_user, seed_periods,
@@ -194,7 +195,7 @@ class TestSourceFactValuation:
 
         A $300.00 transfer out of Checking is one dated fact on Checking: its
         from-side's record, valued at the transfer's figure
-        (:func:`~app.services.cash_ledger.settled_cash_facts`), exactly as a
+        (:func:`app.services.money_moved.moved_on`), exactly as a
         settled expense's movement is.  Hand-computed: 1000 - 300 = 700.00.
         It said the walk read the transfer's shadow rows and never queried
         ``Transfer``, which leaf ``balance:X-bi-6-4a`` made false.
@@ -253,8 +254,8 @@ class TestAttributionIsOneKey:
         )
         db.session.commit()
 
-        facts = settled_cash_facts(account.id, scenario.id)
-        assert [fact for fact in facts if fact.transaction_id == txn.id] == []
+        facts = moved_on(account.id, scenario.id)
+        assert [share for share in facts if share.plan is txn] == []
         dc11 = next(
             r for r in check_data_consistency(db.session) if r.check_id == "DC-11"
         )
@@ -298,8 +299,8 @@ class TestAttributionIsOneKey:
         db.session.commit()
 
         assert txn.settled_on == date(2026, 3, 3)
-        fact, = _money_facts(settled_cash_facts(account.id, scenario.id))
-        assert fact.settled_on == date(2026, 3, 3)
+        share, = _money_facts(moved_on(account.id, scenario.id))
+        assert share.side.bank_day.civil == date(2026, 3, 3)
 
 
 class TestTheWalkSeesOnlyItsOwnRows:
@@ -360,7 +361,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
             amount=Decimal("80.00"), settled_on=date(2026, 2, 1),
         )
         db.session.commit()
-        assert [fact.delta for fact in settled_cash_facts(
+        assert [share.amount for share in moved_on(
             account.id, scenario.id,
         )] == [Decimal("-80.00")], "the leg must reach the walk before it is hidden"
 
@@ -424,7 +425,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         )
         db.session.commit()
 
-        assert settled_cash_facts(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == []
         assert _running_balance(account, scenario) == Decimal("1000.00")
         # ...and the SAME assertions replay in the other scenario, against its
         # own row.
@@ -446,7 +447,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         )
         db.session.commit()
 
-        assert settled_cash_facts(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == []
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
     def test_a_liability_accounts_negative_anchor_walks_ledger_native(
@@ -574,7 +575,7 @@ class TestASourceCannotPredateTheBooks:
         walk = walk_cash_ledger(account.id, scenario.id)
         assert walk.opening.opened_on == date(2026, 1, 31)
         assert sorted(
-            (fact.settled_on, fact.delta) for fact in _money_facts(walk.source_facts)
+            (share.side.bank_day.civil, share.amount) for share in _money_facts(walk.moved)
         ) == [
             (date(2026, 2, 5), Decimal("-500.00")),
             (date(2026, 2, 20), Decimal("-120.00")),

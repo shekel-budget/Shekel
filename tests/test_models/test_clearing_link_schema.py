@@ -70,7 +70,7 @@ from tests._test_helpers import (
     settlement_if_settling,
 )
 from tests._test_helpers import load_migration_module
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 _MIGRATION = load_migration_module("d5b8e2c74a19_clearing_is_a_recorded_fact.py")
 

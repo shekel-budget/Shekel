@@ -11,10 +11,10 @@ stream.  THREE kinds of fact enter it, and nothing else:
   The kind travels onto the event, because a loan whose first balance is a
   tracking start has the months before it cleared one by one (ruling
   **R-R117**, :func:`.._replay.replay_loan_events`);
-* a **PAYMENT** -- the to-side leg of a settled transfer into the loan
-  (:func:`~app.services.loan_loaders.settled_income_legs`): its cash is the
-  figure the transfer stores, and its covering movement, which a ``$0.00``
-  close does not hold, records the day that cash moved;
+* a **PAYMENT** -- one that has happened
+  (:func:`~app.services.loan_loaders.settled_payments`): the money that arrived
+  on the loan, on the day its bank took it, or a transfer closed at ``$0.00``,
+  a payment of nothing;
 * a **CHARGE** -- what an accrual period cost the loan
   (:func:`.._charges.contract_charges`), one per CONTRACTUAL installment from
   origination (plan step recurrence:R16-c-2, ruling **R-R100**).  It joined the
@@ -49,9 +49,7 @@ facts once for its walk and its pricer.
 """
 
 from app.services import loan_loaders
-from app.services.loan_loaders import LoanAnchorFact
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import TransferLeg, parent_of
+from app.services.loan_loaders import LoanAnchorFact, SettledPayment
 
 from ._charges import LoanCalendar
 from ._stream import (
@@ -65,7 +63,7 @@ from ._visible import payment_visible_on
 
 def loan_event_stream(
     anchor_facts: list[LoanAnchorFact],
-    shadows: list[TransferLeg],
+    payments: list[SettledPayment],
     calendar: LoanCalendar,
 ) -> LoanEventStream:
     """Map a loan's anchors, settled payments and charges into ONE event stream.
@@ -110,7 +108,7 @@ def loan_event_stream(
     sort in the replay preserves each loader's key within a shared date -- anchors
     keep :func:`~app.services.loan_loaders.load_loan_anchor_facts`'
     ``(anchor_date, created_at, event_id)``, payments keep
-    :func:`~app.services.loan_loaders.settled_income_legs`'
+    :func:`~app.services.loan_loaders.settled_payments`'
     ``(pay_period.start_date, transfer id)``.  The stream was re-sorted on ``(anchor_date,
     created_at)`` until X-an-b, which was a SECOND statement of a rule the loader
     is now the one home of, and an incomplete one: ``created_at`` is evaluated at
@@ -123,22 +121,11 @@ def loan_event_stream(
             list, PRE-ORDERED by ``(anchor_date, created_at, event_id)``
             (:func:`~app.services.loan_loaders.load_loan_anchor_facts`, which is
             where that order is decided).
-        shadows: The settled payments' legs, PRE-SORTED by
+        payments: The payments that have happened, PRE-SORTED by
             ``(pay_period.start_date, transfer id)``
-            (:func:`~app.services.loan_loaders.settled_income_legs`; this
-            parameter's name is the shadow era's).  Each leg's
-            cash is read through
-            :func:`~app.services.row_valuation.settled_contribution` of its
-            parent (**ruling#1983**) -- the accessor whose NAME asserts
-            the payment has SETTLED -- rather than
-            a resolver, because every leg here has, so it answers from the
-            figure its TRANSFER stores as having moved
-            (``leg.transfer.settled_figure``) and there is no plan to reach;
-            a ``$0.00`` close stores ``0.00`` (ruling **R-BAL365**), a
-            payment of nothing, never a fallback to a forecast, and a leg
-            that has not settled at all REFUSES, which is
-            what makes the loader's partition a precondition this replay
-            states rather than merely relies on.
+            (:func:`~app.services.loan_loaders.settled_payments`).  Each one's
+            cash is the money that arrived, and a transfer closed at ``$0.00``
+            is a payment of nothing, never a fallback to a forecast.
         calendar: The loan's contract terms
             (:class:`~.._charges.LoanCalendar`): its due day is the fallback
             coordinate for a payment whose transfer stores no ``due_date``,
@@ -153,28 +140,28 @@ def loan_event_stream(
         copy of this stream (``balance_at._loan_stream``) for a read, and the
         ledger's walk replays it as it is.
     """
-    payments = [
+    cash_events = [
         LoanCashEvent(
             on_date=loan_loaders.loan_payment_due_date(
-                leg, calendar.payment_day,
+                payment.leg, calendar.payment_day,
             ),
-            cash=settled_contribution(parent_of(leg)),
-            source=leg,
+            cash=payment.amount,
+            source=payment.leg,
             # The ONE clock, read once here: the settled day the ledger books
             # the payment's split on, and the day the fold counts the
             # principal from (plan step recurrence:R16-c-1 moved the read
             # from ``dated_deltas`` onto the event, so the projections the
             # seam appends carry their own day under the same name).
             visible_on=payment_visible_on(
-                leg, calendar.origination_date, calendar.payment_day,
+                payment, calendar.origination_date, calendar.payment_day,
             ),
         )
-        for leg in shadows
+        for payment in payments
     ]
     return with_contract_charges(
         LoanEventStream(
             charges=(),
-            payments=payments,
+            payments=cash_events,
             resets=[
                 LoanResetEvent(
                     on_date=anchor.anchor_date,

@@ -506,9 +506,9 @@ def _compare(account_id: int, bank_path: str, shape: str) -> None:
     print(f"books open {opening_day} holding {opening_equity} "
           f"({_opening_provenance(walk.opening.source_id)}); "
           f"{len(walk.anchor_facts)} assertion(s), earliest recorded "
-          f"{walk.anchor_facts[0].observed_on} at "
+          f"{walk.anchor_facts[0].observed_on.civil} at "
           f"{walk.anchor_facts[0].anchor_balance}")
-    assertion_days = {fact.observed_on for fact in walk.anchor_facts}
+    assertion_days = {fact.observed_on.civil for fact in walk.anchor_facts}
     span_opens_on = _span_opens_on(opening_day, assertion_days)
     _report_opening_day(bank, opening_day, opening_equity, assertion_days)
     _report_absorbed(bank, walk, opening_day)
@@ -627,8 +627,8 @@ def _report_absorbed(bank: _Bank, walk, opening_day: date) -> None:
     """
     absorbed = [day for day in bank.named if day < opening_day]
     below = sorted(
-        fact.observed_on for fact in walk.anchor_facts
-        if fact.observed_on < opening_day
+        fact.observed_on.civil for fact in walk.anchor_facts
+        if fact.observed_on.civil < opening_day
     )
     if absorbed:
         print(f"{len(absorbed)} bank day(s) fall below these books and are NOT "
@@ -686,7 +686,7 @@ def _arms(
         (arm, on_assertion): []
         for arm in _ARMS for on_assertion in (True, False)
     }
-    assertion_days = {fact.observed_on for fact in walk.anchor_facts}
+    assertion_days = {fact.observed_on.civil for fact in walk.anchor_facts}
     unanswerable: "list[date]" = []
     day, last_day = span_opens_on, max(bank.named)
     while day <= last_day:
@@ -722,8 +722,8 @@ def _arms(
                 balance_at.balance_at(account, context, day) - closing,
             )
             settled = sum(
-                (fact.delta for fact in walk.source_facts
-                 if fact.settled_on <= day),
+                (share.amount for share in walk.moved
+                 if share.side.bank_day.civil <= day),
                 _ZERO_MONEY,
             )
             arms[("cutover", on_assertion)].append(

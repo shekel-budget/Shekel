@@ -14,7 +14,7 @@ from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import loan_loaders, transfer_service
+from app.services import transfer_service
 from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
@@ -33,6 +33,7 @@ from ._helpers import (
     _DUE,
     _PERIOD,
     _CLOSED_ON,
+    _halves,
     _loan,
 )
 
@@ -212,11 +213,9 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 for account in (checking, loan)
             ] == [None, None], "the member: Cancelled, its two records gone"
 
-            halves = loan_loaders.income_legs(
-                loan.id, seed_user["scenario"].id,
+            settled, planned = map(
+                sorted, _halves(loan, seed_user["scenario"].id),
             )
-            settled = sorted(leg.transfer.id for leg in halves.settled)
-            planned = sorted(leg.transfer.id for leg in halves.projected)
 
             assert settled == sorted([paid.id, zero.id])
             assert planned == sorted([plain.id, reverted.id])
@@ -239,7 +238,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         (:func:`~app.utils.balance_predicates.delete_returns_to_plan`), and
         only the SETTLED half's own ``Transfer.is_deleted`` filter drops it.
         That half is the view the loan walk and the escrow guard read
-        (:func:`~app.services.loan_loaders.income_legs` names them), so a
+        (:func:`~app.services.loan_loaders.settled_payments` names them), so a
         deleted close it kept would still book the 03-01 installment's whole
         charge as unpaid -- the split
         :class:`TestAZeroDollarCloseIsDatedByTheInstallmentItSkips` reads on
@@ -262,7 +261,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         was deleted while it still holds a recorded payment: take it off the
         books first".
 
-        **The plan-half read is DOMINATED** (``after.projected == []``).  The
+        **The plan-half read is DOMINATED** (its empty list).  The
         deleted close is hidden AND Paid, so either of the plan half's two
         clauses drops it alone: it survived each dropped by itself, and
         failed first with both dropped at once (measured 2026-10-15).  Each
@@ -296,10 +295,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 transfer_side_record(db.session, transfer_id, account.id)
                 for account in (checking, loan)
             ] == [None, None], "the guard: a $0.00 close holds no side record"
-            before = loan_loaders.income_legs(
-                loan.id, scenario_id,
-            )
-            assert [leg.transfer.id for leg in before.settled] == [transfer_id]
+            assert _halves(loan, scenario_id) == ([transfer_id], [])
             assert [
                 outcome.due_date
                 for outcome in walk_loan_ledger(loan.id, scenario_id).settled_splits
@@ -317,11 +313,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 "the settled half's filter can drop it"
             )
 
-            after = loan_loaders.income_legs(
-                loan.id, scenario_id,
-            )
-            assert [leg.transfer.id for leg in after.settled] == []
-            assert [leg.transfer.id for leg in after.projected] == []
+            assert _halves(loan, scenario_id) == ([], [])
             assert walk_loan_ledger(loan.id, scenario_id).settled_splits == []
 
     def test_a_drifted_payment_whose_money_moved_is_counted_once_by_its_money(

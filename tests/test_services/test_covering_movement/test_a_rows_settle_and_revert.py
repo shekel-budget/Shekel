@@ -13,7 +13,7 @@ from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, row_valuation, status_seam, transaction_service
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import DayKnown, HappenedDay, moved_on, share_of
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
 from app.services.transaction_service._row_rules import settles_from_entries
@@ -66,6 +66,26 @@ class TestASettleWritesTheMovementItRecords:
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 Decimal("148.32"), MovementFigureSourceEnum.RESOLVED,
             )
+
+    def test_where_its_two_days_part_it_happened_on_the_banks(
+        self, app, seed_user, seed_periods,
+    ):
+        """A bill the bank took on day 5 whose own column says day 2 happened on day 5.
+
+        The database takes the pair and no door writes it, so nothing the app makes tells
+        the two columns apart: a card's interest and cash back read the bank's day of a
+        payment (the Decision on step#6231) until step#6238 gives it a day of its own.
+        """
+        with app.app_context():
+            opened = seed_periods[0].start_date
+            bank_day = opened + timedelta(days=5)
+            txn = _bill(seed_user, seed_periods[0])
+            _settle(txn, settle_day=an_entered_day(bank_day))
+            movement = _only_movement(txn)
+            movement.purchased_on = opened + timedelta(days=2)
+            db.session.commit()
+
+            assert share_of(movement).happened == HappenedDay(bank_day, DayKnown.BY_THE_BANK)
 
     def test_a_typed_correction_is_a_typed_movement(
         self, app, seed_user, seed_periods,
@@ -129,7 +149,7 @@ class TestTheMovementIsTheBalance:
             # The row is worth its covering movement (R-BAL81) and the fold
             # reads that movement.
             assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("-148.32")
-            with_movement = _per_day(settled_cash_facts(account_id, scenario_id))
+            with_movement = _per_day(moved_on(account_id, scenario_id))
             assert with_movement[txn.settled_on] == Decimal("-148.32")
 
             # The CONTROL: delete the movement around the seam.  The row is
@@ -142,7 +162,7 @@ class TestTheMovementIsTheBalance:
             db.session.flush()
             db.session.expire(txn)
             assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0")
-            without = _per_day(settled_cash_facts(account_id, scenario_id))
+            without = _per_day(moved_on(account_id, scenario_id))
             assert txn.settled_on not in without
             assert without == {}
 
@@ -305,8 +325,8 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             db.session.flush()
 
             assert _only_movement(txn).account_id == moved_to.id
-            on_the_new = _per_day(settled_cash_facts(moved_to.id, scenario_id))
-            on_the_old = _per_day(settled_cash_facts(old_account_id, scenario_id))
+            on_the_new = _per_day(moved_on(moved_to.id, scenario_id))
+            on_the_old = _per_day(moved_on(old_account_id, scenario_id))
             assert on_the_new[txn.settled_on] == Decimal("-148.32")
             assert txn.settled_on not in on_the_old
 
@@ -317,8 +337,8 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             )
             db.session.flush()
             assert _only_movement(txn).account_id == old_account_id
-            on_the_new = _per_day(settled_cash_facts(moved_to.id, scenario_id))
-            on_the_old = _per_day(settled_cash_facts(old_account_id, scenario_id))
+            on_the_new = _per_day(moved_on(moved_to.id, scenario_id))
+            on_the_old = _per_day(moved_on(old_account_id, scenario_id))
             assert on_the_old[txn.settled_on] == Decimal("-148.32")
             assert txn.settled_on not in on_the_new
 

@@ -11,7 +11,7 @@ from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import an_entered_day, count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import (
     _make_entry,

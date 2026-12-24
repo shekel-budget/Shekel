@@ -27,8 +27,9 @@ def transfer_period_load_option():
     """Return the loader option for a TRANSFER's pay period.
 
     One spelling for the loaders that read a transfer's period themselves:
-    :func:`app.services.loan_loaders.projected_income_legs` and its settled
-    twin sort on the parent's period start (plan step X-bi-6a), and the
+    :func:`app.services.loan_loaders.projected_income_legs` and
+    :func:`app.services.loan_loaders.settled_payments` sort on the parent's
+    period start (plan step X-bi-6a), and the
     dashboard's bills show each bill's (task#4569).  ``selectinload``,
     the strategy the amount model's own graph loads the period with too.
 

@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.transfer import Transfer
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from app.services.transfer_legs import (
     TransferLeg,
     movement_parent,
@@ -70,7 +70,7 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
     def test_a_legs_fact_names_its_transfer_and_a_rows_names_none(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The fold's two arms: a leg's fact carries ``transfer_id``, signed by its side."""
+        """The fold's two arms: a side's share names its transfer, signed by its side."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -81,16 +81,20 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
             db.session.commit()
             scenario_id = seed_user["scenario"].id
 
-            [out_fact] = settled_cash_facts(checking.id, scenario_id)
-            [in_fact] = settled_cash_facts(savings.id, scenario_id)
+            [out_fact] = moved_on(checking.id, scenario_id)
+            [in_fact] = moved_on(savings.id, scenario_id)
 
-            assert (out_fact.transfer_id, out_fact.is_income, out_fact.delta) == (
+            assert (
+                out_fact.plan.transfer.id, out_fact.plan.is_income, out_fact.amount,
+            ) == (
                 settled.id, False, -_AMOUNT,
             )
-            assert (in_fact.transfer_id, in_fact.is_income, in_fact.delta) == (
+            assert (
+                in_fact.plan.transfer.id, in_fact.plan.is_income, in_fact.amount,
+            ) == (
                 settled.id, True, _AMOUNT,
             )
-            assert out_fact.pay_period_id == settled.pay_period_id
+            assert out_fact.plan.pay_period_id == settled.pay_period_id
 
 
 class TestAMovementsParentIsTheLeg:

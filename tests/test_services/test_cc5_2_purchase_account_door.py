@@ -24,7 +24,7 @@ import pytest
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, entry_service
+from app.services import entry_service, money_moved
 from app.services.row_valuation import purchases_total
 from app.services.cash_ledger import account_opening_fact
 from tests._test_helpers import (
@@ -121,11 +121,11 @@ class TestWhichAccountAPurchaseNames:
             assert purchases_total(row.purchases) == Decimal("60.00")
 
             scenario_id = seed_user["scenario"].id
-            on_the_card = cash_ledger.in_flight_movements(card.id, scenario_id)
-            on_checking = cash_ledger.in_flight_movements(
+            on_the_card = money_moved.on_its_way(card.id, scenario_id)
+            on_checking = money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             )
-            assert [(m.entry_id, m.delta) for m in on_the_card] == [
+            assert [(m.side.id, m.amount) for m in on_the_card] == [
                 (entry.id, Decimal("-60.00")),
             ]
             assert on_checking == []
@@ -278,10 +278,10 @@ class TestWhatTheDoorRefuses:
                 db.session.flush()
                 assert entry.account_id == account.id
                 assert [
-                    (m.entry_id, m.delta)
-                    for m in cash_ledger.in_flight_movements(account.id, scenario_id)
+                    (m.side.id, m.amount)
+                    for m in money_moved.on_its_way(account.id, scenario_id)
                 ] == [(entry.id, Decimal("-60.00"))]
-            assert cash_ledger.in_flight_movements(
+            assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
 

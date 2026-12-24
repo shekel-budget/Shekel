@@ -583,7 +583,7 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
         """A PAID $80 payment is checking's expense and the card's income, each once.
 
         A settled leg is its covering movement's fact on its own account
-        (``CashSourceFact.transfer_id``, leaf ``X-bi-6-4a``), so each balance
+        (``money_moved.moved_on``, leaf ``X-bi-6-4a``), so each balance
         line reads its own side and no exclusion is needed.
         """
         with app.app_context():

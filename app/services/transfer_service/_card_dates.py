@@ -104,7 +104,7 @@ def _card_date(
     if after is None:
         return CardDate(own=own, after=None)
     return CardDate(
-        own=own, after=after.observed_on, held_on=_held_since(account, after, own),
+        own=own, after=after.observed_on.civil, held_on=_held_since(account, after, own),
     )
 
 
@@ -114,8 +114,8 @@ def _held_since(
     """Return the day of the first balance typed since *after* that holds a payment.
 
     Asked of the card's one clearing rule
-    (:meth:`~app.services.cash_ledger.StatementCoverage.first_after`), the one the plan
-    reads for the same payment before it is marked.
+    (:meth:`~app.services.cash_ledger.StatementCoverage.planned_anchor_holding`),
+    the one the plan reads for the same payment before it is marked.
 
     Args:
         card: The card.
@@ -128,8 +128,8 @@ def _held_since(
     if own is None:
         return None
     balances = statement_coverage(cash_anchor_facts(card.id))
-    holder = balances.first_after(after.anchor_id, own)
-    return None if holder is None else balances.day_of(holder)
+    holder = balances.planned_anchor_holding(own, after.anchor_id)
+    return None if holder is None else balances.day_of(holder).civil
 
 
 def named_balance(transfer: Transfer) -> CashAnchorFact | None:
@@ -202,7 +202,7 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
         latest = _last_by(transfer.to_account, payment.by_date.expense.day)
         if (
             latest is not None
-            and payment.by_date.income.day <= latest.observed_on
+            and payment.by_date.income.day <= latest.observed_on.civil
             and _planned_after(transfer, payment.settlement, latest)
         ):
             return latest
@@ -214,7 +214,7 @@ def _last_by(card: Account, day: date) -> CashAnchorFact | None:
     return next(
         (
             fact for fact in reversed(cash_anchor_facts(card.id))
-            if fact.observed_on <= day
+            if fact.observed_on.civil <= day
         ),
         None,
     )
@@ -232,7 +232,7 @@ def _planned_after(
     its amount, and neither typed nor read off a bank line as it was marked
     (:attr:`~app.services.status_seam.Settlement.stated`).
     """
-    if transfer.due_date is None or transfer.due_date > balance.observed_on:
+    if transfer.due_date is None or transfer.due_date > balance.observed_on.civil:
         return True
     return (
         transfer_amount_rule(transfer) is AmountRule.CARD_PAYMENT

@@ -6,18 +6,20 @@ and how it was graded.
 
 **The harness it ran is deleted** (task#6443, 2026-12-23): six files,
 `tests/manual/reconcile_*.py`. They were written for this one reconcile. Their check had stopped
-before grading anything three times since, each time on something the app had changed
-(finding#4175), and nothing was left for it to grade. Their last version, and the blocks, stop
-rules and on-screen directions this file used to carry, are at commit `36f95dfd0`:
+before grading anything three times since (finding#4175): twice on a setting the app had come to
+require, and once on a change to the scripts it ran beside. Nothing was left for it to grade.
+Their last version, and the blocks, stop rules and on-screen directions this file used to carry,
+are at commit `36f95dfd0`:
 
 ```bash
 git show 36f95dfd0:docs/audits/balance_architecture/bank_reconcile_runbook.md
 git show 36f95dfd0:tests/manual/reconcile_rehearsal.py
 ```
 
-Read them there as evidence, never as instructions: they do not run on today's app. What they
-drove the app's pages with is kept, as `tests/manual/door_rehearsal.py`, and so is what lists the
-days an account and its bank disagree, `tests/manual/measure_bank_disagreements.py`.
+Read them there as evidence, never as instructions: they do not run on today's app. Two of the
+scripts they used are kept: the part of `tests/manual/door_rehearsal.py` that reads a page's own
+forms, and `tests/manual/measure_bank_disagreements.py`, which lists the days an account and its
+bank disagree.
 
 ## What it was
 

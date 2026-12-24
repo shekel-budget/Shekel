@@ -611,10 +611,10 @@ class StatementPlan:
 
     **Every refusal the import can raise is behind it**, so it is the whole
     of the import's DECISION: :func:`record_statement` performs exactly the
-    plan :func:`plan_statement` returns, and a reader that must know what an
-    import would add without performing it reads the same plan.  So "which
-    lines would this file add" has one producer, and no reader restates the
-    import's four-step pairing (:func:`_pair_group`) to guess at it.
+    plan :func:`plan_statement` returns.  So "which lines would this file add"
+    has one producer, the import's four-step pairing (:func:`_pair_group`).
+    Outside this package only tests ask it without importing, since the
+    one-time reconcile that did is deleted (step#6573).
 
     Attributes:
         parsed: What the file states (:func:`~._adapters.parse_statement`).

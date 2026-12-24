@@ -39,9 +39,10 @@ class DayLine:
     """One bank line on a day, as the drill-down shows it.
 
     Attributes:
-        line_id: The ``budget.bank_statement_lines`` row, so a reader names
-            the line rather than re-finding it by day and figure, which two
-            same-day lines of one amount would make ambiguous.
+        line_id: The ``budget.bank_statement_lines`` row.  Two same-day lines
+            of one amount are told apart by nothing else here.  No screen
+            reads it: the tests alone do, since the one-time reconcile that
+            did is deleted (step#6573).
         amount: The signed figure the bank posted.
         description: The bank's own prose.
         merchant: The merchant the adapter read, or ``None``.
@@ -61,10 +62,9 @@ class DayRow:
 
     Attributes:
         entry_id: The MOVEMENT (``budget.transaction_entries``) the books
-            counted, a card's purchase in flight among them, carried for the
-            reason :attr:`DayLine.line_id` is: a second walk of the ledger to
-            recover its id would be a second statement of which movements are on
-            the day.  ``None`` for a card's unmarked row counted from its date
+            counted, a card's purchase in flight among them.  No screen reads
+            it either, for the reason :attr:`DayLine.line_id` gives
+            (step#6573).  ``None`` for a card's unmarked row counted from its date
             (ruling#2926), which no movement records yet: the day's ``recorded``
             counts it from the plan.  ``None`` too for a redemption the card made
             by itself, worked out until its statement's line records it.

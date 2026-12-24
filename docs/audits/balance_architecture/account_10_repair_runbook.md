@@ -10,8 +10,8 @@ and so are its measurements; read it there as evidence, never as instructions.
 **The rehearsal harness these blocks run is RETIRED** (ruling#2412, 2026-10-30): it refuses
 every copy the repair touched, which every copy of production now is.
 `tests/manual/rehearse_account_10_repair.py` is deleted, and its last version is at commit
-`01ebee2b8` (`git show 01ebee2b8:tests/manual/rehearse_account_10_repair.py`). Its door-driving
-half, the owner's session and the page's own forms, lives on as `tests/manual/door_rehearsal.py`.
+`01ebee2b8` (`git show 01ebee2b8:tests/manual/rehearse_account_10_repair.py`). The part that reads
+the page's own forms lives on as `tests/manual/door_rehearsal.py`.
 The scorer and the two `verify_*` instruments the blocks also run are kept.
 
 ## What this is

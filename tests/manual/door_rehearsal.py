@@ -2,10 +2,10 @@
 
 What a rehearsal of an operator act needs before it can perform one act: an app pointed at the
 copy it names and at nothing else (:func:`connect`), the owner's session (:class:`Operator`), the
-forms and buttons the owner's pages render and what a browser would submit from them
-(:func:`forms_in`, :func:`buttons_in`, :func:`browser_payload`), a refusal told apart from an
-acceptance however the door answers (:meth:`Operator.send`, :class:`RefusedError`), and the
-PERFORMANCE SHEET the act is performed from (:class:`Sheet`).
+forms the owner's pages render and what a browser would submit from them (:func:`forms_in`,
+:func:`browser_payload`), a refusal told apart from an acceptance however the door answers
+(:meth:`Operator.send`, :class:`RefusedError`), and the PERFORMANCE SHEET the act is performed
+from (:class:`Sheet`).
 
 **It is the account-10 repair's rehearsal's door-driving half** (plan step
 ``balance:X-f3c-2b-2c``), moved here as it stood when that rehearsal was retired
@@ -19,16 +19,14 @@ A release kit imports it as ``tests.manual.door_rehearsal``, the side's whole tr
 
 **What the bank reconcile's rehearsal (task#2414) added**, itself deleted once that reconcile was
 performed (task#6443): a submission is the form's controls IN ORDER with every value, as a browser
-posts them (:func:`browser_payload`), because the Reconcile page repeats control names; an act
-ticks only a box the page rendered and types only an option a select offers
-(:meth:`Operator.submit`); and a press of a button outside any form is sent as htmx sends it
-(:func:`buttons_in`, :meth:`Operator.press`).
+posts them (:func:`browser_payload`), because the Reconcile page repeats control names; and an
+act ticks only a box the page rendered and types only an option a select offers
+(:meth:`Operator.submit`).
 """
 
-import json
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from werkzeug.datastructures import MultiDict
 
@@ -104,20 +102,17 @@ class _Forms(HTMLParser):
     what the page offers (:meth:`Operator.submit`); and what each option SAYS
     (``labels``, by ``(select name, value)``, its words with their whitespace
     folded), so a sheet names an option as the owner reads it rather than by
-    the value it submits (task#2454).  And every ``<button>``
-    carrying an htmx verb is kept apart (``buttons``), with its ``hx-vals``,
-    for a press that is not a form's (:meth:`Operator.press`).
+    the value it submits (task#2454).
     """
 
     _NOT_A_VALUE = {"submit", "button", "image", "reset"}
 
-    #: The htmx attributes a press is sent by, in the order they are read.
+    #: The htmx attributes a form is sent by, in the order they are read.
     _VERBS = ("patch", "post", "put", "delete", "get")
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.forms: "list[dict]" = []
-        self.buttons: "list[dict]" = []
         self._form: "dict | None" = None
         self._select: "dict | None" = None
         self._textarea: "str | None" = None
@@ -126,12 +121,10 @@ class _Forms(HTMLParser):
         self._label: "tuple[tuple[str, str], list[str]] | None" = None
 
     def handle_starttag(self, tag, attrs):
-        """Open a form, record one control's submitted value, or a button."""
+        """Open a form, or record one control's submitted value."""
         attr = dict(attrs)
         if tag == "form":
             self._open_form(attr)
-        elif tag == "button":
-            self._button(attr)
         elif self._form is None:
             return
         elif tag == "input":
@@ -167,22 +160,6 @@ class _Forms(HTMLParser):
                 self._form["url"] = attr[f"hx-{verb}"]
                 break
         self.forms.append(self._form)
-
-    def _button(self, attr):
-        """Record a ``<button>`` that htmx sends a request from.
-
-        Args:
-            attr: The tag's attributes.
-        """
-        if "disabled" in attr:
-            return
-        for verb in self._VERBS:
-            if f"hx-{verb}" in attr:
-                self.buttons.append({
-                    "method": verb, "url": attr[f"hx-{verb}"],
-                    "vals": json.loads(attr.get("hx-vals") or "{}"),
-                })
-                return
 
     def _input(self, attr):
         """Record one ``<input>``'s submitted value, or drop it.
@@ -318,20 +295,6 @@ def forms_in(html: str) -> "list[dict]":
     return parser.forms
 
 
-def buttons_in(html: str) -> "list[dict]":
-    """Return every button in *html* that htmx sends a request from.
-
-    Args:
-        html: A rendered page or HTMX fragment.
-
-    Returns:
-        ``{"method", "url", "vals"}`` per button, in document order.
-    """
-    parser = _Forms()
-    parser.feed(html)
-    return parser.buttons
-
-
 class RefusedError(AssertionError):
     """A door refused a submission this rehearsal expected it to accept."""
 
@@ -453,42 +416,6 @@ class Operator:
                 f"{form['url']}'s {name} offers no option {value}"
             payload.setlist(name, [value])
         return self.send(form["method"], form["url"], payload)
-
-    def button(self, page: str, method: str, action: str) -> dict:
-        """Return the button on *page* that sends *method* to *action*.
-
-        Args:
-            page: The page or fragment the owner opens.
-            method: The button's htmx verb, ``delete`` for one.
-            action: The door's path, matched whole, its query aside.
-
-        Returns:
-            The button dict.
-
-        Raises:
-            AssertionError: When the page does not answer or renders no such
-                button.
-        """
-        response = self.client.get(page, headers={"HX-Request": "true"})
-        assert response.status_code == 200, \
-            f"GET {page} -> {response.status_code}"
-        for found in buttons_in(response.get_data(as_text=True)):
-            if found["method"] == method and \
-                    urlsplit(found["url"]).path == action:
-                return found
-        raise AssertionError(f"{page} renders no {method} button to {action}")
-
-    def press(self, button: dict):
-        """Press *button* as htmx sends it: its ``hx-vals`` are the payload.
-
-        Args:
-            button: A button from :meth:`button`.
-
-        Returns:
-            The response.
-        """
-        return self.send(button["method"], button["url"],
-                         MultiDict(button["vals"]))
 
     def send(self, method: str, url: str, payload: MultiDict):
         """Submit *payload* and assert the door accepted it.

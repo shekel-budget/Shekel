@@ -336,8 +336,14 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         # writer; this is the backstop for one that never sees it.  A COUNT
         # bound cannot invert against a date, so ``max_occurrences`` is not
         # named here.
+        #
+        # **Only where the current dates begin at the line's first place**
+        # (step#5216's task#6411, ruling#6587).  A re-dating or a change of how
+        # often it repeats starts them at a later place, and an end before that
+        # day stops all of them and keeps the bills before: rent made $600.00
+        # every paycheck from Mar 6, then ended Feb 25, owes nothing more.
         db.CheckConstraint(
-            "end_date IS NULL OR end_date >= starts_on",
+            "end_date IS NULL OR end_date >= starts_on OR starts_at_place > 1",
             name="ck_recurrence_rules_valid_window",
         ),
         # How far the application's calendar reaches, mirrored on the column

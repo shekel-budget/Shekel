@@ -242,8 +242,10 @@
                            (each with ``name``, ``period`` (a
                            ``pay_calendar.DerivedPeriod``), ``purchases``,
                            ``total``, ``kind``,
-                           ``settle``, ``section``), the three
-                           count/total pairs, and ``is_empty``.  Already scoped
+                           ``settle``, ``section``), the purchases' count and
+                           total, ``settles`` (a ``Tally`` under each noun the
+                           list has, a ``SettleNoun``, in the order printed:
+                           ruling#6568), and ``is_empty``.  Already scoped
                            to this account's owner and to what the asserted day
                            can settle.  Every figure is the producer's; this
                            template computes none.
@@ -303,26 +305,18 @@
       {%- else %}
       Tick everything your statement shows:
       {%- endif %}
-      {%- set parts = [] %}
       {%- if outstanding.purchase_count %}
-        {%- set _ = parts.append(true) %}
         <strong>{{ outstanding.purchase_count }}</strong>
         purchase{{ '' if outstanding.purchase_count == 1 else 's' }}
         ({{ money(outstanding.purchase_total) }})
         {{- ' counting on top of that balance until ticked' if on_a_card else ' still held back' }}
       {%- endif %}
-      {%- if outstanding.payment_count %}
-        {{- ', ' if parts else '' }}{% set _ = parts.append(true) %}
-        <strong>{{ outstanding.payment_count }}</strong>
-        payment{{ '' if outstanding.payment_count == 1 else 's' }}
-        that would book {{ money(outstanding.payment_total) }}
-      {%- endif %}
-      {%- if outstanding.deposit_count %}
-        {{- ', ' if parts else '' }}
-        <strong>{{ outstanding.deposit_count }}</strong>
-        deposit{{ '' if outstanding.deposit_count == 1 else 's' }}
-        that would book {{ money(outstanding.deposit_total) }}
-      {%- endif %}.
+      {%- for noun, tally in outstanding.settles.items() %}
+        {{- ', ' if outstanding.purchase_count or not loop.first else '' }}
+        <strong>{{ tally.count }}</strong>
+        {{ noun.counted(tally.count) }}
+        that would book {{ money(tally.total) }}
+      {%- endfor %}.
       {#- The wording is EXACT and a looser draft of it was a live defect.  It
           read "the projection is still waiting on ($634.08)", and that number
           is what the rows would BOOK -- an envelope books sum(entries).  What

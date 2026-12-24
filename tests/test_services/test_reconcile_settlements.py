@@ -65,6 +65,7 @@ from app.services import (
 )
 from app.services.cash_ledger import settled_cash_facts
 from app.services.pay_calendar import calendar_for
+from app.services.reconcile_service import SettleNoun, Tally
 from app.services.transaction_service import mark_as_credit, settle_transaction
 from app.utils.dates import display_today
 from app.utils.log_events import (
@@ -441,10 +442,10 @@ class TestTheOffersWording:
             )
             assert group.settle.amount == Decimal("90.00")
 
-    def test_a_deposit_reads_received_into_this_account_and_counts_as_one(
+    def test_money_in_reads_received_into_this_account_and_counts_as_a_refund(
         self, app, seed_user, seed_periods,
     ):
-        """R-CC111's deposit wording, under the same heading, tallied as a deposit."""
+        """R-CC111's wording for money in, under the same heading: a refund (ruling#6568)."""
         with app.app_context():
             card = _card(seed_user)
             txn = _paid_from_and_reopened(
@@ -461,8 +462,9 @@ class TestTheOffersWording:
                 "Refund (Checking's plan, received into this account)"
             )
             assert group.settle.is_income is True
-            assert outstanding.deposit_count == 1
-            assert outstanding.deposit_total == Decimal("45.00")
+            assert outstanding.settles == {
+                SettleNoun.REFUND: Tally(count=1, total=Decimal("45.00")),
+            }
 
     def test_an_empty_reopened_envelope_is_offered_as_a_CLOSE(
         self, app, seed_user, seed_periods,

@@ -447,7 +447,18 @@ class TestTheSectionsAndTheOrder:
         """
         kinds = list(reconcile_service.OfferKind)
         assert sorted(kind.rank for kind in kinds) == list(range(len(kinds)))
-        assert all(kind.section_label for kind in kinds)
+        # Each heading as it is printed.  Only the one over money coming in asks
+        # whether the list is a card's (ruling#6568).
+        off_a_card = {
+            "ENVELOPE": "Envelopes", "BILL": "Bills", "DEPOSIT": "Deposits",
+            "TRANSFER": "Transfers", "SETTLEMENT": "Paid from this account",
+        }
+        assert {
+            kind.name: kind.section_label(on_a_card=False) for kind in kinds
+        } == off_a_card
+        assert {
+            kind.name: kind.section_label(on_a_card=True) for kind in kinds
+        } == {**off_a_card, "DEPOSIT": "Refunds"}
         # And exactly these two carry a NOTE: Transfers, because a tick there
         # settles a second account too, and Paid from this account (ruling
         # R-CC111, plan step credit_card:CC-5-4b), because its rows were

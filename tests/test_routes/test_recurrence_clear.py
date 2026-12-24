@@ -455,7 +455,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
             assert row.notes == "paid from the old account already"
             assert row.name == "Streaming (moved)"
 
-    def test_an_overridden_row_is_left_alone(
+    def test_an_overridden_row_keeps_its_figure_and_takes_the_category(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """A typed figure (OWN, ``is_override``) is the owner's, not the rule's.
@@ -463,7 +463,9 @@ class TestARuleLessDefinitionsEditReachesItsRows:
         Until ``X-bi-7b`` builds R-BAL21's restate door a typed figure lands
         OWN on the row with the flag beside it (developer 2026-09-13), and
         the flag is what keeps this pass off it: `$99.00` typed survives a
-        category change on the definition.
+        category change on the definition.  The category is the item's and not
+        the row's, so the row follows it (the Decision on step#6229 that
+        departs from one clause of ruling#574).
         """
         with app.app_context():
             template, row = self._rule_less_with_a_row(seed_user, seed_periods)
@@ -481,7 +483,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
             row = db.session.get(Transaction, row.id)
             assert row.estimated_amount == Decimal("99.00")
             assert row.amount_source_id is None
-            assert row.category_id != groceries.id
+            assert row.category_id == groceries.id
 
 
 # ── Transfer templates ───────────────────────────────────────────────

@@ -60,16 +60,18 @@ def _create_expense(seed_user, seed_periods_today, status_name="Projected"):
 class TestDesktopCellErrorFragment:
     """Cell-targeted rejections return the cell re-rendered + marker."""
 
-    def test_illegal_patch_transition_renders_cell_with_names(
+    def test_illegal_patch_transition_renders_cell_with_the_way_out(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """An illegal PATCH returns the marked cell naming both statuses.
+        """An illegal PATCH returns the marked cell saying what stands in the way.
 
         Paid -> Cancelled is unreachable (money that moved cannot be
-        un-moved by re-labelling; the row must revert first).  The 400 body
+        un-moved by re-labelling; the payment is undone first, the Decision
+        on step#6229 that keeps Cancel off a paid item).  The 400 body
         must be the cell fragment (not a raw string), carry the marker header,
-        and name the two statuses in words -- the id-only message the state
-        machine used to emit reads as noise in a user-facing hint.
+        and say in words that the row is paid and what clears it -- the
+        id-only message the state machine used to emit reads as noise in a
+        user-facing hint.
 
         The specimen was ``Projected -> Settled`` until plan step
         **balance:X-am** deleted the terminal archive -- after which Projected
@@ -96,9 +98,10 @@ class TestDesktopCellErrorFragment:
             body = resp.data.decode()
             assert "txn-chip" in body
             assert "bi-exclamation-octagon" in body
-            # Status NAMES lead the message; the ids stay in parens.
-            assert "Paid" in body
-            assert "Cancelled" in body
+            assert (
+                "Fragment Test Expense is paid. To give it another status, "
+                "undo the payment first."
+            ) in body
 
             db.session.refresh(txn)
             assert txn.status_id == paid_id

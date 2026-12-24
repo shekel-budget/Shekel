@@ -11,7 +11,7 @@ the wrong kind:
   picker reads);
 * for money ARRIVING here, never an account no transfer may leave: a card or
   a loan (the card's closing paragraph, "Never out of a card or a loan";
-  :func:`~app.services.transfer_service.unmodeled_source_refusal`, which
+  :func:`~app.services.transfer_service.accounts_a_transfer_may_leave`, which
   asks the one set the door asks).
 
 **And TRANSFER is shut for money LEAVING an account no transfer may leave**:
@@ -48,7 +48,10 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.account_service import list_active_accounts
 from app.services.status_seam import day_is_in_the_future
-from app.services.transfer_service import unmodeled_source_refusal
+from app.services.transfer_service import (
+    accounts_a_transfer_may_leave,
+    unmodeled_source_refusal,
+)
 
 from ._rules import is_inflow
 from ._scope import future_line_refusal, no_period_refusal
@@ -269,8 +272,7 @@ class TransferEnds:
             ),
             sources=tuple(
                 TransferEnd(account_id=account.id, name=account.name)
-                for account in others
-                if unmodeled_source_refusal(account) is None
+                for account in accounts_a_transfer_may_leave(others)
             ),
             destinations=tuple(
                 TransferEnd(account_id=account.id, name=account.name)

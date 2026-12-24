@@ -35,13 +35,12 @@ from app.models.statement_match import StatementMatch
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from tests._test_helpers import create_account_of_type, typed
-from tests.manual.reconcile_pages import PaneSpan
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statements._helpers import _upload
 from tests.test_services.test_statement_import import _ofx_builder as ofx
 from tests.test_services.test_statement_match._builders import a_transaction
 
-from ._helpers import _apply_action, _match_url, _open_url, _url
+from ._helpers import PaneSpan, _apply_action, _match_url, _open_url, _url
 
 #: What the refusal opens with, on the pane and on the receipt alike.
 _REFUSED = "reviewed against a different day"

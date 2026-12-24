@@ -7,7 +7,7 @@ is read or is left out for a reason somebody wrote.
 
 **Every page is asked for as it opens**, with nothing chosen, and one that shows a window at a
 time is then asked for in each window of :data:`WINDOWS`.  Which window a page opens on is its own
-code's choice, and no window asked for by name shows it.
+code's choice, and no window asked for by name shows it, so the two are compared (:mod:`.pages`).
 
 An address is asked for once.  What a page draws open for one movement, one purchase's edit row
 or one bank line's Match pane, is asked for by that movement's id, so it is not read; nor is the
@@ -17,7 +17,7 @@ same page drawn for another box or another corner of the screen.
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from itertools import product
 
 from flask import Flask
@@ -75,22 +75,29 @@ class Address:
     """One address to read.
 
     Attributes:
-        name: The parts of its figure's name: the path, each id as the names allow it, then the
-            window, where one is asked for, and, where a companion asks, which.
+        page: The parts of its page's name: the path, each id as the names allow it, and, where a
+            companion asks, which.
+        window: What a name calls the window asked for, nothing where the page is as it opens.
         url: The path and query to ask for.
         asked_by: The user whose browser asks.
     """
 
-    name: "tuple[_Part, ...]"
+    page: "tuple[_Part, ...]"
+    window: str
     url: str
     asked_by: int
+
+    @property
+    def name(self) -> "tuple[_Part, ...]":
+        """The parts of its figure's name: its page's, then its window's, where it has one."""
+        return (*self.page, self.window) if self.window else self.page
 
 
 def addresses(app: Flask, ctx: BalanceContext) -> "list[Address]":
     """Return every address read for the owner *ctx* reads, in the route table's order by path.
 
     The companion's own pages are asked for by each companion of theirs that can sign in, and
-    everything else by the owner.
+    everything else by the owner.  A page's windows come straight after it as it opens.
 
     Raises:
         NothingMeasured: A route takes an id nothing here says how to fill.
@@ -107,15 +114,17 @@ def addresses(app: Flask, ctx: BalanceContext) -> "list[Address]":
         askers = companions if rule.endpoint.startswith("companion.") else [ctx.user_id]
         for values, called in _filled(rule, ids):
             windows = WINDOWS[rule.rule](ctx, values) if rule.rule in WINDOWS else []
-            for window, query in [_AS_IT_OPENS, *windows]:
-                for asker in askers:
-                    name = [*_named_path(rule, called), *([window] if window else [])]
-                    if asker != ctx.user_id:
-                        name.append(f"as-{asker}")
-                    read.append(Address(
-                        name=tuple(name), asked_by=asker,
+            for asker in askers:
+                page = _named_path(rule, called)
+                if asker != ctx.user_id:
+                    page.append(f"as-{asker}")
+                read.extend(
+                    Address(
+                        page=tuple(page), window=window, asked_by=asker,
                         url=urls.build(rule.endpoint, {**values, **query}),
-                    ))
+                    )
+                    for window, query in [_AS_IT_OPENS, *windows]
+                )
     return read
 
 
@@ -274,6 +283,20 @@ def _paydays_so_far(field: str) -> "Callable[[BalanceContext, dict[str, int]], l
     return windows
 
 
+def _sheet_days(ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each payday so far of the balance sheet, then the day before today and today.
+
+    It opens on today, seldom a payday.  The page takes no later day than its own today, so a
+    version whose own is a day early answers today with the day before: only the two side by side
+    tell that from one that is right.
+    """
+    today = display_today()
+    windows = dict(_paydays_so_far("as_of")(ctx, ids_given))
+    for day in (today - timedelta(days=1), today):
+        windows[day.isoformat()] = {"as_of": day.isoformat()}
+    return list(windows.items())
+
+
 def _import_pages(_ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":
     """Each page of the table of bank files imported."""
     last = last_import_page(ids_given["account_id"])
@@ -315,7 +338,7 @@ WINDOWS: "Mapping[str, Callable[[BalanceContext, dict[str, int]], list[_Window]]
     "/accounts/<int:account_id>/statements/agreement/day": _paydays_so_far("day"),
     "/accounts/<int:account_id>/statements/lines": _paydays_so_far("day"),
     "/accounts/<int:account_id>/statements/reconcile": _tabs,
-    "/analytics/balance-sheet": _paydays_so_far("as_of"),
+    "/analytics/balance-sheet": _sheet_days,
     "/analytics/calendar": _calendar,
     "/analytics/income-statement": _income,
     "/analytics/spending": _months,

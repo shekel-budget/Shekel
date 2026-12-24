@@ -82,11 +82,14 @@ def _plant_and_read(app, db, monkeypatch, tmp_path):
     """Read *families*, make one control's change, and read those it speaks for again.
 
     ``beside`` holds figures of families not read, worked by hand: a change is stated from them
-    as from the rest, so one that speaks for many families is held to them a few at a time.
+    as from the rest, so one that speaks for many families is held to them a few at a time.  A
+    page is always among them, as in the whole reading the runner hands over: no other family has
+    a name as short.
     """
     def planted(control, *families, beside=()):
         """The three readings, the last none where nothing was planted."""
-        before = dict(beside) | read_figures(app, {word: FAMILIES[word] for word in families})
+        before = {} if "page" in families else {"page/grid": "1.00"}
+        before |= dict(beside) | read_figures(app, {word: FAMILIES[word] for word in families})
         reading, written = tmp_path / "reading.json", tmp_path / "must.json"
         reading.write_text(json.dumps(before), encoding="utf-8")
         monkeypatch.setenv(

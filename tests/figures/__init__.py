@@ -27,21 +27,22 @@ otherwise read as equal.  Nothing here catches an error to record it as a value.
 **The families**, one module each, listed once in :data:`.families.FAMILIES`:
 
 * ``balance``: every account's balance on every civil day (:mod:`.balances`);
-* ``cash``: the same without interest or growth, at each grain a screen shows it
-  (:mod:`.cash`);
+* ``cash``: that of each account the grid can show without interest or growth, at each grain a
+  screen shows it (:mod:`.cash`);
 * ``paycheck``: every figure of the grid's totals, by account and payday (:mod:`.paychecks`);
 * ``cell``: what every cell of the grid says, by plan (:mod:`.grid_cells`);
 * ``line``: every line of the worked-out ledger (:mod:`.lines`);
 * ``income`` and ``sheet``: the income statement of every window and the balance sheet of
-  every day (:mod:`.statements`);
+  every day, each line with the name it is shown under (:mod:`.statements`);
 * ``loan``: how each loan payment was split (:mod:`.loan_payments`);
 * ``plan``: what is spent and what is left on each plan (:mod:`.plans`);
 * ``bank``: the books beside the bank's record, day by day (:mod:`.bank`);
-* ``spending``: the spending report of every window (:mod:`.spending`);
+* ``spending``: the spending report of every window, its names among them (:mod:`.spending`);
 * ``past``: what each past day said of the days after it (:mod:`.past_days`);
 * ``outstanding``: what has not reached the bank yet (:mod:`.outstanding`);
 * ``card``: every figure of each credit card's page (:mod:`.cards`);
-* ``page``: every amount on every page, in order (:mod:`.pages`).
+* ``page``: every amount on every page, in order, as it opens and in each of its windows, and
+  which of them it opens on (:mod:`.pages`).
 
 ``owner/<user id>/scenario`` says of each user whether they hold a scenario.  One who does not
 has no figures to read: the balance seam refuses them by design.

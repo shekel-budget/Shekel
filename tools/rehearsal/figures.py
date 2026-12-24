@@ -101,11 +101,13 @@ _AT_ONCE = len(_SIDES) * sum(len(day.shares) for day in DAYS.values())
 
 NOT_MEASURED = (
     "not measured: anything an owner does after the deploy (every figure is read on a copy "
-    "nobody has used since); balances on the later day; what a past day said of any day after it "
-    "but four (tests/figures/past_days.py); on a page, its dates, its numbers with neither a "
-    "point nor a dollar sign, and short forms such as $9.9M; the pages of a companion with no "
-    "second factor; a page at any setting but those tests/figures/addresses.py asks for; and the "
-    "pages that file leaves out, each with its reason")
+    "nobody has used since); the family balance on the later day; what a past day said of any "
+    "day after it but four (tests/figures/past_days.py); what a purchase the bank has not taken, "
+    "or a charge on a card's page, is called; on a page, its words and dates but a grid cell's, "
+    "its numbers with neither a point nor a dollar sign, and short forms such as $9.9M; which "
+    "window the grid opened on, or a page tests/figures/addresses.py gives none, but by its "
+    "amounts; the pages of a companion with no second factor; a page at any setting but those "
+    "that file asks for; and the pages it leaves out, each with its reason")
 #: How the reader writes an address that answered something other than a page
 #: (``tests/figures/pages.py``).
 _NO_PAGE = "answered "

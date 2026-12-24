@@ -9,6 +9,7 @@ out the growth a second time.
 from datetime import date
 from decimal import Decimal
 
+from tests.figures.names import family_of
 from tests.figures.readings import last_day_read, of_families, raise_by
 
 _DOLLAR = Decimal(1)
@@ -24,8 +25,10 @@ def planted(figures, records):
     today = last_day_read(figures)
     from_today = {}
     for name in figures:
-        family, account, *_, day = name.split("/")
-        if family == "cash" and date.fromisoformat(day) >= today:
+        if family_of(name) != "cash":
+            continue
+        _, account, _, day = name.split("/")
+        if date.fromisoformat(day) >= today:
             from_today.setdefault(account, {})[name] = figures[f"balance/{account}/{day}"]
     for account, with_growth in from_today.items():
         if all(figures[name] == grown for name, grown in with_growth.items()):

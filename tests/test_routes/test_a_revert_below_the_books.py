@@ -213,7 +213,7 @@ class TestThePaidPageSaysSo:
             _db.session.expire_all()
 
             _refused_in_place(
-                auth_client, page, f"/transactions/{first_id}/undo-payment",
+                auth_client, page, f"/transactions/{first_id}",
                 _db.session.get(Transaction, first_id),
             )
 
@@ -242,7 +242,7 @@ class TestThePaidPageSaysSo:
             before = _transfer_and_sides(first_id)
 
             _refused_in_place(
-                auth_client, page, f"/transfers/instance/{first_id}/undo-payment",
+                auth_client, page, f"/transfers/instance/{first_id}",
                 _db.session.get(Transfer, first_id),
             )
 
@@ -256,8 +256,8 @@ def _refused_in_place(client, page, door, item):
     assert "so it cannot be planned as unpaid." in said(html)
     assert "undo the payment first" not in said(html)
 
-    response = client.post(
-        door, data={"version_id": str(item.version_id), "shown_lines": ""},
+    response = client.patch(
+        door, data={"act": "undo", "version_id": str(item.version_id), "shown_lines": ""},
     )
 
     assert response.status_code == 400

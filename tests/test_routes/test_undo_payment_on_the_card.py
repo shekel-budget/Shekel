@@ -356,7 +356,7 @@ class TestThePageSaysWhatTheCardKeeps:
 
 
 class TestTheUndoPress:
-    """``POST /transactions/<id>/undo-payment`` on a row on the card."""
+    """The Undo button pressed on a row on the card."""
 
     def test_the_press_takes_the_row_off_the_card(
         self, auth_client, seed_user, seed_periods_today,

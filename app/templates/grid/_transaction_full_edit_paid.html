@@ -22,27 +22,26 @@
     undo goes through: once that row is paid the undo is refused, and
     `carried_on` names a later one. -#}
 {% set undone_carry = carried_on if carried_on and carried_on.target.id == txn.rolled_into_id else none %}
-{#- **What this card NAMED**, posted back by its Save and its Undo alike (plan
-    step credit_card:CC-5-4a-5, rulings R-CC81 / R-CC127): the lines the
-    caption under the boxes and the Undo's question both print, one read of
-    what the payment's leaving frees.  Empty for a payment no line is matched
-    to. -#}
-{% set named_lines = shown_line_ids(payment_withdraws) %}
 {{ undo_control(
      undo,
      row_undo_question(txn, undo, budgets[txn.id], undone_carry, left_in_credit, payment_withdraws),
-     url_for('transactions.undo_payment', txn_id=txn.id),
-     "txn-cell-" ~ txn.id, txn.version_id, named_lines) }}
+     url_for('transactions.update_transaction', txn_id=txn.id),
+     "txn-cell-" ~ txn.id, form_id) }}
 
 <form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
+      id="{{ form_id }}"
       hx-target="#txn-cell-{{ txn.id }}"
       hx-swap="innerHTML"
-      hx-disabled-elt="find button[type=submit]">
+      hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 
   {# Optimistic-locking pins, as the planned card's: the row's, and a placed
      row's DEFINITION's, whose name, category and flags are edited here. #}
   <input type="hidden" name="version_id" value="{{ txn.version_id }}">
-  <input type="hidden" name="shown_lines" value="{{ named_lines }}">
+  {#- **What this card NAMED** (plan step credit_card:CC-5-4a-5, rulings
+      R-CC81 / R-CC127): the lines the caption under the boxes and the Undo's
+      question both print, one read of what the payment's leaving frees.  Empty
+      for a payment no line is matched to. -#}
+  <input type="hidden" name="shown_lines" value="{{ shown_line_ids(payment_withdraws) }}">
   {% if txn.is_placed %}
   <input type="hidden" name="template_version_id" value="{{ txn.template.version_id }}">
   {% endif %}

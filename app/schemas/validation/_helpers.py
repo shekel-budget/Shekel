@@ -551,6 +551,17 @@ class PopupAct(Enum):
     PAID = "paid"
     #: Credit, on a bill alone: the row goes on a credit card.
     CREDIT = "credit"
+    #: Undo payment, Undo deposit or Reopen on a paid item: its payment goes.
+    UNDO = "undo"
+
+
+#: What a paid item's page asks about its PAYMENT, on a bill's and a transfer's:
+#: the boxes an undo takes away with it.  ``status_id`` is no box there, and
+#: rides no undo a page sends; one crafted beside it is left out like the rest.
+_PAYMENT_FIELDS = frozenset({
+    "settled_amount", "tender_account_id", "settled_on",
+    "settled_on_from", "settled_on_to", "balance_answer", "status_id",
+})
 
 
 class ShownLinesSchema(BaseSchema):
@@ -561,8 +572,7 @@ class ShownLinesSchema(BaseSchema):
     so the query string).  The transfer instance DELETE reads no field: no
     template renders it, so every request it takes named nothing.  The
     transaction DELETE's dialog names its purchases too
-    (``TransactionDeleteSchema``), and a paid item's Undo its page's version
-    (:class:`UndoPaymentSchema`).
+    (``TransactionDeleteSchema``).
     """
 
     @pre_load
@@ -573,16 +583,49 @@ class ShownLinesSchema(BaseSchema):
     shown_lines = ShownIds(allow_none=True)
 
 
-class UndoPaymentSchema(ShownLinesSchema):
-    """A paid item's Undo button, on a bill's page and a transfer's (task#6502).
+def _without_the_undone_payment(data):
+    """Return *data* less what is typed over the payment, where the press is an undo.
 
-    The bank lines its dialog named, and the version of the item its page was
-    drawn from.  The version is REQUIRED: the dialog names an amount, a day
-    and an account, every correction of which moves the version, so a press
-    that states none cannot be told from one whose page is out of date.
+    A paid item's page is one form, so its Undo button posts the payment's boxes
+    with the item's (step#6229's Decision).  The payment goes whole, so what was
+    typed over it says nothing: it is left out HERE, before any field is read,
+    so that an amount or a day out of its bounds holds no undo either.  The
+    item's own boxes stay, to be saved.
+
+    Args:
+        data: The ``@pre_load`` payload, its empty inputs already read
+            (:func:`_normalize_empty_inputs`).
+
+    Returns:
+        *data* itself for any other press, else a dict without the
+        :data:`_PAYMENT_FIELDS`.
     """
+    if data.get("act") != PopupAct.UNDO.value:
+        return data
+    return {
+        name: value for name, value in data.items() if name not in _PAYMENT_FIELDS
+    }
 
-    version_id = RowId(required=True, validate=validate.Range(min=1))
+
+def reject_undo_without_its_version(data):
+    """Raise ValidationError when an undo does not say which page it was pressed on.
+
+    The version is optional on an ordinary save.  An undo's question names an
+    amount, a day and an account, and every correction of one moves the item's
+    version, so a press that states none cannot be told from one whose page is
+    out of date.
+
+    Args:
+        data: The deserialized schema payload.
+
+    Raises:
+        ValidationError: On an undo with no ``version_id``, attached to it.
+    """
+    if data.get("act") is PopupAct.UNDO and "version_id" not in data:
+        raise ValidationError(
+            "Reload the page, then undo the payment again.",
+            field_name="version_id",
+        )
 
 
 def _reject_envelope_on_income(data, message):

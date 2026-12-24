@@ -36,8 +36,6 @@ Module map:
   :func:`~app.routes.transactions._helpers._get_owned_transaction`.
 * :mod:`app.routes.transactions.credit` -- Credit's own door, the C key's and
   the palette's (moved out of ``mutations`` at task#3056).
-* :mod:`app.routes.transactions.undo` -- the Undo door: Undo payment, Undo
-  deposit and Reopen.
 * :mod:`app.routes.transactions.carry_forward` -- carry-forward routes.
 """
 
@@ -54,7 +52,6 @@ from app.routes.transactions import forms  # noqa: F401, E402
 from app.routes.transactions import create  # noqa: F401, E402
 from app.routes.transactions import mutations  # noqa: F401, E402
 from app.routes.transactions import credit  # noqa: F401, E402
-from app.routes.transactions import undo  # noqa: F401, E402
 from app.routes.transactions import carry_forward  # noqa: F401, E402
 
 

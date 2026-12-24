@@ -87,13 +87,6 @@ class TestTransactionNegativePaths:
             assert resp.status_code == 404
             assert b"Not found" in resp.data
 
-    def test_undo_payment_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
-        """POST /transactions/999999/undo-payment returns 404 for nonexistent transaction."""
-        with app.app_context():
-            resp = auth_client.post("/transactions/999999/undo-payment")
-            assert resp.status_code == 404
-            assert b"Not found" in resp.data
-
     def test_get_cell_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """GET /transactions/999999/cell returns 404 for nonexistent transaction."""
         with app.app_context():

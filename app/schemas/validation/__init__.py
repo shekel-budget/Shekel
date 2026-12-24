@@ -66,7 +66,6 @@ from app.schemas.validation._helpers import (
     EFFECTIVE_DATE_MIN,
     PopupAct,
     ShownLinesSchema,
-    UndoPaymentSchema,
     form_payload,
 )
 from app.schemas.validation._recurrence import (
@@ -283,7 +282,6 @@ __all__ = [
     "SavingsGoalCreateSchema",
     "SavingsGoalUpdateSchema",
     "ShownLinesSchema",
-    "UndoPaymentSchema",
     "TemplateCreateSchema",
     "TemplateUpdateSchema",
     "TransactionCreateSchema",

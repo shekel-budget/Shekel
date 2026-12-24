@@ -8,23 +8,29 @@
     `match_withdrawal.MatchWithdrawal` or None. -#}
 
 {#- **The Undo button, or why there is none.**  One button, alone in its row, in
-    the words `status_seam.undo_act` gives.  It posts what the page showed: the
-    item's version, the bank lines the question named, and the leg's account
-    where a transfer's page was opened from a grid cell.  Where the undo would
-    be refused the reason stands in its place, so no press meets a refusal the
-    page already knew. -#}
-{% macro undo_control(undo, question, url, target_id, version_id, lines, leg_account_id=none) %}
+    the words `status_seam.undo_act` gives.  Where the undo would be refused the
+    reason stands in its place, so no press meets a refusal the page already
+    knew.
+
+    **It is a press of the page's one form** (step#5160's rule), naming its act
+    as Paid and Credit do: the item's boxes are saved with it, and the server
+    drops what is typed over the payment, which goes whole
+    (`schemas.validation`).  Not a submit, unlike those two: its question would
+    then be the form's, asked at every Save.  So it sends the form's values
+    itself, which htmx does for a button of a form, and no box holds it: the
+    browser checks boxes only for a submit. -#}
+{% macro undo_control(undo, question, url, target_id, form_id) %}
 {%- if undo.refusal is not none %}
 <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
   <i class="bi bi-lock-fill"></i> {{ undo.refusal }}
 </div>
 {%- else %}
 <div class="d-flex gap-1 flex-wrap mb-2">
-  <button type="button" class="btn btn-xs btn-outline-secondary flex-grow-1"
-          hx-post="{{ url }}"
+  <button type="button" form="{{ form_id }}" name="act" value="undo"
+          class="btn btn-xs btn-outline-secondary flex-grow-1"
+          hx-patch="{{ url }}"
           hx-target="#{{ target_id }}" hx-swap="innerHTML"
-          hx-disabled-elt="this"
-          hx-vals='{"version_id": "{{ version_id }}", "shown_lines": "{{ lines }}"{% if leg_account_id is not none %}, "leg_account_id": "{{ leg_account_id }}"{% endif %}}'
+          hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']"
           hx-confirm="{{ question | trim }}">
     <i class="bi bi-arrow-counterclockwise"></i> {{ undo.act.button }}
   </button>

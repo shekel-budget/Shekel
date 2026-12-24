@@ -15,8 +15,10 @@ from app.schemas.validation._helpers import (
     ShownIds,
     _NON_NEGATIVE_MONETARY,
     _normalize_empty_inputs,
+    _without_the_undone_payment,
     _reject_envelope_on_income,
     reject_figure_without_its_rendered_companion,
+    reject_undo_without_its_version,
 )
 
 
@@ -55,8 +57,16 @@ class TransactionUpdateSchema(BaseSchema):
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
-        """Drop empty inputs; map empties on nullable fields to None."""
-        return _normalize_empty_inputs(self, data)
+        """Drop empty inputs, and what is typed over a payment being undone.
+
+        An empty input on a nullable field is None.
+        """
+        return _without_the_undone_payment(_normalize_empty_inputs(self, data))
+
+    @validates_schema
+    def reject_an_undo_that_names_no_version(self, data, **kwargs):
+        """Refuse an undo that does not say which version of the row it was drawn from."""
+        reject_undo_without_its_version(data)
 
     name = fields.String(validate=validate.Length(min=1, max=200))
     estimated_amount = fields.Decimal(places=2, as_string=True, validate=validate.Range(min=0))
@@ -170,7 +180,8 @@ class TransactionUpdateSchema(BaseSchema):
     shown_lines = ShownIds(allow_none=True)
     # Which button was pressed (step#5160): Paid and Received save the boxes as
     # Save does, then settle the row; Credit saves them, then puts it on a
-    # card.  Absent on Save and from the grid's quick edit.
+    # card; Undo takes a paid row's payment away and saves the item's boxes.
+    # Absent on Save and from the grid's quick edit.
     # ``routes._popup_act`` takes it out before the field loop.
     act = fields.Enum(PopupAct, by_value=True)
     # The two boxes beside CREDIT: the day it puts the row on the card, and the

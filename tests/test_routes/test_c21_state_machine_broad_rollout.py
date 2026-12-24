@@ -186,7 +186,7 @@ class TestCancelTransactionStateMachine:
 
 
 # ══════════════════════════════════════════════════════════════════════
-# /transactions/<id>/undo-payment
+# Undo: PATCH /transactions/<id> with act=undo
 # ══════════════════════════════════════════════════════════════════════
 
 
@@ -206,10 +206,9 @@ class TestUndoPaymentStateMachine:
             txn = _create_projected_expense(seed_user, seed_periods_today)
             _walk_to(txn, status_name)
 
-            resp = auth_client.post(
-                f"/transactions/{txn.id}/undo-payment",
-                data={"version_id": str(txn.version_id), "shown_lines": ""},
-            )
+            resp = auth_client.patch(f"/transactions/{txn.id}", data={
+                "act": "undo", "version_id": str(txn.version_id), "shown_lines": "",
+            })
 
             assert resp.status_code == 400
             assert (
@@ -452,7 +451,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
                     "amount": Decimal("999.00"),
                     "status_id": unheld_status_id(db.session),
                 },
-                amount_authored=True,
+                amount_authored=True, undoes=False,
             )
             assert result is not None and result[1] == 400
             # The except branch must have rolled back the staged transfer

@@ -54,10 +54,10 @@ from app.routes.transactions._gates import (
     _stale_form_conflict,
 )
 from app.routes.transactions._press import (
-    CreditPress,
+    Asked,
     _popup_press_on_a_gone_row,
     _refused,
-    take_credit,
+    read_asked,
 )
 from app.routes._authored_figure import figure_was_authored
 from app.routes._popup_act import take_act
@@ -86,9 +86,7 @@ from app.utils.error_fragments import flatten_schema_errors
 logger = logging.getLogger(__name__)
 
 
-def _apply_regular_update(
-    txn, data, *, target_period, posted, credit: CreditPress | None,
-):
+def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     """Apply a PATCH update to a transaction (the inline edit save).
 
     Runs the six pre-mutation gates, writes the submitted fields
@@ -102,8 +100,8 @@ def _apply_regular_update(
     row across the grid, so it triggers a full ``gridRefresh`` instead of the
     in-place ``balanceChanged`` swap -- and so does a placed row's rename or
     re-category since plan step ``balance:X-bi-7b``, which moves it to
-    another grid row (ruling **R-BAL34**), and a save that takes the row off a
-    card, which re-prices the card's payment, another cell (step#5160).
+    another grid row (ruling **R-BAL34**), and an undo, which can
+    re-price a card's payment or a later paycheck's envelope, another cell.
 
     **The popup's Credit lands here too** (step#5160): its boxes are saved as a
     Save's are and ``transaction_service.mark_as_credit`` then puts the row on
@@ -111,6 +109,11 @@ def _apply_regular_update(
     a refusal of either saves nothing.  The boxes go first, so the figure is the
     one typed: ``$64.12`` over ``$50.00`` puts ``$64.12`` on the card.  It
     answers ``gridRefresh``, as Credit's own door does.
+
+    **And the paid page's Undo** (step#6229), the other way round:
+    ``transaction_service.undo_payment`` runs first, so the boxes are written to
+    a row that is planned again.  What was typed over the payment never reaches
+    this handler (``schemas.validation``): the payment goes whole.
 
     **This handler does not know what a status change means, and that is plan
     step X-ap.**  It used to call the status SEAM -- the mechanics primitive --
@@ -132,12 +135,12 @@ def _apply_regular_update(
         posted: What the card said about the bank lines this save frees
             (``routes._shown_lines.read_posted``), for the status verb's
             removal act and for answering its refusal (ruling **R-CC128**).
-        credit: What the popup's Credit asks for, or ``None`` for any other
-            press (:func:`~app.routes.transactions._press.take_credit`).
+        asked: What the popup's Credit or Undo asks for beside the boxes
+            (:func:`~app.routes.transactions._press.read_asked`).
 
     Returns:
         A Flask response tuple: the updated cell + ``gridRefresh`` (on a
-        period move, a re-filed row, a row put on a card or taken off one)
+        period move, a re-filed row, a row put on a card or an undone one)
         or ``balanceChanged`` on success, a 409 conflict
         cell on a concurrent commit, or a 400 on a rejected status
         change, a locked-field edit of a finalised row (#26), the income
@@ -280,15 +283,17 @@ def _apply_regular_update(
     # reloaded (``gridRefresh``, app.js), because the answer swaps one cell.  A
     # period move, and a placed row renamed or re-categorised, whose name and
     # category are its definition's (plan step balance:X-bi-7b, ruling
-    # R-BAL34), draw the row somewhere else.  A row put on a card, or taken off
-    # one, re-prices the card's payment: `$800.00` of groceries taken off the
+    # R-BAL34), draw the row somewhere else.  A row put on a card, or undone
+    # off one, re-prices the card's payment: `$800.00` of groceries taken off the
     # Visa left that cell reading `$800` under a payment of `$0` (measured
-    # 2026-12-23, step#5160).  Asked BEFORE any write, as ``period_changed`` is:
+    # 2026-12-23, step#5160); and an undone envelope takes back what it carried
+    # into a later paycheck.  Asked BEFORE any write, as ``period_changed`` is:
     # each reads what the row was.
     reloads = (
         period_changed
         or _re_files_the_row(txn, data)
-        or credit is not None
+        or asked.undoes
+        or asked.credit is not None
         or (unlocks and status_seam.settled_on_a_card(txn))
     )
 
@@ -304,7 +309,9 @@ def _apply_regular_update(
     try:
         # ONE press for the save (R-CC135); a field refusal abandons it.
         with Press(posted.shown) as one_save:
-            if unlocks:
+            if asked.undoes:
+                transaction_service.undo_payment(txn, press=one_save)
+            elif unlocks:
                 _apply_status(txn, data, new_status_id, one_save)
             # Write the submitted fields, flag a template row as overridden, and
             # refuse an amount the settle would discard -- three acts whose ORDER is
@@ -331,11 +338,12 @@ def _apply_regular_update(
             if refusal is not None:
                 one_save.abandon()
                 return refusal
-            if credit is not None:
+            if asked.credit is not None:
                 transaction_service.mark_as_credit(
-                    txn, card_account_id=credit.card_account_id, day=credit.day,
+                    txn, card_account_id=asked.credit.card_account_id,
+                    day=asked.credit.day,
                 )
-            elif not unlocks:
+            elif not (asked.undoes or unlocks):
                 _apply_status(txn, data, new_status_id, one_save)
         db.session.commit()
     except (NotFoundError, ValidationError) as exc:
@@ -453,7 +461,9 @@ def update_transaction(txn, _target):
     act and that picks the status (:func:`~app.routes._popup_act.take_act`).
     **So is its Credit**, which saves the boxes and then puts the row on the
     card, on the day and the card of the two boxes beside it
-    (:func:`~app.routes.transactions._press.take_credit`).
+    (:func:`~app.routes.transactions._press.take_credit`).  **So is a paid
+    row's Undo payment, Undo deposit and Reopen** (step#6229): the payment goes,
+    with whatever was typed over it, and the item's own boxes are saved.
 
     Optimistic locking (commit C-18 / F-010) operates in two layers:
 
@@ -527,7 +537,7 @@ def update_transaction(txn, _target):
     act = take_act(
         data, settled_status_id=transaction_service.settled_status_id(txn),
     )
-    credit = take_credit(data, act)
+    asked = read_asked(data, act)
 
     # Route-boundary FK ownership (commit C-29 / F-029).  Reject
     # cross-user ``pay_period_id`` / ``category_id`` before the
@@ -552,7 +562,7 @@ def update_transaction(txn, _target):
         return conflict
 
     return _apply_regular_update(
-        txn, data, target_period=target_period, posted=posted, credit=credit,
+        txn, data, target_period=target_period, posted=posted, asked=asked,
     )
 
 
@@ -576,7 +586,7 @@ def delete_transaction(txn_id):
 
     Responds with ``gridRefresh`` rather than ``balanceChanged`` because the
     row LEAVES the grid, which an in-place cell swap cannot express -- the same
-    reason ``cancel_transaction`` and ``undo_payment`` keep it.  The body is
+    reason ``cancel_transaction`` and the paid page's Undo keep it.  The body is
     empty: there is no cell left to render.
 
     Refusals (``deletion_refusal``) come back as the designed error fragment

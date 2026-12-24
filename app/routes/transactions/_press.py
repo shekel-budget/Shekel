@@ -10,8 +10,8 @@ here is spelled here -- the transaction popover's redraw
 error fragment of the cell the press targeted
 (:func:`~app.routes.transactions._helpers._error_transaction_response`) --
 the sentence a popup press on a deleted row is refused with
-(:func:`_popup_press_on_a_gone_row`), and what the popup's Credit asks for
-(:func:`take_credit`).
+(:func:`_popup_press_on_a_gone_row`), and what the popup's Credit and Undo ask
+for (:func:`read_asked`).
 """
 
 from datetime import date
@@ -64,9 +64,10 @@ def _popup_press_on_a_gone_row(gone):
     """Return the sentence a popup's press on a hidden row is refused with.
 
     *"Each button names what it tried to do"* (ruling **R-CC105**), and since
-    step#5160 the popup's Save, Paid and Credit are one door: Paid's sentence is
-    Mark Paid's own, and Credit's too, being a payment on the card; Save's is
-    :func:`._helpers._deleted_row_change_refusal`.
+    step#5160 the popup's Save, Paid, Credit and Undo are one door: Paid's
+    sentence is Mark Paid's own, and Credit's too, being a payment on the card;
+    Save's is :func:`._helpers._deleted_row_change_refusal`, and Undo's too,
+    which records no payment.
 
     Args:
         gone: The :class:`~app.utils.hidden_row.HiddenRow`.
@@ -91,6 +92,35 @@ class CreditPress(NamedTuple):
 
     card_account_id: int | None
     day: date | None
+
+
+class Asked(NamedTuple):
+    """What a popup's button asks for beside saving its boxes, for the save to do.
+
+    Paid and Received are not here: each is a status, and the payload names it
+    (:func:`app.routes._popup_act.take_act`).
+
+    Attributes:
+        undoes: Whether it is a paid row's Undo payment, Undo deposit or Reopen.
+        credit: What Credit asks for, or ``None`` for any other button.
+    """
+
+    undoes: bool
+    credit: CreditPress | None
+
+
+def read_asked(data: dict, act: PopupAct | None) -> Asked:
+    """Return what the pressed button asks the save for, taking its boxes out of *data*.
+
+    Args:
+        data: The schema-loaded payload, the act already taken out
+            (:func:`app.routes._popup_act.take_act`).  Changed in place.
+        act: The act the button named, or ``None`` for Save.
+
+    Returns:
+        The :class:`Asked`, both of whose answers are "no" for Save and Paid.
+    """
+    return Asked(undoes=act is PopupAct.UNDO, credit=take_credit(data, act))
 
 
 def take_credit(data: dict, act: PopupAct | None) -> CreditPress | None:

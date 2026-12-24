@@ -20,6 +20,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import cash_ledger
+from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests.test_integration._access_assertions import (
     _assert_not_found,
     _assert_redirected_to_login,
@@ -292,14 +293,14 @@ class TestTransactionAccessControl:
         """User B cannot undo the payment of User A's transaction."""
         with app.app_context():
             target_id = seed_full_user_data["transaction"].id
-            response = second_auth_client.post(
-                f"/transactions/{target_id}/undo-payment"
+            response = second_auth_client.patch(
+                f"/transactions/{target_id}", data={"act": "undo"},
             )
             _assert_not_found(
                 response,
-                "POST /transactions/<id>/undo-payment",
+                "PATCH /transactions/<id> with act=undo",
             )
-            assert response.data == b"Not found", (
+            assert ROW_NO_LONGER_EXISTS_MSG in response.get_data(as_text=True), (
                 "the door's own answer, not a missing URL's"
             )
 

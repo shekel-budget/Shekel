@@ -3,12 +3,12 @@ Shekel Budget App -- Which button of a full-edit popup was pressed
 
 The bill popup and the transfer popup are each ONE form, and every button that
 saves what is typed in it is a submit of that form (step#5160).  Save names
-nothing; Paid, Received and the bill's Credit name their act in a field of its
-own, ``act`` (:class:`~app.schemas.validation.PopupAct`), so a press sends every
-box beside what it asks for.  Until then they were buttons outside the form
-that posted hand-picked lists to doors of their own, and an amount typed over
-the drawn one was dropped with no word: ``$300.00`` typed over a payment asking
-``$800.00``, then Paid, recorded ``$800.00``.
+nothing; Paid, Received, the bill's Credit and a paid item's Undo name their act
+in a field of its own, ``act`` (:class:`~app.schemas.validation.PopupAct`), so a
+press sends every box beside what it asks for.  Until then they were buttons
+outside the form that posted hand-picked lists to doors of their own, and an
+amount typed over the drawn one was dropped with no word: ``$300.00`` typed over
+a payment asking ``$800.00``, then Paid, recorded ``$800.00``.
 
 **The act is not posted as ``status_id``**, which the Status box posts too: the
 box's value comes first in the request and is the one read, so the row stayed
@@ -34,7 +34,9 @@ def take_act(data: dict, *, settled_status_id: int) -> PopupAct | None:
     box posted beside it: Paid pressed on a popup whose Status box still reads
     Projected pays the row.  Credit is no status, so the bill door that offers
     it reads the act returned here
-    (:func:`app.routes.transactions._press.take_credit`).
+    (:func:`app.routes.transactions._press.take_credit`).  Nor is Undo: it is a
+    verb of each door's service (``transaction_service.undo_payment``,
+    ``transfer_service.undo_transfer``), which refuses an item that is not paid.
 
     Args:
         data: The schema-loaded payload.  The act is REMOVED from it, because it

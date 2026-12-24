@@ -201,12 +201,15 @@ class Press:
         return getattr(client, self.method)(self.door, data=MultiDict(self.posted))
 
 
-class _Submits(HTMLParser):
-    """Every submit button of a page, in page order: its form, name, value and words.
+class _Presses(HTMLParser):
+    """Every button of a page that sends a form, in page order: its form, name, value and words.
 
-    A button's form is the one its ``form`` attribute names, else the one it
-    stands in.  A disabled one is left out, as a browser presses none.  One with
-    ``formnovalidate`` is never held for what a box holds.
+    A submit, and a button that names a form and carries a request of its own
+    (the paid page's Undo, step#6229): htmx sends the form's values with that
+    request, and checks none of its boxes.  A button's form is the one its
+    ``form`` attribute names, else the one it stands in.  A disabled one is left
+    out, as a browser presses none.  A submit with ``formnovalidate`` is never
+    held for what a box holds.
     """
 
     def __init__(self):
@@ -220,14 +223,15 @@ class _Submits(HTMLParser):
         attributes = dict(attrs)
         if tag == "form":
             self._form = attributes.get("id")
-        elif (
-            tag == "button" and "disabled" not in attributes
-            and attributes.get("type", "submit") == "submit"
-        ):
+        elif tag == "button" and "disabled" not in attributes:
+            submits = attributes.get("type", "submit") == "submit"
+            if not submits and not {"form", "hx-patch"} <= attributes.keys():
+                return
             self._open = {
                 "form": attributes.get("form", self._form), "says": "",
                 "name": attributes.get("name"), "value": attributes.get("value", ""),
-                "holds": "formnovalidate" not in attributes,
+                "submits": submits, "holds": submits and "formnovalidate" not in attributes,
+                "door": None if submits else attributes["hx-patch"],
             }
             self.found.append(self._open)
 
@@ -360,17 +364,18 @@ def press(html, says, **typed):
     Raises:
         BrowserHoldsThePress: A required box is empty, or a box is outside its bounds,
             and the button does not carry ``formnovalidate``.
-        AssertionError: No one submit says *says*, or the popup does not offer
+        AssertionError: No one button says *says*, or the popup does not offer
             what was typed.
     """
-    submits = _Submits()
-    submits.feed(html)
-    named = [button for button in submits.found if button["says"] == (says or "Save")]
+    buttons = _Presses()
+    buttons.feed(html)
+    named = [button for button in buttons.found if button["says"] == (says or "Save")]
     assert len(named) == 1, (
-        f"{len(named)} submits say {says or 'Save'!r}; the page's submits: {submits.found}"
+        f"{len(named)} buttons say {says or 'Save'!r}; the page's: {buttons.found}"
     )
     button = named[0] if says else next(
-        found for found in submits.found if found["form"] == named[0]["form"]
+        found for found in buttons.found
+        if found["submits"] and found["form"] == named[0]["form"]
     )
     reader = _PopupControls(button["form"], typed)
     reader.feed(html)
@@ -379,6 +384,8 @@ def press(html, says, **typed):
         reader.hold(posted)
     if button["name"]:
         posted[button["name"]] = [*posted.get(button["name"], []), button["value"]]
+    if button["door"]:
+        return Press("patch", button["door"], posted)
     method = "patch" if "hx-patch" in reader.form else "post"
     return Press(method, reader.form[f"hx-{method}"], posted)
 

@@ -32,7 +32,6 @@ from app.schemas.validation import (
     TransactionUpdateSchema,
     TransactionCreateSchema,
     InlineTransactionCreateSchema,
-    UndoPaymentSchema,
 )
 from app.services import grid_view_service
 from app.services.state_machine import PlanFact
@@ -113,9 +112,6 @@ _mark_done_schema = MarkDoneSchema()
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
 
-# The Undo button's: the version of the row its page drew, and the bank lines
-# its dialog named (task#6502).
-_undo_payment_schema = UndoPaymentSchema()
 
 
 def _mark_done_success_response(txn, target):
@@ -142,7 +138,7 @@ def _mark_done_success_response(txn, target):
         (``routes/transfers/_helpers._render_post_mutation_cell``), which
         keeps ``gridRefresh`` because the far leg's cell may change too and
         only a full reload re-renders it today;
-        ``mark_credit`` / ``cancel_transaction`` / ``undo_payment``
+        ``mark_credit`` / ``cancel_transaction`` / the paid page's Undo
         likewise keep ``gridRefresh`` because each can change another
         cell, which an in-place cell swap cannot express.
 

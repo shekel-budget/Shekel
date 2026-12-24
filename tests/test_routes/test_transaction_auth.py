@@ -18,6 +18,7 @@ from app.models.ref import AccountType, TransactionType
 from app.services.auth_service import hash_password
 from app.services import pay_period_write
 from app.services import account_service, transaction_service
+from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
@@ -212,7 +213,7 @@ class TestTransactionOwnership:
             assert txn.is_deleted is False
 
     def test_undo_payment_blocked(self, app, auth_client, seed_user, seed_periods_today):
-        """POST /transactions/<id>/undo-payment returns 404 for another
+        """PATCH /transactions/<id> with act=undo returns 404 for another
         user's paid txn, whose payment and status stand."""
         with app.app_context():
             other = _create_other_user_with_txn(seed_user, seed_periods_today)
@@ -221,12 +222,15 @@ class TestTransactionOwnership:
             transaction_service.settle_transaction(other["transaction"])
             db.session.commit()
             press = {
-                "version_id": str(other["transaction"].version_id), "shown_lines": "",
+                "act": "undo", "shown_lines": "",
+                "version_id": str(other["transaction"].version_id),
             }
 
-            resp = auth_client.post(f"/transactions/{txn_id}/undo-payment", data=press)
+            resp = auth_client.patch(f"/transactions/{txn_id}", data=press)
             assert resp.status_code == 404
-            assert resp.data == b"Not found", "the door's own answer, not a missing URL's"
+            assert ROW_NO_LONGER_EXISTS_MSG in resp.get_data(as_text=True), (
+                "the door's own answer, not a missing URL's"
+            )
 
             # Verify the payment stands.
             db.session.expire_all()

@@ -25,13 +25,14 @@ presses, in the order the doors force:
    Measured 2026-10-31 on a restore of the dry run's dump: every act's row is in its line's
    pay period, and the held-back match's is not.
 3. **The never-moved rows** (:func:`_cancel`, :func:`_delete`): each row cancelled, which is
-   TWO presses of its full edit, Status to Projected and then the card's Cancel button, because
+   TWO presses of its full edit, Undo payment and then the card's Cancel button (Status set to
+   Projected when these acts ran, and no Status box since step#6229), because
    the cancel door takes only a Projected row and every one of these is Paid; and each envelope
    line deleted by its X.  **The line list rendered no X under a Paid envelope**
    when these acts ran (it does since ruling#4901), and the sheet's lines can
    sit under one, so on **ruling#2439** such a line is removed as that list's own notice
-   says: Status to Projected, the X, the card's Paid button, then "Money moved on" set back to
-   the day the envelope carried.  Measured 2026-10-31 on copies of the acts-1-16 restore: the
+   said: Reopen (then Status to Projected), the X, the card's Paid button, then "Closed on"
+   (then "Money moved on") set back to the day the envelope carried.  Measured 2026-10-31 on copies of the acts-1-16 restore: the
    round trip moves no other line, re-dates only the envelope's own settle day, and with the
    day typed back ends exactly where a DELETE of the line alone does, but for an envelope a
    balance check closed, whose day then reads as typed with no link (ruling#2892).
@@ -131,8 +132,7 @@ from pathlib import Path
 from flask import Flask
 
 import app as app_package
-from app import ref_cache
-from app.enums import StatementSourceEnum, StatusEnum
+from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine, StatementLineSighting
@@ -454,16 +454,21 @@ def _save_full_edit(run: Run, txn_id: int, control: str, value: str) -> None:
     run.operator.submit(form, typed={control: value})
 
 
-def _save_status(run: Run, txn_id: int, status: StatusEnum) -> None:
-    """Save row *txn_id*'s full edit with Status set to *status*.
+def _press_undo(run: Run, txn_id: int, words: str) -> None:
+    """Press the button that takes a PAID row *txn_id* back, with nothing typed in its boxes.
 
-    Only from a LOCKED row (Paid, among others), whose card renders the
-    Status selector open; a Projected row's card folds it under "More
-    options" and shows Cancel and Paid as buttons (:func:`_press_cancel`,
-    :func:`_press_paid`).
+    Undo payment, or Reopen on an envelope closed from its purchases: a press of
+    the paid card's form that names its act, as Paid is of a planned one's
+    (:func:`_press_paid`).  It was the Status box set to Projected until
+    step#6229, whose paid card draws none.
+
+    Args:
+        run: The run.
+        txn_id: The row.
+        words: The button as the sheet names it.
     """
-    run.sheet.typed("Status", status.value)
-    _save_full_edit(run, txn_id, "status_id", str(ref_cache.status_id(status)))
+    run.sheet.say(f"- PRESS {words}, and confirm")
+    _save_full_edit(run, txn_id, "act", PopupAct.UNDO.value)
 
 
 def _press_cancel(run: Run, txn_id: int, words: str) -> None:
@@ -554,13 +559,13 @@ def _account_name(run: Run) -> str:
 
 
 def _cancel(run: Run, number: int, row: dict) -> None:
-    """Cancel one never-moved row: Status to Projected in its full edit, then its Cancel."""
+    """Cancel one never-moved row: Undo payment in its full edit, then its Cancel."""
     txn_id = row["transaction_id"]
     page = f"/transactions/{txn_id}/full-edit"
     run.sheet.act(number, f"Cancel {named(row)}",
-                  f"{page} (the row's full edit: Status, then its Cancel button)")
+                  f"{page} (the row's full edit: Undo payment, then its Cancel button)")
     _say_where_on_the_grid(run, txn_id)
-    _save_status(run, txn_id, StatusEnum.PROJECTED)
+    _press_undo(run, txn_id, "Undo payment at the top of the card")
     _press_cancel(run, txn_id,
                   "the red Cancel on the reopened card's top row, NOT the green Paid "
                   "beside it")
@@ -597,12 +602,12 @@ def _delete(run: Run, number: int, row: dict, gone: "frozenset[int]") -> None:
     closed_on = run.read(_closed_on, txn_id)
     door = f"{page} (the envelope's lines: delete)"
     if closed_on is not None:
-        door = f"/transactions/{txn_id}/full-edit (Status, Money moved on) and {door}"
+        door = f"/transactions/{txn_id}/full-edit (Reopen, Closed on) and {door}"
     run.sheet.act(number, f"Delete {named(row)}", door)
     _say_where_on_the_grid(run, txn_id)
     before = run.read(lambda: jsonable(envelope_state(txn_id, gone)))
     if closed_on is not None:
-        _save_status(run, txn_id, StatusEnum.PROJECTED)
+        _press_undo(run, txn_id, "Reopen at the top of the card")
     button = run.operator.button(page, "delete", f"{page}/{entry_id}")
     assert not button["vals"].get("shown_lines"), \
         f"the X on line {entry_id} would free bank line(s) {button['vals']['shown_lines']}"
@@ -614,7 +619,7 @@ def _delete(run: Run, number: int, row: dict, gone: "frozenset[int]") -> None:
     if closed_on is not None:
         _press_paid(run, txn_id,
                     "the green Paid on the card's top row, NOT the red Cancel beside it")
-        run.sheet.typed("Money moved on", closed_on.isoformat())
+        run.sheet.typed("Closed on", closed_on.isoformat())
         _save_full_edit(run, txn_id, "settled_on", closed_on.isoformat())
     problems = run.read(delete_problems, txn_id, entry_id, gone, before)
     assert not problems, "\n".join(problems)

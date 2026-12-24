@@ -10,10 +10,11 @@ from decimal import Decimal
 
 from werkzeug.datastructures import MultiDict
 
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.models.statement_match import StatementMatch
 from app.services import pay_calendar
 from app.services.row_valuation import settled_figure
+from tests._events import event, in_balance
 from tests.test_routes._statement_forms import controls_inside_the_trigger, reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -22,6 +23,7 @@ from tests.test_services.test_statement_match._builders import (
     a_sighting,
     a_transaction,
     an_envelope,
+    an_assertion,
     an_import,
     an_unexplained_outflow,
 )
@@ -445,8 +447,10 @@ class TheMatchPaneShowsTheDatesAHumanVerifiesBy:
         )
         purchase = a_purchase(
             seed_user, envelope, amount="47.61", description="Bjs",
-            purchased_on=made_on, settled_on=asserted_for,
-            settle_day_basis=SettledDayBasisEnum.ASSERTED,
+            purchased_on=made_on,
+        )
+        in_balance(
+            an_assertion(seed_user, observed_on=asserted_for), event(purchase.id),
         )
         statement = an_import(seed_user)
         line = a_bank_line(

@@ -330,6 +330,7 @@ class TestTheOutstandingSet:
             card = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Rewards Card",
                 anchor_balance=Decimal("-500.00"),
+                observed_on=seed_periods[0].start_date,
             )
             txn = seed_entry_template["transaction"]
             assert txn.account_id == seed_user["account"].id

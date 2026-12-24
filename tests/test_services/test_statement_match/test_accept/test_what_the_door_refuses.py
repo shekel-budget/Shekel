@@ -94,8 +94,8 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         """The coordinate the figure cannot see.
 
         The row is worth exactly what the screen showed and has still been
-        edited -- here its settle day, which is what decides whether a match
-        re-dates anything.  A guard on the figure alone applies this silently.
+        edited -- here its name, which is what the owner read when agreeing that
+        the line is this row.  A guard on the figure alone applies this silently.
         """
         line = a_bank_line(seed_user, an_import(seed_user), amount="-180.00")
         txn = a_transaction(
@@ -105,12 +105,12 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         scope = a_scope(seed_user)
         submission = a_submission(scope, lines=[line], transactions=[txn])
 
-        # A raw write around the seam, on the ROW alone: the subject the
-        # screen offered is the row's PAYMENT (plan step
-        # ``credit_card:CC-5-4a-1``, ruling **R-CC43**), and this edit never
-        # touches the movement -- so it is the ROW's counter, carried in the
-        # payment's token beside the movement's, that has to catch it.
-        txn.settled_on = line.posted_on - timedelta(days=2)
+        # An edit of the ROW alone: the subject the screen offered is the row's
+        # PAYMENT (plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**), and
+        # this edit never touches the movement -- so it is the ROW's counter,
+        # carried in the payment's token beside the movement's, that has to
+        # catch it.
+        txn.name = "Water, not electricity"
         db.session.flush()
 
         with pytest.raises(ValidationError, match="reviewed against different"):

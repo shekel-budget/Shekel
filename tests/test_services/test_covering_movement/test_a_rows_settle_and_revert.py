@@ -19,6 +19,7 @@ from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service import settle_from_entries
+from tests._events import in_balance
 from tests._ledger_reads import (
     ledger_net,
     linked_key_of,
@@ -29,6 +30,10 @@ from tests._test_helpers import (
     state_template_price,
     typed,
 )
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import _source, _bill, _settle, _revert, _only_movement, _per_day, _latest_anchor
 
@@ -78,15 +83,12 @@ class TestASettleWritesTheMovementItRecords:
     def test_a_callers_settle_day_is_the_movements_day(
         self, app, seed_user, seed_periods,
     ):
-        """The reconcile panel's shape: an asserted day, stated by the caller."""
+        """The reconcile panel's tick: an asserted day, stated by the caller."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            day = SettleDay(
-                day=seed_periods[0].start_date,
-                basis=SettledDayBasisEnum.ASSERTED,
+            in_balance(
+                an_assertion(seed_user, observed_on=seed_periods[0].start_date), txn,
             )
-            _settle(txn, settle_day=day)
-            db.session.flush()
 
             movement = _only_movement(txn)
             assert movement.settled_on == seed_periods[0].start_date

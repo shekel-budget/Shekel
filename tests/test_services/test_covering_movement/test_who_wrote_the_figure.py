@@ -56,7 +56,6 @@ from ._helpers import (
     _settle,
     _revert,
     _only_movement,
-    _latest_anchor,
     _legs_of,
     _settled_pair,
 )
@@ -231,11 +230,9 @@ class TestTheMirrorNeverLowersEvidence:
     ):
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            _settle(txn)
-            db.session.flush()
-            movement = _only_movement(txn)
-            movement.reconciled_by_id = _latest_anchor(txn.account_id).id
-            db.session.flush()
+            day = seed_periods[0].start_date + timedelta(days=1)
+            in_balance(an_assertion(seed_user, observed_on=day), txn)
+            assert _only_movement(txn).reconciled_by_id is not None
             moved_to = txn.settled_on - timedelta(days=1)
 
             status_seam.apply_status_change(

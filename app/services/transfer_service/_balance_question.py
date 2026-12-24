@@ -8,8 +8,10 @@ app asks, and never guesses, of a payment whose amount the card does not work ou
 
     "Is this payment already in the $800.00 you typed for Jan 17?"
 
-A payment at the figure the card works out needs no question: the figure came from that
-balance, so the payment came after it (ruling#4906).
+A payment at the figure the card works out is not asked about.  Unpaid, its figure came
+from that balance, so it is on top of it (ruling#4906), and one made each payday stays so
+once it is marked paid.  One that repeats on the statement's due date does not: its date
+then places it (step#6756).
 
 **What either guess cost** (measured at 1acc8d187).  Checking $1,000.00, the card owes
 $800.00, the Jan 16 payoff asks $800.00 and $300.00 is sent.  By hand the card is left
@@ -81,31 +83,30 @@ _OUT = "out"
 _JOIN = "-"
 
 
-def spelled(already_in: bool, number: int) -> str:
+def spelled(already_in: bool, about: str) -> str:
     """Return an answer as a form posts it: ``in-12`` or ``out-12``.
 
     The one spelling, which :func:`read_spelled` reads back.
 
     Args:
         already_in: Whether the balance includes the payment.
-        number: What the answer is about, which tells an answer to an older page: the
-            balance's id where one payment is asked about, and the payment's version
-            where one balance is.
+        about: What the answer is about, which tells an answer to an older page: the
+            balance's id where one payment is asked about, and the payment as it was
+            shown where one balance is.
     """
-    return f"{_IN if already_in else _OUT}{_JOIN}{number}"
+    return f"{_IN if already_in else _OUT}{_JOIN}{about}"
 
 
-def read_spelled(posted: str) -> "tuple[bool, int] | None":
-    """Return ``(already in, number)`` as :func:`spelled` wrote it, or ``None``.
+def read_spelled(posted: str) -> "tuple[bool, str] | None":
+    """Return ``(already in, about)`` as :func:`spelled` wrote it, or ``None``.
 
     Args:
         posted: A form value.
     """
-    said, _, digits = posted.partition(_JOIN)
-    number = parse_row_id(digits)
-    if said not in (_IN, _OUT) or number is None:
+    said, _, about = posted.partition(_JOIN)
+    if said not in (_IN, _OUT) or not about:
         return None
-    return said == _IN, number
+    return said == _IN, about
 
 
 @dataclass(frozen=True)
@@ -133,7 +134,7 @@ class BalanceAnswer:
 
         The day is a box of its own.
         """
-        return spelled(self.already_in, self.balance_id)
+        return spelled(self.already_in, str(self.balance_id))
 
     @classmethod
     def read(cls, posted: str) -> "BalanceAnswer | None":
@@ -148,7 +149,10 @@ class BalanceAnswer:
         said = read_spelled(posted)
         if said is None:
             return None
-        already_in, balance_id = said
+        already_in, about = said
+        balance_id = parse_row_id(about)
+        if balance_id is None:
+            return None
         return cls(balance_id=balance_id, already_in=already_in)
 
 

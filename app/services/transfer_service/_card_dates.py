@@ -162,6 +162,24 @@ def named_balance(transfer: Transfer) -> CashAnchorFact | None:
     )
 
 
+def balances_without_it(transfer: Transfer) -> frozenset[int]:
+    """Return each balance of the card *transfer* says its payment is not in.
+
+    The one its ``after_balance_id`` names and every one before it: money sent after Jan
+    17's figure was read is not in Jan 10's either.
+
+    Args:
+        transfer: The transfer.
+
+    Returns:
+        The balances' ids, none where it names none.
+    """
+    if transfer.after_balance_id is None:
+        return frozenset()
+    ids = [fact.anchor_id for fact in cash_anchor_facts(transfer.to_account_id)]
+    return frozenset(ids[:ids.index(transfer.after_balance_id) + 1])
+
+
 @dataclass(frozen=True)
 class DatedPayment:
     """An act that leaves a transfer settled, as :func:`balance_it_came_after` reads it.

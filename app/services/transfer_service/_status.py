@@ -71,6 +71,7 @@ from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
     DatedPayment,
     balance_it_came_after,
+    balances_without_it,
     pair_card_dates,
     repeats_on_due_dates,
 )
@@ -458,6 +459,9 @@ def apply_status_to_all_three(
         # the owner said about the plan, not about the payment, and the next
         # Paid reads it (step#6229's first Decision).
         transfer.after_balance_id = None if after is None else after.anchor_id
+        # A balance it is not in did not show it: a Yes given as that one, or one
+        # before it, was typed had linked the two.
+        status_seam.release_side_clearing(legs[1], balances_without_it(transfer))
     status_seam.apply_status_change(transfer, new_status_id)
 
 

@@ -34,6 +34,7 @@ Flask-isolated; it flushes through the settle and does NOT commit.  The balance'
 rolls back whatever a refusal here leaves half written.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -92,25 +93,29 @@ _CHANGED = (
 )
 
 
+#: How :attr:`PaymentAsked.shown` spells a payment: its version, then its amount.
+_SHOWN = re.compile(r"[0-9]+-[0-9]+\.[0-9]{2}")
+
+
 @dataclass(frozen=True)
 class PaymentAnswer:
     """What a person said of one payment as they typed the card's balance.
 
     Attributes:
-        version_id: The payment's version when the page was drawn.  Any edit since moves
-            it, and an answer about a $300.00 payment is none about a $500.00 one.
+        shown: The payment as the page showed it (:attr:`PaymentAsked.shown`): an answer
+            about a $300.00 payment is none about a $500.00 one.
         already_in: Whether the balance typed already includes the payment.
         sent_on: The day it was sent, which a Yes marks it Paid on; ``None`` for a No.
     """
 
-    version_id: int
+    shown: str
     already_in: bool
     sent_on: date | None = None
 
     @property
     def posted(self) -> str:
         """Return the answer as a form posts it.  The day is a box of its own."""
-        return spelled(self.already_in, self.version_id)
+        return spelled(self.already_in, self.shown)
 
     @classmethod
     def read(cls, posted: str) -> "PaymentAnswer | None":
@@ -122,8 +127,10 @@ class PaymentAnswer:
         said = read_spelled(posted)
         if said is None:
             return None
-        already_in, version_id = said
-        return cls(version_id=version_id, already_in=already_in)
+        already_in, shown = said
+        if _SHOWN.fullmatch(shown) is None:
+            return None
+        return cls(shown=shown, already_in=already_in)
 
 
 @dataclass(frozen=True)
@@ -134,8 +141,7 @@ class PaymentAsked:
 
     Attributes:
         transfer_id: The payment.
-        version_id: Its version, which the answer carries back
-            (:attr:`PaymentAnswer.version_id`).
+        version_id: Its version.
         name: Its name.
         amount: What marking it Paid would record.
         dated: The day it is planned for.
@@ -151,13 +157,24 @@ class PaymentAsked:
     paid_from: str
     sent_on: date
 
+    @property
+    def shown(self) -> str:
+        """Return the payment as this page shows it, which its answer carries back.
+
+        Its version tells an edit of the payment itself, its day among them.  Its amount
+        is said beside it: one kept on the payment's definition (a one-time payment made
+        by the form, or a repeating one of a set price) changes there and leaves the
+        version as it was.
+        """
+        return f"{self.version_id}-{self.amount:.2f}"
+
     def answer(self, already_in: bool) -> PaymentAnswer:
         """Return the answer the page posts for one of the two choices.
 
         Args:
             already_in: Which choice.
         """
-        return PaymentAnswer(self.version_id, already_in)
+        return PaymentAnswer(self.shown, already_in)
 
     def heard(self, answers: Mapping[int, PaymentAnswer]) -> PaymentAnswer | None:
         """Return what *answers* says of this payment as it is now, or ``None``.
@@ -169,7 +186,7 @@ class PaymentAsked:
             ``None`` too for an answer given before the payment last changed.
         """
         answer = answers.get(self.transfer_id)
-        if answer is None or answer.version_id != self.version_id:
+        if answer is None or answer.shown != self.shown:
             return None
         return answer
 
@@ -291,14 +308,15 @@ def record_payment_answers(
     payments = _as_asked(
         balance, list(asked.values()), BalanceContext.build(card.user_id),
     )
-    for transfer_id, answer in answers.items():
-        still_so = (
-            asked[transfer_id].transfer.version_id == answer.version_id
-            if transfer_id in asked
-            else _already_recorded(card, balance, transfer_id, answer)
-        )
-        if not still_so:
-            raise PaymentsUnanswered(_CHANGED, read_on, payments)
+    changed = any(
+        payment.transfer_id in answers and payment.heard(answers) is None
+        for payment in payments
+    ) or not all(
+        _already_recorded(card, balance, transfer_id, answer)
+        for transfer_id, answer in answers.items() if transfer_id not in asked
+    )
+    if changed:
+        raise PaymentsUnanswered(_CHANGED, read_on, payments)
     if asked.keys() - answers.keys():
         raise PaymentsUnanswered(_UNANSWERED, read_on, payments)
     for transfer_id, leg in asked.items():

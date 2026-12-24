@@ -68,6 +68,7 @@ a match named a movement, and the caller owns the session boundary.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy.orm.attributes import flag_modified
@@ -443,6 +444,22 @@ def record_side_clearing(leg: "TransferLeg", anchor_id: int) -> None:
     ).account_id
     if record.account_id == statement_account_id:
         record.reconciled_by_id = anchor_id
+
+
+def release_side_clearing(leg: "TransferLeg", anchor_ids: Collection[int]) -> None:
+    """Take back that one of *anchor_ids* showed *leg*'s side, where one did.
+
+    :func:`record_side_clearing` undone, for a payment its owner now says was not in a
+    balance he had said it was in (step#6528).  Its day stands, and so does a link to a
+    balance that is none of these.
+
+    Args:
+        leg: The side.
+        anchor_ids: The ``budget.account_anchor_history`` rows that did not show it.
+    """
+    record = leg.record
+    if record is not None and record.reconciled_by_id in anchor_ids:
+        record.reconciled_by_id = None
 
 
 def free_moving_side_record(

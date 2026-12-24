@@ -28,28 +28,46 @@ from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.routes.accounts._anchor_surfaces import SURFACES
-from app.services import cash_ledger, transfer_service
+from app.services import cash_ledger, transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext, cash_anchor_history
 from app.services.transfer_service import PaymentAnswer
 from app.utils.balance_predicates import is_projected
+from app.utils.dates import display_today
+from tests._events import event_of
 from tests._form_controls import press
+from tests._test_helpers import (
+    cadence_payload,
+    make_every_period_rule,
+    state_template_price,
+)
 from tests.test_routes._statement_forms import reconcile_offerable
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
     _List,
+    _said,
+    _saved,
     _typed,
 )
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
+from tests.test_routes.test_one_time_transfer_doors import _one_time, _submit
+from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _balances,
+    _cancel,
+    _payoff,
+)
 from tests.test_services.test_card_payment_price import (
     _card,
+    _generated,
     _one_off,
     _spend,
     _type_over,
 )
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
+    _sides,
     _statement,
     _the_row,
     _tick,
@@ -152,9 +170,14 @@ def _stored(account):
     ]
 
 
+def _shown(row):
+    """*row* as the window shows it: its version, and the amount it is of."""
+    return f"{row.version_id}-{_reads(row, display_today())}"
+
+
 def _yes(row, sent_on=None):
     """What choosing Yes of *row* posts, and *sent_on* typed over the day it fills in."""
-    said = {f"payment_answer-{row.id}": PaymentAnswer(row.version_id, True).posted}
+    said = {f"payment_answer-{row.id}": PaymentAnswer(_shown(row), True).posted}
     if sent_on is not None:
         said[f"payment_sent_on-{row.id}"] = sent_on
     return said
@@ -162,7 +185,7 @@ def _yes(row, sent_on=None):
 
 def _no(row):
     """What choosing No of *row* posts."""
-    return {f"payment_answer-{row.id}": PaymentAnswer(row.version_id, False).posted}
+    return {f"payment_answer-{row.id}": PaymentAnswer(_shown(row), False).posted}
 
 
 def _answered(client, window, **said):
@@ -206,6 +229,38 @@ def _compared(client, html, **said):
     )
     assert response.status_code == 200
     return _says(response.get_data(as_text=True))
+
+
+def _each_payday(seed_user, card, amount):
+    """*amount* into the card each payday at a set price, and Jan 16's payment of it.
+
+    The payments before it are cancelled, so one is asked about.
+    """
+    template = TransferTemplate(
+        user_id=seed_user["user"].id, from_account_id=seed_user["account"].id,
+        to_account_id=card.id, name="Extra each payday",
+    )
+    db.session.add(template)
+    db.session.flush()
+    state_template_price(template, Decimal(amount))
+    make_every_period_rule(db.session, template)
+    db.session.flush()
+    _generated(seed_user, transfer_recurrence.generate_for_template, template)
+    for early in db.session.query(Transfer).filter(
+        Transfer.transfer_template_id == template.id, Transfer.due_date < _JAN_16,
+    ).all():
+        _cancel(early)
+    return _row_of(template, _JAN_16)
+
+
+def _set_price(client, template, amount):
+    """Save *template*'s edit form on the Recurring page with *amount* in its box."""
+    response = client.post(f"/transfers/{template.id}", data={
+        "name": template.name, "amount": amount, "effective_from": _JAN_2.isoformat(),
+        "from_account_id": template.from_account_id, "to_account_id": template.to_account_id,
+        **cadence_payload(),
+    })
+    assert response.status_code == 302, response.data[:400]
 
 
 def _ends_at(seed_user, card, as_of):
@@ -284,8 +339,8 @@ class TestTheWindow:
         offered = dict(re.findall(r'type="radio".*?id="([^"]+)"\s+value="([^"]+)"', window, re.S))
 
         assert {said[choice]: value for choice, value in offered.items()} == {
-            "Yes, it is already in it": PaymentAnswer(extra.version_id, True).posted,
-            "No, not in it": PaymentAnswer(extra.version_id, False).posted,
+            "Yes, it is already in it": PaymentAnswer(_shown(extra), True).posted,
+            "No, not in it": PaymentAnswer(_shown(extra), False).posted,
         }
 
     def test_one_question_a_payment_oldest_first(
@@ -383,7 +438,7 @@ class TestAnsweredShort:
         again = _refused(client, card, window, **_yes(extra, "2026-01-07"))
 
         assert _says(again).count(_UNANSWERED) == 1
-        assert f'value="{PaymentAnswer(extra.version_id, True).posted}" checked' in again
+        assert f'value="{PaymentAnswer(_shown(extra), True).posted}" checked' in again
         assert 'value="2026-01-07"' in _question(again, extra)
         assert " checked" not in _question(again, other)
         assert "autofocus" in _question(again, other)
@@ -409,7 +464,7 @@ class TestAnsweredShort:
         assert re.findall(r'name="([^"]+)"[^>]*autofocus', again) == [
             f"payment_sent_on-{extra.id}",
         ]
-        assert f'value="{PaymentAnswer(other.version_id, False).posted}" checked' in again
+        assert f'value="{PaymentAnswer(_shown(other), False).posted}" checked' in again
         assert other.after_balance_id is None
 
         assert _answered(
@@ -428,6 +483,52 @@ class TestAnsweredShort:
         assert _CHANGED in _says(again)
         assert "Is the $500.00 payment" in _says(again)
         assert " checked" not in again
+
+    def test_a_payments_day_changed_since(self, client, card, extra):
+        """Still $200.00, moved to Jan 9 in another tab: asked again, of Jan 9."""
+        window = _window(client, card, "800.00")
+        said = _yes(extra)
+        _saved(client, extra, due_date="2026-01-09")
+
+        again = _refused(client, card, window, **said)
+
+        assert _CHANGED in _says(again)
+        assert "(Jan 9)" in _says(_question(again, extra))
+        assert " checked" not in again
+
+    @pytest.mark.parametrize("already_in", [True, False])
+    @pytest.mark.parametrize("priced_by", ["its popup", "the Recurring page"])
+    def test_an_amount_its_definition_holds_changed_since(
+        self, client, seed_user, seed_periods, card, priced_by, already_in,
+    ):
+        """$200.00 asked about, $500.00 typed in another tab: asked again, of $500.00.
+
+        Its amount is its definition's, so the payment itself is not edited and its
+        version stands.  The answer to the first question recorded $500.00 before.
+        """
+        if priced_by == "its popup":
+            row = _one_time(client, seed_user, card, seed_periods[1], amount="200.00")
+        else:
+            row = _each_payday(seed_user, card, "200.00")
+        window = _window(client, card, "800.00")
+        assert "Is the $200.00 payment" in _says(window)
+        said, version = (_yes if already_in else _no)(row), row.version_id
+        if priced_by == "its popup":
+            assert _submit(client, row, amount="500.00").status_code == 200
+        else:
+            _set_price(client, row.template, "500.00")
+        db.session.expire_all()
+        assert (_reads(row, _JAN_17), row.version_id) == (Decimal("500.00"), version)
+
+        again = _refused(client, card, window, **said)
+
+        assert _CHANGED in _says(again)
+        assert "Is the $500.00 payment" in _says(again)
+        assert " checked" not in again
+        assert is_projected(row) and row.after_balance_id is None
+
+        assert _answered(client, again, **_yes(row)).status_code == 200
+        assert event_of(row).amount == Decimal("500.00")
 
     def test_a_payment_paid_since(self, client, card, extra):
         """Nothing is left to ask, and Save then stores the balance."""
@@ -615,3 +716,71 @@ class TestTheListAfterTheSave:
             "you ticked is not in this balance."
         ) in _says(response.get_data(as_text=True))
         assert (is_projected(late), late.after_balance_id) == (True, balance)
+
+
+class TestAYesTakenBack:
+    """Yes as the balance was typed, then "not in it" in the payment's popup.
+
+    $800.00 bought on Jan 3 and $200.00 sent Jan 5: checking ends at 1,000 - 200 = $800.00,
+    and the card owes $800.00 with the payment in its balance, 800 - 200 = $600.00 without.
+    """
+
+    _IN_IT = (Decimal("800.00"), Decimal("800.00"))
+    _NOT_IN_IT = (Decimal("800.00"), Decimal("600.00"))
+
+    @pytest.fixture(name="bought", autouse=True)
+    def _what_was_bought(self, seed_user, seed_periods, card):
+        """$800.00 bought on the card on Jan 3."""
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+    def _yes_on_jan_10(self, client, card, extra):
+        """Type $800.00 for Jan 10 with Yes to the payment; return that balance's id."""
+        saved = _answered(client, _window(client, card, "800.00", _JAN_10), **_yes(extra))
+        assert saved.status_code == 200
+        balance = cash_ledger.governing_anchor(card.id).anchor_id
+        assert _sides(extra)[card.id][2] == balance
+        return balance
+
+    def test_of_the_same_balance(self, client, seed_user, card, extra):
+        """The balance is no longer said to have shown it, so the next one's list has it."""
+        balance = self._yes_on_jan_10(client, card, extra)
+        assert _ends_at(seed_user, card, _JAN_17) == self._IN_IT
+        days = {account: side[:2] for account, side in _sides(extra).items()}
+
+        _saved(client, extra, balance_answer=_said(balance, False))
+
+        assert extra.after_balance_id == balance
+        assert _sides(extra)[card.id][2] is None
+        assert {account: side[:2] for account, side in _sides(extra).items()} == days
+        assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
+
+        after = _typed(card, "600.00")
+        listed = _List(client, card).page.get_data(as_text=True)
+        assert (
+            f"transfer_balance_answer-{extra.id}", _said(after, True),
+        ) in reconcile_offerable(listed)
+        assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
+
+    def test_of_a_later_balance(self, client, seed_user, card, extra):
+        """Not in Jan 17's $800.00, so not in Jan 10's either, whatever he said then."""
+        self._yes_on_jan_10(client, card, extra)
+        after = _typed(card, "800.00")
+        assert _ends_at(seed_user, card, _JAN_17) == self._IN_IT
+
+        _saved(client, extra, balance_answer=_said(after, False))
+
+        assert (extra.after_balance_id, _sides(extra)[card.id][2]) == (after, None)
+        assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
+
+    def test_a_yes_after_a_no_stands(self, client, card, extra):
+        """Not in Jan 10's and in Jan 17's: a later save of the popup keeps both."""
+        _answered(client, _window(client, card, "800.00", _JAN_10), **_no(extra))
+        first = cash_ledger.governing_anchor(card.id).anchor_id
+        _answered(client, _window(client, card, "600.00"), **_yes(extra, "2026-01-12"))
+        last = cash_ledger.governing_anchor(card.id).anchor_id
+        assert (extra.after_balance_id, _sides(extra)[card.id][2]) == (first, last)
+
+        _saved(client, extra, notes="Sent from the phone")
+
+        assert extra.notes == "Sent from the phone"
+        assert (extra.after_balance_id, _sides(extra)[card.id][2]) == (first, last)

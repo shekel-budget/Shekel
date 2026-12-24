@@ -144,7 +144,7 @@ def _stored(card):
 def _answers(refusal, **said):
     """Answer the payments *refusal* asked about, by name: ``{transfer id: the answer}``."""
     return {
-        payment.transfer_id: PaymentAnswer(payment.version_id, *said[f"of_{payment.transfer_id}"])
+        payment.transfer_id: PaymentAnswer(payment.shown, *said[f"of_{payment.transfer_id}"])
         for payment in refusal.payments
         if f"of_{payment.transfer_id}" in said
     }
@@ -513,7 +513,7 @@ class TestNothingIsSaved:
         row = _one_off(seed_user, other, seed_periods[0], "200.00", _JAN_5)
 
         refused = _refusal(card, "800.00", _JAN_10, {
-            row.id: PaymentAnswer(row.version_id, already_in, sent_on),
+            row.id: PaymentAnswer(f"{row.version_id}-200.00", already_in, sent_on),
         })
 
         assert (refused.facts, refused.payments) == (_CHANGED, ())

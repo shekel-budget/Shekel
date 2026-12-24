@@ -21,6 +21,7 @@ paycheck, one spent to the cent or over that has no row there, and two of one it
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from tests.figures.names import figures_text, plan_name
@@ -44,53 +45,82 @@ _OWNERS_CLOCK = ZoneInfo("America/New_York")
 _NO_AMOUNT = "no amount"
 
 
+class _Envelope(NamedTuple):
+    """One open envelope: whether it goes back, its plan, what was spent, and what is left of it.
+
+    Attributes:
+        item: The id of the item it is of.
+        goes_back: Whether the update sets the item to go back to checking.
+        budget: What it is planned at, with what earlier ones carried into it.
+        spent: What its purchases come to.
+        left: What is left of its plan, never below zero.
+    """
+
+    item: int
+    goes_back: bool
+    budget: Decimal
+    spent: Decimal
+    left: Decimal
+
+    def carried_line(self, stands_at):
+        """Return what the window says of it, carried into the item's open one at *stands_at*.
+
+        None is no open envelope of the item in this paycheck: the window makes a row holding
+        only what is carried, or cannot carry it, and says the same two amounts of either.
+        """
+        if not self.left:
+            return [self.spent, self.budget]
+        if stands_at is None:
+            return [self.spent, self.left]
+        return [self.spent, stands_at, stands_at + self.left, self.left]
+
+    def closed_line(self):
+        """Return what the window says of it, closed here."""
+        return [self.spent, self.left] if self.left else [self.spent]
+
+
 def expected(figures, records):
     """Return *figures* with each window's envelopes that go back closed, and listed first."""
     today = datetime.now(_OWNERS_CLOCK).date()
     waiting, stands_at = defaultdict(list), {}
     for row, payday, item, goes_back, is_this_paycheck in records.execute(_ENVELOPES, [today]):
-        budget, spent, left = _plan(figures, row)
+        envelope = _Envelope(item, goes_back, *_plan(figures, row))
         if is_this_paycheck:
-            stands_at[item] = budget
+            stands_at[item] = envelope.budget
         else:
-            waiting[payday].append((item, goes_back, budget, spent, left))
-    becomes = dict(figures)
-    for payday, envelopes in waiting.items():
-        name = f"page/pay-periods/{payday}/carry-forward-preview"
-        said = _amounts(figures[name])
-        before, closes, carried = [], [], []
-        for item, goes_back, budget, spent, left in envelopes:
-            line = _carried_line(budget, spent, left, stands_at.get(item))
-            before += line
-            if goes_back:
-                closes += [spent, left] if left else [spent]
-            else:
-                carried += line
-        # A window that says otherwise is left as it was, for the run to name.
-        if said[:len(before)] == before:
-            becomes[name] = _text([*closes, *carried, *said[len(before):]])
-    return becomes
+            waiting[payday].append(envelope)
+    windows = {
+        f"page/pay-periods/{payday}/carry-forward-preview": envelopes
+        for payday, envelopes in waiting.items()
+    }
+    return figures | {
+        name: _text(_redrawn(_amounts(figures[name]), envelopes, stands_at))
+        for name, envelopes in windows.items()
+    }
+
+
+def _redrawn(said, envelopes, stands_at):
+    """Return what a window becomes that *said* those amounts, its *envelopes* first.
+
+    One that says anything else of them is left as it was, for the run to name.
+    """
+    lines = [(envelope, envelope.carried_line(stands_at.get(envelope.item)))
+             for envelope in envelopes]
+    before = [amount for _, line in lines for amount in line]
+    if said[:len(before)] != before:
+        return said
+    closed = [amount for envelope in envelopes if envelope.goes_back
+              for amount in envelope.closed_line()]
+    carried = [amount for envelope, line in lines if not envelope.goes_back for amount in line]
+    return [*closed, *carried, *said[len(before):]]
 
 
 def _plan(figures, row):
-    """Return what *row* is planned at, what was spent of it and what is left, never below zero."""
+    """Return what *row* is planned at, what was spent of it and what is left."""
     plan = f"plan/{plan_name(row)}/"
     budget = Decimal(figures[f"{plan}budgeted"])
     left = Decimal(figures.get(f"{plan}left", budget))
     return budget, Decimal(figures.get(f"{plan}spent", 0)), max(left, Decimal(0))
-
-
-def _carried_line(budget, spent, left, stands_at):
-    """Return what the window says of an envelope it carries into one that *stands_at* that.
-
-    None is no open envelope of the item in this paycheck: the window makes a row holding only
-    what is carried, or cannot carry it, and says the same two amounts of either.
-    """
-    if not left:
-        return [spent, budget]
-    if stands_at is None:
-        return [spent, left]
-    return [spent, stands_at, stands_at + left, left]
 
 
 def _amounts(said):

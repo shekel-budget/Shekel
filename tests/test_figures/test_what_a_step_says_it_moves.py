@@ -683,7 +683,8 @@ def _envelopes(db, seed_user, seed_periods_today):
     db.session.flush()
     add_entry(db.session, seed_user, here["Groceries"], Decimal("600.00"), now.start_date)
     transaction_service.settle_transaction(here["Groceries"])
-    db.session.execute(text("ALTER TABLE budget.transaction_templates ADD COLUMN is_envelope bool"))
+    db.session.execute(text(
+        "ALTER TABLE budget.transaction_templates ADD COLUMN is_envelope boolean"))
     db.session.execute(text(
         "UPDATE budget.transaction_templates d SET is_envelope = a.is_pooled "
         "FROM ref.leftover_answers a WHERE a.id = d.leftover_answer_id"))
@@ -744,15 +745,20 @@ def test_an_envelope_that_goes_back_closes_first_and_carries_nothing(
 
 
 @pytest.mark.parametrize("spent, left", [("80.00", "0.00"), ("85.00", "-5.00")])
-def test_one_with_nothing_left_says_what_was_spent_alone(
+def test_one_with_nothing_left_says_what_was_spent_alone(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     db, seed_periods_today, tmp_path, envelopes, spent, left,
 ):
-    """Gas of 80.00, spent to the cent or 5.00 over, said its plan too, and now does not."""
+    """Gas of 80.00, spent to the cent or 5.00 over, said its plan too, and now does not.
+
+    Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) -- four
+    fixtures and the two facts of a case.
+    """
     rows, here = envelopes
     later = f"page/pay-periods/{seed_periods_today[5].start_date}/carry-forward-preview"
 
     said = _windows(db, tmp_path, {
-        **_planned(rows["Food"], "100.00"), **_planned(rows["Gas"], "80.00", spent=spent, left=left),
+        **_planned(rows["Food"], "100.00"),
+        **_planned(rows["Gas"], "80.00", spent=spent, left=left),
         **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
         **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
     }, {later: _amounts(
@@ -775,5 +781,7 @@ def test_a_window_that_says_otherwise_is_left_for_the_run_to_name(
         **_planned(rows["Food"], "100.00"), **_planned(rows["Gas"], "80.00"),
         **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
         **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
-        later: "0.00, 100.00, 200.00, 100.00, 0.00, 81.00, 162.00, 81.00, 0.00, 600.00, 0.00, 50.00",
+        later: _amounts(
+            "0.00, 100.00, 200.00, 100.00", "0.00, 81.00, 162.00, 81.00", "0.00, 600.00",
+            "0.00, 50.00"),
     }, {})

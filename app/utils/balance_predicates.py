@@ -75,6 +75,12 @@ and SQL clause builders the residual sites consume:
   templates) and ``Transfer`` queries (transfer-template archive /
   unarchive / hard-delete) share one definition.
 
+**The contributing question is about a PLAN, never about money that moved**
+(step#6230).  It says whether an item is still expected to do anything.  A
+purchase or a payment recorded under it has already happened, so no reader of
+those asks it (``cash_ledger._movement_scope._movements_of``): while they did,
+cancelling an envelope raised the balance by what had been spent from it.
+
 Per E-15 / CLAUDE.md rule 4 ("IDs for logic, strings for display only"),
 every predicate in this module is implemented over the semantic boolean
 columns on the status row (``excludes_from_balance``) or over cached

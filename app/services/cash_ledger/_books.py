@@ -372,14 +372,14 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
     trigger refuses, instead of two authors agreeing to keep two queries in
     step.
 
-    **The row set is deliberately WIDER than the balance fold's**, so this
-    answers a day the fold ignores.  ``balance_contributing_clause`` excludes
-    ``is_deleted`` rows and Cancelled ones; this counts them,
-    because un-deleting a row is an ``UPDATE`` of ``is_deleted`` alone and the
-    movement trigger fires ``UPDATE OF settled_on, account_id`` -- so a
-    restored pre-books row would pass every tier untouched.  The cost is
-    over-refusal, which is the safe direction: it refuses a legal act loudly
-    rather than admitting an illegal one silently.
+    **It asks nothing of the parent's state, and neither does the balance
+    fold** (step#6230, ``_movement_scope._movements_of``): a movement under a
+    Cancelled or soft-deleted plan bounds the books because the balance counts
+    it.  The set is wider than one fold's in the SCENARIO alone, which it does
+    not ask, since the books open once for them all.  It was wider in the
+    state too until that step, for a RESTORE's sake: un-deleting a row is an
+    ``UPDATE`` of ``is_deleted`` alone, which the movement trigger (``UPDATE
+    OF settled_on, account_id``) never sees.
 
     **Raw SQL rather than a two-model union, deliberately.**  The point of the
     function is to ask the constraint's own question, and the constraint's

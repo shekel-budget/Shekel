@@ -51,6 +51,10 @@ _MATCHED_LINES_PREDICATE_FUNCTION = (
 #: ruling#5810).  The body keeps the words because it is what every database
 #: already has installed: only a migration re-installs it, and the predicate is
 #: the same with either.
+#: **And one sentence of it is older than the fold**: this row set was wider than
+#: the fold's until step#6230, when the balance stopped asking whether a
+#: movement's plan is deleted or Cancelled.  The two agree on that now, so the
+#: body's words are left as installed for the same reason.
 _CREATE_OPENING_PREDICATE_SQL = f"""
 CREATE OR REPLACE FUNCTION {_OPENING_PREDICATE_FUNCTION}(p_account_id INTEGER)
 RETURNS VOID AS $$

@@ -304,9 +304,9 @@ def _settlement_candidates(
     * it is a covering movement (:func:`status_seam.covering_clause`) --
       the seam's mirror of the row's record, never a person's purchase, which
       :func:`_purchase_candidates` offers on its own terms;
-    * its row CONTRIBUTES and is not soft-deleted and sits in one of the
-      OWNER's saved periods -- the row arm's clauses, applied to the parent
-      for the same reasons;
+    * its row sits in one of the OWNER's saved periods -- the row arm's
+      clause, applied to the parent for the same reason.  The row's STATE is
+      not asked (step#6230): the money moved, and the bank shows it;
     * its parent is a ROW, by the join on ``transaction_id``: a paid
       transfer's side is offered by
       :func:`~._transfer_sides._leg_settlement_candidates` as its
@@ -339,7 +339,6 @@ def _settlement_candidates(
         .filter(
             TransactionEntry.account_id.in_(reach.account_ids),
             status_seam.covering_clause(),
-            balance_contributing_clause(),
             Transaction.pay_period_id.in_(reach.period_ids),
         )
         .all()
@@ -379,10 +378,10 @@ def _purchase_candidates(
     is what makes the 267 card-swipe lines on the developer's own statement
     matchable at all.
 
-    One clause beyond the account and the owner: its PARENT contributes.  A
-    purchase under a soft-deleted or Cancelled row posts nothing
-    (ruling **R-FM**), so offering one would propose to record a movement the
-    ledger books at zero.  A purchase on a card is on the CARD's account, so
+    **No clause beyond the account and the owner** (step#6230): the ledger
+    books a purchase whatever became of its parent, and the bank shows it, so
+    one under a Cancelled row is offered as any other is.  Its parent had to
+    contribute until then.  A purchase on a card is on the CARD's account, so
     the account clause alone keeps it off checking's statement and offers it
     on the card's.
 
@@ -417,7 +416,6 @@ def _purchase_candidates(
         .options(contains_eager(TransactionEntry.transaction))
         .filter(
             TransactionEntry.account_id.in_(reach.account_ids),
-            balance_contributing_clause(),
             Transaction.pay_period_id.in_(reach.period_ids),
             # NOT the row's own payment record (plan step **X-bi-3a**): a
             # covering movement is the settle's mirror of its parent's figure

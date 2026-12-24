@@ -5,7 +5,7 @@ paycheck may say otherwise.  Graded here: which rows offer a choice, what a payc
 follows once one is made, and that picking the usual answer takes it back.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -290,6 +290,53 @@ class TestRemovingThePaychecksThemselves:
                 user_id, keep_through_period_id=periods[1].id, confirm_discard=True,
             ) == 2
             db.session.commit()
+            assert db.session.query(PaycheckLeftoverChoice).count() == 0
+
+    def test_a_rebuild_to_weekly_pay_asks_first_and_keeps_the_setting(
+        self, app, seed_user, seed_periods,
+    ):
+        """The choice goes with its paycheck; the change stays on its date, now between two.
+
+        Paid every 14 days, Gas goes back to checking from Apr 24 on and carries over
+        once, on May 8.  Rebuilt to every 7 days from Mar 28, the paydays are Mar 28,
+        Apr 4, 11, 18 and 25 and May 2: the first four are before Apr 24 and carry
+        over, the last two after it and go back.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            template, rows = _gas(seed_user, seed_periods[7:])
+            assert [row.payday for row in rows] == [
+                date(2026, 4, 10), date(2026, 4, 24), date(2026, 5, 8),
+            ]
+            _set(template, _BACK, seed_periods[8])
+            _choose(rows[2], _OVER)
+            assert _outcomes(rows) == [_OVER, _BACK, _OVER]
+            rebuilt = {
+                "new_start_date": date(2026, 3, 28), "num_periods": 6,
+                "rhythm": rhythm_of(7),
+            }
+
+            with pytest.raises(PayPeriodDiscardRequired) as asked:
+                pay_period_admin.regenerate_pay_periods(user_id, **rebuilt)
+            db.session.rollback()
+            assert asked.value.count == 1
+
+            made = pay_period_admin.regenerate_pay_periods(
+                user_id, **rebuilt, confirm_discard=True,
+            )
+            db.session.commit()
+            populate_in_a_fresh_pass(user_id, {period.id for period in made})
+            db.session.commit()
+
+            rows = sorted(
+                db.session.query(Transaction).filter_by(template_id=template.id),
+                key=lambda row: row.payday,
+            )
+            assert [row.payday for row in rows] == [
+                date(2026, 3, 28), date(2026, 4, 4), date(2026, 4, 11),
+                date(2026, 4, 18), date(2026, 4, 25), date(2026, 5, 2),
+            ]
+            assert _outcomes(rows) == [_OVER] * 4 + [_BACK] * 2
             assert db.session.query(PaycheckLeftoverChoice).count() == 0
 
     def test_the_earliest_paychecks_are_refused_while_one_is_set_differently(

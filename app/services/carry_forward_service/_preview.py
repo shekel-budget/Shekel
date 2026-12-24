@@ -193,11 +193,11 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
 class CarryForwardPreview:
     """Aggregate view of a carry-forward batch as it would execute.
 
-    Read-only output of ``preview_carry_forward``.  ``plans`` ordering
-    is stable and matches the partition order the mutating service
-    uses internally (envelope -> discrete -> transfer) so the UI
-    presents the most consequential rows first, the envelopes whose money goes
-    back to checking ahead of the ones that carry over.
+    Read-only output of ``preview_carry_forward``.  ``plans`` is in the
+    window's own order, the most consequential first: the envelopes whose money
+    goes back to checking, the ones that carry over, then the rows and the
+    transfers that move, each in id order.  The batch works in another
+    (``_execute._carry_forward``), and no figure it writes rests on either.
     """
 
     source_period: object  # DerivedPeriod -- forward-declared, no import cycle.
@@ -281,11 +281,9 @@ def preview_carry_forward(
     so the user confirms before any database writes happen (Phase 5
     of ``docs/carry-forward-aftermath-implementation-plan.md``).
 
-    Returns one ``CarryForwardPlan`` per source row or transfer, partitioned
-    and ordered the same way ``carry_forward_unpaid`` would process them
-    (envelopes first, the ones that carry nothing ahead of the rollovers; then
-    discrete defers; then transfer moves, one per
-    transfer in id order).  Each plan carries enough
+    Returns one ``CarryForwardPlan`` per source row or transfer, partitioned as
+    ``carry_forward_unpaid`` partitions them and in the order
+    :class:`CarryForwardPreview` states.  Each plan carries enough
     structured data (entries_sum, leftover, target_estimated_after,
     block_reason_code) for the modal template to render the action
     label without re-deriving any business logic.

@@ -333,6 +333,11 @@ class CardPayments:
         """The plan's worked-out rows priced in date order, each joining what the next reads."""
         return self._rows_priced(self._ordered_rows, [])
 
+    @property
+    def money_in(self) -> "list[_Credit]":
+        """Every credit into the card, planned or recorded, worked-out rows at their price."""
+        return [*self._others, *self._priced.values()]
+
     @cached_property
     def _priced(self) -> "dict[int, _Credit]":
         """Each worked-out row as the credit its price makes, by transfer id."""

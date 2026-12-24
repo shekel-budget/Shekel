@@ -5,7 +5,6 @@
 # a file still to convert. One that stays until step#6237 deletes this list says why: path: reason.
 
 tests/_cards.py: reads the purchases on a balance's list, which the app works out
-tests/_cross_page_fixtures.py
 tests/_events/_acts.py: the package itself, whose one bare writer this is
 tests/_events/_read.py: the package itself, whose one reader this is
 tests/_ledger_reads.py
@@ -71,7 +70,6 @@ tests/test_models/test_a_transfer_side_knows_its_own_day_migration.py
 tests/test_models/test_a_transfer_side_s_payment_hangs_off_the_transfer.py
 tests/test_models/test_a_transfer_side_s_record_follows_its_status.py
 tests/test_models/test_amount_ownership/_helpers.py
-tests/test_models/test_amount_ownership/test_the_cheap_accessor.py
 tests/test_models/test_an_act_can_record_the_transfer_it_made_migration.py
 tests/test_models/test_an_entry_keeps_its_forms_key.py
 tests/test_models/test_cc5_1_movement_account_key.py
@@ -106,7 +104,6 @@ tests/test_models/test_the_old_credit_shape_goes.py
 tests/test_models/test_the_record_is_its_movements.py
 tests/test_models/test_transaction_constraints.py
 tests/test_models/test_transfer_side_links.py
-tests/test_ref_cache/test_the_cache_and_the_statuses.py
 tests/test_routes/test_a_card_says_what_counts_on_top.py
 tests/test_routes/test_a_cards_cash_back_is_a_rebate.py
 tests/test_routes/test_a_carry_when_a_row_leaves.py

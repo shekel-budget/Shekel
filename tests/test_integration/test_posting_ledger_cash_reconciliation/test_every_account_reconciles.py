@@ -23,6 +23,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
 from app.services.ledger_lines import category_key
 from app.utils.balance_predicates import settled_status_ids
+from tests._events import paid
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
@@ -39,7 +40,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     figure_source_columns,
     one_off_row_of,
-    settle_cash_row,
 )
 
 from ._helpers import (
@@ -295,15 +295,14 @@ class TestPerCounterAccountReconciliation:
             db.session.flush()
             hobbies_id = hobbies.id
 
-            txn = settle_cash_row(
-                one_off_row_of(
-                    period, name="Cash Txn", amount="50.00",
-                    user_id=user_id, account_id=seed_user["account"].id,
-                    scenario_id=scenario_id,
-                    transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                    category_id=hobbies_id,
-                ),
+            txn = one_off_row_of(
+                period, name="Cash Txn", amount="50.00",
+                user_id=user_id, account_id=seed_user["account"].id,
+                scenario_id=scenario_id,
+                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                category_id=hobbies_id,
             )
+            paid(txn)
             db.session.commit()
             txn_id = txn.id
             definition_id = txn.template_id

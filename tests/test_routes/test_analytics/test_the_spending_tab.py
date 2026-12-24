@@ -6,8 +6,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.services import status_seam
 
+from tests._events import bought
 from tests._test_helpers import create_account_of_type, set_default_grid_account
-from tests._test_helpers import add_entry, create_envelope_txn, settlement_if_settling
+from tests._test_helpers import create_envelope_txn, settlement_if_settling
 from app.routes.analytics_view import _bar_pct, _history_note, _size_lens_rows
 from app.services.spending_report_service import (
     SeriesPoint,
@@ -427,10 +428,7 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
         )
         txn.category_id = seed_user["categories"][category_key].id
         for amount in amounts:
-            add_entry(
-                db.session, seed_user, txn, Decimal(amount),
-                period.start_date,
-            )
+            bought(txn, Decimal(amount), period.start_date)
         status_seam.apply_status_change(
             txn, ref_cache.status_id(StatusEnum.DONE),
             settlement=settlement_if_settling(

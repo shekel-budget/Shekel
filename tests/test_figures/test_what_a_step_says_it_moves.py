@@ -18,11 +18,10 @@ from app.services import carry_forward_service, transaction_service, transfer_se
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import accept_match
 from tests._cards import add_card, add_savings
-from tests._events import paid
+from tests._events import bought, paid
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     an_entered_day,
     create_transfer,
@@ -302,13 +301,13 @@ def test_a_paid_envelopes_page_says_what_it_holds_back(
         is_envelope=True,
     )
     closed, following = generate_row_of(food, first), generate_row_of(food, later)
-    add_entry(db.session, seed_user, closed, Decimal("60.00"), first.start_date)
+    bought(closed, Decimal("60.00"), first.start_date)
     db.session.commit()
     carry_forward_service.carry_forward_unpaid(
         first.id, later.id, seed_user["scenario"].id,
         balance_ctx=BalanceContext.build(seed_user["user"].id),
     )
-    add_entry(db.session, seed_user, following, Decimal("50.00"), later.start_date)
+    bought(following, Decimal("50.00"), later.start_date)
     db.session.commit()
     pages = {f"page/transactions/row-{closed.id}/full-edit": (
         "100.00, 100.00, 60.00, -60.00" if later_is_paid

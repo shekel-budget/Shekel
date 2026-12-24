@@ -49,8 +49,8 @@ from app.services.transaction_service import (
 # app does (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match import accept_match
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     create_account_of_type,
     generate_row_of,
     leave_a_kept_payment,
@@ -182,10 +182,7 @@ def _diverge_ids(seed_user):
     """
     envelope = an_envelope(seed_user)
     for amount in ("18.64", "7.10", "3.25", "41.00"):
-        add_entry(
-            _db.session, seed_user, envelope, Decimal(amount),
-            seed_user["bootstrap_period"].start_date,
-        )
+        bought(envelope, Decimal(amount), seed_user["bootstrap_period"].start_date)
     _db.session.commit()
 
 
@@ -534,10 +531,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         """
         _diverge_ids(seed_user)
         envelope = an_envelope(seed_user, name="Dining")
-        add_entry(
-            db.session, seed_user, envelope, Decimal("30.00"),
-            seed_user["bootstrap_period"].start_date,
-        )
+        bought(envelope, Decimal("30.00"), seed_user["bootstrap_period"].start_date)
         db.session.commit()
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-30.00", posted_on=_day(seed_user),

@@ -59,9 +59,9 @@ from app.services.pay_period_locks import (
 )
 from app.services.statement_match import matched_subjects
 from app.utils.archive_helpers import HeldMovements
+from tests._events import bought
 from tests._test_helpers import (
     create_loan_account,
-    add_entry,
     create_account_of_type,
     create_settled_transfer,
     generate_row_of,
@@ -219,10 +219,7 @@ class TestTheTemplateDoors:
             )
             holding = generate_row_of(template, seed_user["bootstrap_period"])
             empty = generate_row_of(template, a_later_period(seed_user))
-            add_entry(
-                db.session, seed_user, holding, Decimal("40.00"), _day(seed_user),
-                settled_on=_day(seed_user),
-            )
+            bought(holding, Decimal("40.00"), _day(seed_user), bank_day=_day(seed_user))
             db.session.commit()
             cash_before = _settled_cash(seed_user)
 
@@ -395,10 +392,7 @@ class TestThePayPeriodDoors:
         with app.app_context():
             periods = seed_periods_today
             row = _purchase_in(seed_user, periods[7])
-            add_entry(
-                db.session, seed_user, row, Decimal("40.00"),
-                periods[3].start_date,
-            )
+            bought(row, Decimal("40.00"), periods[3].start_date)
             db.session.commit()
             user_id = seed_user["user"].id
             locks = classify_schedule_locks(
@@ -425,10 +419,7 @@ class TestThePayPeriodDoors:
         """The settings page's lock chip for the period."""
         with app.app_context():
             row = _purchase_in(seed_user, seed_periods_today[7])
-            add_entry(
-                db.session, seed_user, row, Decimal("40.00"),
-                seed_periods_today[3].start_date,
-            )
+            bought(row, Decimal("40.00"), seed_periods_today[3].start_date)
             db.session.commit()
 
             response = auth_client.get("/settings?section=pay-periods")
@@ -470,10 +461,7 @@ class TestThePayPeriodDoors:
         """Ruling R-CC65: no Paid row anywhere, yet the wipe would take the $40."""
         with app.app_context():
             row = _purchase_in(seed_user, seed_periods_today[7])
-            add_entry(
-                db.session, seed_user, row, Decimal("40.00"),
-                seed_periods_today[3].start_date,
-            )
+            bought(row, Decimal("40.00"), seed_periods_today[3].start_date)
             db.session.commit()
             user_id = seed_user["user"].id
             assert pay_period_gates.can_reset_pay_periods(user_id) is False
@@ -609,10 +597,7 @@ class TestTheRowDoorsSoftArm:
             )
             row = generate_row_of(template, periods[7])
             db.session.commit()
-            add_entry(
-                db.session, seed_user, row, Decimal("40.00"),
-                periods[3].start_date,
-            )
+            bought(row, Decimal("40.00"), periods[3].start_date)
             db.session.commit()
             transaction_service.delete_transaction(
                 row, seed_user["user"].id,

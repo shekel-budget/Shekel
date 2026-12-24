@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
 from app.services.cash_ledger import settled_cash_facts, walk_cash_ledger
 from app.services import transaction_service
 from app.services.row_valuation import purchases_total, settled_figure
@@ -81,7 +82,6 @@ class TestSourceFactValuation:
         leaf's output a function of the wall clock -- the corruption shape plan
         step A3 removed from the loan walk.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
         from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -233,7 +233,7 @@ class TestAttributionIsOneKey:
 
         Since plan step ``balance:X-bi-4a`` the walk reads MOVEMENTS and no
         row (ruling **R-BAL80**), so it has nothing to refuse: a settled row
-        with no day, built bare with ``settled_on=None`` (the only way to
+        with no day, its status written by hand (the only way to
         construct the state -- every write door refuses it), carries no
         dated movement and is simply absent from the stream.  That absence
         is the "silently dropping it" the old refusal forbade, and the alarm
@@ -249,8 +249,8 @@ class TestAttributionIsOneKey:
         _opened_at(account, _instant(2026, 1, 1))
         txn = add_txn(
             db.session, seed_user, period, "legacy settle", "12.34",
-            status_enum=StatusEnum.DONE, settled_on=None,
         )
+        txn.status_id = ref_cache.status_id(StatusEnum.DONE)
         db.session.commit()
 
         facts = settled_cash_facts(account.id, scenario.id)

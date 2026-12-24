@@ -35,8 +35,8 @@ from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.ref import AccountType
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     append_balance_assertion,
     create_account_via_service,
     settle_instant_on,
@@ -355,7 +355,7 @@ class TestTheReconcileList:
         """Checking holding $1,000.00 reads "$1,000.00", with no word after it."""
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         _true_up(checking, "-1000.00", _JAN_20)
 
         words = _words(_get(auth_client, f"/accounts/{checking.id}/reconcile"))
@@ -374,7 +374,7 @@ class TestTheReconcileList:
         """
         stated = _account(seed_user, seed_periods, _CUSTOM_DEBT)
         row = _envelope(seed_user, seed_periods[1], "500.00", on_card=stated)
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
 
         words = _words(_get(auth_client, f"/accounts/{stated.id}/reconcile"))

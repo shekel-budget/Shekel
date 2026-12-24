@@ -34,8 +34,8 @@ from app.services.cash_ledger import (
     own_amounts_by_key,
     unspent_budget,
 )
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     capture_sql_statements,
     freeze_today,
     generate_row_of,
@@ -57,7 +57,7 @@ def _envelope(db_session, seed_user, amount, name="Spending Money"):
     )
 
 
-def _settled(db_session, seed_user, template, period, *purchases):
+def _settled(db_session, template, period, *purchases):
     """Return *template*'s row in *period* holding *purchases*, closed by the app.
 
     The close is the envelope's own (``settle_from_entries``: it settles at what
@@ -75,7 +75,7 @@ def _settled(db_session, seed_user, template, period, *purchases):
     """
     row = generate_row_of(template, period)
     for amount, day in purchases:
-        add_entry(db_session, seed_user, row, Decimal(amount), day)
+        bought(row, Decimal(amount), day)
     db_session.flush()
     db_session.expire(row, ["entries"])
     transaction_service.settle_from_entries(row)
@@ -142,15 +142,9 @@ class TestWhatEachEnvelopeCarries:
         nothing and is not.  So the fourth is `500 + 400 + 0 = $900.00`.
         """
         template = _envelope(db.session, seed_user, "500.00")
-        partly = _settled(
-            db.session, seed_user, template, seed_periods[0],
-            ("100.00", date(2026, 1, 5)),
-        )
-        wholly = _settled(
-            db.session, seed_user, template, seed_periods[1],
-            ("500.00", date(2026, 1, 20)),
-        )
-        deleted = _settled(db.session, seed_user, template, seed_periods[2])
+        partly = _settled(db.session, template, seed_periods[0], ("100.00", date(2026, 1, 5)))
+        wholly = _settled(db.session, template, seed_periods[1], ("500.00", date(2026, 1, 20)))
+        deleted = _settled(db.session, template, seed_periods[2])
         target = generate_row_of(template, seed_periods[3])
         for source in (partly, wholly, deleted):
             source.rolled_into = target
@@ -181,10 +175,7 @@ class TestTheCarriedAmount:
         Its own amount stays its definition's `$500.00`: the carry is on top.
         """
         template = _envelope(db.session, seed_user, "500.00")
-        source = _settled(
-            db.session, seed_user, template, seed_periods[0],
-            ("57.96", date(2026, 1, 5)),
-        )
+        source = _settled(db.session, template, seed_periods[0], ("57.96", date(2026, 1, 5)))
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
 
@@ -202,10 +193,7 @@ class TestTheCarriedAmount:
         `$450.00`.
         """
         template = _envelope(db.session, seed_user, "500.00")
-        source = _settled(
-            db.session, seed_user, template, seed_periods[0],
-            ("57.96", date(2026, 1, 5)),
-        )
+        source = _settled(db.session, template, seed_periods[0], ("57.96", date(2026, 1, 5)))
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
         template_amount_service.set_amount(
@@ -226,18 +214,13 @@ class TestTheCarriedAmount:
         the two still sum to the budget they divided.
         """
         template = _envelope(db.session, seed_user, "500.00")
-        source = _settled(
-            db.session, seed_user, template, seed_periods[0],
-            ("57.96", date(2026, 1, 5)),
-        )
+        source = _settled(db.session, template, seed_periods[0], ("57.96", date(2026, 1, 5)))
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
         assert _priced(db.session, target.id)[0] == Decimal("942.04")
 
         source = db.session.get(Transaction, source.id)
-        add_entry(
-            db.session, seed_user, source, Decimal("30.00"), date(2026, 1, 9),
-        )
+        bought(source, Decimal("30.00"), date(2026, 1, 9))
 
         assert _priced(db.session, target.id) == (
             Decimal("912.04"), Decimal("500.00"),
@@ -248,14 +231,8 @@ class TestTheCarriedAmount:
     ):
         """`$400.00` and `$300.00` unspent into one row: `500 + 400 + 300 = $1,200.00`."""
         template = _envelope(db.session, seed_user, "500.00")
-        first = _settled(
-            db.session, seed_user, template, seed_periods[0],
-            ("100.00", date(2026, 1, 5)),
-        )
-        second = _settled(
-            db.session, seed_user, template, seed_periods[1],
-            ("200.00", date(2026, 1, 20)),
-        )
+        first = _settled(db.session, template, seed_periods[0], ("100.00", date(2026, 1, 5)))
+        second = _settled(db.session, template, seed_periods[1], ("200.00", date(2026, 1, 20)))
         target = generate_row_of(template, seed_periods[2])
         first.rolled_into = target
         second.rolled_into = target
@@ -273,7 +250,7 @@ class TestTheCarriedAmount:
         task#3993, a deleted row still linked, is one the database refuses.
         """
         template = _envelope(db.session, seed_user, "500.00")
-        source = _settled(db.session, seed_user, template, seed_periods[0])
+        source = _settled(db.session, template, seed_periods[0])
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
         assert _priced(db.session, target.id)[0] == Decimal("1000.00")
@@ -308,15 +285,9 @@ def _chain(db_session, seed_user, periods, *, links, name="Spending Money"):
     `$80.00`, and the fourth is `100 + 80 = $180.00`.
     """
     template = _envelope(db_session, seed_user, "100.00", name)
-    first = _settled(
-        db_session, seed_user, template, periods[0], ("30.00", date(2026, 1, 5)),
-    )
-    second = _settled(
-        db_session, seed_user, template, periods[1], ("50.00", date(2026, 1, 20)),
-    )
-    third = _settled(
-        db_session, seed_user, template, periods[2], ("20.00", date(2026, 2, 2)),
-    )
+    first = _settled(db_session, template, periods[0], ("30.00", date(2026, 1, 5)))
+    second = _settled(db_session, template, periods[1], ("50.00", date(2026, 1, 20)))
+    third = _settled(db_session, template, periods[2], ("20.00", date(2026, 2, 2)))
     fourth = generate_row_of(template, periods[3])
     _link_chain((first, second, third, fourth), links)
     return first, second, third, fourth
@@ -362,10 +333,7 @@ class TestTheChooserOffersTheOwnAmount:
         from app.routes._recurrence_conflict_chooser import build_conflict_choices
         from app.routes.templates.crud import _TXN_TEMPLATE_KIND
         template = _envelope(db.session, seed_user, "500.00")
-        source = _settled(
-            db.session, seed_user, template, seed_periods[0],
-            ("57.96", date(2026, 1, 5)),
-        )
+        source = _settled(db.session, template, seed_periods[0], ("57.96", date(2026, 1, 5)))
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
         db.session.commit()
@@ -392,12 +360,9 @@ def _three_into_the_fourth(db_session, seed_user, periods, *, links):
     """
     template = _envelope(db_session, seed_user, "100.00")
     sources = (
-        _settled(db_session, seed_user, template, periods[0],
-                 ("30.00", date(2026, 1, 5))),
-        _settled(db_session, seed_user, template, periods[1],
-                 ("50.00", date(2026, 1, 20))),
-        _settled(db_session, seed_user, template, periods[2],
-                 ("20.00", date(2026, 2, 2))),
+        _settled(db_session, template, periods[0], ("30.00", date(2026, 1, 5))),
+        _settled(db_session, template, periods[1], ("50.00", date(2026, 1, 20))),
+        _settled(db_session, template, periods[2], ("20.00", date(2026, 2, 2))),
     )
     fourth = generate_row_of(template, periods[3])
     for source in sources[-links:]:
@@ -475,8 +440,7 @@ class TestTheCarriesLoadPerLevel:
         freeze_today(monkeypatch, _RENDER_DAY)
         rows = _three_into_the_fourth(db.session, seed_user, seed_periods, links=1)
         _settled(
-            db.session, seed_user,
-            _envelope(db.session, seed_user, "45.00", "Never Carried"),
+            db.session, _envelope(db.session, seed_user, "45.00", "Never Carried"),
             seed_periods[2], ("45.00", date(2026, 2, 2)),
         )
         db.session.commit()

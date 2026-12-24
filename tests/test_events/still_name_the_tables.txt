@@ -17,10 +17,8 @@ tests/_test_helpers/__init__.py
 tests/_test_helpers/_amount_bases_and_stubs.py
 tests/_test_helpers/_anchors.py
 tests/_test_helpers/_migrations.py: steps the schema down through a migration of the payments' rule
-tests/_test_helpers/_rows.py
 tests/_test_helpers/_salary_and_entries.py
 tests/_test_helpers/_settle_days_and_sides.py
-tests/_test_helpers/_transfers.py
 tests/figures/cards.py: reads the purchases a card's statement charges, which the app works out
 tests/figures/controls/card_charge.py
 tests/figures/controls/loan_payment.py
@@ -39,7 +37,6 @@ tests/manual/measure_settled_derived_plan_reproduction.py
 tests/manual/move_hand_built_rows.py
 tests/manual/verify_one_definition_cutover.py
 tests/manual/verify_statement_baseline.py
-tests/test_adversarial/test_hostile_qa/_helpers.py
 tests/test_adversarial/test_hostile_qa/test_the_state_machine.py
 tests/test_events/test_building.py: counts the stored rows, to hold the package's acts to them
 tests/test_events/test_reading.py: changes one stored column at a time, to hold the package's readings to it
@@ -234,7 +231,6 @@ tests/test_services/test_books_boundary/test_the_boundary_and_its_writers.py
 tests/test_services/test_books_boundary/test_the_database_trigger.py
 tests/test_services/test_books_boundary/test_the_governing_row.py
 tests/test_services/test_books_boundary/test_the_service_judges_a_loan_by_its_start.py
-tests/test_services/test_calendar_service/_helpers.py
 tests/test_services/test_card_page_figures.py
 tests/test_services/test_card_payment_dates.py
 tests/test_services/test_card_payment_follows_what_is_owed.py
@@ -250,7 +246,6 @@ tests/test_services/test_carry_forward_service/test_an_empty_envelope_moves.py
 tests/test_services/test_carry_forward_service/test_the_batch_and_its_invariants.py
 tests/test_services/test_carry_forward_service/test_what_carries.py
 tests/test_services/test_cash_amounts/test_the_posting_day.py
-tests/test_services/test_cash_day_facts.py
 tests/test_services/test_cash_fold/test_the_plan_is_priced_in_one_load.py
 tests/test_services/test_cash_fold/test_the_planned_tier.py
 tests/test_services/test_cash_period_view/test_the_subtotals.py
@@ -284,7 +279,6 @@ tests/test_services/test_covering_movement/test_who_wrote_the_figure.py
 tests/test_services/test_credit_puts_the_row_on_the_card.py
 tests/test_services/test_credit_workflow.py
 tests/test_services/test_daily_balance_series.py
-tests/test_services/test_dashboard_pulse/_helpers.py
 tests/test_services/test_dashboard_service.py
 tests/test_services/test_each_side_keeps_its_own_day.py
 tests/test_services/test_entry_service/_helpers.py
@@ -334,7 +328,6 @@ tests/test_services/test_recurrence_engine/test_regenerate_retention.py
 tests/test_services/test_retirement_dashboard_service/_helpers.py
 tests/test_services/test_savings_dashboard_service/_helpers.py
 tests/test_services/test_service_log_events/test_the_row_events.py
-tests/test_services/test_spending_report_service/_helpers.py
 tests/test_services/test_spending_report_service/test_the_breakdown.py
 tests/test_services/test_spending_report_service/test_the_scope_and_the_cash_flow_set.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_spending_report_service/test_the_surprises.py

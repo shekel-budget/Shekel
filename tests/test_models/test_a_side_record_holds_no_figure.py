@@ -23,8 +23,8 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.side_band_infrastructure import BAND_ARM, apply_side_band_infrastructure
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     create_envelope_txn,
     create_savings_account,
     create_settled_transfer,
@@ -290,10 +290,7 @@ class TestEachMovementStatesItsFigureOrNone:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Groceries", Decimal("100.00"),
             )
-            add_entry(
-                db.session, seed_user, txn, Decimal("12.34"),
-                seed_periods[0].start_date,
-            )
+            bought(txn, Decimal("12.34"), seed_periods[0].start_date)
             db.session.commit()
             with pytest.raises(exc.IntegrityError, match=constraint):
                 db.session.execute(

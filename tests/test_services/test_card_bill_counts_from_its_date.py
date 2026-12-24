@@ -36,8 +36,8 @@ from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import walk_cash_ledger
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     generate_row_of,
     make_expense_template,
@@ -350,7 +350,7 @@ class TestWhatKeepsTheStandingRule:
         """
         card = _card(seed_user)
         row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
-        add_entry(db.session, seed_user, row, Decimal("60.00"), _JAN_1)
+        bought(row, Decimal("60.00"), _JAN_1)
         db.session.commit()
 
         assert _card_at(seed_user, card, _JAN_10, _JAN_1) == _ZERO

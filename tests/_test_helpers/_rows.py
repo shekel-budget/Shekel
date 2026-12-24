@@ -1,11 +1,10 @@
 """Rows the engine writes: a projected transaction, the one row a template or transfer definition
-generates in a period, a one-off's row, a bare settled row's covering movement, and the
-statuses a row stores.
+generates in a period, a one-off's row, and the statuses a row stores.
 """
 
 from decimal import Decimal
 
-from ._settle_days_and_sides import _UNSET_SETTLED_ON, default_settle_day, settle_day_columns
+from ._settle_days_and_sides import default_settle_day
 
 
 def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -13,45 +12,21 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     status_enum=None, is_income=False,
     due_date=None, category_key=None, is_deleted=False,
     settled_amount=None, account=None, scenario=None,
-    settled_on=_UNSET_SETTLED_ON, is_envelope=False,
+    settled_on=None, is_envelope=False,
 ):
     """Create a projected (default) transaction on the seed user's account.
 
-    The shared bare-Transaction builder for the dashboard suites (the
-    route, shared-helper, and pulse-producer tests all built an identical
-    ``_add_txn`` -- a duplicate-code finding).  Builds an income or expense
-    row with optional actual amount, due date, category, soft-delete flag,
-    and status.  Flushes; the caller commits.
+    The suites' shared builder of a one-off's row in the state a test starts from: open,
+    paid, cancelled or hidden.  The row is the producer's (:func:`one_off_row_of`: a
+    rule-less definition priced at *amount* plus its placed row, what the grid writes for a
+    one-off).  Flushes; the caller commits.
 
-    **A row built in a SETTLED status gets a settle day here, and the default
-    is the pay period's ``start_date``** (plan step X-f1), or today in a period
-    still to come (:func:`default_settle_day`).  It is deliberately
-    the period start and not today: this builder never set ``paid_at``, so
-    every settled row it produced used to reach the readers as
-    ``to_display_civil_date(None, period.start_date)`` -- the period start --
-    which is the day every hand-computed figure in the suites that consume it
-    was written against.  It is also the day migration ``a3f7c8e21b64``'s
-    backfill gave the real rows in the same shape.  Stamping ``display_today()``
-    instead would silently move that cash to today and re-date whatever
-    balance, period subtotal or ledger entry the fixture was built to grade.
-
-    It stays a BARE builder -- it does not route through
-    ``status_seam.apply_status_change`` -- because that is its purpose: several
-    suites need a row that STARTS settled, and the seam would refuse
-    ``Projected -> Settled``, which is not a legal transaction transition but
-    is a legitimate STARTING state for a fixture.  (They needed one the posting
-    writer had never seen too, until task#3097 deleted the syncs.)
-    What it may not produce is an INCOHERENT row: a settled row with no settle
-    day is the state ``balance_predicates.settled_day`` refuses, and every
-    reader of it would raise -- **and since plan step ``balance:X-bi-4a`` a
-    settled row with no COVERING MOVEMENT is one too** (ruling **R-BAL80**):
-    the fold and the worked-out ledger read a settled row's money as its
-    movements alone, so a bare row carrying only the record columns would be
-    money no reader can see, the pre-``X-bi-3d`` shape the cutover migration
-    exists to end.  So a settled row built here also carries the covering
-    movement the seam would have written for it, through the seam's own
-    writer (``sync_covering_movement``, the ONE producer of the mirror) and
-    not a fixture's restatement.
+    **A paid row is paid through the app's door** (:func:`tests._events.paid`, step#6466),
+    on the pay period's ``start_date`` unless *settled_on* names a day, or today in a period
+    still to come (:func:`default_settle_day`).  It is deliberately the period start and not
+    today: it is the day every hand-computed figure in the suites that use this was written
+    against, and the owner's today would move that cash and re-date the balance, period
+    subtotal or ledger entry the row was built to grade.
 
     Args:
         db_session: The test ``db.session``.
@@ -63,14 +38,15 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         amount: The estimated amount (str or Decimal-coercible).
         status_enum: The :class:`~app.enums.StatusEnum` member; defaults to
             ``StatusEnum.PROJECTED`` (resolved lazily to avoid importing
-            the enum at module-load time).
+            the enum at module-load time).  A bill is Paid and income is Received.
         is_income: When True, an income row; otherwise an expense row.
         due_date: The transaction's due date, or ``None`` for its paycheck's
             start.
         category_key: A key into ``seed_user["categories"]`` to set the
             category, or ``None`` for no category.
         is_deleted: The soft-delete flag.
-        actual_amount: The actual (tier-3) amount, or ``None``.
+        settled_amount: What the owner typed as having moved on a paid row, or ``None``
+            for the planned amount.
         account: The :class:`~app.models.account.Account` the row lands on;
             defaults to ``seed_user["account"]`` (the Checking account).
         scenario: The :class:`~app.models.scenario.Scenario` the row lives in;
@@ -78,13 +54,10 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             to exercise multi-scenario isolation.
         is_envelope: Whether the plan is an envelope, the only plan that takes
             purchases: pass ``True`` for a row a purchase goes under.
-        settled_on: The civil day the row's money moved.  Omit it for the
-            default described above (:func:`default_settle_day`; ``None``
-            for a status that is not settled).  Pass a day to place the cash
+        settled_on: The civil day a paid row's money moved, or ``None`` for the
+            default described above.  Pass a day to place the cash
             somewhere specific -- the shape a fixture needs when it grades WHICH
-            day a balance steps on.  Passing ``None`` explicitly builds the
-            broken settled-with-no-day row on purpose, which is what a negative
-            control for :func:`app.utils.balance_predicates.settled_day` needs.
+            day a balance steps on.
 
     Returns:
         The created :class:`~app.models.transaction.Transaction` (flushed).
@@ -93,13 +66,14 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     # avoidance as the loan helpers in ``_loans.py``.
     from app import ref_cache
     from app.enums import StatusEnum, TxnTypeEnum
-    if status_enum is None:
-        status_enum = StatusEnum.PROJECTED
+    from app.utils.balance_predicates import settled_status_ids
+    from tests._events import paid
+
     account = seed_user["account"] if account is None else account
     scenario = seed_user["scenario"] if scenario is None else scenario
-    status_id = ref_cache.status_id(status_enum)
-    if settled_on is _UNSET_SETTLED_ON:
-        settled_on = default_settle_day(period, status_id)
+    status_id = ref_cache.status_id(
+        StatusEnum.PROJECTED if status_enum is None else status_enum
+    )
     type_id = (
         ref_cache.txn_type_id(TxnTypeEnum.INCOME)
         if is_income
@@ -109,40 +83,27 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     if category_key and category_key in seed_user["categories"]:
         cat_id = seed_user["categories"][category_key].id
 
-    # The row is the PRODUCER's (plan step balance:X-bi-7c): a rule-less
-    # definition priced at *amount* plus its placed row, dated on the
-    # paycheck's start unless *due_date* says otherwise, exactly what the grid
-    # writes for a one-off -- where this built a link-less row owning its
-    # figure, the shape the cutover (X-bi-7d-2) deleted.  What stays BARE is the
-    # state laid on top: the status, the soft-delete flag and the settle
-    # columns, which is this builder's purpose (see above).
     txn = one_off_row_of(
         period, name=name, amount=amount,
         user_id=period.user_id, account_id=account.id,
         scenario_id=scenario.id, transaction_type_id=type_id,
         category_id=cat_id, due_date=due_date, is_envelope=is_envelope,
     )
-    bare_state = dict(
-        status_id=status_id,
-        is_deleted=is_deleted,
-        # The settle DAY and the basis that says how it is known, as one pair
-        # (plan step **X-az**).  ``entered`` is what a bare-built settled row
-        # means: no statement was imported and no balance reconciled to make it.
-        **settle_day_columns(settled_on),
-    )
-    for column, value in bare_state.items():
-        setattr(txn, column, value)
+    if status_id in settled_status_ids():
+        paid(
+            txn, on=settled_on or default_settle_day(period),
+            amount=None if settled_amount is None else Decimal(str(settled_amount)),
+        )
+        assert txn.status_id == status_id, (
+            f"the app settles {name!r} to {txn.status.name}, not {status_enum}"
+        )
+    else:
+        assert settled_on is None and settled_amount is None, (
+            f"{name!r} is not paid, so no money of its moved"
+        )
+        txn.status_id = status_id
+    txn.is_deleted = is_deleted
     db_session.flush()
-    # The settlement RECORD (plan step X-au-c3; its one home the covering
-    # movement since ``balance:X-bi-4b-2``).  A settled row states what moved
-    # -- the typed figure when the caller gave one, else the row's own -- and
-    # a row built WITHOUT a settle day records nothing, as the seam writes
-    # nothing for a row outside the band.  (A row that carries the record
-    # with no day is legal -- it is the RETAINED state -- but no factory
-    # MEANS that; a fixture wanting it settles a row and then reverts it, as
-    # the app does.)
-    if settled_on is not None:
-        cover_bare_settled_row(db_session, txn, amount, settled_amount)
     return txn
 
 
@@ -156,9 +117,9 @@ def cover_bare_settled_row(db_session, txn, amount, submitted=None):
     typed one, else the typed figure ``typed`` (the same two arms
     ``Settlement.from_settle`` takes for a live settle).  A ``$0.00`` figure
     writes none, as the seam writes none -- the row's entries are its record
-    (ruling **R-BAL82**).  :func:`add_txn` calls it; a suite that lays a
-    settled row bare itself calls it after its flush, or every reader values
-    the row as a close of nothing.
+    (ruling **R-BAL82**).  A suite that lays a settled row bare
+    itself calls it after its flush, or every reader values the row as a close
+    of nothing.
 
     Args:
         db_session: The test session; flushed after the write.

@@ -10,6 +10,7 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import release_match
 
+from tests._events import event, in_balance
 from tests._test_helpers import create_settled_cash_transaction
 
 from tests.test_services.test_statement_match._builders import (
@@ -179,11 +180,11 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         envelope = a_transaction(
             seed_user, name="Groceries", amount="100.00", is_envelope=True,
         )
-        return a_purchase(
+        purchase = a_purchase(
             seed_user, envelope, amount="18.64", purchased_on=made_on,
-            settled_on=asserted_for, reconciled_by=assertion,
-            settle_day_basis=SettledDayBasisEnum.ASSERTED,
         )
+        in_balance(assertion, event(purchase.id))
+        return purchase
 
     def test_a_line_on_the_bound_itself_raises_the_basis_to_observed(
         self, app, db, seed_user,

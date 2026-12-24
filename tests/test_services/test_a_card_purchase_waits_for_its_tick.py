@@ -39,7 +39,8 @@ from app.services.balance_at import (
 )
 from app.services.card_terms import set_terms
 from app.services.settle_day import SettleDay, recorded_settle_day
-from tests._test_helpers import add_entry, create_account_via_service
+from tests._events import bought
+from tests._test_helpers import create_account_via_service
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
@@ -336,9 +337,7 @@ class TestOffACardNothingMoves:
         """
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(
-            db.session, seed_user, row, Decimal("55.00"), _JAN_18, settled_on=_JAN_18,
-        )
+        bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
         _true_up(checking, "-945.00", _JAN_20)
         _true_up(checking, "-945.00", _JAN_22)
         purchase = _the_swipe(checking)

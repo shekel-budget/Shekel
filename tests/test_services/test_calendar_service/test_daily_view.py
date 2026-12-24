@@ -9,10 +9,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 
 from app.services import calendar_service, status_seam
-from tests._test_helpers import add_entry, create_envelope_txn, settlement_if_settling
+from tests._events import bought
+from tests._test_helpers import add_txn, create_envelope_txn, settlement_if_settling
 from app.services.calendar_service import DailyView
-
-from ._helpers import _add_transaction
 
 
 class TestCalendarDailyView:
@@ -37,19 +36,13 @@ class TestCalendarDailyView:
 
     def _seed_april(self, db, seed_user, seed_periods):
         p6, p7 = seed_periods[6], seed_periods[7]
-        _add_transaction(
-            db.session, seed_user, p6, "Rent", "500.00",
-            due_date=date(2026, 4, 5),
-        )
-        _add_transaction(
+        add_txn(db.session, seed_user, p6, "Rent", "500.00", due_date=date(2026, 4, 5))
+        add_txn(
             db.session, seed_user, p6, "Salary", "2000.00",
             is_income=True, due_date=date(2026, 4, 9),
         )
-        _add_transaction(
-            db.session, seed_user, p7, "Car", "800.00",
-            due_date=date(2026, 4, 20),
-        )
-        _add_transaction(
+        add_txn(db.session, seed_user, p7, "Car", "800.00", due_date=date(2026, 4, 20))
+        add_txn(
             db.session, seed_user, p7, "Salary", "2000.00",
             is_income=True, due_date=date(2026, 4, 23),
         )
@@ -130,13 +123,12 @@ class TestCalendarDailyView:
         """Day cells order income first, then expenses by descending size."""
         with app.app_context():
             p0 = seed_periods[0]
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Small Income", "100.00",
                 is_income=True, due_date=date(2026, 1, 6),
             )
-            _add_transaction(
-                db.session, seed_user, p0, "Big Expense", "500.00",
-                due_date=date(2026, 1, 6),
+            add_txn(
+                db.session, seed_user, p0, "Big Expense", "500.00", due_date=date(2026, 1, 6),
             )
             db.session.commit()
             result = calendar_service.get_month_detail(
@@ -160,7 +152,7 @@ class TestCalendarDailyView:
         """
         with app.app_context():
             p0 = seed_periods[0]
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Pay", "3000.00",
                 is_income=True, due_date=date(2026, 1, 7),
             )
@@ -168,10 +160,7 @@ class TestCalendarDailyView:
                 ("E500", "500.00"), ("E400", "400.00"),
                 ("E300", "300.00"), ("E200", "200.00"),
             ]:
-                _add_transaction(
-                    db.session, seed_user, p0, name, amt,
-                    due_date=date(2026, 1, 7),
-                )
+                add_txn(db.session, seed_user, p0, name, amt, due_date=date(2026, 1, 7))
             db.session.commit()
             result = calendar_service.get_month_detail(
                 user_id=seed_user["user"].id, year=2026, month=1,
@@ -207,10 +196,7 @@ class TestARefundedDayOnTheRealCalendar:
             seed_user, db.session, period, name, Decimal("0.00"),
         )
         for amount in amounts:
-            add_entry(
-                db.session, seed_user, txn, Decimal(amount),
-                period.start_date,
-            )
+            bought(txn, Decimal(amount), period.start_date)
         done = ref_cache.status_id(StatusEnum.DONE)
         status_seam.apply_status_change(
             txn, done,

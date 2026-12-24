@@ -15,7 +15,8 @@ from app.services.spending_report_service import SpendingWindow, compute_spendin
 from app.services.spending_report_service._breakdown import _build_breakdown, _totals_by_category
 from app.services.spending_report_service._types import _CategoryTotal
 from app.services.spending_report_service._window import _spent_total
-from tests._test_helpers import add_entry, create_envelope_txn, settlement_if_settling
+from tests._events import bought
+from tests._test_helpers import create_envelope_txn, settlement_if_settling
 
 from ._helpers import _txn, _pp_window, _group
 
@@ -254,10 +255,7 @@ class TestARefundReducesSpendRatherThanAddingToIt:
             seed_user, db.session, period, name, Decimal("0.00"),
         )
         for amount in amounts:
-            add_entry(
-                db.session, seed_user, txn, Decimal(amount),
-                period.start_date,
-            )
+            bought(txn, Decimal(amount), period.start_date)
         status_seam.apply_status_change(
             txn, ref_cache.status_id(StatusEnum.DONE),
             settlement=settlement_if_settling(

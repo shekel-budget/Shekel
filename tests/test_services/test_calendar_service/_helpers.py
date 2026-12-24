@@ -5,16 +5,13 @@
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.models.transaction_template import TransactionTemplate
 
 from tests._test_helpers import (
-    one_off_row_of,
-    settle_day_columns,
-    cover_bare_settled_row,
     state_template_price,
 )
-from tests._test_helpers import default_settle_day, make_cadence_rule
+from tests._test_helpers import make_cadence_rule
 from app.services.pay_rhythm import FixedDays
 from app.services.pay_calendar import PayCadence, calendar_for
 
@@ -32,71 +29,6 @@ _MONTHLY_PAID = PayCadence(FixedDays(30))
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
-
-
-def _add_transaction(
-    db_session, seed_user, period, name, amount,
-    is_income=False, due_date=None,
-    is_deleted=False, status=StatusEnum.PROJECTED, settled_amount=None,
-):
-    """Create a ONE-OFF transaction for testing.
-
-    It took a ``template`` to link until plan step balance:X-cf-3; a row of
-    a RECURRING definition is the engine's (:func:`generate_row_of`), and
-    since plan step balance:X-bi-7c this builder places a one-off through
-    the producer (:func:`one_off_row_of`), dated on its paycheck's start
-    unless *due_date* says otherwise -- a case that means an UNDATED item
-    makes an ad-hoc transfer, the only one there can be.
-
-    Args:
-        db_session: Active database session.
-        seed_user: The seed_user fixture dict.
-        period: PayPeriod to assign to.
-        name: Transaction name.
-        amount: Estimated amount (Decimal or str).
-        is_income: Whether this is income (default expense).
-        due_date: Optional due_date override.
-        is_deleted: Soft-delete flag.
-        status: StatusEnum member; defaults to PROJECTED.  Mixed-status
-            calendar tests (F-3 / W-065) pass DONE, CANCELLED, CREDIT
-            to assert the balance-contributing predicate filters them
-            correctly.  They passed SETTLED -- the terminal archive -- until
-            plan step **balance:X-am** deleted that status; the predicate
-            under test reads ``excludes_from_balance`` and never a member, so
-            any settled status is the same specimen.
-        actual_amount: Optional realized amount.  Required for a SETTLED status
-            so ``effective_amount`` returns the realized hit rather than
-            falling back to ``estimated_amount``.
-
-    Returns:
-        The created Transaction.
-    """
-    type_id = (
-        ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        if is_income
-        else ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-    )
-    status_id = ref_cache.status_id(status)
-    txn = one_off_row_of(
-        period,
-        name=name,
-        amount=Decimal(str(amount)),
-        user_id=period.user_id,
-        account_id=seed_user["account"].id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=type_id,
-        due_date=due_date,
-    )
-    txn.status_id = status_id
-    txn.is_deleted = is_deleted
-    # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-    # record is the covering movement written after the flush (X-bi-4b-2).
-    for _column, _value in settle_day_columns(default_settle_day(period, status_id)).items():
-        setattr(txn, _column, _value)
-    db_session.flush()
-    if default_settle_day(period, status_id) is not None:
-        cover_bare_settled_row(db_session, txn, amount, settled_amount)
-    return txn
 
 
 def _make_template_with_cadence(

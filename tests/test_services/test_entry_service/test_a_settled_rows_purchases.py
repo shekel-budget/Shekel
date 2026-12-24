@@ -36,7 +36,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
 
     A TEST helper, graded here because its failure mode is what finding
     N-132 / R8 is about and an untested failure mode is one a future edit
-    weakens for free.  It is the successor to ``add_entry(..., is_cleared=True)``,
+    weakens for free.  It is the successor to an ``is_cleared=True`` purchase,
     and the flag it replaced was an UNCONDITIONAL claim that a purchase was
     inside the anchor -- so fixtures set it on accounts whose only assertion
     PREDATED the purchase by months, a state production cannot reach, and those

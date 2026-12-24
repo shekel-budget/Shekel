@@ -43,7 +43,8 @@ from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.services.settle_day import SettleDay
 from app.utils.account_validation import CASH_BACK_ITEM_KEEPS_ITS_CARD
 from app.utils.dates import display_today
-from tests._test_helpers import add_entry, create_account_of_type, derived_span
+from tests._events import bought
+from tests._test_helpers import create_account_of_type, derived_span
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
@@ -269,7 +270,7 @@ def _paid_rows(seed_user, periods):
         seed_user, [one for one in periods if one.start_date <= today][-1],
         account=card, is_envelope=True,
     )
-    add_entry(db.session, seed_user, kindle, Decimal("12.34"), today)
+    bought(kindle, Decimal("12.34"), today)
     transaction_service.settle_from_entries(
         kindle, settle_day=SettleDay(day=today, basis=SettledDayBasisEnum.ENTERED),
     )

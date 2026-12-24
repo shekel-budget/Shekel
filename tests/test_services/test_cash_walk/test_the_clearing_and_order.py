@@ -5,11 +5,11 @@ from decimal import Decimal
 
 from app.services import status_seam
 from app.services.cash_ledger import settled_cash_facts, walk_cash_ledger
+from tests._events import paid
 from tests._test_helpers import (
     create_settled_cash_transaction,
     figure_source_columns,
     one_off_row_of,
-    settle_cash_row,
     settle_day_columns,
 )
 
@@ -411,7 +411,7 @@ class TestTheSameDayTieBreakIsTheMovementId:
             seed_user, seed_periods[0], Decimal("40.00"),
             settled_on=date(2026, 2, 10), name="Water",
         )
-        settle_cash_row(first_created, settled_on=date(2026, 2, 10))
+        paid(first_created, on=date(2026, 2, 10))
         db.session.commit()
         assert first_created.id < settled_first.id
 

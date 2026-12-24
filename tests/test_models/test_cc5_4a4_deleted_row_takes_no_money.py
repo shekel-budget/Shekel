@@ -42,8 +42,8 @@ from app.deleted_row_infrastructure import DELETED_ROW_TRIGGERS
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
@@ -84,9 +84,7 @@ def _day(seed_user):
 def _holding(seed_user, name):
     """A one-off envelope holding a $25.00 purchase; returns ``(row, entry)``."""
     row = a_one_off_envelope(seed_user, name=name)
-    add_entry(
-        _db.session, seed_user, row, Decimal("25.00"), _day(seed_user),
-    )
+    bought(row, Decimal("25.00"), _day(seed_user))
     _db.session.commit()
     entry = _db.session.query(TransactionEntry).filter_by(
         transaction_id=row.id,
@@ -222,10 +220,7 @@ class TestAMovementCannotArriveUnderADeletedRow:
             db.session.commit()
             db.session.expire_all()
             with refused_by_database_rule(_ARRIVAL_REFUSED):
-                add_entry(
-                    db.session, seed_user, hidden, Decimal("12.34"),
-                    _day(seed_user),
-                )
+                bought(hidden, Decimal("12.34"), _day(seed_user))
             db.session.rollback()
             assert _held_by(hidden.id) == 0
 
@@ -338,9 +333,7 @@ class TestARowCannotBeHiddenHoldingMoney:
                 category_key="Groceries", is_envelope=True,
             )
             row = generate_row_of(template, seed_user["bootstrap_period"])
-            add_entry(
-                db.session, seed_user, row, Decimal("40.00"), _day(seed_user),
-            )
+            bought(row, Decimal("40.00"), _day(seed_user))
             db.session.commit()
             assert row.recurs is True
 

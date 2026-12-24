@@ -32,7 +32,8 @@ from app.services.balance_at import (
     cash_outstanding_difference,
     records_balance_at,
 )
-from tests._test_helpers import add_entry, create_account_via_service
+from tests._events import bought
+from tests._test_helpers import create_account_via_service
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _posted
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
@@ -178,10 +179,8 @@ class TestTheFormChecksWhatTheSaveWill:
         """
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(
-            db.session, seed_user, row, Decimal("80.00"), _JAN_17, settled_on=_JAN_17,
-        )
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("80.00"), _JAN_17, bank_day=_JAN_17)
+        bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
 
         assert _checked_against(seed_user, checking, _JAN_20) == (

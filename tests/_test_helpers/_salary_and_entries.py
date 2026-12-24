@@ -1,14 +1,10 @@
-"""Salary profiles and entries: a test pay list, a profile and its raises, an envelope entry and a
-purchase marked settled.
+"""Salary profiles and purchases: a test pay list, a profile and its raises, and a purchase marked
+settled.
 """
 
 from decimal import Decimal
 
-from ._settle_days_and_sides import (
-    an_entered_day,
-    figure_source_columns,
-    settle_day_columns,
-)
+from ._settle_days_and_sides import an_entered_day
 
 
 def start_test_pay_list(profile, pay, payday=None):
@@ -141,74 +137,36 @@ def make_recurring_raise(
     return row
 
 
-def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    db_session, seed_user, txn, amount, purchased_on,
-    *, settled_on=None, description="purchase", account_id=None,
-):
-    """Attach one :class:`TransactionEntry` of ``amount`` to ``txn``.
+def purchase_row(plan, amount, happened_on, **said):
+    """Record a purchase through the app's door and hand back its stored row.
 
-    The shared entry builder so the stereotyped entry construction is not
-    copied per suite (a duplicate-code finding).  Flushes; the caller commits.
-
-    **The three bucket flags are parameters (plan step X-c2c2a).**  It built a
-    DEBIT-only, outstanding entry until the per-row valuation tests moved to
-    ``test_cash_amounts/``, which needs all three buckets of
-    ``cash_ledger.unspent_budget`` -- settled debit,
-    outstanding debit, and credit.  Narrowness is why the helper had not
-    displaced the hand-rolled copies it exists to prevent: seven suites still
-    define their own ``_add_entry`` because this one could not express their
-    shape.  Widening it is additive; those suites are not touched here (scope).
-
-    **The reconciled bucket is a DATE, not a flag** (plan step S1-c, ruling
-    R-DH (d)).  The stored ``is_cleared`` boolean this replaced was written by
-    a bulk UPDATE at anchor true-up, so which bucket a purchase fell in
-    depended on the order two buttons were pressed.  A fixture that wants the
-    "already inside the asserted balance" bucket therefore passes a
-    ``settled_on`` on or before the account's latest ``observed_on`` -- which
-    makes the precondition it depends on VISIBLE at the call site instead of
-    hidden behind a boolean.
+    :func:`tests._events.bought`, for a test whose checks still read the row's columns, or
+    hand the row to the code they grade.  **step#6467 to step#6469 turn those checks into the
+    package's words, and this goes with the last of them**; until then
+    ``tests/test_events/still_name_the_tables.txt`` holds the files that call it.
 
     Args:
-        db_session: The test ``db.session``.
-        seed_user: The ``seed_user`` fixture dict (supplies ``user_id``).
-        txn: The parent :class:`~app.models.transaction.Transaction`.
-        amount: The entry amount (Decimal).
-        purchased_on: The day the purchase was made.  Never after the user's
-            today, which the service refuses (ruling R-M).
-        settled_on: The day the bank took the money, or ``None`` (the default)
-            for a purchase not yet seen on a statement.  A purchase whose
-            ``settled_on`` is at or before the account's latest asserted day is
-            already inside that balance and is SUBTRACTED from the reservation;
-            every other purchase acts as its floor.  Must not precede
-            *purchased_on* (``ck_transaction_entries_settled_not_before_purchase``).
-        description: The entry description; the default suits a test that
-            does not assert on it.
-        account_id: The account the purchase's money moved on, the row's
-            when ``None``; a card's puts it ON the card, a movement there that
-            never touches the row's account and only REDUCES its reservation.
+        plan: The envelope it is for.
+        amount: What it cost, a ``Decimal``.
+        happened_on: The day it was made.
+        **said: As :func:`~tests._events.bought`'s.
+
+    Returns:
+        The stored :class:`~app.models.transaction_entry.TransactionEntry`.
     """
     # pylint: disable=import-outside-toplevel  -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    from app.extensions import db
     from app.models.transaction_entry import TransactionEntry
+    from tests._events import bought
 
-    db_session.add(TransactionEntry(
-        transaction_id=txn.id,
-        account_id=txn.account_id if account_id is None else account_id,
-        owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=amount,
-        description=description,
-        purchased_on=purchased_on,
-        **settle_day_columns(settled_on),
-        **figure_source_columns(),
-    ))
-    db_session.flush()
+    return db.session.get(TransactionEntry, bought(plan, amount, happened_on, **said).ref)
 
 
 def mark_purchase_settled(db_session, account, entry, settled_on=None):
     """Record the day the bank took *entry*, and CHECK the anchor covers it.
 
-    The successor to ``add_entry(..., is_cleared=True)`` (plan step S1-c,
+    The successor to an ``is_cleared=True`` purchase (plan step S1-c,
     ruling R-DH (d)).  The retired boolean asserted "this purchase is already
     inside the anchor balance" unconditionally, so a fixture could set it on an
     account whose only assertion PREDATED the purchase -- a state production
@@ -294,26 +252,14 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
         f"assertion (and entry id={entry.id}'s dates) back inside the clock "
         f"this suite runs on rather than forward past it."
     )
-    # **The pair, through the app's OWN pair writer** (plan step **X-az**): a day
-    # written without the basis that says how it is known is unstorable, and a
-    # fixture that states half of one builds a row no door could write.
-    #
-    # **``entered``, and NOT ``asserted``, which a first version wrote** (found
-    # by adversarial review 2026-08-22).  The temptation is that this helper's
-    # precondition is about an assertion COVERING the day -- but the app's only
-    # ``asserted`` writer is ``reconcile_service._purchases.record_settled_days``,
-    # which in ONE statement writes the anchor's own ``observed_on`` AND the link
-    # naming it.  This helper writes neither: its day is the caller's and may be
-    # strictly earlier than the assertion, and it sets no link.  Calling that
-    # ``asserted`` builds a row the app cannot reach -- the migration's own
-    # backfill classifies exactly that row ``entered`` -- and the matcher would
-    # then hand it the BOUND branch of ``expected_window``, a span, for a row
-    # production would call a point.  That is finding **N-132**'s shape inside
-    # the helper written to prevent N-132.  A caller that wants the panel's own
-    # state ticks through the panel.
+    # Said as the owner's own day (``entered``) through the door the purchase's edit form
+    # uses, and NOT as a day taken from the balance (found by adversarial review 2026-08-22):
+    # only a tick on the reconcile panel writes that, with the balance's own day and a link
+    # to it, and this day is the caller's.  A case that wants the panel's state ticks it
+    # (:func:`tests._events.in_balance`).
     # pylint: disable-next=import-outside-toplevel
-    from app.services.settle_day import record_settle_day
+    from app.services.entry_service import update_entry
 
-    record_settle_day(entry, an_entered_day(settled_on))
+    update_entry(entry.id, entry.user_id, settle_day=an_entered_day(settled_on))
     db_session.flush()
     return entry

@@ -101,7 +101,6 @@ from ._transfers import (
     create_settled_transfer,
     press_paid_on_transfer,
     create_settled_cash_transaction,
-    settle_cash_row,
     set_default_grid_account,
 )
 from ._salary_and_entries import (
@@ -109,11 +108,10 @@ from ._salary_and_entries import (
     DEFAULT_TEST_PAY,
     make_salary_profile,
     make_recurring_raise,
-    add_entry,
     mark_purchase_settled,
+    purchase_row,
 )
 from ._settle_days_and_sides import (
-    _UNSET_SETTLED_ON,
     settle_instant_on,
     default_settle_day,
     typed,

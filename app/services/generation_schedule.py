@@ -307,13 +307,13 @@ class GenerationSchedule:
     def is_left_over(
         self, row: Transaction | Transfer, effective_from: date | None,
     ) -> bool:
-        """Whether *row* was first funded by a paycheck this pass can no longer fill.
+        """Whether *row*'s repeat funded it from a paycheck this pass can no longer fill.
 
         **ruling#4960**: "editing a bill only removes unpaid ones from paychecks it
         can still fill, never one left over from a paycheck that has ended."  Which
         paycheck that is, is a fact about the row's past: the one holding the day its
-        repeat FIRST gave it (``first_due_on``, **ruling#5109**), which no edit
-        changes.
+        repeat gave it (``first_due_on``, **ruling#5109**), which only its schedule moving
+        it to another date changes (task#6412).
 
         **It takes no rule, and that is the point.**  An edit overwrites the repeat that
         placed the row, and the repeat it leaves never did.  Asked of that one until

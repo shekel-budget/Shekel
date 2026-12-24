@@ -532,7 +532,7 @@ class Transfer(
     # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out
     # payment, whose rows its repeat places (ruling#2669, ruling#2671).
     on_card_from = db.Column(db.Date, nullable=True)
-    # The day the transfer's repeat gave it when it was written, the parallel of
+    # The day the transfer's repeat gave it on the date it answers, the parallel of
     # ``Transaction.first_due_on``, which carries the full statement
     # (**ruling#5109**).  NULL on a transfer no repeat wrote, took in or kept.
     first_due_on = db.Column(db.Date, nullable=True)

@@ -245,7 +245,7 @@ class MaintainWork(NamedTuple):
             entries may share a ``period_id``** since plan step R17: a cadence
             that names one paycheck twice writes both rows, which the re-keyed
             index stores and the paycheck-keyed one refused.
-        retire: Rows the rule no longer names, first funded by a paycheck this
+        retire: Rows the rule no longer names, funded by a paycheck this
             pass could write into, that carry nothing of the owner's, to be
             deleted.
         re_dated: One :class:`ReDatedRow` per unpaid row whose place now has another
@@ -414,7 +414,7 @@ def classify_maintain_work(
     2026-08-28 -- a row whose occurrence the rule has dropped is NOT named, so
     it retires when it carries nothing and is held back as a conflict when it
     carries the owner's records.  **Dropped means dropped from a paycheck this
-    pass could write into** (**ruling#4960**, 2026-12-20): a bill first funded by
+    pass could write into** (**ruling#4960**, 2026-12-20): a bill funded by
     a paycheck that had ended was read as dropped too, though the pass had only not
     looked there.  A row is never silently re-pointed at whatever
     occurrence is left over in its paycheck: that is a deduction only if every

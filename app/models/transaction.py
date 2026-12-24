@@ -477,13 +477,15 @@ class Transaction(
     # NULL where no card counts the row from a date its rule gives it: off a card, on an
     # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
     on_card_from = db.Column(db.Date, nullable=True)
-    # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
-    # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
-    # ``due_date`` later.  It says which paycheck funded the row when it was written, the
-    # one holding this day (``recurrence._row_day.date_row`` answers the occurrence inside
-    # its paycheck, or that paycheck's payday).  An edit overwrites the repeat that placed
-    # the row, so no later read of the repeat can answer that, and an edit must not delete
-    # a bill left over from an ended paycheck (**ruling#4960**): its pass asks this
+    # The day the row's repeat gave it on the date it ANSWERS (**ruling#5109**): written
+    # with the row, and written again only where its schedule moves it to another date
+    # (``put_on``, ruling#5682, task#6412).  Nothing else changes it: not a move by hand, not
+    # an edit that leaves it on its date, not a card moving ``due_date`` later.  It says
+    # which paycheck its repeat funded the row from, the one holding this day
+    # (``recurrence._row_day.date_row`` answers the occurrence inside its paycheck, or that
+    # paycheck's payday).  An edit overwrites the repeat that placed the row, so no later
+    # read of the repeat can answer that, and an edit must not delete a bill left over from
+    # an ended paycheck (**ruling#4960**): its pass asks this
     # (``GenerationSchedule.is_left_over``).
     #
     # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.

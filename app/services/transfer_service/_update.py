@@ -836,7 +836,7 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
         on_card_from   -- The day a repeating transfer came onto the card it
                           pays, or None off one (**ruling#4836**).  The
                           maintain pass's alone: no form states it.
-        first_due_on   -- The day a repeating transfer's repeat first gave it
+        first_due_on   -- The day a repeating transfer's repeat gave it
                           (**ruling#5109**).  The maintain pass's alone,
                           and only onto a transfer holding none.
         side_days      -- The day the money moved on an ACCOUNT, per side (a

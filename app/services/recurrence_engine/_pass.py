@@ -426,7 +426,7 @@ class RegenerationPreview(NamedTuple):
             or moves to its place's new date (:attr:`DerivedRows.kept`,
             :attr:`DerivedRows.re_dated`), read off the values its writer assigns.
         retires: The ids of the rows it deletes: those whose occurrence the
-            rule no longer names, first funded by a paycheck it could write into,
+            rule no longer names, funded by a paycheck it could write into,
             and which carry nothing of the owner's.
         held: The rows it holds back for their owner, as the pass would raise them.
     """

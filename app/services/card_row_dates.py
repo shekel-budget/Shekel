@@ -64,10 +64,10 @@ class RowDates(NamedTuple):
         due_date: The day the row is due.
         on_card_from: The day it came onto its card, ``None`` for a row no card counts
             from its date.
-        first_due_on: The day its repeat first gave it, before any card moved that day
-            later (**ruling#5109**); ``None`` for a row no repeat wrote or kept.
-            Stated for a row a pass writes, or keeps holding none, and handed back as it
-            is to every other.
+        first_due_on: The day its repeat gave it on the date it answers, before any card
+            moved that day later (**ruling#5109**); ``None`` for a row no repeat wrote or
+            kept.  Stated for a row a pass writes, moves to another date, or keeps holding
+            none, and handed back as it is to every other.
     """
 
     due_date: date
@@ -238,9 +238,10 @@ class RowDating:
 
         Returns:
             Its :class:`RowDates`, on the card since :meth:`came_on`'s day.  The day its
-            repeat first gave it stands, and a row holding none (a one-time item its
-            definition's new repeat keeps) takes the day it has here, before a card moves
-            it: the last read of that day there will be.
+            repeat gave it stands.  Two rows take the day they have here, before a card
+            moves it: one holding none (a one-time item its definition's new repeat keeps),
+            and one moved to *occurrence*, which the paycheck of the date it left has
+            nothing more to do with (task#6412).
         """
         day = (
             self._its_own_day(row) if period is None
@@ -248,7 +249,10 @@ class RowDating:
                 self.rule, row.occurs_on if occurrence is None else occurrence, period,
             )
         )
-        first = day if row.first_due_on is None else row.first_due_on
+        first = (
+            day if occurrence is not None or row.first_due_on is None
+            else row.first_due_on
+        )
         if self.today is None:
             return RowDates(day, None, first)
         since = self.came_on(destination_id(row), row.on_card_from)
@@ -262,7 +266,7 @@ class RowDating:
         """Return the day of a kept row its rule names no more.
 
         The date it holds, on a card or off one.  **Except leaving a card**, whose arrival
-        day that date may be: it goes back to the day its repeat first gave it.  One going
+        day that date may be: it goes back to the day its repeat gave it.  One going
         to another card needs no such step, since it arrives there today
         (:meth:`came_on`), after any day the first card gave it.
 

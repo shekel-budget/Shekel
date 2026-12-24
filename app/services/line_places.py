@@ -96,7 +96,7 @@ class DefinitionLine:
         today: The owner's day.
         rhythm_starts_at: The first place of the rhythm the definition has now.  One before
             it is an older rhythm's, and no date of this one is its.
-        left_over: The places whose row was first funded by a paycheck that has ended, so
+        left_over: The places whose row its repeat funded from a paycheck that has ended, so
             an edit keeps it while it is unpaid (**ruling#4960**,
             :meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`).
     """

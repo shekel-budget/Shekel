@@ -198,7 +198,7 @@ def _keeps_its_place(
 
     Asked of a row its owner put on a card's date or on another account, to settle
     whether "use" leaves it held there.  It has none only where the pass would delete it:
-    its line names it no more, and a paycheck the pass writes into first funded it.
+    its line names it no more, and a paycheck the pass writes into funded it.
 
     * **It is asked by the key it holds** (step#5216,
       :func:`~app.services._occurrence_claims.answer_key`): its place in its schedule's

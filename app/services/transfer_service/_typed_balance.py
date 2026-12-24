@@ -1,0 +1,331 @@
+"""
+Shekel Budget App -- Transfer Service: TYPING A CARD'S BALANCE ASKS ABOUT ITS PAYMENTS
+
+The save that stores a balance typed for a card asks, of each unpaid payment the balance
+could hold, whether it is already in it (**ruling#6503**, **ruling#6516**):
+
+    "You typed $800.00 owed for Jan 17.  Is the $300.00 payment "Pay off Capital One"
+    (Jan 16) already in this balance?"
+
+* **Yes** marks it Paid on both accounts on the day he gives (**ruling#6698**), and links
+  the card's side to this balance: the balance showed it, so the card's "Has your bank
+  taken these yet?" list does not ask about it again.
+* **No** leaves it unpaid, still to leave the paying account, and names this balance
+  (:attr:`~app.models.transfer.Transfer.after_balance_id`).  The next balance asks again.
+* **Unanswered**, nothing is saved, the balance included (:class:`PaymentsUnanswered`).
+
+**The example** (made up).  Checking holds $2,000.00 and an unpaid $200.00 is dated Jan 5.
+$800.00 is typed for the card for Jan 10.  Yes: the $800.00 already counts it, the next
+payoff asks $800.00 and checking ends at 2,000 - 200 - 800 = $1,000.00.  No: it comes off
+after, the payoff asks 800 - 200 = $600.00 and checking ends at 2,000 - 200 - 600 =
+$1,200.00.
+
+**Who is asked about**: a payment whose amount the card does not work out, dated on or
+before the balance's day, that he has not already said is outside this balance or one after
+it.  A payment not in Jan 17's balance was not in Jan 10's either, so a balance typed for an
+earlier day asks nothing about it and leaves that answer alone.
+
+The one question the payment's popup also asks is worded and stored by
+:mod:`._balance_question`, whose parts this composes.  That module asks about the card's
+LAST balance; this one about the balance being typed, which may be for an earlier day.
+
+Flask-isolated; it flushes through the settle and does NOT commit.  The balance's save
+(:func:`app.services.cash_anchor_service.apply_anchor_true_up`) owns the transaction, and
+rolls back whatever a refusal here leaves half written.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy.orm import joinedload
+
+from app.extensions import db
+from app.models.account import Account
+from app.models.transfer import Transfer
+from app.services import transaction_service
+from app.services.account_projection import is_revolving
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
+from app.services.pay_calendar import calendar_for
+from app.services.scenario_resolver import get_baseline_scenario
+from app.services.settle_day import recorded_settle_day
+from app.services.transfer_legs import (
+    TransferLeg,
+    cell_key,
+    leg_of,
+    planned_transfer_legs,
+)
+from app.services.transfer_service._balance_question import (
+    AnswerRefused,
+    BalanceAnswer,
+    days_it_was_sent,
+    filled_in_day,
+    has_an_amount_of_its_own,
+    key_after,
+    may_be_in,
+    records_reach,
+)
+from app.services.transfer_service._card_dates import dated_from
+from app.services.transfer_service._settle import record_leg_clearing
+from app.services.transfer_service._update import settle_transfer
+from app.utils.balance_predicates import is_projected
+
+#: What a save is told while a payment it asks about has no answer.
+_UNANSWERED = (
+    "Nothing was saved. Say whether each payment is already in this balance."
+)
+
+#: What a save is told when a payment it answers for is no longer as the page showed it.
+_CHANGED = (
+    "Nothing was saved: this page was out of date. A payment it asked about has "
+    "changed since."
+)
+
+
+@dataclass(frozen=True)
+class PaymentAnswer:
+    """What a person said of one payment as they typed the card's balance.
+
+    Attributes:
+        version_id: The payment's version when the page was drawn.  Any edit since moves
+            it, and an answer about a $300.00 payment is none about a $500.00 one.
+        already_in: Whether the balance typed already includes the payment.
+        sent_on: The day it was sent, which a Yes marks it Paid on; ``None`` for a No.
+    """
+
+    version_id: int
+    already_in: bool
+    sent_on: date | None = None
+
+
+@dataclass(frozen=True)
+class PaymentAsked:
+    """One payment the balance's save asks about, as plain data.
+
+    Read before the refusal rolls the save back, so a page can be drawn from it after.
+
+    Attributes:
+        transfer_id: The payment.
+        version_id: Its version, which the answer carries back
+            (:attr:`PaymentAnswer.version_id`).
+        name: Its name.
+        amount: What marking it Paid would record.
+        dated: The day it is planned for.
+        paid_from: The name of the account it leaves.
+        sent_on: The day a Yes is filled in with, the owner's to change.
+    """
+
+    transfer_id: int
+    version_id: int
+    name: str
+    amount: Decimal
+    dated: date
+    paid_from: str
+    sent_on: date
+
+
+class PaymentsUnanswered(AnswerRefused):
+    """A balance's save was refused over the payments it asks about; nothing is stored.
+
+    Attributes:
+        facts: What happened and what to do.
+        payments: Every payment the save asks about, oldest first.  Empty where the only
+            one asked about has since been paid, cancelled or moved.
+        about: The one payment :attr:`facts` is of, where it is of one: the id a day was
+            refused for.  ``None`` where it is of them all.
+    """
+
+    def __init__(
+        self, facts: str, payments: "tuple[PaymentAsked, ...]",
+        about: int | None = None,
+    ) -> None:
+        """Keep the payments beside the facts every refusal carries."""
+        super().__init__(facts)
+        self.payments = payments
+        self.about = about
+
+
+def record_payment_answers(
+    card: Account, read_on: date, answers: Mapping[int, PaymentAnswer],
+) -> bool:
+    """Record what was said of each unpaid payment the balance typed for *read_on* could hold.
+
+    Called by the balance's save once the balance stands in the session, new or the one
+    already there.  Every answer is checked against the payments as they are now before
+    the first is recorded.
+
+    Args:
+        card: The account the balance was typed for.  Any account but a card is asked
+            nothing: the save's form refuses one whose kind changed while it was open.
+        read_on: The day the balance was typed for.
+        answers: What was said, by transfer id.
+
+    Returns:
+        Whether anything was recorded.  ``False`` where nothing was asked, and where
+        every answer is one already stored: the same save sent twice.
+
+    Raises:
+        PaymentsUnanswered: A payment has no answer, one that has an answer changed since
+            the page was drawn, or an answer cannot be so.
+        ValidationError: A day given is before the owner's schedule.
+    """
+    if not is_revolving(card):
+        return False
+    facts = cash_anchor_facts(card.id)
+    at = max(
+        index for index, fact in enumerate(facts) if fact.observed_on == read_on
+    )
+    balance = facts[at]
+    asked = {
+        leg.transfer.id: leg
+        for leg in _unanswered(card, balance, facts[at:])
+    }
+    payments = _as_asked(card, balance, tuple(asked.values()))
+    for transfer_id, answer in answers.items():
+        still_so = (
+            asked[transfer_id].transfer.version_id == answer.version_id
+            if transfer_id in asked
+            else _already_recorded(card, balance, transfer_id, answer)
+        )
+        if not still_so:
+            raise PaymentsUnanswered(_CHANGED, payments)
+    if asked.keys() - answers.keys():
+        raise PaymentsUnanswered(_UNANSWERED, payments)
+    for transfer_id, leg in asked.items():
+        try:
+            _record(leg, balance, answers[transfer_id])
+        except AnswerRefused as refused:
+            raise PaymentsUnanswered(
+                refused.facts, payments, about=transfer_id,
+            ) from refused
+    return bool(asked)
+
+
+def _unanswered(
+    card: Account, balance: CashAnchorFact, since: Sequence[CashAnchorFact],
+) -> "list[TransferLeg]":
+    """Return the card's side of each payment *balance* must ask about, oldest first.
+
+    Args:
+        card: The card.
+        balance: The balance typed.
+        since: *balance* and every balance after it, in their one order.
+
+    Returns:
+        The legs; none where the card's records start on the balance's day or later,
+        since no Yes about it could be recorded.
+    """
+    scenario = get_baseline_scenario(card.user_id)
+    # An owner with no scenario has no transfer: each names one.
+    if scenario is None or not records_reach(card, balance.observed_on):
+        return []
+    answered = {fact.anchor_id for fact in since}
+    legs = [
+        leg
+        for leg in planned_transfer_legs(
+            card.id, scenario.id, options=(joinedload(Transfer.pay_period),),
+        )
+        if leg.is_income
+        and may_be_in(leg.transfer, balance.observed_on)
+        and has_an_amount_of_its_own(leg.transfer)
+        and leg.transfer.after_balance_id not in answered
+    ]
+    return sorted(legs, key=lambda leg: (dated_from(leg.transfer), leg.transfer.id))
+
+
+def _as_asked(
+    card: Account, balance: CashAnchorFact, legs: "tuple[TransferLeg, ...]",
+) -> "tuple[PaymentAsked, ...]":
+    """Return *legs* as the plain data a page asks with, in their order.
+
+    Each amount is what a Yes would record, the one the reconcile lists show
+    (:func:`app.services.transaction_service.settle_amounts_by_key`).
+
+    Args:
+        card: The card.
+        balance: The balance typed.
+        legs: The card's side of each payment asked about.
+    """
+    if not legs:
+        return ()
+    calendar = calendar_for(card.user_id)
+    worth = transaction_service.settle_amounts_by_key(
+        legs, BalanceContext.build(card.user_id).amounts(),
+    )
+    return tuple(
+        PaymentAsked(
+            transfer_id=leg.transfer.id,
+            version_id=leg.transfer.version_id,
+            name=leg.transfer.name,
+            amount=worth[cell_key(leg)],
+            dated=dated_from(leg.transfer),
+            paid_from=leg.transfer.from_account.name,
+            sent_on=filled_in_day(leg.transfer, balance, calendar),
+        )
+        for leg in legs
+    )
+
+
+def _already_recorded(
+    card: Account, balance: CashAnchorFact, transfer_id: int, answer: PaymentAnswer,
+) -> bool:
+    """Return whether *answer* is what the records already say of a payment no longer asked.
+
+    The same save sent twice: the first one stored it.
+
+    Args:
+        card: The card.
+        balance: The balance typed, which the first save stored.
+        transfer_id: The payment answered for, as the form posted it.
+        answer: What was said.
+
+    Returns:
+        ``False`` for a payment that is not this card's, was deleted, or changed.
+    """
+    transfer = db.session.get(Transfer, transfer_id)
+    if (
+        transfer is None
+        or transfer.is_deleted
+        or transfer.to_account_id != card.id
+    ):
+        return False
+    if not answer.already_in:
+        return is_projected(transfer) and transfer.after_balance_id == balance.anchor_id
+    record = leg_of(transfer, card.id).record
+    return (
+        record is not None
+        and record.reconciled_by_id == balance.anchor_id
+        and recorded_settle_day(record).day == answer.sent_on
+    )
+
+
+def _record(
+    leg: TransferLeg, balance: CashAnchorFact, answer: PaymentAnswer,
+) -> None:
+    """Store one answer: No names the balance, Yes marks the payment Paid and links it.
+
+    Args:
+        leg: The card's side of the payment.
+        balance: The balance typed.
+        answer: What was said of it.
+
+    Raises:
+        AnswerRefused: As :func:`~._balance_question.key_after` and
+            :func:`~._balance_question.days_it_was_sent`.
+        ValidationError: As :func:`~._balance_question.days_it_was_sent`.
+    """
+    transfer = leg.transfer
+    transfer.after_balance_id = key_after(transfer, balance, BalanceAnswer(
+        balance_id=balance.anchor_id,
+        already_in=answer.already_in,
+        sent_on=answer.sent_on,
+    ))
+    if not answer.already_in:
+        return
+    settle_transfer(
+        transfer.id, transfer.user_id,
+        side_days=days_it_was_sent(transfer, answer.sent_on),
+    )
+    record_leg_clearing(leg, balance.anchor_id)

@@ -23,6 +23,8 @@ the day he says it was sent (**ruling#6698**, :func:`mark_as_sent`).  No leaves 
 still to leave the paying account.  Each door that hears a person says so by handing the
 answer in, ``None`` where the person gave none:
 
+* the balance's own save, which asks about every unpaid payment it could hold
+  (:mod:`._typed_balance`);
 * the payment's popup, where the question stands open until it is answered;
 * a press of Paid on one nobody has been asked about, which is refused
   (:class:`AskedBeforePaid`) and opens the popup;
@@ -138,7 +140,7 @@ class BalanceQuestion:
             paid, or its amount is not one the card works out.  Until then it is asked
             only of a person typing another amount.
         sent_on: The day a Yes is filled in with for an unpaid payment
-            (:func:`_sent_on`); ``None`` for a paid one, which has its days.
+            (:func:`filled_in_day`); ``None`` for a paid one, which has its days.
     """
 
     balance: CashAnchorFact
@@ -237,8 +239,9 @@ def balance_question(
     hold: an unpaid one dated on or before that balance's day, a payment with no due
     date by its paycheck's first day, and a paid one its days put there.  Not by one the
     app knows to be after every balance, nor by one closed at ``$0.00``, which moved
-    nothing, nor by one cancelled.  Nor of a card whose only balance is the one it
-    opened with: its records start after that day, so it holds none of its payments.
+    nothing, nor by one cancelled.  Nor of a balance typed for the day the card's records
+    start, its first or the same day's put right: they start after that day, so no Yes
+    about it could be recorded (:func:`records_reach`).
 
     Args:
         transfer: The transfer, as stored.
@@ -250,7 +253,7 @@ def balance_question(
     if not is_revolving(transfer.to_account):
         return None
     last = cash_anchor_facts(transfer.to_account_id)[-1]
-    if last.is_opening:
+    if not records_reach(transfer.to_account, last.observed_on):
         return None
     named_out = transfer.after_balance_id == last.anchor_id
     if transfer.status_id in settled_status_ids():
@@ -259,20 +262,46 @@ def balance_question(
         return BalanceQuestion(
             balance=last, already_in=not named_out, decides=True, sent_on=None,
         )
-    if (
-        not is_projected(transfer)
-        or dated_from(transfer) > last.observed_on
-    ):
+    if not may_be_in(transfer, last.observed_on):
         return None
     return BalanceQuestion(
         balance=last,
         already_in=False if named_out else None,
-        decides=transfer_amount_rule(transfer) is not AmountRule.CARD_PAYMENT,
-        sent_on=_sent_on(transfer, last, calendar),
+        decides=has_an_amount_of_its_own(transfer),
+        sent_on=filled_in_day(transfer, last, calendar),
     )
 
 
-def _sent_on(
+def may_be_in(transfer: Transfer, read_on: date) -> bool:
+    """Return whether *transfer* is unpaid and dated by a balance read on *read_on*.
+
+    Args:
+        transfer: The transfer.
+        read_on: The day the balance was typed for.
+
+    Returns:
+        ``True`` where the website's figure for that day could already count it.
+    """
+    return is_projected(transfer) and dated_from(transfer) <= read_on
+
+
+def has_an_amount_of_its_own(transfer: Transfer) -> bool:
+    """Return whether the card does not work out what *transfer* pays.
+
+    A figure the card works out came from its balance, so the payment came after it
+    (ruling#4906) and nobody is asked.
+
+    Args:
+        transfer: The transfer.
+
+    Returns:
+        ``True`` for an extra payment, a repeating one of a set price, and an automatic
+        one with an amount typed over it.
+    """
+    return transfer_amount_rule(transfer) is not AmountRule.CARD_PAYMENT
+
+
+def filled_in_day(
     transfer: Transfer, balance: CashAnchorFact, calendar: PayCalendar,
 ) -> date:
     """Return the day a Yes about an unpaid payment is filled in with, his to change.
@@ -285,7 +314,7 @@ def _sent_on(
 
     Args:
         transfer: The unpaid transfer.
-        balance: The card's last balance, which the question is about.
+        balance: The balance the question is about.
         calendar: The owner's pay calendar.
 
     Returns:
@@ -340,13 +369,33 @@ def mark_as_sent(transfer: Transfer, updates: "dict[str, object]") -> None:
         return
     if updates.get("status_id") == ref_cache.status_id(StatusEnum.CANCELLED):
         raise AnswerRefused(_SENT_AND_CANCELLED)
-    if answer.sent_on is None:
+    updates["side_days"] = days_it_was_sent(transfer, answer.sent_on)
+    updates["status_id"] = ref_cache.status_id(StatusEnum.DONE)
+
+
+def days_it_was_sent(
+    transfer: Transfer, sent_on: date | None,
+) -> "tuple[SideDay, SideDay]":
+    """Return the day a Yes records on both of an unpaid payment's accounts.
+
+    Args:
+        transfer: The unpaid transfer.
+        sent_on: The day the owner gave, or ``None`` where the form had none.
+
+    Returns:
+        *sent_on* for the paying account and for the card, each a day a person typed.
+
+    Raises:
+        AnswerRefused: No day was given, or an account's records do not reach it.
+        ValidationError: The day is before the owner's schedule.
+    """
+    if sent_on is None:
         raise AnswerRefused(_SENT_ON_NO_DAY)
-    _refuse_a_day_not_recorded(transfer, answer.sent_on)
-    paid = ref_cache.status_id(StatusEnum.DONE)
-    sent = status_seam.settle_day_for_status(transfer.user_id, paid, answer.sent_on)
-    updates["status_id"] = paid
-    updates["side_days"] = (
+    _refuse_a_day_not_recorded(transfer, sent_on)
+    sent = status_seam.settle_day_for_status(
+        transfer.user_id, ref_cache.status_id(StatusEnum.DONE), sent_on,
+    )
+    return (
         SideDay(transfer.from_account_id, sent),
         SideDay(transfer.to_account_id, sent),
     )
@@ -366,13 +415,13 @@ def _refuse_a_day_not_recorded(transfer: Transfer, day: date) -> None:
     Raises:
         AnswerRefused: As above.
     """
-    if not _records_reach(transfer.from_account, day):
+    if not records_reach(transfer.from_account, day):
         raise AnswerRefused(
             f"Nothing was saved. The first balance of {transfer.from_account.name} "
             f"already leaves out a payment sent {_said_as(day)}. Cancel this payment "
             "instead."
         )
-    if not _records_reach(transfer.to_account, day):
+    if not records_reach(transfer.to_account, day):
         started = required_books_start(transfer.to_account_id).opened_on
         raise AnswerRefused(
             f"Nothing was saved. The records of {transfer.to_account.name} start "
@@ -380,7 +429,7 @@ def _refuse_a_day_not_recorded(transfer: Transfer, day: date) -> None:
         )
 
 
-def _records_reach(account: Account, day: date) -> bool:
+def records_reach(account: Account, day: date) -> bool:
     """Return whether *account*'s records can hold money moved on *day*."""
     return books_hold(required_books_start(account.id).opened_on, day)
 
@@ -499,21 +548,40 @@ def _heard(
         answer: What the person said.
 
     Returns:
+        As :func:`key_after`.
+
+    Raises:
+        PageOutOfDate: The answer is about a balance that is not the card's last, or
+            that the payment is after by its dates.
+        AnswerRefused: As :func:`key_after`.
+    """
+    if question is None or question.balance.anchor_id != answer.balance_id:
+        raise PageOutOfDate(_ANOTHER_BALANCE)
+    return key_after(transfer, question.balance, answer)
+
+
+def key_after(
+    transfer: Transfer, balance: CashAnchorFact, answer: BalanceAnswer,
+) -> int | None:
+    """Return the ``after_balance_id`` an answer about *balance* leaves *transfer* with.
+
+    Args:
+        transfer: The transfer, before any write.
+        balance: The balance *answer* names.
+        answer: What the person said.
+
+    Returns:
         The balance's id for "not in it".  For "already in it" what the transfer said
         before, unless that was this balance: a payment not in Jan 17's balance and in
         Jan 24's still says the first.
 
     Raises:
-        PageOutOfDate: The answer is about a balance that is not the card's last, or
-            that the payment is after by its dates.
         AnswerRefused: The day given is after the balance's, whose figure could not
             have held it.
     """
-    if question is None or question.balance.anchor_id != answer.balance_id:
-        raise PageOutOfDate(_ANOTHER_BALANCE)
     if not answer.already_in:
         return answer.balance_id
-    read_on = question.balance.observed_on
+    read_on = balance.observed_on
     if answer.sent_on is not None and answer.sent_on > read_on:
         raise AnswerRefused(
             f"Nothing was saved. A payment sent {_said_as(answer.sent_on)} cannot be "

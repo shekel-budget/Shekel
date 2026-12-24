@@ -655,7 +655,7 @@ def _validate_update_account(account, form, balance_ctx):
     # and the real Mortgage's cache column was once set to $1.00 with an HTTP
     # 200 while the ledger said $177,277.97).  That rule is not weakened by its
     # removal here -- it is enforced where the assertion is WRITTEN rather than
-    # at one of the doors reaching it: ``anchor_service.apply_anchor_true_up``
+    # at one of the doors reaching it: ``cash_anchor_service.apply_anchor_true_up``
     # raises ``AmortizingAccountAnchorError`` on the kind, and this route no
     # longer reaches any anchor writer at all.  ``AccountUpdateSchema`` now
     # discards ``anchor_balance``, so there is no submitted value left for a

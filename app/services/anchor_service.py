@@ -1,19 +1,23 @@
 """
 Shekel Budget App -- Anchor True-up Service
 
-Single authoritative implementation of the anchor true-up mutation
-for every account kind that carries an append-only anchor history:
-checking accounts via :class:`AccountAnchorHistory` here, and loan
-accounts via :class:`LoanAnchorEvent` in
-:mod:`app.services.loan_anchor_service` (E-18 / Commit 16, decision
-D-C; the loan half moved there at plan step ``recurrence:R20`` when
-its third door crossed the module line ceiling -- the seam this
-docstring always drew).  Both call sites switch on the same
-:class:`AnchorTrueUpOutcome` enum so the route layer's response
-composition is uniform; the cash door carries it inside an
-:class:`AnchorTrueUpReport` (ruling R-CC79).
+The rules every account's anchor true-up shares, and the one writer of a
+cash account's :class:`AccountAnchorHistory`: the day an assertion may be
+for (:func:`resolve_observation_day`), whether it changes anything, and
+the row itself (:func:`stage_anchor_true_up`).  The two doors a person
+true-ups through stand above it: :mod:`app.services.cash_anchor_service`
+for a cash account or a card, and :mod:`app.services.loan_anchor_service`
+for a loan, whose history is :class:`LoanAnchorEvent` (E-18 / Commit 16,
+decision D-C).  Both moved out of here, the loan's at plan step
+``recurrence:R20`` when its third door crossed the module line ceiling and
+the cash door at task#6703, when a card's balance began to write transfers.
+Both switch on the same :class:`AnchorTrueUpOutcome` enum so the route
+layer's response composition is uniform; the cash door carries it inside
+an :class:`~app.services.cash_anchor_service.AnchorTrueUpReport` (ruling
+R-CC79).
 
-The checking-anchor path -- :func:`apply_anchor_true_up` -- backs the
+The checking-anchor path --
+:func:`app.services.cash_anchor_service.apply_anchor_true_up` -- backs the
 grid and Net Worth Cockpit HTMX anchor-edit endpoint (``true_up``).
 Its transactional core:
 
@@ -36,7 +40,9 @@ statement showed is a SEPARATE, user-driven step
 (``reconcile_service.record_settled_days``) that the route offers after this commit
 lands; keeping it out of this transaction is deliberate, because a same-day
 re-assert is swallowed here as idempotent success and any reconciliation riding
-along would be silently rolled back with it.
+along would be silently rolled back with it.  A card's balance is the
+exception (task#6703): whether it holds an unpaid payment decides what it
+says is owed, so the same save records what the owner answered.
 
 The loan-anchor path --
 :func:`app.services.loan_anchor_service.apply_loan_anchor_true_up` -- backs
@@ -162,8 +168,8 @@ reads a submission as new when it changes what GOVERNS, the day included.
 Aligning the route on this module's rule would have been worse -- a rename would
 then assert today's balance and absorb purchases the user never reconciled -- so
 the SURFACE was deleted rather than the gate.  What remains is
-:func:`apply_anchor_true_up`, reached from ``accounts.true_up`` on every screen
-that shows a balance.
+:func:`app.services.cash_anchor_service.apply_anchor_true_up`, reached from
+``accounts.true_up`` on every screen that shows a balance.
 
 **And the TABLE now has one writer too, which is a different claim** (ruling
 **R-ES**, plan step X-f1e2).  One door means one place a USER asserts a balance;
@@ -179,8 +185,9 @@ and it was a second definition of "the opening" beside the positional one
 One consequence is worth stating where the rule lives: **the amortizing-kind
 refusal is no longer duplicated at a route validator.**
 ``_validate_update_account`` carried its own copy because that door reached the
-stager without passing :func:`apply_anchor_true_up`'s gate; with the door gone,
-:class:`AmortizingAccountAnchorError` is raised in one place.
+stager without passing ``apply_anchor_true_up``'s gate; with the door gone,
+:class:`~app.services.cash_anchor_service.AmortizingAccountAnchorError` is raised in
+one place.
 """
 
 from __future__ import annotations
@@ -204,37 +211,25 @@ from app.utils.dates import display_today
 logger = logging.getLogger(__name__)
 
 
-class AmortizingAccountAnchorError(ValueError):
-    """Raised when a CASH anchor true-up targets an amortizing loan.
-
-    A loan's balance is never ``accounts.current_anchor_balance`` -- it is
-    ledger-derived, and its true-up path is
-    :func:`app.services.loan_anchor_service.apply_loan_anchor_true_up` (an append-only
-    :class:`LoanAnchorEvent`).  Writing the cash
-    column instead creates a second, stored, never-reconciled loan balance
-    (plan-of-record finding B-15: the real Mortgage's column was set to
-    $1.00 with an HTTP 200 while the ledger said $177,277.97, and the grid
-    then rendered the $1.00).  The cash entry point refuses the kind so
-    that cannot recur; routes translate this into a client error naming
-    the loan path (ruling D4, step A1).
-    """
-
-
 class AnchorTrueUpOutcome(enum.Enum):
     """What a true-up door decided: to write, or that nothing changed.
 
     Returned by the loan door
     (:func:`app.services.loan_anchor_service.apply_loan_anchor_true_up`) and
-    carried by the cash door's :class:`AnchorTrueUpReport`.  The route picks a
+    carried by the cash door's
+    :class:`~app.services.cash_anchor_service.AnchorTrueUpReport`.  The route picks a
     partial template + status code + headers from this; the service never
     touches the response layer.
 
     Members:
-        COMMITTED: The new ``AccountAnchorHistory`` row was written
-            and the commit succeeded.  Route renders the success
+        COMMITTED: Something was written and the commit succeeded: the new
+            ``AccountAnchorHistory`` row, or on a card what the owner said of
+            its payments against the balance that already stood (task#6703).
+            Route renders the success
             partial (200) and, where relevant, the OOB swap + HX-Trigger.
         UNCHANGED: The submission matched the assertion that already
-            GOVERNS, so nothing was written and the session was rolled
+            GOVERNS and brought nothing else to record, so nothing was
+            written and the session was rolled
             back (ruling R-EQ).  Route treats this as idempotent success
             -- the state the caller asked for is the state that stands --
             and renders the success partial without re-issuing the commit.
@@ -246,65 +241,6 @@ class AnchorTrueUpOutcome(enum.Enum):
 
     COMMITTED = "committed"
     UNCHANGED = "unchanged"
-
-
-@dataclass(frozen=True)
-class AnchorTrueUpReport:
-    """What :func:`apply_anchor_true_up` decided, and what governs either side.
-
-    **The door reports what it knows, so nothing around it re-reads the ledger
-    to learn it** (ruling **R-CC79**, developer 2026-09-23).  It returned the
-    bare :class:`AnchorTrueUpOutcome` until then, so the route asked the ledger
-    for the governing assertion three more times per grid save: once BEFORE the
-    write and outside the owner's lock, for its acknowledgement test, and twice
-    after it -- once for that test, the day it names and the grid's "as of"
-    caption, and once more inside the grid's own draw.  Both governing
-    assertions are read inside the lock that serialises the write, so a second
-    tab's save cannot land between them and the acknowledgement compares two
-    figures one transaction saw.
-
-    **The before is the stager's own read, handed back** (ruling **R-CC85**,
-    developer 2026-09-23).  :func:`stage_anchor_true_up` reads the latest
-    assertion once, for ruling R-EQ's compare, and returns it as
-    :attr:`AnchorStageReport.latest`.  The door read the same record itself
-    until then, one statement before the stager, and on a save for today the
-    two reads returned the same row.  So a save that writes reads the governing
-    assertion TWICE when it is dated on or after the latest assertion's day, as
-    a save for today always is -- the stager's latest, which is then also the
-    record governing the submitted day, and the door's after -- and THREE when
-    it is dated BEFORE that day: the stager reads the submitted day's own
-    record between them, because the latest is then a later record and a
-    different fact.  An ``UNCHANGED`` save reads no after, so one fewer.
-
-    "Governs today" is the account's latest owner-declared assertion
-    (:func:`app.services.cash_ledger.governing_anchor`, the non-raising twin of
-    :func:`~app.services.cash_ledger.resolve_anchor`, one query between them).
-    It reads no clock and needs none: both write doors refuse a future day
-    (:func:`resolve_observation_day`), so the latest assertion is the one that
-    governs today.
-
-    Attributes:
-        outcome: Whether the door wrote (``COMMITTED``) or found the submission
-            already governing and rolled back (``UNCHANGED``, ruling R-EQ).
-        governing_before: The assertion that governed today BEFORE the write:
-            the stager's read of the latest assertion
-            (:attr:`AnchorStageReport.latest`, ruling R-CC85), taken under the
-            owner's lock and before anything was staged; ``None`` for an
-            account carrying no assertion at all (fixture-only in production --
-            ``account_service.create_account`` writes an opening).
-        governing_after: The assertion that governs today AFTER the write, read
-            under the same lock, before the commit releases it.  A back-dated
-            write leaves it equal to :attr:`governing_before`, because an
-            assertion for an earlier day does not govern today.  On
-            ``UNCHANGED`` it IS :attr:`governing_before`, never re-read: nothing
-            was written.  Never ``None``: a ``COMMITTED`` door has just appended
-            an assertion, and an ``UNCHANGED`` one found an assertion governing
-            the submitted day, which is at or before today.
-    """
-
-    outcome: AnchorTrueUpOutcome
-    governing_before: cash_ledger.AnchorPoint | None
-    governing_after: cash_ledger.AnchorPoint
 
 
 @dataclass(frozen=True)
@@ -501,13 +437,14 @@ def stage_anchor_true_up(
 ) -> AnchorStageReport:
     """Append a dated balance ASSERTION for ``account`` without committing.
 
-    The flush-only in-memory core of :func:`apply_anchor_true_up`.  It does NOT
+    The flush-only in-memory core of
+    :func:`app.services.cash_anchor_service.apply_anchor_true_up`.  It does NOT
     clear past-dated entries and does NOT commit -- the caller owns the
     transaction.
 
     **It is the ONE writer of :class:`AccountAnchorHistory`, and that is ruling
-    R-ES** (plan step X-f1e2).  Its two callers are the ``apply`` wrapper
-    immediately below (every later assertion, from every screen that shows a
+    R-ES** (plan step X-f1e2).  Its two callers are that
+    door (every later assertion, from every screen that shows a
     balance) and :func:`app.services.account_service.create_account` (the
     origination).  The account factory used to construct the row itself, which
     made the origination the one assertion in the app written without the
@@ -549,7 +486,7 @@ def stage_anchor_true_up(
       of this bullet is the history of the acquisition that step deleted.*
       **From ruling R-CC85 it was
       the cash door's only acquisition above that read**: the door
-      (:func:`apply_anchor_true_up`) had taken its own a few statements
+      (``apply_anchor_true_up``) had taken its own a few statements
       earlier (ruling **R-CC79**) to guard a read of the latest assertion that
       this function now makes and hands back.  The
       lock is transaction-scoped, so it covers the door's after-read too,
@@ -634,8 +571,9 @@ def stage_anchor_true_up(
     be able to destroy it.  What is left is the assertion: an account, a
     balance, and the day it was true.
 
-    The amortizing-kind gate (:class:`AmortizingAccountAnchorError`) lives on
-    :func:`apply_anchor_true_up`, deliberately NOT here.  It was placed there so
+    The amortizing-kind gate
+    (:class:`~app.services.cash_anchor_service.AmortizingAccountAnchorError`) lives on
+    ``apply_anchor_true_up``, deliberately NOT here.  It was placed there so
     the second door -- which refused the kind at its own route validator -- was
     not gated twice; plan step X-f1e deleted that door and its duplicate gate,
     so the rule is now stated exactly once, on the only public entry point that
@@ -654,7 +592,7 @@ def stage_anchor_true_up(
         assertion was appended to the session and ``False`` when the submission
         matched the governing assertion and nothing was staged; the caller
         decides what that means for ITS transaction
-        (:func:`apply_anchor_true_up` rolls back and reports ``UNCHANGED``, the
+        (``apply_anchor_true_up`` rolls back and reports ``UNCHANGED``, the
         account factory raises).  Its ``latest`` is the account's latest
         assertion as read before this assertion was staged, which the cash door
         reports as what governed today (ruling R-CC85).
@@ -705,229 +643,3 @@ def stage_anchor_true_up(
         account.id, new_balance, day.isoformat(),
     )
     return AnchorStageReport(staged=True, latest=latest)
-
-
-def apply_anchor_true_up(
-    *,
-    account: Account,
-    new_balance: Decimal,
-    observed_on: date | None = None,
-) -> AnchorTrueUpReport:
-    """Append a balance assertion for ``account`` and commit.
-
-    Stages the assertion via :func:`stage_anchor_true_up` and commits.  Returns
-    an :class:`AnchorTrueUpReport` the caller translates into its rendered
-    response.  *It re-based the account's posted anchor corrections in the
-    stored ledger between the two until task#3076; the worked-out
-    ledger reads the new assertion as it stands.*
-
-    **It reports the assertion that governs today on both sides of the write,
-    and reads both under the owner's lock** (ruling **R-CC79**, developer
-    2026-09-23).  It reported only the outcome until then, so the route read
-    the governing assertion before calling -- outside the lock -- and again
-    after, which let two tabs saving at once show the wrong acknowledgement:
-    the "before" figure it compared against could be one a concurrent save had
-    already replaced.  **The before is the stager's read** (ruling **R-CC85**):
-    :func:`stage_anchor_true_up` reads the latest assertion once for its own
-    compare, under the lock the request's transaction already holds, and
-    hands it back, so this door reads nothing before the write (the stager
-    took the lock itself until plan step ``balance:X-bn``).  The after-read
-    precedes the commit that releases the lock.  Reads of the governing
-    assertion per call: TWO for a save dated on
-    or after the latest assertion's day, as a save for today always is (the
-    stager's latest, which is then also the record governing the submitted
-    day, and the after); THREE for one dated before that day (the stager
-    reads the submitted day's record too).  An ``UNCHANGED`` submission wrote
-    nothing, so its after IS its before and is not read at all.
-
-    **The C-17 optimistic lock left this path at plan step X-f1c3c** (ruling
-    R-EN), and the reason is that the path stopped writing the row the lock
-    guarded.  ``version_id`` increments when the ORM UPDATEs ``accounts`` and
-    on nothing else; once ruling R-EH deleted the anchor cache columns a
-    true-up only INSERTs a history row, so ``StaleDataError`` became
-    structurally unreachable here.  **Measured** against the dev database and
-    rolled back: adding an ``AccountAnchorHistory`` row and flushing leaves
-    ``version_id`` at 33, and the very next line writing
-    ``current_anchor_balance`` takes it to 34.
-
-    The step accepted what that means rather than working around it.  **An
-    assertion history is append-only, so a second tab overwrites no
-    ASSERTION**: two assertions of different balances are two facts, the
-    later-observed one is current, and neither is lost -- verbatim the contract
-    :func:`app.services.loan_anchor_service.apply_loan_anchor_true_up` has
-    documented since Commit 16.  This makes the cash half the same shape rather
-    than the exception.  Bumping
-    ``version_id`` deliberately to keep the lock alive was rejected: a write to
-    ``accounts`` whose only purpose is to keep a lock alive is a mechanism with
-    no fact under it.
-
-    **That is a property of ONE table in a transaction that mutated three, and
-    a first version of this paragraph stated it as though it covered the whole
-    call.**  *History since task#3076, which deleted the re-sync this
-    paragraph is about; the call now writes the one table.*  The
-    ``sync_account_anchor_postings_all_scenarios`` that stood below was a
-    RECONCILE-TO-TARGET: it read what was posted, subtracted that from what the
-    assertions said, and INSERTed the difference into ``budget.journal_entries``
-    / ``budget.account_postings``.  Nothing about append-only makes a
-    read-modify-write safe, and the deleted ``version_id`` UPDATE had been
-    serialising it by accident -- it autoflushed and took a row lock before the
-    walk.  Measured with the interleave forced at the reconcile's read: two
-    concurrent true-ups on an account reconciled at ``$4,000.00`` both answer
-    200, both assertions survive, the resolver returns one of them -- and the
-    linked ledger settles at ``$1,000.00`` against a resolved ``$2,000.00``,
-    with the trial balance still ``$0.00`` because the anchor-equity leg
-    mirrors the error.  The serialisation was made EXPLICIT at plan step
-    X-f1c3c, a per-owner advisory lock taken inside the sync; **since plan step
-    ``balance:X-bn`` it is taken by every command transaction a signed-in
-    request opens, before it reads any of the owner's data**
-    (:mod:`app.db_transaction`), so every door into that same window (the
-    settle self-heal, the pay-period resync) was covered before its first read
-    and the sync took none of its own.  *This list also named "the direct
-    anchor edit", the full account form's balance field, which plan step X-f1e
-    deleted.*
-    The waiting transaction re-reads under READ COMMITTED, which ruling `balance:R-GU`
-    guarantees for a WRITER (its override is also ``READ ONLY``), so it saw
-    the winner's postings and reconciled to the true merged target.
-    *History until plan step ``balance:X-bn``, which deleted every acquisition
-    this paragraph names:* **since plan step X-f1c4b the SAME lock was taken
-    one layer up**, in :func:`stage_anchor_true_up`, because ruling R-EQ's
-    compare-then-append is itself a read-modify-write.  Ruling R-CC79 took it
-    once more, HERE, above a read of what governs today that this door then
-    made; ruling R-CC85 moved that read into the stager, below the stager's own
-    acquisition, and this door's acquisition went with it.  It was re-entrant
-    and transaction-scoped, so the reconcile's repeat cost nothing and the
-    after-read below still held it.  On THIS path it was also the transaction's
-    first lock -- the route did only reads before calling (measured, statement
-    by statement, by a neutral concurrency review) -- but that was a property
-    of the route, not of the lock, and finding **N-193** stayed open for the
-    settle paths regardless.
-
-    **It touches no entry, and that is ruling R-DH (d).**  It used to bulk-flip
-    ``is_cleared`` on every entry dated on or before the server's today, which
-    made "is this purchase already inside the balance the user just typed"
-    an answer decided by the order two buttons were pressed.  The flag is
-    gone; reconciliation is derived from each purchase's own recorded posting
-    day.  Which outstanding purchases the statement actually showed is a
-    separate step the route offers AFTER this commit succeeds
-    (``reconcile_service.record_settled_days``) -- and it is deliberately not
-    folded in here, because an UNCHANGED submission rolls this transaction
-    back, so a reconciliation riding in it would be silently discarded while
-    the UI reported a save.
-
-    **The ``try`` / ``except IntegrityError`` around the re-sync left with the
-    index** (ruling R-EQ, plan step X-f1c4b).  It existed to catch the F-103
-    unique violation that the re-sync's autoflush surfaced and translate it into
-    an outcome; with the decision made BEFORE anything is staged, an
-    ``IntegrityError`` here is an unexpected constraint failure and its correct
-    disposition is the 500 it now gets.
-
-    Args:
-        account: An attached :class:`Account` row.  Caller is
-            responsible for the ownership check (route uses 404 for
-            cross-owner access).
-        new_balance: The validated :class:`Decimal` balance being asserted.
-            Caller is responsible for constructing this from
-            schema-validated form data via ``Decimal(str(...))``.
-        observed_on: The civil day the balance is asserted TRUE for, or ``None``
-            for the user's today.  Bounded HERE, by the shared
-            :func:`resolve_observation_day` -- this function adds no rule of its
-            own about the day and must not, or the two write doors would answer
-            a back-dated submission differently.  It bounded it inside
-            :func:`stage_anchor_true_up` until plan step X-f1e2; the resolve
-            moved out to the doors so the account factory, which must refuse
-            before it creates a row, does not make it the second application of
-            a clock-dependent rule.
-
-    Returns:
-        The :class:`AnchorTrueUpReport`: the outcome -- ``UNCHANGED`` when the
-        submission matched the governing assertion, in which case this
-        function has rolled the session back and written nothing -- and the
-        assertion governing today before and after the write, both read under
-        the owner's lock.
-
-    Raises:
-        ValidationError: When *observed_on* is in the future or precedes the
-            owner's recorded history (:func:`resolve_observation_day`).  Raised
-            before anything is staged, so the session is clean; the owner's
-            write lock the request's transaction already holds (plan step
-            ``balance:X-bn``) is released when the request ends that
-            transaction.  The route renders it as a designed 400 fragment.
-        AmortizingAccountAnchorError: When ``account`` is an amortizing
-            loan (``account_type.has_amortization``).  A loan's balance
-            is ledger-derived and asserted through
-            :func:`app.services.loan_anchor_service.apply_loan_anchor_true_up`;
-            the cash column must not become a second stored loan balance
-            (B-15 / ruling D4).
-            Raised BEFORE anything is staged, so the session is clean.
-        IntegrityError: When the commit, or the after-read's autoflush of the
-            staged assertion, trips a constraint (the posting re-sync's
-            autoflush did, until task#3076).  No longer caught
-            here -- ruling R-EQ made the only reachable one (the deleted
-            unique index) impossible -- so it
-            propagates as the 500 an unexpected DB-level failure deserves.
-            Flask's teardown removes the session, which rolls the transaction
-            back and releases the advisory lock.
-    """
-    acct_type = account.account_type
-    if acct_type is not None and acct_type.has_amortization:
-        raise AmortizingAccountAnchorError(
-            f"account {account.id} is an amortizing loan; assert its "
-            "balance through loan_anchor_service.apply_loan_anchor_true_up, "
-            "never as a "
-            "cash anchor"
-        )
-
-    # Bounded ONCE, here, before anything is staged (plan step X-f1e2); it was
-    # above the lock too until plan step ``balance:X-bn``, which takes the lock
-    # before the route runs.  The kind gate runs first so an
-    # amortizing account is refused for what it IS before its day is judged.
-    day = resolve_observation_day(account.user_id, observed_on)
-
-    # Ruling R-CC85: the stager reads the latest assertion once, under the
-    # owner's lock the request's transaction already holds, and hands it back
-    # -- what governed today, read inside the same serialisation as the write,
-    # so a concurrent save cannot land between it and the after-read below.
-    # This door reads nothing first.
-    staging = stage_anchor_true_up(
-        account=account, new_balance=new_balance, observed_on=day,
-    )
-    governing_before = staging.latest
-
-    if not staging.staged:
-        # Ruling R-EQ: the submission IS the governing assertion, so there is
-        # nothing to append and nothing for the reconcile to move.  Roll back
-        # rather than returning on an open transaction -- the transaction holds
-        # the owner's write lock (taken before it read any of the owner's data,
-        # plan step ``balance:X-bn``), and only a commit or a rollback
-        # releases it.
-        # Read the id BEFORE the rollback: afterwards the instance is expired
-        # and touching an attribute opens a fresh transaction purely to recover
-        # a value already in hand.
-        account_id = account.id
-        db.session.rollback()
-        logger.info(
-            "Anchor true-up for account %d asserts the balance that already "
-            "stands; nothing written (idempotent success)",
-            account_id,
-        )
-        # Nothing was written, so what governs today is what governed before:
-        # reported, not re-read.  Never ``None`` here -- the stager declines
-        # only when an assertion governs the submitted day, at or before today.
-        return AnchorTrueUpReport(
-            outcome=AnchorTrueUpOutcome.UNCHANGED,
-            governing_before=governing_before,
-            governing_after=governing_before,
-        )
-
-    # After the write and BEFORE the commit, because the commit releases the
-    # lock: read after it, a second tab's save could already govern.  Its
-    # query autoflushes the staged assertion, so it reads the write it follows.
-    # (The stored ledger's anchor re-sync stood here until
-    # task#3076; the worked-out ledger reads the assertion as it stands.)
-    governing_after = cash_ledger.governing_anchor(account.id)
-    db.session.commit()
-    return AnchorTrueUpReport(
-        outcome=AnchorTrueUpOutcome.COMMITTED,
-        governing_before=governing_before,
-        governing_after=governing_after,
-    )

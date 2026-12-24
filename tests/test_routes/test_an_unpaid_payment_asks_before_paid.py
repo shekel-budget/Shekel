@@ -26,14 +26,16 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services import cash_ledger, transfer_service
-from app.services.settle_day import SettleDay
+from app.services import cash_anchor_service, cash_ledger, transfer_service
+from app.services.liability_sign import owed
+from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.transfer_service import SideDay
 from app.utils.balance_predicates import is_projected
-from tests._test_helpers import create_account_via_service
+from tests._events import BankDay, HowKnown, event_of, events_of
+from tests._test_helpers import an_observed_day, create_account_via_service
 from tests._form_controls import BrowserHoldsThePress, press
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
@@ -55,6 +57,7 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_3 = date(2026, 1, 3)
+_JAN_4 = date(2026, 1, 4)
 _JAN_5 = date(2026, 1, 5)
 _JAN_10 = date(2026, 1, 10)
 _JAN_15 = date(2026, 1, 15)
@@ -112,6 +115,16 @@ def _the_balance(card, extra):  # pylint: disable=unused-argument
     Pylint: ``unused-argument`` -- *extra* is planned before the balance is typed.
     """
     return _typed(card, "800.00")
+
+
+def _opened(seed_user, owes, on):
+    """A card whose records start on *on*, owing *owes*, through the account factory."""
+    card = create_account_via_service(
+        seed_user, db.session, "Credit Card", "Visa",
+        anchor_balance=-Decimal(owes), observed_on=on,
+    )
+    db.session.commit()
+    return card
 
 
 def _ends_at(seed_user, card, on=_JAN_30):
@@ -172,7 +185,7 @@ class TestOneClickPaidAsks:
         }
         db.session.expire_all()
         assert is_projected(extra)
-        assert (extra.settled_figure, extra.after_balance_id) == (None, None)
+        assert (events_of(extra), extra.after_balance_id) == ((), None)
 
     @pytest.mark.parametrize("already_in", [True, False])
     def test_the_popup_it_opens(
@@ -278,7 +291,9 @@ class TestTheQuestionInThePopup:
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert extra.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert extra.after_balance_id is None
-        assert _days(extra) == [(_JAN_15, SettledDayBasisEnum.ENTERED)] * 2
+        assert [side.bank_day for side in event_of(extra).sides] == [
+            BankDay(_JAN_15, HowKnown.OWNER),
+        ] * 2
         assert _ends_at(seed_user, card) == _IN_IT
 
     def test_no_and_paid(self, client, seed_user, card, extra, balance):
@@ -347,10 +362,7 @@ class TestTheQuestionInThePopup:
 
     def test_sent_before_the_card_was_kept_here(self, client, seed_user, seed_periods):
         """The card's records start with Jan 2's balance, so a Jan 2 payment has no place."""
-        card = create_account_via_service(
-            seed_user, db.session, "Credit Card", "Visa",
-            anchor_balance=Decimal("0.00"), observed_on=_JAN_2,
-        )
+        card = _opened(seed_user, "0.00", _JAN_2)
         row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         balance = _typed(card, "800.00")
         response = _save(
@@ -370,14 +382,64 @@ class TestWhereThereIsNothingToAsk:
     """A payment every balance typed for the card came before."""
 
     def test_a_card_whose_only_balance_is_its_first(
-        self, client, seed_user, seed_periods, card,
+        self, client, seed_user, seed_periods,
     ):
         """No date, in the paycheck the card's records start in: they start after that day."""
+        card = _opened(seed_user, "0.00", _JAN_2)
         row = _one_off(seed_user, card, seed_periods[0], "200.00", None)
         assert "Is this payment already in" not in _words(_popup(client, row))
 
         response = client.post(f"/transfers/instance/{row.id}/mark-done", data={})
         assert response.status_code == 200
+
+    def test_the_first_balance_put_right_the_same_day(self, client, seed_user, seed_periods):
+        """Opened at $700.00 on Jan 5 and typed again at $800.00: no Yes could be recorded.
+
+        Asked, every day refused it: Jan 4 and Jan 5 are not in the card's records, and Jan 6
+        is after the balance (measured 2026-12-24).
+        """
+        card = _opened(seed_user, "700.00", _JAN_5)
+        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_4)
+        cash_anchor_service.apply_anchor_true_up(
+            account=card, new_balance=Decimal("-800.00"), observed_on=_JAN_5,
+        )
+        assert [
+            owed(fact.anchor_balance) for fact in cash_ledger.cash_anchor_facts(card.id)
+        ] == [Decimal("700.00"), Decimal("800.00")]
+
+        assert "Is this payment already in" not in _words(_popup(client, row))
+
+
+class TestTheRecordsStartMovedBack:
+    """The card's first balance is $800.00 on Jan 10; its records are moved back to Jan 2."""
+
+    @pytest.fixture(name="first")
+    def _first_balance(self, seed_user, seed_periods):
+        """``(card, payment, the first balance's id)``: $200.00 planned for Jan 5."""
+        card = _opened(seed_user, "800.00", _JAN_10)
+        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        apply_opening_restatement(
+            account=card, opening=BooksOpening(_JAN_2, Decimal("-100.00"), rewards=None),
+        )
+        return card, row, cash_ledger.governing_anchor(card.id).anchor_id
+
+    @pytest.mark.parametrize("already_in, reads", [
+        (True, _IN_IT),
+        (False, _NOT_IN_IT),
+    ])
+    def test_the_first_balance_is_asked_about(
+        self, client, seed_user, first, already_in, reads,
+    ):
+        """In it: owes $800.00.  Not in it: 800 - 200 = $600.00.  Checking 1,000 - 200."""
+        card, row, balance = first
+        said = {"balance_answer": _said(balance, already_in)}
+        if already_in:
+            said["balance_sent_on"] = _JAN_5.isoformat()
+
+        assert _pressed(client, row, "Save", **said).status_code == 200
+
+        assert is_projected(row) is not already_in
+        assert _ends_at(seed_user, card) == reads
 
 
 class TestThePayingAccountsList:
@@ -461,7 +523,7 @@ class TestTheCardsOwnLine:
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
         transfer_service.update_transfer(
             extra.id, extra.user_id, side_days=(SideDay(
-                card.id, SettleDay(line_day, SettledDayBasisEnum.OBSERVED),
+                card.id, an_observed_day(line_day),
             ),),
         )
         db.session.commit()

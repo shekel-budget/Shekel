@@ -32,7 +32,7 @@ import pytest
 from app.enums import SettledDayBasisEnum
 from app.extensions import db as _db
 from app.models.account import AccountAnchorHistory
-from app.services import anchor_service, transaction_service
+from app.services import cash_anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.settle_day import SettleDay
 from tests._cards import tick_the_purchases
@@ -202,7 +202,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             assert account_net(
                 _db.session, checking.id, scenario_id,
             ) == Decimal("880.00"), "CONTROL: the payment rides on the 2024 opening"
-            assert anchor_service.apply_anchor_true_up(
+            assert cash_anchor_service.apply_anchor_true_up(
                 account=checking, new_balance=Decimal("1000.00"),
                 observed_on=day,
             ).outcome is AnchorTrueUpOutcome.COMMITTED

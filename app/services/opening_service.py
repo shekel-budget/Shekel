@@ -74,7 +74,7 @@ This service is Flask-isolated per the project architecture rule: plain data
 in, a plain discriminant out, no ``request`` / ``session`` import.
 :func:`stage_account_opening` flushes nothing and commits nothing (its caller
 owns the transaction); :func:`apply_opening_restatement` owns its own, exactly
-as :func:`app.services.anchor_service.apply_anchor_true_up` owns its own beside
+as :func:`app.services.cash_anchor_service.apply_anchor_true_up` owns its own beside
 :func:`~app.services.anchor_service.stage_anchor_true_up`.
 """
 
@@ -119,7 +119,7 @@ class AmortizingAccountOpeningError(ValueError):
     report success and move no figure, which is the silent no-op this arc
     exists to delete.
 
-    The twin of :class:`~app.services.anchor_service.AmortizingAccountAnchorError`,
+    The twin of :class:`~app.services.cash_anchor_service.AmortizingAccountAnchorError`,
     and refused for the same reason at the same layer: a loan's balance is
     ledger-derived and is corrected on the loan's own page.
 
@@ -682,7 +682,7 @@ def apply_opening_restatement(
     archived Fidelity account, taking a ``$4,863.56`` opening to ``$0.00``
     leaves the 2026-04-06 assertion booking a ``$5,363.56`` true-up and the
     asset returns in full. Correcting an assertion is the OTHER door's act
-    (:func:`app.services.anchor_service.apply_anchor_true_up`), deliberately:
+    (:func:`app.services.cash_anchor_service.apply_anchor_true_up`), deliberately:
     an opening and a balance reading are two different facts, and one door
     doing both is how the app came to have two definitions of the opening in
     the first place.

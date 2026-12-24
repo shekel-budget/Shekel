@@ -113,6 +113,12 @@ from app.services.transfer_service._side_days import SideDay
 from app.services.transfer_service._settle import (
     record_leg_clearing,
 )
+from app.services.transfer_service._typed_balance import (
+    PaymentAnswer,
+    PaymentAsked,
+    PaymentsUnanswered,
+    record_payment_answers,
+)
 from app.services.transfer_service._undo import undo_transfer
 from app.services.transfer_service._update import (
     settle_transfer,
@@ -128,6 +134,9 @@ __all__ = [
     "AskedBeforePaid",
     "BalanceAnswer",
     "BalanceQuestion",
+    "PaymentAnswer",
+    "PaymentAsked",
+    "PaymentsUnanswered",
     "PayoffMove",
     "SideDay",
     "TransferSpec",
@@ -140,6 +149,7 @@ __all__ = [
     "file_every_transfer",
     "payoff_moves",
     "record_balance_answer",
+    "record_payment_answers",
     "restore_transfer",
     "record_leg_clearing",
     "reject_unmodeled_source",

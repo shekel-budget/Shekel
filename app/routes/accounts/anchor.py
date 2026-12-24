@@ -10,7 +10,7 @@ the grid editor below, so only that family remains.
 
 ``true_up`` routes the actual mutation, history-row append,
 conditional entries reconcile, and commit through
-:func:`app.services.anchor_service.apply_anchor_true_up`, so the duplicate rule
+:func:`app.services.cash_anchor_service.apply_anchor_true_up`, so the duplicate rule
 (ruling **R-EQ**: an assertion is refused only when it changes nothing) and the
 concurrency contract live in exactly one place.  This module is
 therefore deliberately thin: it owns the HTTP-shaped concerns (form
@@ -62,7 +62,7 @@ from app.routes.accounts._door_meaning import (
 )
 from app.routes.accounts.reconcile import prompt_fragment
 from app.services import (
-    anchor_service,
+    cash_anchor_service,
     cash_ledger,
     liability_sign,
     pay_period_service,
@@ -71,10 +71,8 @@ from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
-from app.services.anchor_service import (
-    AnchorTrueUpOutcome,
-    AnchorTrueUpReport,
-)
+from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.cash_anchor_service import AnchorTrueUpReport
 from app.utils.account_validation import _anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -209,7 +207,7 @@ def _submitted_or_resolved_day(
     Args:
         submission: What the form asserted.
         anchor: The assertion governing AFTER the write -- the write door's
-            :attr:`~app.services.anchor_service.AnchorTrueUpReport.governing_after`.
+            :attr:`~app.services.cash_anchor_service.AnchorTrueUpReport.governing_after`.
 
     Returns:
         The civil day the acknowledgement should name.
@@ -662,7 +660,7 @@ def true_up(account_id):
 
     # Canonical anchor true-up path: route the assertion append, the posting
     # re-base and the commit through the single authoritative helper
-    # (``anchor_service.apply_anchor_true_up``) so ruling R-EQ's duplicate
+    # (``cash_anchor_service.apply_anchor_true_up``) so ruling R-EQ's duplicate
     # rule cannot drift.  The route pre-gates
     # the amortizing kind, so the service's
     # ``AmortizingAccountAnchorError`` backstop is unreachable here (a
@@ -686,7 +684,7 @@ def true_up(account_id):
     # step ``balance:X-bn``) but has written nothing, and teardown ends it.  It
     # is a 400, not a 500, because the date box makes it ordinary user input.
     try:
-        report = anchor_service.apply_anchor_true_up(
+        report = cash_anchor_service.apply_anchor_true_up(
             account=account,
             new_balance=submission.balance,
             observed_on=submission.observed_on,

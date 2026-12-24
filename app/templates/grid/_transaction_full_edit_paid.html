@@ -110,7 +110,7 @@
 
   {#- A $0.00 is not offered on a row put on a card from another account, where
       the seam refuses it (task#5095). -#}
-  {% if payment_withdraws and payment_withdraws.frees_a_line %}
+  {% if payment_withdraws and payment_withdraws.names_a_line %}
   {{ matched_to(payment_withdraws, "matched-to-" ~ txn.id,
                 account=tender_picker, zero=correctable and not put_on_the_card) }}
   {% endif %}

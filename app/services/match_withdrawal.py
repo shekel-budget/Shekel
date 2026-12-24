@@ -179,8 +179,8 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class FreedLine:
-    """One bank line a withdrawal puts back among the unexplained.
+class NamedLine:
+    """One bank line a match names, in the facts a page says it by.
 
     Attributes:
         line_id: The line's primary key.
@@ -200,6 +200,25 @@ class FreedLine:
     posted_on: date
     amount: Decimal
     description: str
+
+
+@dataclass(frozen=True)
+class StandingMatch:
+    """An accepted act a removal takes a movement out of and leaves standing.
+
+    A payment can share its match with others: one bank line that paid two
+    bills.  Taking one out leaves the act on the rest (:func:`_loses_every_row`)
+    and its line explained by less than it was, so a paid item's page and its
+    Undo question say so before the press (step#6229).
+
+    Attributes:
+        lines: The bank lines the act names, which stay explained.
+        others: How many app-side items it keeps: at least one, or the act
+            would be withdrawn.
+    """
+
+    lines: "tuple[NamedLine, ...]"
+    others: int
 
 
 @dataclass(frozen=True)
@@ -225,11 +244,16 @@ class MatchWithdrawal:
             kept while both it and its purchase went.  ``0`` for every act on
             the developer's database, which carry no creation records at all
             (the relation postdates them).
+        standing: The acts that lose a movement and keep another
+            (:class:`StandingMatch`).  They free no line, so no page posts
+            one back for them and :class:`~app.services.match_press.Press`
+            compares none.
     """
 
     matches: int
-    lines: "tuple[FreedLine, ...]"
+    lines: "tuple[NamedLine, ...]"
     kept_rows: int
+    standing: "tuple[StandingMatch, ...]"
 
     @property
     def frees_a_line(self) -> bool:
@@ -239,6 +263,11 @@ class MatchWithdrawal:
         ``length`` test in a Jinja condition.
         """
         return bool(self.lines)
+
+    @property
+    def names_a_line(self) -> bool:
+        """Return whether any bank line is matched here, freed or left standing."""
+        return self.frees_a_line or bool(self.standing)
 
     @property
     def line_ids(self) -> "frozenset[int]":
@@ -252,25 +281,6 @@ class MatchWithdrawal:
         return frozenset(line.line_id for line in self.lines)
 
 
-def _acts_emptied_by(entry_ids: "set[int]") -> "list[StatementMatch]":
-    """Return the acts these movements are the LAST app rows of -- the READ.
-
-    The first half of :func:`_partition` over :func:`_acts_naming`, the same
-    call :func:`take_out_of_matches` makes, so what a dialog promises and
-    what the press withdraws are one derivation.
-
-    Args:
-        entry_ids: Entry ids about to leave -- a purchase's, or a row's
-            payment record, which goes with its row.
-
-    Returns:
-        The acts to withdraw, each with ``members`` and ``creations`` loaded.
-        Empty for an ordinary delete, which is nearly every delete.
-    """
-    emptied, _surviving = _partition(_acts_naming(entry_ids), entry_ids)
-    return emptied
-
-
 def _partition(
     acts: "list[StatementMatch]", entry_ids: "set[int]",
 ) -> "tuple[list[StatementMatch], list[StatementMatch]]":
@@ -279,18 +289,26 @@ def _partition(
     An act is emptied when every app-side member it holds is in the going set
     (:func:`_loses_every_row`) -- so a group that keeps a row keeps its act,
     and the ``agrees`` flag is what re-reviews it.  ONE spelling of the split
-    for the read (:func:`_acts_emptied_by`) and the write
-    (:func:`take_out_of_matches`).
+    for the reads (:func:`pending_for_rows`, :func:`pending_for_each`) and the
+    write (:func:`take_out_of_matches`), so what a dialog promises and what
+    the press withdraws are one derivation.
 
     Args:
-        acts: The acts naming any of the movements, ``members`` loaded.
+        acts: The acts naming any of the movements, ``members`` loaded, or a
+            superset of them: one removal of the many
+            :func:`pending_for_each` reads together.
         entry_ids: The movements leaving their matches.
 
     Returns:
-        ``(emptied, surviving)``, each in *acts*' order.
+        ``(emptied, surviving)``, each in *acts*' order.  An act naming none
+        of the movements is in neither.
     """
-    emptied = [act for act in acts if _loses_every_row(act, entry_ids)]
-    surviving = [act for act in acts if not _loses_every_row(act, entry_ids)]
+    touched = [
+        act for act in acts
+        if any(member.transaction_entry_id in entry_ids for member in act.members)
+    ]
+    emptied = [act for act in touched if _loses_every_row(act, entry_ids)]
+    surviving = [act for act in touched if not _loses_every_row(act, entry_ids)]
     return emptied, surviving
 
 
@@ -392,7 +410,7 @@ def _line_ids_of(acts: "list[StatementMatch]") -> "set[int]":
     }
 
 
-def _freed_lines(acts: "list[StatementMatch]") -> "dict[int, FreedLine]":
+def _named_lines(acts: "list[StatementMatch]") -> "dict[int, NamedLine]":
     """Return the bank lines *acts* name, as facts, keyed by id -- ONE query.
 
     Read once for however many withdrawals *acts* make up between them
@@ -403,13 +421,13 @@ def _freed_lines(acts: "list[StatementMatch]") -> "dict[int, FreedLine]":
         acts: The acts, with ``members`` loaded.
 
     Returns:
-        ``{line id: FreedLine}``.
+        ``{line id: NamedLine}``.
     """
     line_ids = _line_ids_of(acts)
     if not line_ids:
         return {}
     return {
-        line.id: FreedLine(
+        line.id: NamedLine(
             line_id=line.id,
             posted_on=line.posted_on,
             amount=line.amount,
@@ -421,42 +439,72 @@ def _freed_lines(acts: "list[StatementMatch]") -> "dict[int, FreedLine]":
     }
 
 
-def _summarise(
-    acts: "list[StatementMatch]",
-    transaction_ids: "set[int]",
-    entry_ids: "set[int]",
-    lines: "dict[int, FreedLine]",
-    transfer_ids: "set[int] | frozenset[int]" = frozenset(),
-) -> MatchWithdrawal:
-    """Return what withdrawing *acts* comes to, WITHOUT withdrawing them.
+def _lines_in_order(
+    acts: "list[StatementMatch]", lines: "dict[int, NamedLine]",
+) -> "tuple[NamedLine, ...]":
+    """Return the lines *acts* name, by the day the bank posted them.
 
     Args:
-        acts: The acts, with ``members`` and ``creations`` loaded.
+        acts: The acts, with ``members`` loaded.
+        lines: :func:`_named_lines` over *acts* or over a superset of them.
+
+    Returns:
+        Their lines, a day's in the order they were imported.
+    """
+    return tuple(
+        sorted(
+            (lines[line_id] for line_id in _line_ids_of(acts)),
+            key=lambda line: (line.posted_on, line.line_id),
+        )
+    )
+
+
+def _summarise(
+    split: "tuple[list[StatementMatch], list[StatementMatch]]",
+    transaction_ids: "set[int]",
+    entry_ids: "set[int]",
+    lines: "dict[int, NamedLine]",
+    transfer_ids: "set[int] | frozenset[int]" = frozenset(),
+) -> MatchWithdrawal:
+    """Return what a removal comes to for the acts it touches, WITHOUT making it.
+
+    Args:
+        split: :func:`_partition`'s ``(emptied, surviving)``: the acts to
+            withdraw and the acts that lose a member, each with ``members``
+            and ``creations`` loaded.
         transaction_ids: Row ids the press takes from the owner -- deleted,
             or a recurring occurrence it empties and hides (ruling
             **R-CC84**) -- so a creation that names one is not reported as
             staying.
         entry_ids: Purchase ids about to leave the table, likewise.
-        lines: :func:`_freed_lines` over *acts* or over a superset of them,
-            so many withdrawals read their lines in one query.
+        lines: :func:`_named_lines` over both halves of *split* or over a
+            superset of them, so many withdrawals read their lines in one
+            query.
         transfer_ids: Transfer ids the press deletes, likewise (task#5267):
             only a transfer's delete hands one over, and no page captions it.
 
     Returns:
         Their :class:`MatchWithdrawal`, its lines ordered by the day the
-        bank posted them.
+        bank posted them, and the matches it leaves standing by their id.
     """
+    emptied, surviving = split
     return MatchWithdrawal(
-        matches=len(acts),
-        lines=tuple(
-            sorted(
-                (lines[line_id] for line_id in _line_ids_of(acts)),
-                key=lambda line: (line.posted_on, line.line_id),
+        matches=len(emptied),
+        lines=_lines_in_order(emptied, lines),
+        standing=tuple(
+            StandingMatch(
+                lines=_lines_in_order([act], lines),
+                others=sum(
+                    1 for member in act.members
+                    if member.bank_statement_line_id is None
+                    and member.transaction_entry_id not in entry_ids
+                ),
             )
+            for act in sorted(surviving, key=lambda act: act.id)
         ),
         kept_rows=sum(
             1
-            for act in acts
+            for act in emptied
             for creation in act.creations
             if creation.transaction_id not in transaction_ids
             and creation.transaction_entry_id not in entry_ids
@@ -586,13 +634,14 @@ def pending_for_rows(rows) -> MatchWithdrawal:
             owner pressed AND everything that goes down with it.
 
     Returns:
-        Its :class:`MatchWithdrawal`.  All zeroes when no act would be emptied,
-        which is every row on a book nobody has matched.
+        Its :class:`MatchWithdrawal`.  All zeroes when no act names one of
+        their movements, which is every row on a book nobody has matched.
     """
     transaction_ids, entry_ids = _subject_ids(rows)
-    emptied = _acts_emptied_by(entry_ids)
+    acts = _acts_naming(entry_ids)
     return _summarise(
-        emptied, transaction_ids, entry_ids, _freed_lines(emptied),
+        _partition(acts, entry_ids), transaction_ids, entry_ids,
+        _named_lines(acts),
     )
 
 
@@ -612,9 +661,11 @@ def pending_for_movements(entries) -> MatchWithdrawal:
     reason it takes a set.
 
     Like the delete dialog it names the ACTS the removal empties and the
-    lines those free; a GROUP act that keeps another row is not named here,
-    and the act still takes this member out of it and turns its ``agrees``
-    flag amber on the register, stated so it reads as a choice and not a fact.
+    lines those free, and apart from them each GROUP act that keeps another
+    row (:attr:`MatchWithdrawal.standing`): the act takes this member out of
+    it and its ``agrees`` flag turns amber on the register.  A paid item's
+    page says both (step#6229); the purchase list and the delete dialog say
+    the freed lines alone (step#6620).
     The purchase list reads the same derivation for many purchases at once
     (:func:`pending_for_each`, plan step ``credit_card:CC-5-4a-5``, ruling
     **R-CC80**).
@@ -654,11 +705,10 @@ def pending_for_each(
     """
     groups = {key: {entry.id for entry in each} for key, each in removals.items()}
     acts = _acts_naming(set().union(*groups.values()))
-    emptied = {key: _partition(acts, ids)[0] for key, ids in groups.items()}
-    lines = _freed_lines([act for each in emptied.values() for act in each])
+    lines = _named_lines(acts)
     return {
-        key: _summarise(emptied[key], set(), groups[key], lines)
-        for key in groups
+        key: _summarise(_partition(acts, ids), set(), ids, lines)
+        for key, ids in groups.items()
     }
 
 
@@ -781,9 +831,11 @@ def _take_out(
     # Each parent table's ids apart: a row and a transfer may share one.
     leaving_ids = {p.id for p in rows_leaving if not isinstance(p, Transfer)}
     transfer_ids = {p.id for p in rows_leaving if isinstance(p, Transfer)}
-    emptied, surviving = _partition(_acts_naming(entry_ids), entry_ids)
+    acts = _acts_naming(entry_ids)
+    emptied, surviving = _partition(acts, entry_ids)
     planned = _summarise(
-        emptied, leaving_ids, entry_ids, _freed_lines(emptied), transfer_ids,
+        (emptied, surviving), leaving_ids, entry_ids, _named_lines(acts),
+        transfer_ids,
     )
     press.take(planned)
     if emptied:

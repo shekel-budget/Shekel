@@ -37,7 +37,8 @@
     back to; for an envelope, the purchases that stay and what it holds back
     again.  Then whatever else moves: the later paycheck a carried envelope's
     leftover comes out of (ruling#4901), the card the undo leaves in credit
-    (ruling#3955), and the bank line that is unexplained again (R-CC80). -#}
+    (ruling#3955), the bank line that is unexplained again (R-CC80), and one the
+    payment shares with other items, which stays matched to them (R-CC135). -#}
 {% macro row_undo_question(txn, undo, planned, carry, left_in_credit, w) -%}
 {%- set again = 'received' if txn.is_income else 'paid' -%}
 {%- if undo.reopens -%}
@@ -58,8 +59,22 @@ Undo this {{ 'deposit' if txn.is_income else 'payment' }}?
 {%- endif %}
 {%- if left_in_credit and left_in_credit.by_an_undo %} {{ left_in_credit.card.name }} will be {{ money(left_in_credit.figure) }} in credit.
 {%- endif %}
+{{- lines_after(w) }}
+{%- endmacro %}
+
+{#- **What becomes of the bank lines the payment is matched to**, the end of
+    both questions: those the undo frees, then each match it shares, named with
+    how many items keep it.  Nothing for a payment no line is matched to. -#}
+{% macro lines_after(w) -%}
 {%- if w and w.frees_a_line %} {{ unexplained_again(w, signed=false) }}
 {%- endif %}
+{%- for match in (w.standing if w else ()) %} The bank's {{ line_figures(match, signed=false) }} {{ 'stays' if match.lines | length == 1 else 'stay' }} matched to {{ other_items(match) }} without this one: check {{ 'it' if match.lines | length == 1 else 'them' }} on your statement screen.
+{%- endfor %}
+{%- endmacro %}
+
+{#- "1 other item", or "2 other items": what a shared match keeps. -#}
+{% macro other_items(match) -%}
+{{ match.others }} other item{{ '' if match.others == 1 else 's' }}
 {%- endmacro %}
 
 {#- The same question for a transfer, whose payment is on both its accounts.  It
@@ -71,18 +86,25 @@ Undo this payment?
 {%- elif undo.moved.left_on == undo.moved.reached_on %} The {{ money(amount) }} moved on {{ undo.moved.left_on.strftime('%b %-d') }} is removed from both accounts, and the transfer
 {%- else %} The {{ money(amount) }} that left {{ xfer.from_account.name }} on {{ undo.moved.left_on.strftime('%b %-d') }} and reached {{ xfer.to_account.name }} on {{ undo.moved.reached_on.strftime('%b %-d') }} is removed from both accounts, and the transfer
 {%- endif %} is waiting to be paid again.
-{%- if w and w.frees_a_line %} {{ unexplained_again(w, signed=false) }}
-{%- endif %}
+{{- lines_after(w) }}
 {%- endmacro %}
 
 {#- **The bank line a payment is matched to, and what unmatches it**, under the
     payment's boxes (rulings R-CC46 / R-CC56 / R-CC59).  Saving another account
     or $0.00 withdraws the match; another amount or day does not.  Each is named
-    only where its box is drawn and takes it. -#}
+    only where its box is drawn and takes it.  A match the payment shares keeps
+    its other items, so there it says the payment comes out of it. -#}
 {% macro matched_to(w, dom_id, account=false, zero=false) %}
+{%- set change = 'Another account, or $0.00,' if account and zero else 'Another account' if account else '$0.00' if zero else none %}
 <div class="form-text mb-2" id="{{ dom_id }}">
+  {%- if w.frees_a_line %}
   Matched to the bank's {{ line_figures(w, signed=false) }}.
-  {%- if account or zero %} {{ 'Another account, or $0.00,' if account and zero else 'Another account' if account else '$0.00' }} unmatches {{ 'it' if w.lines | length == 1 else 'them' }}.{% endif %}
+  {%- if change %} {{ change }} unmatches {{ 'it' if w.lines | length == 1 else 'them' }}.{% endif %}
+  {%- endif %}
+  {%- for match in w.standing %}
+  Matched to the bank's {{ line_figures(match, signed=false) }}, with {{ other_items(match) }}.
+  {%- if change %} {{ change }} takes this one out of that match.{% endif %}
+  {%- endfor %}
 </div>
 {% endmacro %}
 

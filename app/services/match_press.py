@@ -33,7 +33,7 @@ from app.exceptions import PageOutOfDate, ValidationError
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Callable
 
-    from app.services.match_withdrawal import FreedLine, MatchWithdrawal
+    from app.services.match_withdrawal import MatchWithdrawal, NamedLine
 
 
 @dataclass(frozen=True)
@@ -109,7 +109,7 @@ class _PressState:
     closed: bool = False
     abandoned: bool = False
     engaged: bool = False
-    freed: "dict[int, FreedLine]" = field(default_factory=dict)
+    freed: "dict[int, NamedLine]" = field(default_factory=dict)
     events: "list[Callable[[], None]]" = field(default_factory=list)
 
 

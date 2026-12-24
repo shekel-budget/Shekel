@@ -98,7 +98,7 @@
     {% endif %}
   </div>
   {% endfor %}
-  {% if payment_withdraws and payment_withdraws.frees_a_line %}
+  {% if payment_withdraws and payment_withdraws.names_a_line %}
   {{ matched_to(payment_withdraws, "matched-to-" ~ xfer.id, zero=true) }}
   {% endif %}
 

@@ -33,6 +33,7 @@ serves; it consumes no Flask global.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import NamedTuple
 
 from app.extensions import db
@@ -43,11 +44,16 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
+from app.services.cash_ledger import amounts_by_key
 from app.services.definition_unarchive import (
     books_named,
     rows_held_where_they_sit,
 )
-from app.services.use_the_template import sits_off_its_definitions_account
+from app.services.transfer_legs import cell_key, item_of
+from app.services.use_the_template import (
+    sits_off_its_definitions_account,
+    takes_its_definitions_price,
+)
 
 
 class AskedAccount(NamedTuple):
@@ -63,11 +69,16 @@ class AskedAccount(NamedTuple):
         books: Those books, in the possessive the books sentences use
             (:func:`~app.services.definition_unarchive.books_named`:
             ``Savings's``), or ``None`` when the move is offered.
+        carried: The money waiting, where the row is the line money left over waits
+            on beside a bill (step#6530).  Its account is all the page asks of it
+            (:func:`~app.services.use_the_template.takes_its_definitions_price`).
+            ``None`` for any other row.
     """
 
     on_account: str
     books_open_on: date | None
     books: str | None
+    carried: Decimal | None = None
 
 
 class RowOnAccount(NamedTuple):
@@ -182,6 +193,10 @@ def account_question(
         template, (model.id.in_(list(moved)),), ctx.calendar(), {},
         rewrites=moved,
     ) if rows else {}
+    waiting = amounts_by_key(
+        (item_of(row) for row in rows if not takes_its_definitions_price(row)),
+        ctx.amounts(),
+    )
     return AccountQuestion(
         # Read by id: the edit set the column, and the relationship it loaded
         # before may still name the account it left.
@@ -194,6 +209,7 @@ def account_question(
                     books_named(moved[row.id], held[row.id][0].opened_on)
                     if row.id in held else None
                 ),
+                carried=waiting.get(cell_key(item_of(row))),
             )
             for row in rows
         },

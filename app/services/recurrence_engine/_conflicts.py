@@ -95,12 +95,12 @@ from app.services.amount_ownership import declare_derived
 from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
 from app.services._recurrence_common import log_resource_access_denied
-from app.services._occurrence_claims import plans_nothing
 from app.services._recurrence_maintain import BLOCK_OVERRIDE, owner_hold_on
 from app.services.use_the_template import (
     UseRestore,
     restored_by_use,
     sits_off_its_definitions_account,
+    takes_its_definitions_price,
 )
 from app.utils.log_events import (
     BUSINESS,
@@ -246,12 +246,8 @@ def resolve_conflicts(
     if action == "update":
         picked, skipped_count = _owned(transaction_ids, ctx)
         # **Money waiting beside a bill takes nothing from the bill** (step#6530's
-        # Decision): given its definition's price the line would be a second bill,
-        # with the carried money added to it.
-        picked = [
-            txn for txn in picked
-            if not plans_nothing(txn) or txn.tracks_purchases
-        ]
+        # Decision).  The page asks no price of it, so only a crafted answer names it.
+        picked = [txn for txn in picked if takes_its_definitions_price(txn)]
         # **A deleted row brought back returns on its definition's account**
         # (**ruling#3230**): it comes back as the definition's row, and
         # the books question below is asked where it will sit.  Moved and

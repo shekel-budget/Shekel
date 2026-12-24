@@ -541,15 +541,12 @@ class TestADueDateThatIsTheClosingDay:
 class TestWhatIsRefused:
     """No cycle to charge for is an error, never $0.00."""
 
-    @pytest.mark.parametrize("closes", [date(2026, 2, 6), date(2026, 6, 5)])
-    def test_no_close_or_one_past_the_last_saved_paycheck(
-        self, seed_user, seed_periods, closes,
-    ):
-        """Feb 6 is no closing date; Jun 5 is one, after the last paycheck ends May 21."""
+    def test_a_day_that_is_no_close(self, seed_user, seed_periods):
+        """Feb 6 is no closing date of the card's."""
         card = _bought(seed_user, seed_periods)
 
         with pytest.raises(ValueError, match="no cycle to charge interest for"):
-            _charge(card, closes)
+            _charge(card, date(2026, 2, 6))
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_account_that_is_not_a_card(self, seed_user):

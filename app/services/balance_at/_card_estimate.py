@@ -1,4 +1,4 @@
-"""Balance-at-T seam -- a card's worked-out payments past the last saved paycheck.
+"""Balance-at-T seam -- a card's worked-out payments and closes past the last saved paycheck.
 
 task#4526, ruling#3930 (past the last saved paycheck each
 occurrence is priced the way its row would be) and ruling#4547 (a card's
@@ -8,7 +8,16 @@ one reads (:mod:`._card_payment`), so no leaf can price one occurrence of it
 alone: ``cash_ledger.definition_cash_by_row`` refuses it by name.  Past the last
 saved paycheck no row exists for the plan to price, so the card's fold goes on
 pricing here, by the same rule and the same loop
-(:meth:`~._card_payment.CardPayments.priced_after_the_plan`).
+(:func:`~._card_walk.walk_on`).
+
+**Its closes go on there too** (step#1247): each adds its interest to what the card
+owes from its day, and the payments after it ask for it.  $800.00 missed on every
+statement is charged at the close after the last saved paycheck as at the one before.
+**A close there that the pass's day has reached is in the card's books**
+(:meth:`CardEstimate.charges_in_the_books`), as a redemption is by then
+(:attr:`~._card_rewards.RewardsWalk.books_end`): a balance typed since holds it.  A
+pass is dated past the last saved paycheck only for an owner whose schedule stopped
+being saved ahead.
 
 **One walk on the card's own balance.**  Saved rows first, as the plan
 prices them, then each occurrence the payment's definition owes on a
@@ -63,7 +72,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import dropwhile
@@ -76,10 +85,13 @@ from app.utils.dates import CALENDAR_DATE_MAX
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
+from ._card_charges import estimated_charges
 from ._card_credits import _Credit
-from ._card_payment import CardPayments
+from ._card_interest import InterestAnswer
+from ._card_owed import InterestCharge
 from ._card_payment_rule import _payment_of
 from ._card_rewards import RewardsWalk
+from ._card_walk import WalkedCard, walk_on
 from ._cash_estimate import (
     EstimatedCashTier,
     EstimatedFlow,
@@ -126,23 +138,28 @@ class _Walked:
             or a credit where a transaction does (:func:`_the_rest`), and each
             automatic redemption, which is no payment
             (:meth:`~._card_rewards.AutomaticRedemption.as_credit`).
+        card: The card priced through it, its plan and every close
+            (:class:`~._card_walk.WalkedCard`).
     """
 
     through: date
     payments: "tuple[_EstimatedPayment, ...]"
     beside: "tuple[_Credit, ...]"
+    card: WalkedCard
 
 
 class CardEstimate:
-    """One card's worked-out payments past the last saved paycheck, as far as a reader asks.
+    """One card's worked-out payments and closes past the last saved paycheck, as far as asked.
 
     Held by the card's :class:`~._cash_fold.AssembledCashFold`
     (:attr:`~._cash_fold.AssembledCashFold.card_estimate`), whose running
-    total it extends.  On an account with no worked-out payment into it,
-    every answer is empty and nothing is walked.
+    total it extends, so a what-if fold
+    (:func:`~._cash_fold_what_if.fold_without_movement`) prices its own.  On an
+    account that is no card every answer is empty and nothing is walked.
 
     Attributes:
-        payments: The card's payments as the plan prices them, and the rule.
+        plan: The card as the plan prices it, through the last saved paycheck
+            (:func:`~._card_walk.walk_card`), which this goes on from.
         tier: The card's ESTIMATED tier, which leaves these payments out.
         rewards: The card's cash back walk, whose automatic redemptions past
             the last saved paycheck the payments read as credits that are no
@@ -151,21 +168,74 @@ class CardEstimate:
     """
 
     def __init__(
-        self, payments: CardPayments, tier: EstimatedCashTier, rewards: RewardsWalk,
+        self, plan: WalkedCard, tier: EstimatedCashTier, rewards: RewardsWalk,
     ) -> None:
         """Bind the walk to the card's priced plan, its estimated tier and its cash back.
 
         Args:
-            payments: The fold's :class:`~._card_payment.CardPayments`.
+            plan: The card's plan, priced.
             tier: The fold's :class:`~._cash_estimate.EstimatedCashTier`,
                 bound to the same card and read pass.
             rewards: The fold's :class:`~._card_rewards.RewardsWalk`, built
                 from the same walk, plan and tier.
         """
-        self.payments = payments
+        self.plan = plan
         self.tier = tier
         self.rewards = rewards
         self._held: "_Walked | None" = None
+
+    def charges_in_the_books(self) -> "tuple[InterestCharge, ...]":
+        """Return the interest that is a line of the card's books, in date order.
+
+        Every close's through the last saved paycheck's end or the pass's day, the
+        later (:attr:`~._card_rewards.RewardsWalk.books_end`).  Later ones are the
+        estimate's (:meth:`day_nets_through`), so each is counted once.
+
+        Returns:
+            The charges, none of them zero; none for a card with no terms.
+
+        Raises:
+            AmountUnresolvable: See :meth:`_walked`, but for a card with no terms.
+        """
+        return self._charges_by(self.rewards.books_end)
+
+    def interest_on(self, closes: date) -> "InterestAnswer | None":
+        """Return what the close on *closes* charges, or ``None`` where none is worked out.
+
+        Args:
+            closes: The day, as far ahead as asked.
+
+        Returns:
+            The answer; ``None`` for a day that is no close of the card's or is by the
+            day its books opened, for a card with no terms, and for an owner with no
+            saved paycheck.
+
+        Raises:
+            AmountUnresolvable: See :meth:`_walked`, but for a card with no terms.
+        """
+        return self._card_by(closes).interest.get(closes)
+
+    def _card_by(self, day: date) -> WalkedCard:
+        """Return the card priced through *day* at least, for its closes.
+
+        The plan's walk inside the saved paychecks, and wherever the card has no terms:
+        such a card has no close to charge, and pricing its payments to say so would
+        refuse one that reads a statement, which is the refusal of a reader of that
+        payment and not of its books.
+        """
+        if (
+            not past_the_last_saved_paycheck(self.tier.ctx, day)
+            or not self.rewards.versions
+        ):
+            return self.plan
+        return self._walked(day).card
+
+    def _charges_by(self, day: date) -> "tuple[InterestCharge, ...]":
+        """Return every close's interest dated by *day*, in date order."""
+        return tuple(
+            charge for charge in self._card_by(day).pricing.owed.charges
+            if charge.on <= day
+        )
 
     def occurrences_of(
         self, template_id: int, through: date,
@@ -267,9 +337,11 @@ class CardEstimate:
         )
 
     def day_nets_through(self, last_day: date) -> "dict[date, Decimal]":
-        """Return ``{day: net}`` of the card's own payments landing by *last_day*.
+        """Return ``{day: net}`` of the card's own payments and interest by *last_day*.
 
-        The card's share of its fold's estimated steps beside the tier's own
+        The payments landing by then, and the interest of each close past the card's
+        books (:meth:`charges_in_the_books`).  The card's share of its fold's
+        estimated steps beside the tier's own
         (:meth:`~._cash_estimate.EstimatedCashTier.day_nets_through`), with
         the same two short answers: nothing at or before the pass's day, which
         no plan can land on (ruling R-G), and nothing inside the saved
@@ -279,8 +351,8 @@ class CardEstimate:
             last_day: The last day a reader of the fold samples.
 
         Returns:
-            One entry per day a payment lands on, money into the card
-            positive.
+            One entry per day a payment lands on or a close charges, money into
+            the card positive.
         """
         ctx = self.tier.ctx
         if last_day <= ctx.as_of or not past_the_last_saved_paycheck(ctx, last_day):
@@ -290,6 +362,9 @@ class CardEstimate:
             credit = payment.credit
             if credit.held_from <= last_day:
                 nets[credit.held_from] = nets.get(credit.held_from, ZERO) + credit.amount
+        for charge in self._charges_by(last_day):
+            if charge.on > self.rewards.books_end:
+                nets[charge.on] = nets.get(charge.on, ZERO) + charge.as_line().net
         return nets
 
     def flows_through(self, last_day: date) -> "list[EstimatedFlow]":
@@ -297,7 +372,8 @@ class CardEstimate:
 
         The card's side of each, for a reader listing the estimate's
         occurrences on the card (:meth:`~._cash_fold.AssembledCashFold
-        .estimated_flows_through`), at the figure its running total takes in.
+        .estimated_flows_through`), at the figure its running total takes in.  Its
+        interest is none of them, being no occurrence of a definition.
 
         Args:
             last_day: The last day the reader asks about.
@@ -311,7 +387,7 @@ class CardEstimate:
             return []
         flows = [
             EstimatedFlow(
-                self.payments.terms.card_id, payment.template,
+                self.plan.pricing.terms.card_id, payment.template,
                 PricedOccurrence(payment.unwritten, payment.credit.amount),
                 is_income=True,
             )
@@ -320,7 +396,7 @@ class CardEstimate:
         return [flow for flow in flows if flow.attributed_on <= last_day]
 
     def _walked(self, through: date) -> _Walked:
-        """Return the card's payments through *through*, walking and pricing at most once a reach.
+        """Return the card through *through*, walking and pricing it at most once a reach.
 
         A walk held through a later day answers; one asked past it walks again
         to the new day and replaces it.  **A walk is a prefix of any longer
@@ -328,7 +404,8 @@ class CardEstimate:
         payment's price reads balances no later than the day before it lands
         and money dated no later than the later of its paycheck's end and the
         pass's day, and a walk always runs to a paycheck's end no earlier than
-        either (:meth:`_reach`), so it reads nothing a longer walk adds.
+        either (:meth:`_reach`), so it reads nothing a longer walk adds.  A close
+        reads payments, purchases and balances dated by its own day.
 
         Args:
             through: The last day the reader needs an occurrence on, past
@@ -347,8 +424,8 @@ class CardEstimate:
             return self._held
         definitions = self.tier.card_payment_definitions()
         self._held = (
-            self._priced(definitions, reach) if definitions
-            else _Walked(through=reach, payments=(), beside=())
+            self._priced(definitions, reach) if definitions or self.rewards.versions
+            else _Walked(through=reach, payments=(), beside=(), card=self.plan)
         )
         return self._held
 
@@ -379,10 +456,11 @@ class CardEstimate:
     def _priced(
         self, definitions: "list[TransferTemplate]", reach: date,
     ) -> _Walked:
-        """Return every occurrence of *definitions* through *reach*, priced in date order.
+        """Return the card through *reach*, each occurrence of *definitions* and close priced.
 
         Args:
-            definitions: The card's worked-out payment definitions.
+            definitions: The card's worked-out payment definitions; empty for a card
+                paid some other way, whose closes are priced all the same.
             reach: The last occurrence day to walk.
 
         Returns:
@@ -400,7 +478,7 @@ class CardEstimate:
             ),
             key=lambda pair: (_dated_on(pair[1]), pair[0].id),
         )
-        beside, debits = _the_rest(self.tier.flows_through(reach), ctx.as_of)
+        beside, money_out = _the_rest(self.tier.flows_through(reach), ctx.as_of)
         beside.extend(
             redemption.as_credit()
             for redemption in self.rewards.past_the_books(reach)
@@ -414,16 +492,25 @@ class CardEstimate:
             )
             for template, unwritten in placed
         ]
-        prices = self.payments.priced_after_the_plan(payments, beside, debits)
+        plan = self.plan
+        card = walk_on(
+            replace(plan, pricing=plan.pricing.past_the_plan(
+                payments,
+                estimated_charges(self.tier, reach, ctx.as_of),
+                plan.pricing.owed.past_the_plan(beside, money_out),
+            )),
+            reach, ctx.as_of,
+        )
         return _Walked(
             through=reach,
             payments=tuple(
-                _EstimatedPayment(template, unwritten, credit, payment.counts_to)
-                for (template, unwritten), payment, credit in zip(
-                    placed, payments, prices, strict=True,
+                _EstimatedPayment(template, unwritten, row.credit, payment.counts_to)
+                for (template, unwritten), payment, row in zip(
+                    placed, payments, card.rows[len(plan.rows):], strict=True,
                 )
             ),
             beside=tuple(beside),
+            card=card,
         )
 
 
@@ -492,11 +579,11 @@ def _the_rest(
         as_of: The read pass's day.
 
     Returns:
-        ``(credits, debits)``: the credits, and each debit as ``(the day it
+        ``(money in, money out)``: the credits, and each debit as ``(the day it
         lands, its signed amount)``.
     """
     money_in: "list[_Credit]" = []
-    debits: "list[tuple[date, Decimal]]" = []
+    money_out: "list[tuple[date, Decimal]]" = []
     for flow in flows:
         lands_on = flow.lands_on(as_of)
         if flow.signed > ZERO:
@@ -509,8 +596,8 @@ def _the_rest(
                 recorded=False,
             ))
         elif flow.signed < ZERO:
-            debits.append((lands_on, flow.signed))
-    return money_in, debits
+            money_out.append((lands_on, flow.signed))
+    return money_in, money_out
 
 
 __all__ = ["CardEstimate"]

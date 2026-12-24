@@ -35,8 +35,8 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -138,6 +138,37 @@ class _CardOwed:
     corrections: "list[CashAnchorCorrection]"
     charges: "tuple[InterestCharge, ...]"
 
+    def past_the_plan(
+        self,
+        money_in: "Sequence[_Credit]",
+        money_out: "Iterable[tuple[date, Decimal]]",
+    ) -> "_CardOwed":
+        """Return the same card with the estimate's money on it (:mod:`._card_estimate`).
+
+        Args:
+            money_in: Money into the card past the last saved paycheck that is no
+                worked-out payment: held from its landing day and counted by its
+                date, as the plan's is.
+            money_out: Money out of it there, each ``(the day it lands, its signed
+                amount)``.
+
+        Returns:
+            The card, that money in its running total and *money_in* among what a
+            payment may count.
+        """
+        return replace(
+            self,
+            steps=sorted(
+                [
+                    *self.steps,
+                    *((credit.held_from, credit.amount) for credit in money_in),
+                    *money_out,
+                ],
+                key=lambda step: step[0],
+            ),
+            others=[*self.others, *money_in],
+        )
+
     def last_true_up(self, day: date) -> date:
         """Return the last day the card's balance was stated, by *day*.
 
@@ -228,21 +259,17 @@ class _CardOwed:
         own: "int | None",
         day: date,
         priced: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]",
     ) -> Decimal:
         """Return what the card owes at the end of *day*, a payment's own money out.
 
-        The running total before the worked-out rows (:attr:`steps`),
-        then the rows already priced, the interest charged and the money the total
-        does not hold.
+        The running total before the worked-out rows (:attr:`steps`), then the
+        rows already priced and the interest charged.
 
         Args:
             own: The payment's :attr:`~._card_payment_rule._Payment.transfer_id`, whose recorded
                 money is taken back out.
             day: The day.
             priced: The worked-out rows already priced.
-            debits: Money out of the card the running total does not hold,
-                each ``(the day it lands, its signed amount)``.
 
         Returns:
             What is owed, negative for a card in credit.
@@ -256,7 +283,7 @@ class _CardOwed:
                 if credit.held_from <= day
             ),
             ZERO,
-        ) + sum((amount for lands_on, amount in debits if lands_on <= day), ZERO)
+        )
         own_money_inside = sum(
             (
                 credit.amount for credit in self.others
@@ -292,7 +319,6 @@ class _CardOwed:
         day: date,
         others: "list[_Credit]",
         priced: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]",
     ) -> Decimal:
         """Return what the card owes on the rule's day, by date: A before its figure.
 
@@ -304,12 +330,11 @@ class _CardOwed:
             day: The rule's day.
             others: The credits the payment may count (:meth:`others_than`).
             priced: The worked-out rows already priced.
-            debits: See :meth:`owed_without`.
 
         Returns:
             What is owed, negative for a card in credit.
         """
-        return self.owed_without(own, day, priced, debits) - _money_coming(
+        return self.owed_without(own, day, priced) - _money_coming(
             others, day, day,
         )
 

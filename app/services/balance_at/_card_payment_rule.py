@@ -33,6 +33,7 @@ from app.enums import CardPaymentModeEnum
 from app.exceptions import AmountUnresolvable
 from app.models.credit_card_params import CreditCardParams
 from app.models.transfer_template import TransferTemplate
+from app.services.card_apr import CardApr, load_card_aprs
 from app.services.card_statement import (
     close_of_statement_paid_on,
     last_close_before,
@@ -49,12 +50,13 @@ _ONE_DAY = timedelta(days=1)
 
 
 class _CardTerms:
-    """A card's dated terms, read at most once and only if something asks.
+    """A card's dated terms and its APRs, each read at most once and only if something asks.
 
     One per fold (:func:`~._cash_fold._fold_walk`), shared by the card's
-    payment rule (:class:`~._card_payment.CardPayments`) and its cash back
-    (:class:`~._card_rewards.RewardsWalk`), so a pass reads the card's
-    series once whichever asks first.
+    payment rule (:class:`~._card_payment.CardPayments`), its cash back
+    (:class:`~._card_rewards.RewardsWalk`) and the interest of its closes
+    (:mod:`._card_interest`), so a pass reads each of the card's series once
+    whichever asks first.
 
     Attributes:
         card_id: The card's account id.
@@ -72,6 +74,11 @@ class _CardTerms:
     def loaded(self) -> "list[CreditCardParams]":
         """The card's terms versions as stated, earliest first; none for a dormant card."""
         return load_card_term_versions(self.card_id)
+
+    @cached_property
+    def aprs(self) -> "list[CardApr]":
+        """The card's APR series, read once a close finds a balance that accrues."""
+        return load_card_aprs(self.card_id)
 
     @property
     def versions(self) -> "list[CreditCardParams]":

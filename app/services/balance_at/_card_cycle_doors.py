@@ -77,14 +77,14 @@ def card_interest(
     """Return the interest *card* charges when the cycle closing on *closes* closes.
 
     What the card's fold worked out for that close (:mod:`._card_walk`), and so what
-    its balance took in: read against the plan for what is still to come, so an open
-    or a later cycle's charge is the one the plan as it stands leads to.
+    its balance took in: read against the plan for what is still to come, and past the
+    last saved paycheck its estimate (:mod:`._card_estimate`), so an open or a later
+    cycle's charge is the one the plan as it stands leads to.
 
     Args:
         card: The card.
         ctx: The read pass.
-        closes: One of the card's close dates, after its books opened and no later
-            than the last saved paycheck's end.
+        closes: One of the card's close dates, after its books opened.
 
     Returns:
         The charge in cents, ``0.00`` in grace; or what it could not be worked
@@ -93,12 +93,13 @@ def card_interest(
 
     Raises:
         ValueError: *card* is not a revolving account; or *closes* is not one of the
-            closes its books work out a charge for: no close date of its, one by the
-            day the books opened, whose charge the opening balance holds, or one past
-            the last saved paycheck.
+            closes a charge is worked out for: no close date of its, one by the day
+            the books opened, whose charge the opening balance holds, or any for an
+            owner with no saved paycheck, who has no plan.
         ForeignAccountError: The card belongs to another owner.
         BaselineMissingError: This pass has no baseline scenario.
-        AmountUnresolvable: The card has no terms, so no cycle.
+        AmountUnresolvable: The card has no terms, so no cycle; or, past the last
+            saved paycheck, a definition on the card states no price for an occurrence.
     """
     if not is_revolving(card):
         raise ValueError(
@@ -106,14 +107,14 @@ def card_interest(
             f"closes on {closes}."
         )
     fold = assembled_fold(card, ctx)
-    answer = fold.card_payments.interest.get(closes)
+    answer = fold.card_estimate.interest_on(closes)
     if answer is None:
         cycle = cycle_containing(fold.card_payments.terms.versions, closes)
         raise ValueError(
             f"Card {card.id} has no cycle to charge interest for closing on "
             f"{closes}: it must be a closing date (the next is {cycle.closes}) "
-            f"after its books opened ({fold.walk.opening.opened_on}) and on or "
-            f"before the last saved paycheck's end ({fold.calendar.horizon()})."
+            f"after its books opened ({fold.walk.opening.opened_on}), and its owner "
+            f"must have a saved paycheck (the last ends {fold.calendar.horizon()})."
         )
     return answer
 

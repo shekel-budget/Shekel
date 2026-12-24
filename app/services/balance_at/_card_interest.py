@@ -68,11 +68,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from functools import cached_property
 from typing import TYPE_CHECKING
 
 from app.enums import CardPaymentModeEnum
-from app.services.card_apr import CardApr, load_card_aprs
 from app.services.card_interest import AprNotStated, cycle_interest
 from app.services.card_statement import (
     CycleWindow,
@@ -82,7 +80,7 @@ from app.services.card_statement import (
 from app.services.liability_sign import owed
 from app.utils.money import ZERO
 
-from ._card_charges import CardCharge, planned_charges, recorded_charges
+from ._card_charges import CardCharge
 from ._card_credits import _Credit
 from ._card_pricing import _CardPricing
 
@@ -169,74 +167,48 @@ class _AtTheClose:
         return self.pricing.left_of_statement(cycle.previous_close, day, self.priced)
 
 
-class CardInterest:
-    """What a card is charged at each of its closes, asked one close at a time.
+def interest_at(
+    cycle: CycleWindow, pricing: _CardPricing, priced: "list[_Credit]", as_of: date,
+) -> InterestAnswer:
+    """Return the interest a card charges when *cycle* closes (the module docstring).
 
-    Holds what no close changes: the charges on the card, and its APRs, read at most
-    once and only if something accrues, so a card in grace reads none.
+    Its APRs are read only if something accrues, so a card in grace reads none.
+
+    Args:
+        cycle: One of the card's cycles, closing after its books opened, by the last
+            day *pricing* holds its payments and purchases through.
+        pricing: The card's books, with the interest of every earlier close.
+        priced: Its worked-out payments dated by the close, priced.
+        as_of: The read pass's day.
+
+    Returns:
+        The charge in cents, ``0.00`` in grace; or what it could not be worked
+        out for: the statement before the books, or the first day a balance
+        accrued with no APR stated.
     """
-
-    def __init__(self, pricing: _CardPricing, as_of: date) -> None:
-        """Bind the card and the read pass's day.
-
-        Args:
-            pricing: The card's books.  Its walk, plan and terms alone are read, which
-                no close's interest changes.
-            as_of: The read pass's day.
-        """
-        self._card_id = pricing.terms.card_id
-        self._versions = pricing.terms.versions
-        self._opening = pricing.owed.walk.opening
-        self._as_of = as_of
-        self._charges = [
-            *recorded_charges(pricing.owed.walk), *planned_charges(pricing.plan),
-        ]
-
-    @cached_property
-    def _aprs(self) -> "list[CardApr]":
-        """The card's APR series."""
-        return load_card_aprs(self._card_id)
-
-    def at(
-        self, cycle: CycleWindow, pricing: _CardPricing, priced: "list[_Credit]",
-    ) -> InterestAnswer:
-        """Return the interest charged when *cycle* closes (the module docstring).
-
-        Args:
-            cycle: One of the card's cycles, closing after its books opened and no
-                later than the last saved paycheck's end.
-            pricing: The card's books, with the interest of every earlier close.
-            priced: Its worked-out payments dated by the close, priced.
-
-        Returns:
-            The charge in cents, ``0.00`` in grace; or what it could not be worked
-            out for: the statement before the books, or the first day a balance
-            accrued with no APR stated.
-        """
-        earlier = _last_to_fall_due_by(self._versions, cycle.previous_close)
-        opening = self._opening
-        if earlier < opening.opened_on and owed(opening.opening_equity) > ZERO:
-            return StatementNotKnown(closes=earlier)
-        card = _AtTheClose(pricing, priced, self._as_of)
-        before = card.paid_in_full(earlier)
-        due_on = due_date_for(self._versions, cycle.previous_close)
-        if before and due_on >= cycle.closes:
-            return _ZERO_MONEY
-        opened_on = card.paid_by_the_close(cycle, due_on)
-        if before and opened_on:
-            return _ZERO_MONEY
-        return cycle_interest(
+    versions = pricing.terms.versions
+    opening = pricing.owed.walk.opening
+    earlier = _last_to_fall_due_by(versions, cycle.previous_close)
+    if earlier < opening.opened_on and owed(opening.opening_equity) > ZERO:
+        return StatementNotKnown(closes=earlier)
+    card = _AtTheClose(pricing, priced, as_of)
+    before = card.paid_in_full(earlier)
+    due_on = due_date_for(versions, cycle.previous_close)
+    if before and due_on >= cycle.closes:
+        return _ZERO_MONEY
+    opened_on = card.paid_by_the_close(cycle, due_on)
+    if before and opened_on:
+        return _ZERO_MONEY
+    return cycle_interest(
+        cycle,
+        _accruing(
             cycle,
-            _accruing(
-                cycle,
-                _owing(card, cycle, [
-                    charge for charge in self._charges if cycle.contains(charge.on)
-                ]),
-                repaid_by=due_on if before else cycle.opens,
-                purchases_accrue=not opened_on,
-            ),
-            self._aprs,
-        )
+            _owing(card, cycle),
+            repaid_by=due_on if before else cycle.opens,
+            purchases_accrue=not opened_on,
+        ),
+        pricing.terms.aprs,
+    )
 
 
 def _last_to_fall_due_by(
@@ -290,15 +262,12 @@ class _Owing:
         ) + max(ZERO, min(self.moved_on[day], self.moved_on[known_by]))
 
 
-def _owing(
-    card: _AtTheClose, cycle: CycleWindow, charges: "list[CardCharge]",
-) -> _Owing:
+def _owing(card: _AtTheClose, cycle: CycleWindow) -> _Owing:
     """Return what the card owes over *cycle*, what it opened on apart from what is new.
 
     Args:
         card: The card at the close.
         cycle: The cycle.
-        charges: The charges its balance took in during it.
 
     Returns:
         The :class:`_Owing`.
@@ -310,7 +279,7 @@ def _owing(
             day: card.pricing.owed.moved(opened_on, after=opened_on, through=day)
             for day in cycle.days
         },
-        charges=charges,
+        charges=[charge for charge in card.pricing.bought if cycle.contains(charge.on)],
     )
 
 
@@ -338,4 +307,4 @@ def _accruing(
     return accruing
 
 
-__all__ = ["CardInterest", "InterestAnswer", "StatementNotKnown"]
+__all__ = ["InterestAnswer", "StatementNotKnown", "interest_at"]

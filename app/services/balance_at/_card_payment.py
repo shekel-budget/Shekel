@@ -67,7 +67,7 @@ is still to leave, so the next row reads it.
 ruling#4547): each occurrence the payment's definition owes there, which no row
 answers, is priced by this rule after the plan's rows, in date order, off the
 running total extended by the card's estimated bills and credits
-(:meth:`CardPayments.priced_after_the_plan`, :mod:`._card_estimate`).  A row
+(:func:`~._card_walk.walk_on`, :mod:`._card_estimate`).  A row
 and an occurrence are one payment to the rule, built one way
 (:func:`~._card_payment_rule._payment_of`).
 
@@ -231,7 +231,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -252,7 +252,6 @@ from ._card_credits import (
     _first_paid_after,
     _payments_apart,
 )
-from ._card_interest import InterestAnswer
 from ._card_owed import InterestCharge
 from ._card_payment_rows import rows_from
 from ._card_payment_rule import (
@@ -263,7 +262,7 @@ from ._card_payment_rule import (
     _Payment,
     _PricedPayment,
 )
-from ._card_pricing import _CardPricing
+from ._card_pricing import _CardPricing, row_payment
 from ._card_rewards import AutomaticRedemption
 from ._cash_plan import _held_by_a_true_up, _stated_through, dated_on_a_card
 from ._least_payment import _least_payment_paying_it
@@ -286,11 +285,10 @@ class CardPayments:
     no price here.
 
     Attributes:
-        pricing: The rule over the card's books, with every close's interest.
+        pricing: The rule over the card's books, with the interest of every close in
+            them.
         priced_rows: The plan's worked-out rows priced in date order
             (:func:`~._card_walk.walk_card`), each joining what the next one reads.
-        interest: What each of the card's closes charges, by its closing day
-            (:data:`~._card_interest.InterestAnswer`); empty off a card.
         redemptions: The automatic redemptions in its books
             (:meth:`~._card_rewards.RewardsWalk.in_the_books`); none off a card and
             on a card redeemed by hand.
@@ -298,7 +296,6 @@ class CardPayments:
 
     pricing: _CardPricing
     priced_rows: "tuple[_PricedPayment, ...]"
-    interest: "dict[date, InterestAnswer]"
     redemptions: "tuple[AutomaticRedemption, ...]"
 
     @property
@@ -315,37 +312,6 @@ class CardPayments:
     def _priced(self) -> "dict[int, _Credit]":
         """Each worked-out row as the credit its price makes, by transfer id."""
         return {row.credit.transfer_id: row.credit for row in self.priced_rows}
-
-    def priced_after_the_plan(
-        self,
-        payments: "list[_Payment]",
-        beside: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]",
-    ) -> "list[_Credit]":
-        """Return *payments*, dated after every row of the plan, priced in date order.
-
-        The card's payments past the last saved paycheck (task#4526,
-        ruling#4547, :mod:`._card_estimate`): the one walk on the card's
-        balance goes on from the plan's own rows, each priced row joining what
-        the next one reads, by the loop that prices those rows.
-
-        Args:
-            payments: The occurrences no row answers, in date order, each
-                dated after every worked-out row of the plan.
-            beside: The money into the card the estimate brings, held from
-                its landing day and counted by its date, as money planned
-                beside the plan is (:meth:`~._card_pricing._CardPricing.rows_priced`).
-            debits: The estimate's money out of the card, each ``(the day it
-                lands, its signed amount)``.
-
-        Returns:
-            Each payment as the credit its price makes, in *payments*' order.
-        """
-        return [
-            each.credit for each in self.pricing.in_date_order(
-                payments, [*self._priced.values(), *beside], debits,
-            )
-        ]
 
     def statements_to_fall_due(
         self, on: date, estimated_after: "Callable[[date], list[_Credit]]",
@@ -494,7 +460,7 @@ class CardPayments:
         lands_on = landing_day(due_on, on)
         owed = self.pricing.owed
         others = owed.others_than(None, priced)
-        balance = owed.owed_by_date(None, closes, others, priced, ())
+        balance = owed.owed_by_date(None, closes, others, priced)
         passed = on > due_on
         by_then = self.pricing.rows_by_the_due_date(due_on, on, priced)
         payments, rest = _payments_apart(
@@ -620,8 +586,8 @@ class CardPayments:
             dated_on=asked.dated_on, held_from=asked.lands_on, amount=amount,
             transfer_id=None, is_payment=True, recorded=False,
         )]
-        priced = self.pricing.rows_priced(
-            self.pricing.rows_dated_by(asked.dated_on), planned,
+        priced = self.pricing.in_date_order(
+            self.pricing.payments_dated_by(asked.dated_on), planned,
         )
         return self.pricing.price(
             asked, [*(each.credit for each in priced), *planned],
@@ -664,7 +630,9 @@ class CardPayments:
             transfer_side_leg(xfer, is_income=True), self.pricing.calendar,
         )
         return self.pricing.price(
-            self.pricing.row_payment(xfer, dated_on, dated_on),
+            row_payment(
+                xfer, self.pricing.calendar, dated_on=dated_on, lands_on=dated_on,
+            ),
             list(self._priced.values()),
         )
 

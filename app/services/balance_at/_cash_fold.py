@@ -41,7 +41,8 @@ from:
   far as the reader samples (ruling#4036), so it is the one tier the
   assembly does not hold whole: see :mod:`._cash_estimate`.  A card's own
   worked-out payments there are priced off this running total, as its
-  saved rows are, and join it (:mod:`._card_estimate`, task#4526).
+  saved rows are, and join it with the interest of its closes there
+  (:mod:`._card_estimate`, task#4526 and step#1247).
 
 **Three readers of that ONE row set** (plan steps X-c1 / X-c2b2, ruling R-K).
 :func:`balances_at` samples the running total at a list of dates -- the
@@ -142,12 +143,13 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import PayCalendar, PeriodWindow
 
 from ._assertions import CardLine, CashAnchorCorrection, assertion_corrections
-from ._card_estimate import CardEstimate
+from ._card_charges import planned_charges, recorded_charges
 from ._card_credits import _planned_credits, _recorded_credits
+from ._card_estimate import CardEstimate
 from ._card_owed import _CardOwed
 from ._card_payment import CardPayments
 from ._card_payment_rule import _CardTerms
-from ._card_pricing import _CardPricing
+from ._card_pricing import _CardPricing, planned_payments
 from ._card_rewards import AutomaticRedemption, RewardsWalk
 from ._card_walk import walk_card
 from ._cash_estimate import EstimatedCashTier, EstimatedFlow, PricedOccurrence
@@ -309,6 +311,11 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             (step#1247).  Priced during assembly, which steps each row's price and
             each charge into the running total (:func:`_fold_walk`); an account
             that is not a card has neither.
+        card_estimate: The same card past the last saved paycheck
+            (:class:`~._card_estimate.CardEstimate`, task#4526), its
+            payments and closes going on over this fold's own running total,
+            extended by its ESTIMATED tier.  Excluded from equality and ``repr`` as
+            :attr:`estimate` is, whose tier it reads.
         estimate: The account's ESTIMATED tier
             (:class:`~._cash_estimate.EstimatedCashTier`), worked out through
             whatever day a reader asks :meth:`through` for.  Excluded from
@@ -335,21 +342,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     day_nets: "dict[date, Decimal]"
     calendar: PayCalendar
     card_payments: CardPayments
+    card_estimate: CardEstimate = field(repr=False, compare=False)
     estimate: EstimatedCashTier = field(repr=False, compare=False)
     rewards: RewardsWalk = field(repr=False, compare=False)
-
-    @cached_property
-    def card_estimate(self) -> CardEstimate:
-        """The card's worked-out payments past the last saved paycheck (task#4526).
-
-        Priced off this fold's own running total, extended by its ESTIMATED
-        tier (:class:`~._card_estimate.CardEstimate`), and held on this fold,
-        so a what-if fold (:func:`~._cash_fold_what_if.fold_without_movement`)
-        prices its own.  Its payments read the card's automatic redemptions
-        past the last saved paycheck (:attr:`rewards`).  Empty on every
-        account but a card with a worked-out payment.
-        """
-        return CardEstimate(self.card_payments, self.estimate, self.rewards)
 
     @cached_property
     def lowered_payments(self) -> "dict[int, LoweredPayment]":
@@ -424,8 +419,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         The recorded and planned steps, plus the ESTIMATED tier's day nets
         through *last_day* (:meth:`~._cash_estimate.EstimatedCashTier
         .day_nets_through`) and, on a card, its own worked-out payments
-        landing by then, which that tier leaves out (:attr:`card_estimate`,
-        task#4526), and its automatic redemptions past its books
+        landing by then, which that tier leaves out, and the interest of each
+        close past its books (:attr:`card_estimate`,
+        task#4526 and step#1247), and its automatic redemptions past them
         (:meth:`~._card_rewards.RewardsWalk.past_the_books`,
         task#5579), merged ascending.  Every reader that samples
         this fold asks here with the LAST day it samples, so the estimate
@@ -468,9 +464,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         card, its own worked-out payments (:attr:`card_estimate`), which that
         tier leaves out.  So a reader listing the occurrences and the balance
         beside them read one list (:func:`~._cash_flow.cash_estimated_flows`).
-        **A card's automatic redemptions are the one thing it folds that is
+        **A card's automatic redemptions and its interest are what it folds that is
         listed nowhere**: none is an occurrence of a definition or a row
-        (ruling#5802), so the card's balance moves by one with no line.
+        (ruling#5802, step#1247), so the card's balance moves by one with no line.
 
         Args:
             last_day: The last day the reader asks about.
@@ -753,10 +749,14 @@ def _fold_walk(
     rewards = RewardsWalk(walk, plan, calendar, estimate, terms)
     redemptions = rewards.in_the_books()
     pricing = _pricing_over(terms, walk, plan, calendar, redemptions)
-    walked = walk_card(pricing, estimate.ctx.as_of)
+    card_estimate = CardEstimate(
+        walk_card(pricing, estimate.ctx.as_of), estimate, rewards,
+    )
     card_payments = CardPayments(
-        pricing=walked.pricing, priced_rows=walked.rows,
-        interest=walked.interest, redemptions=redemptions,
+        pricing=replace(pricing, owed=replace(
+            pricing.owed, charges=card_estimate.charges_in_the_books(),
+        )),
+        priced_rows=card_estimate.plan.rows, redemptions=redemptions,
     )
     # A card's worked-out payments and closes are priced off the running total
     # WITHOUT them, then join it (plan step credit_card:CC-6 and step#1247): each
@@ -773,8 +773,8 @@ def _fold_walk(
         scenario_id=plan.basis.scenario_id,
         seed=walk.opening.opening_equity, _unestimated_steps=steps, walk=walk,
         corrections=corrections, plan=plan, day_nets=day_nets,
-        calendar=calendar, card_payments=card_payments, estimate=estimate,
-        rewards=rewards,
+        calendar=calendar, card_payments=card_payments,
+        card_estimate=card_estimate, estimate=estimate, rewards=rewards,
     )
 
 
@@ -826,6 +826,10 @@ def _pricing_over(
             ],
             corrections=corrections, charges=(),
         ),
+        payments=planned_payments(plan, calendar),
+        bought=() if plan.card is None else (
+            *recorded_charges(walk), *planned_charges(plan),
+        ),
     )
 
 
@@ -863,8 +867,8 @@ def _payments_unredeemed(folded: AssembledCashFold) -> CardPayments:
     ))
     return CardPayments(
         pricing=pricing,
-        priced_rows=tuple(pricing.rows_priced(pricing.ordered_rows, [])),
-        interest=real.interest, redemptions=(),
+        priced_rows=tuple(pricing.in_date_order(pricing.payments, [])),
+        redemptions=(),
     )
 
 

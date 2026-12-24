@@ -43,7 +43,7 @@ from app.services.balance_at import (
     statement_closed_on,
 )
 from app.services.balance_at._card_cycle_doors import card_interest
-from app.services.balance_at._card_interest import CardInterest, StatementNotKnown
+from app.services.balance_at._card_interest import StatementNotKnown, interest_at
 from app.services.card_interest import AprNotStated
 from app.services.card_statement import statement_sequence
 from tests.test_services.test_card_interest_for_a_cycle import (
@@ -411,10 +411,9 @@ class TestOnePassIsEnough:
         payments = _cash_fold.assembled_fold(card, ctx).card_payments
         pricing = payments.pricing
         rows = [row.credit for row in payments.priced_rows]
-        interest = CardInterest(pricing, as_of)
 
         again = {
-            cycle.closes: interest.at(cycle, pricing, rows)
+            cycle.closes: interest_at(cycle, pricing, rows, as_of)
             for cycle in statement_sequence(
                 payments.terms.versions,
                 pricing.owed.walk.opening.opened_on + timedelta(days=1),
@@ -423,8 +422,8 @@ class TestOnePassIsEnough:
         }
 
         assert payments.charges and rows
-        assert tuple(pricing.rows_priced(pricing.ordered_rows, [])) == payments.priced_rows
-        assert again == payments.interest
+        assert tuple(pricing.in_date_order(pricing.payments, [])) == payments.priced_rows
+        assert again == {closes: card_interest(card, ctx, closes) for closes in again}
 
 
 class TestAPaymentTheCardRedeemsOff:

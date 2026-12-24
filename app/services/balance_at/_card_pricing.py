@@ -11,6 +11,11 @@ that prices a card's payments and closes one after another (:mod:`._card_walk`) 
 every reader after it (:class:`~._card_payment.CardPayments`) price by one body.  The
 walk hands it each close's interest as it is worked out (:meth:`_CardPricing.charged`).
 
+**Past the last saved paycheck it is the same card** (:mod:`._card_estimate`), with the
+estimate's payments, purchases and other money joined to it
+(:meth:`_CardPricing.past_the_plan`), so a payment and a close there are worked out as
+a saved paycheck's are.
+
 **A module of its own since task#6676**, its code moved from :mod:`._card_payment`,
 which stood at 987 lines against the 1,000-line ceiling when the card's interest joined
 the walk.  The dependency runs one way: :mod:`._card_payment` imports this and this
@@ -20,17 +25,17 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from functools import cached_property
 from itertools import takewhile
 
 from app.enums import CardPaymentModeEnum
 from app.models.transfer import Transfer
 from app.services.pay_calendar import FiledRow, PayCalendar
 
+from ._card_charges import CardCharge
 from ._card_credits import _counted_after, _Credit, _money_coming, _payments_apart
 from ._card_owed import InterestCharge, _CardOwed
 from ._card_payment_rule import (
@@ -44,10 +49,56 @@ from ._card_payment_rule import (
     _PricedPayment,
 )
 from ._card_rows_known import rows_known_by
-from ._cash_plan import _CashPlan, _WorkedOutRow
+from ._cash_plan import _CashPlan
 
 _ONE_DAY = timedelta(days=1)
 _ZERO_MONEY = Decimal("0.00")
+
+
+def row_payment(
+    xfer: Transfer, calendar: PayCalendar, *, dated_on: date, lands_on: date,
+) -> _Payment:
+    """Return the payment one worked-out row is, as the rule reads it.
+
+    Args:
+        xfer: The row, whose definition names the mode and the repeat.
+        calendar: The owner's pay calendar.
+        dated_on: The row's dated day.
+        lands_on: The day it joins the card's running total.
+
+    Returns:
+        The :class:`~._card_payment_rule._Payment`
+        (:func:`~._card_payment_rule._payment_of`), read off the row's definition and
+        the paycheck it is filed in.
+
+    Raises:
+        RuntimeError: The row names a pay period *calendar* does not hold.
+    """
+    return _payment_of(
+        xfer.template,
+        calendar.require_period(FiledRow.for_row(xfer)),
+        dated_on=dated_on, lands_on=lands_on, transfer_id=xfer.id,
+    )
+
+
+def planned_payments(plan: _CashPlan, calendar: PayCalendar) -> "tuple[_Payment, ...]":
+    """Return the plan's worked-out rows as payments, in the order they are priced.
+
+    Args:
+        plan: The card's plan.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        One per row, by its dated day and then its id; none off a card.
+    """
+    return tuple(
+        row_payment(
+            row.leg.transfer, calendar, dated_on=row.dated_on, lands_on=row.lands_on,
+        )
+        for row in sorted(
+            plan.worked_out, key=lambda row: (row.dated_on, row.leg.transfer.id),
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -59,14 +110,20 @@ class _CardPricing:
             cash back (:class:`~._card_payment_rule._CardTerms`).
         plan: Its plan.
         calendar: The owner's pay calendar.
-        owed: What the card owes by day, before its worked-out rows, with the
+        owed: What the card owes by day, before its worked-out payments, with the
             interest charged so far.
+        payments: Its worked-out payments, in the order they are priced: the plan's
+            rows (:func:`planned_payments`), then the estimate's.
+        bought: Every charge on it (:class:`~._card_charges.CardCharge`), which a
+            close's interest accrues new purchases from.
     """
 
     terms: _CardTerms
     plan: _CashPlan
     calendar: PayCalendar
     owed: _CardOwed
+    payments: "tuple[_Payment, ...]"
+    bought: "tuple[CardCharge, ...]"
 
     def charged(self, charge: InterestCharge) -> "_CardPricing":
         """Return the same card once *charge*, dated after every one it holds, is on it."""
@@ -74,59 +131,47 @@ class _CardPricing:
             self, owed=replace(self.owed, charges=(*self.owed.charges, charge)),
         )
 
-    @cached_property
-    def ordered_rows(self) -> "list[_WorkedOutRow]":
-        """The plan's worked-out rows in the order they are priced."""
-        return sorted(
-            self.plan.worked_out,
-            key=lambda row: (row.dated_on, row.leg.transfer.id),
-        )
-
-    def rows_dated_by(self, day: date) -> "list[_WorkedOutRow]":
-        """Return the worked-out rows dated by *day*, in :attr:`ordered_rows`' order."""
-        return list(takewhile(lambda row: row.dated_on <= day, self.ordered_rows))
-
-    def rows_priced(
-        self, rows: "Sequence[_WorkedOutRow]", beside: "list[_Credit]",
-    ) -> "list[_PricedPayment]":
-        """Return *rows* priced in date order, each joining what the next one reads.
+    def past_the_plan(
+        self,
+        payments: "Iterable[_Payment]",
+        bought: "Iterable[CardCharge]",
+        owed: _CardOwed,
+    ) -> "_CardPricing":
+        """Return the same card with what the estimate brings it (:mod:`._card_estimate`).
 
         Args:
-            rows: Worked-out rows, in :attr:`ordered_rows`' order.
-            beside: Money every row reads besides the ones priced here, as it reads
-                the plan's own: held from its landing day, counted by its date.  The
-                rows dated before them already priced, or money planned beside the
-                plan (:meth:`~._card_payment.CardPayments.choices_toward`).
+            payments: Its worked-out payments past the last saved paycheck, in date
+                order, each dated after every one it holds.
+            bought: The charges on it there.
+            owed: What it owes with the estimate's other money on it
+                (:meth:`~._card_owed._CardOwed.past_the_plan`).
 
         Returns:
-            Each row priced, in *rows*' order.
+            The card.
         """
-        return self.in_date_order(
-            [
-                self.row_payment(row.leg.transfer, row.dated_on, row.lands_on)
-                for row in rows
-            ],
-            beside,
+        return replace(
+            self, owed=owed,
+            payments=(*self.payments, *payments), bought=(*self.bought, *bought),
         )
 
+    def payments_dated_by(self, day: date) -> "list[_Payment]":
+        """Return the worked-out payments dated by *day*, in the order they are priced."""
+        return list(takewhile(lambda payment: payment.dated_on <= day, self.payments))
+
     def in_date_order(
-        self,
-        payments: "list[_Payment]",
-        beside: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]" = (),
+        self, payments: "Sequence[_Payment]", beside: "list[_Credit]",
     ) -> "list[_PricedPayment]":
         """Return *payments* priced in their order, each joining what the next one reads.
 
-        The one loop (:mod:`._card_payment`'s date order) for the plan's rows
-        (:meth:`rows_priced`) and for the occurrences after them
-        (:meth:`~._card_payment.CardPayments.priced_after_the_plan`).
+        The one loop (:mod:`._card_payment`'s date order).
 
         Args:
-            payments: The payments, in date order.
-            beside: Money every payment reads besides the ones priced here:
-                held from its landing day, counted by its date.
-            debits: Money out of the card the running total does not hold,
-                each ``(the day it lands, its signed amount)``.
+            payments: Worked-out payments, in date order.
+            beside: Money every payment reads besides the ones priced here, as it
+                reads the plan's own: held from its landing day, counted by its
+                date.  The payments dated before them already priced, or money
+                planned beside the plan
+                (:meth:`~._card_payment.CardPayments.choices_toward`).
 
         Returns:
             Each payment priced, in *payments*' order.
@@ -134,7 +179,7 @@ class _CardPricing:
         priced: "list[_PricedPayment]" = []
         for payment in payments:
             answer = self.answer(
-                payment, [*(each.credit for each in priced), *beside], debits,
+                payment, [*(each.credit for each in priced), *beside],
             )
             priced.append(_PricedPayment(
                 credit=_Credit(
@@ -150,29 +195,6 @@ class _CardPricing:
             ))
         return priced
 
-    def row_payment(self, xfer: Transfer, dated_on: date, lands_on: date) -> _Payment:
-        """Return the payment one worked-out row is, as the rule reads it.
-
-        Args:
-            xfer: The row, whose definition names the mode and the repeat.
-            dated_on: The row's dated day.
-            lands_on: The day it joins the card's running total.
-
-        Returns:
-            The :class:`~._card_payment_rule._Payment`
-            (:func:`~._card_payment_rule._payment_of`), read off the row's
-            definition and the paycheck it is filed in.
-
-        Raises:
-            RuntimeError: The row names a pay period the calendar does not
-                hold.
-        """
-        return _payment_of(
-            xfer.template,
-            self.calendar.require_period(FiledRow.for_row(xfer)),
-            dated_on=dated_on, lands_on=lands_on, transfer_id=xfer.id,
-        )
-
     def price(self, payment: _Payment, priced: "list[_Credit]") -> Decimal:
         """Return what one payment is priced at in the plan (:meth:`answer`).
 
@@ -186,27 +208,18 @@ class _CardPricing:
         Raises:
             AmountUnresolvable: See :meth:`answer`.
         """
-        return self.answer(payment, priced, ()).price
+        return self.answer(payment, priced).price
 
-    def answer(
-        self,
-        payment: _Payment,
-        priced: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]",
-    ) -> _Answer:
+    def answer(self, payment: _Payment, priced: "list[_Credit]") -> _Answer:
         """Return ``max(0, min(A - X, what is left))`` for one payment.
 
         :mod:`._card_payment`'s rule, its module docstring.
 
         Args:
             payment: The payment.
-            priced: The worked-out rows the rule may already count, and any
-                money planned beside the plan (:meth:`rows_priced`): each is
+            priced: The worked-out payments the rule may already count, and any
+                money planned beside the plan (:meth:`in_date_order`): each is
                 held from its landing day and counted by its date.
-            debits: Money out of the card the running total does not hold:
-                past the last saved paycheck, the estimate's
-                (:meth:`~._card_payment.CardPayments.priced_after_the_plan`); none
-                for the plan.
 
         Returns:
             The :class:`~._card_payment_rule._Answer`: the price, how far the side
@@ -223,7 +236,7 @@ class _CardPricing:
         if payment.by_arrival:
             others = [credit.as_arrived() for credit in others]
         owed_then = self.owed.owed_by_date(
-            payment.transfer_id, valued_on, others, priced, debits,
+            payment.transfer_id, valued_on, others, priced,
         )
         asked = rule.figure(owed_then, valued_on, self.terms) - _counted_after(
             _payments_apart(others)[0] if rule.payments_only else others,
@@ -241,7 +254,7 @@ class _CardPricing:
         else:
             left_from = max(valued_on, self.owed.last_true_up(before_landing))
             left_now = self.owed.owed_without(
-                payment.transfer_id, left_from, priced, debits,
+                payment.transfer_id, left_from, priced,
             ) - _money_coming(others, left_from, left_through)
         if left_now < asked:
             return _Answer(max(_ZERO_MONEY, left_now), left_through, left_from)
@@ -259,7 +272,7 @@ class _CardPricing:
         What each counts for is :func:`~._card_rows_known.rows_known_by`'s to
         say; this prices them for it as *day* knew them.  Each lands the day
         after, so it reads no true-up and no money after *day*
-        (:meth:`_payment_known_by`).
+        (:func:`_known_by`).
 
         Args:
             day: The day: a due date that has passed, or a day of a cycle.
@@ -274,25 +287,14 @@ class _CardPricing:
             day, closes, priced, self.owed,
             lambda: [
                 each.credit for each in self.in_date_order(
-                    [self._payment_known_by(row, day) for row in self.rows_dated_by(day)],
+                    [
+                        _known_by(payment, day)
+                        for payment in self.payments_dated_by(day)
+                    ],
                     [],
                 )
             ],
         )
-
-    def _payment_known_by(self, row: _WorkedOutRow, day: date) -> _Payment:
-        """Return *row*'s payment as the end of *day* knew it: landing the day after.
-
-        Args:
-            row: A worked-out row dated by *day*.
-            day: The day.
-
-        Returns:
-            The :class:`~._card_payment_rule._Payment`, counting money dated by
-            *day* alone.
-        """
-        payment = self.row_payment(row.leg.transfer, row.dated_on, day + _ONE_DAY)
-        return replace(payment, counts_to=min(payment.counts_to, day))
 
     def left_of_statement(
         self, closes: date, day: date, priced: "list[_Credit]",
@@ -322,7 +324,7 @@ class _CardPricing:
             credit.as_arrived() for credit in self.owed.others_than(None, known)
         ]
         return self.owed.left_of_statement(
-            self.owed.owed_by_date(None, closes, others, known, ()),
+            self.owed.owed_by_date(None, closes, others, known),
             others, closes, paid_through=day, stated_through=day,
         )
 
@@ -377,3 +379,18 @@ class _CardPricing:
         """
         asked = _asked_of(due_on, min(on, due_on), by_arrival=on > due_on)
         return self.price(asked[mode], by_then)
+
+
+def _known_by(payment: _Payment, day: date) -> _Payment:
+    """Return *payment*, dated by *day*, as the end of *day* knew it: landing the day after.
+
+    Args:
+        payment: A worked-out payment dated by *day*.
+        day: The day.
+
+    Returns:
+        The :class:`~._card_payment_rule._Payment`, counting money dated by *day* alone.
+    """
+    return replace(
+        payment, lands_on=day + _ONE_DAY, counts_to=min(payment.counts_to, day),
+    )

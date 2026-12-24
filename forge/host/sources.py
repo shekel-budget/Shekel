@@ -9,7 +9,7 @@ repository, and each table under its ``branches`` one branch it installs from (r
 
     [shekel.branches.dev]
     rule = "reachable from branch"
-    packages = ["homelab-apply"]
+    packages = ["homelab-apply", "homelab-forge"]
 
     [shekel.branches.main]
     rule = "reachable from branch"

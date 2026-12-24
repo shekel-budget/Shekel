@@ -22,7 +22,7 @@ import sys
 
 from sqlalchemy import text
 
-from tests.test_scripts._production_child import production_env
+from tests._production_child import production_env
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPT = _REPO_ROOT / "scripts" / "seed_ref_tables.py"

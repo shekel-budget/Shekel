@@ -24,19 +24,29 @@ his phone (step#5226).
 2. It fetches the commit into root's own mirror of the source holding it, never from a checkout. The
    sources are `sources.toml`, beside the program (`sources.py`). Today it names two. Shekel has two
    branches, each of which takes a commit it holds, so only what landed past CI is installed: `dev`,
-   which may install `homelab-apply` alone, and `main`, which may install production's package,
-   `homelab-shekel`, alone. The homelab's private repository has one, `main`, which takes a commit
-   that descends from the one installed, and may install `homelab-notify` and `homelab-backup`.
-   Every source is fetched at each apply, whichever holds the commit, and one that cannot be fetched
-   refuses it.
+   which may install `homelab-apply` and the forge's package, `homelab-forge`, and `main`, which may
+   install production's package, `homelab-shekel`, alone. The homelab's private repository has one,
+   `main`, which takes a commit that descends from the one installed, and may install
+   `homelab-notify` and `homelab-backup`. Every source is fetched at each apply, whichever holds the
+   commit, and one that cannot be fetched refuses it.
 3. Of the packages the commit holds (`packages/NAME/PKGBUILD`, `convention.py`), it builds those the
    branch taking the commit names, and says why it leaves out each other. Every chosen package is
    built and installed at every apply, so the machine matches the commit, not only where the commit
-   changed. The build runs as an account made for it alone (`systemd-run`, `DynamicUser=`), with no
-   network, for at most 10 minutes. Root then reads each package and writes it again itself, its
-   `.PKGINFO` too, from the fields it checked. It refuses one with an install script, a `backup=`
-   file, a field pacman would act on out of the diff's sight, such as `conflicts`, or a file another
-   account could write (`build.py`).
+   changed.
+   - **Their downloads.** Root reads the file `downloads` in each chosen package's folder, as text,
+     running nothing of the commit's: each line names a list in the commit and a name in it, whose
+     line there gives a file's sha256 and address (`forge/ci-inputs/tools.txt gitleaks`). It prints
+     each (`homelab-forge downloads https://...`), then fetches it by `curl`, as an account made for
+     it alone, which has the network and is given the address and nothing else of the commit's. It
+     refuses an address that is not plain `https`, one with no sha256, a file whose sha256 is
+     another, and one over 100 MiB (`downloads.py`). So an apply needs each address to answer. A
+     commit whose packages name none fetches none.
+   - **The build.** It runs as an account made for it alone (`systemd-run`, `DynamicUser=`), with no
+     network, for at most 10 minutes (`sandbox.py`).
+   - **The re-pack.** Root then reads each package and writes it again itself, its `.PKGINFO` too,
+     from the fields it checked. It refuses one with an install script, a `backup=` file, a field
+     pacman would act on out of the diff's sight, such as `conflicts`, or a file another account
+     could write (`build.py`).
 4. It shows the diff: each file and link the install adds, changes or removes, a text file line by
    line, the units it restarts if they are running, the units it starts if they are not, and any
    package pacman would add from Arch's repositories (`diff.py`). A template, such as
@@ -74,7 +84,9 @@ same commit again would not make, as it changes nothing: restart the units it li
 | `alone.py` | The lock one install holds, and `homelab-apply-hold`, by which production's deploy takes it. |
 | `fetch.py`, `mirror.py` | The fetch into root's mirror, and the one way it runs git. |
 | `convention.py` | The package convention: where packages are kept, which an apply installs, each version, and how a unit is enabled. |
-| `build.py` | The build as a throwaway account, and root's re-pack. |
+| `sandbox.py` | How a build, or a download, is run as a throwaway account. |
+| `downloads.py` | The files the packages name, fetched before the build. |
+| `build.py` | The build with no network, and root's re-pack. |
 | `diff.py`, `approval.py`, `terminal.py` | What Josh is shown, and his answer. |
 | `install.py` | The install and what follows it. |
 | `machine.py` | What both commands read of the machine and do to it. |
@@ -82,6 +94,7 @@ same commit again would not make, as it changes nothing: restart the units it li
 | `root-inputs-check.service`, `.timer` | The check each night. |
 | `refusal.py` | What either raises when it stops. |
 | `conftest.py`, `throwaway.py`, `test_*.py` | The tests, and the throwaway repositories, builds and machines they stand on. |
+| `checkout.py` | This checkout as a commit to build, for the test of each package under `packages/`. |
 
 `packages/homelab-apply/PKGBUILD` is this folder's own package.
 
@@ -326,8 +339,9 @@ pytest forge/host -c /dev/null -q
 
 They build, re-pack and install packages into throwaway machines, as the test's account, each with a
 pacman database and repository of its own: they need `makepkg` and `strip`, `pacman`, `repo-add`,
-`gpg`, which pacman's own package depends on, `fakeroot`, `bsdtar`, `setfacl`, `/usr/bin/python3`,
-and a temporary folder that takes ACLs. Each machine's `systemctl` and `busctl` answer from the
-units its test gives it, so they need no systemd running. They read nothing of this host's pacman or
-systemd, so they run on any machine with those, whatever its umask. They took 72 seconds here on
-2026-12-21. CI's `tools` job runs them, with pacman and makepkg from Ubuntu's archive.
+`gpg`, which pacman's own package depends on, `fakeroot`, `bsdtar`, `setfacl`, `curl`, `openssl`,
+`/usr/bin/python3`, and a temporary folder that takes ACLs. What a package downloads there, the test
+serves itself, on this machine. Each machine's `systemctl` and `busctl` answer from the units its
+test gives it, so they need no systemd running. They read nothing of this host's pacman or systemd,
+so they run on any machine with those, whatever its umask. CI's `tools` job runs them, with pacman
+and makepkg from Ubuntu's archive.

@@ -29,10 +29,10 @@ kind change, so an empty-ledger Mortgage re-typed to Credit Card keeps its
 row and stays in that set.  That is the re-type semantics every ``*Params``
 table has today, reported at CC-3 rather than changed by it.
 
-Nothing prices off the card's APR until plan step **CC-3i** gives the finance
-charge to `recurrence:R16-d`'s one interest producer (ruling **R-CC19**); until
-then :func:`apr_in_effect` serves the card page's APR in effect today
-(developer ruling **R-CC28**; the card's own page since step#1035).
+Two readers ask :func:`apr_in_effect`: the card page's APR in effect today
+(developer ruling **R-CC28**; the card's own page since step#1035), and a
+cycle's interest, for each day a balance accrues
+(:func:`app.services.card_interest.cycle_interest`, step#1246).
 
 **The two writes are the card's own** (developer ruling **R-CC27**,
 2026-09-18): :func:`set_apr` sets the row FOR a date -- one

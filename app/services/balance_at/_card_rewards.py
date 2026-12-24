@@ -185,7 +185,7 @@ class AutomaticRedemption:
         """
         return _Credit(
             dated_on=self.on, held_from=self.on, amount=self.amount,
-            transfer_id=None, is_payment=False,
+            transfer_id=None, is_payment=False, recorded=False,
         )
 
     def as_line(self) -> CardLine:

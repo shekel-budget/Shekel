@@ -495,7 +495,7 @@ sudo systemctl start shekel-ci-slot@N.service
 
 A Gitea that does not answer counts against a slot as well, since neither `register` nor a machine's
 runner can work without it. Six starts in a row take at least 25 seconds, five restarts 5 seconds
-apart, so the nightly backup's few seconds with Gitea stopped (`forge/gitea/backup/backup.sh`)
+apart, so the nightly backup's few seconds with Gitea stopped (`forge/gitea/programs/backup.sh`)
 cannot add up to them, but an upgrade that holds Gitea stopped for minutes can make a slot give up.
 
 **The console.** A machine's console goes to a journal of CI's own, the namespace `shekel-ci`, and

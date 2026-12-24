@@ -80,7 +80,9 @@ balance is the balance at the END of its close date -- the seam's
 and the close are one date, with nothing to convert between them.  A purchase
 posted on the closing day is on that statement, and a payment dated that day
 lowers it rather than paying toward it.  Read on the closing day the cycle is
-still open, and the last statement closed is the one before.  *Until step#6149
+still open, and the last statement closed is the one before.  A cycle's
+interest accrues over these same days
+(:func:`app.services.card_interest.cycle_interest`).  *Until step#6149
 the cycle left its close out, so a statement read its balance a day early and
 missed what posted on its closing day.*
 
@@ -196,6 +198,14 @@ class CycleWindow:
     def opens(self) -> date:
         """The cycle's first day as a statement prints it: the day after :attr:`previous_close`."""
         return self.previous_close + _ONE_DAY
+
+    @property
+    def days(self) -> "list[date]":
+        """Every day :meth:`contains` answers, in order: :attr:`opens` through :attr:`closes`."""
+        return [
+            self.opens + timedelta(days=number)
+            for number in range((self.closes - self.previous_close).days)
+        ]
 
 
 @dataclass(frozen=True)

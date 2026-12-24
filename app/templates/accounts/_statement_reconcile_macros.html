@@ -227,7 +227,7 @@ under <strong>{{ add.income_category }}</strong>.
             hx-swap="innerHTML"
             hx-disabled-elt="unset">
       <option value=""{% if not chosen %} selected{% endif %}>-- choose where this goes --</option>
-      {% for destination in card.panel.add.destinations %}
+      {% for destination in card.panel.add.destinations|sort(attribute='label') %}
       <option value="{{ destination.transaction_id }}"{% if chosen == destination.transaction_id|string %} selected{% endif %}>
         {{ destination.label }}{% if destination.is_settled %} -- closed{% endif %}
       </option>
@@ -367,7 +367,7 @@ under <strong>{{ add.income_category }}</strong>.
           hx-swap="innerHTML"
           hx-disabled-elt="unset">
     <option value=""{% if not transfer.chosen %} selected{% endif %}>-- choose the account --</option>
-    {% for end in transfer.accounts %}
+    {% for end in transfer.accounts|sort(attribute='name') %}
     <option value="{{ end.account_id }}"{% if end == transfer.chosen %} selected{% endif %}>{{ end.name }}</option>
     {% endfor %}
   </select>

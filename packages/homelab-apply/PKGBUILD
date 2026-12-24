@@ -43,8 +43,8 @@
 #                                        /etc, which no package holds
 #
 # Its dependencies are the programs the two commands run: makepkg's (pacman,
-# and base-devel's fakeroot and debugedit, which it builds with), git, bsdtar
-# (libarchive), systemd-run, systemctl and busctl (systemd), fc-list
+# and base-devel's fakeroot and debugedit, which it builds with), curl, git,
+# bsdtar (libarchive), systemd-run, systemctl and busctl (systemd), fc-list
 # (fontconfig), setpriv (util-linux), and python.
 
 # shellcheck shell=bash disable=SC2034,SC2154 # makepkg sources this file with bash, reads the package's variables below and sets startdir and pkgdir for package().
@@ -53,7 +53,7 @@ pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"
 pkgrel=1
 pkgdesc="The one way a change reaches what root runs on this host, and the check of what root acts on"
 arch=(any)
-depends=(base-devel fontconfig git libarchive pacman python systemd util-linux)
+depends=(base-devel curl fontconfig git libarchive pacman python systemd util-linux)
 
 package() {
     local host="${startdir}/../../forge/host" lib="${pkgdir}/usr/lib/homelab-apply"
@@ -70,12 +70,14 @@ package() {
         "${host}/build.py" \
         "${host}/convention.py" \
         "${host}/diff.py" \
+        "${host}/downloads.py" \
         "${host}/fetch.py" \
         "${host}/inputs.py" \
         "${host}/install.py" \
         "${host}/machine.py" \
         "${host}/mirror.py" \
         "${host}/refusal.py" \
+        "${host}/sandbox.py" \
         "${host}/sources.py" \
         "${host}/sources.toml" \
         "${host}/terminal.py" \

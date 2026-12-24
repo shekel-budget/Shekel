@@ -1,0 +1,4 @@
+# What homelab-apply fetches for this package before its build, which has no
+# network: a list in this repository, and a name in it, whose line there gives
+# the file's sha256 and address (forge/host/downloads.py).
+forge/ci-inputs/tools.txt gitleaks

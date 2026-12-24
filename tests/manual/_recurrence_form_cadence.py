@@ -489,23 +489,34 @@ def _placement_help(page, kind: str, label: str, fixed: bool) -> None:
            expected in shown_text, shown_text)
 
 
-def _choose_placement(page, index: int) -> None:
-    """Choose the funding placement at *index* and let the script re-link.
+#: The two funding placements, by the words the picker draws.
+COVERING = "The paycheck that covers the date"
+STARTING_AFTER = "The first paycheck starting on or after the date"
 
-    By INDEX, in the order the picker renders the placements: 0 is the
-    paycheck containing the occurrence, 1 the first paycheck on or after it.
+
+def _choose_placement(page, label: str) -> None:
+    """Choose the funding placement drawn as *label* and let the script re-link.
 
     Args:
         page: The Playwright page.
-        index: The option's position in ``#recurrence_placement``.
+        label: :data:`COVERING` or :data:`STARTING_AFTER`.
     """
     page.evaluate(
-        """(index) => { const s = document.getElementById('recurrence_placement');
-                        s.selectedIndex = index;
+        """(label) => { const s = document.getElementById('recurrence_placement');
+                        s.selectedIndex = Array.from(s.options)
+                            .findIndex(o => o.textContent.trim() === label);
                         s.dispatchEvent(new Event('change', {bubbles: true})); }""",
-        index,
+        label,
     )
     _settle(page)
+
+
+def _placement_drawn(page) -> str:
+    """Return the words of the funding placement the form shows chosen."""
+    return page.evaluate(
+        """() => document.getElementById('recurrence_placement')
+                 .selectedOptions[0].textContent.trim()"""
+    )
 
 
 def _check_week_preview(page, kind: str, previews: list[str],
@@ -573,8 +584,9 @@ def _drive_week_visibility(page, kind: str, units: dict[str, str]) -> None:
            page.evaluate("() => !document.getElementById('interval_n').disabled"),
            "disabled")
     placements = page.evaluate(
-        """() => Array.from(document.getElementById('recurrence_placement').options)
-                 .map(o => o.value)"""
+        """() => Object.fromEntries(
+                 Array.from(document.getElementById('recurrence_placement').options)
+                 .map(o => [o.textContent.trim(), o.value]))"""
     )
     # Cleared BEFORE the act: the fetch fires on the change event itself (the
     # ordering ``_drive_month_ceiling`` measured).
@@ -591,23 +603,21 @@ def _drive_week_visibility(page, kind: str, units: dict[str, str]) -> None:
            offered_placements == 2, f"{offered_placements} enabled")
     _check_week_preview(page, kind, previews, {
         "recurrence_unit": weeks, "interval_n": "2",
-        "recurrence_placement": placements[0],
+        "recurrence_placement": placements[COVERING],
     })
     previews.clear()
-    _choose_placement(page, 1)
+    _choose_placement(page, STARTING_AFTER)
     _check(f"{kind} W: a weekly cadence funded from a later paycheck posts that choice",
            page.evaluate(
-               """() => {
-                   const s = document.getElementById('recurrence_placement');
-                   const posted = new FormData(s.form).getAll('recurrence_placement');
-                   return posted.length === 1 && posted[0] === s.options[1].value;
-               }"""),
+               """() => new FormData(document.getElementById('recurrence_placement').form)
+                        .getAll('recurrence_placement')"""
+           ) == [placements[STARTING_AFTER]],
            "the deferring placement does not post on the WEEK unit")
     _check_week_preview(page, kind, previews, {
         "recurrence_unit": weeks, "interval_n": "2",
-        "recurrence_placement": placements[1],
+        "recurrence_placement": placements[STARTING_AFTER],
     })
-    _choose_placement(page, 0)
+    _choose_placement(page, COVERING)
     stop_watching()
 
 
@@ -682,7 +692,7 @@ def _drive_visibility(page, kind: str, url: str) -> None:
 
     # Months at 1, funded from the month's FIRST paycheck: anchors on a
     # paycheck, so it reads no day of the month.
-    _choose_placement(page, 1)
+    _choose_placement(page, STARTING_AFTER)
 
     # Months at 3, still funded from the month's first paycheck.  **This is
     # plan ledger row D32's defect ceasing to exist**: the closed set had no
@@ -691,16 +701,14 @@ def _drive_visibility(page, kind: str, url: str) -> None:
     _set_interval(page, 3)
     _placement_help(page, kind, "E", fixed=False)
     _check(f"{kind} E: the first-paycheck funding SURVIVED the interval change",
-           page.evaluate(
-               "() => document.getElementById('recurrence_placement')"
-               ".selectedIndex") == 1,
+           _placement_drawn(page) == STARTING_AFTER,
            "the funding choice was silently reassigned")
     _one_interval(page, kind, "E")
 
     # Months at 2 -- the cadence the closed pattern set could never name, and
     # the whole point of plan step R7c-c.  Typed rather than chosen, because
     # there is no <select> left to choose it from.
-    _choose_placement(page, 0)
+    _choose_placement(page, COVERING)
     _set_interval(page, 2)
     _check(f"{kind} F: every-other-month posts its own interval",
            _one_interval(page, kind, "F") == ["2"], "the free box lost the typed interval")
@@ -725,11 +733,9 @@ def _drive_visibility(page, kind: str, url: str) -> None:
     # OFFERS and the script leaves disabled is invisible to the suite -- and
     # because this pair was a REFUSAL case in ``_drive_refusals`` until this
     # step, which is as wrong as it sounds in the other direction.
-    _choose_placement(page, 1)
+    _choose_placement(page, STARTING_AFTER)
     _check(f"{kind} H: a yearly cadence CAN be funded from a later paycheck",
-           page.evaluate(
-               "() => document.getElementById('recurrence_placement')"
-               ".selectedIndex") == 1,
+           _placement_drawn(page) == STARTING_AFTER,
            "the deferring placement is still not selectable on the YEAR unit")
     _placement_help(page, kind, "H", fixed=False)
 

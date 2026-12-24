@@ -87,14 +87,15 @@ def _installed(tmp_path_factory: pytest.TempPathFactory) -> _Installed:
 
 
 def test_this_trees_sources_file_says_what_each_branch_installs() -> None:
-    """The sources file the package installs names it under Shekel's ``dev``, and production's
-    package under its ``main``, each taking commits reachable from it: only what landed in
-    ``dev``, past CI, installs the door, and only what was released to ``main`` installs
-    production's files (ruling#5413).  The homelab's ``main`` installs its alert and its backups
-    (ruling#5885), and an apply never undoes the one before it."""
+    """The sources file the package installs names it and the forge's package (step#5338) under
+    Shekel's ``dev``, and production's package under its ``main``, each taking commits reachable
+    from it: only what landed in ``dev``, past CI, installs the door and the forge, and only what
+    was released to ``main`` installs production's files (ruling#5413).  The homelab's ``main``
+    installs its alert and its backups (ruling#5885), and an apply never undoes the one before
+    it."""
     assert read_sources(SOURCES) == [
         Source("shekel", "https://github.com/shekel-budget/Shekel.git",
-               (Branch("dev", REACHABLE, (_NAME,)),
+               (Branch("dev", REACHABLE, (_NAME, "homelab-forge")),
                 Branch("main", REACHABLE, ("homelab-shekel",)))),
         Source("homelab", "ssh://git@github.com/SaltyReformed/homelab.git",
                (Branch("main", DESCENDS, ("homelab-notify", "homelab-backup")),))]

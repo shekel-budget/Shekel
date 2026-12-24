@@ -30,7 +30,7 @@
            contribution (ruling R-CC90).  The goal door refuses both either
            way; this only keeps the form from offering them. #}
         <select id="account_id" name="account_id" class="form-select" required>
-          {% for acct in accounts %}
+          {% for acct in accounts|sort(attribute='name') %}
           <option value="{{ acct.id }}"
             data-is-debt="{{ 'true' if acct.id in debt_account_ids else 'false' }}"
             {{ 'selected' if goal and goal.account_id == acct.id else '' }}>
@@ -51,7 +51,7 @@
         <label for="goal_mode_id" class="form-label">Goal Type</label>
         <select id="goal_mode_id" name="goal_mode_id" class="form-select"
                 data-fixed-mode-id="{{ GOAL_MODE_FIXED }}">
-          {% for mode in goal_modes %}
+          {% for mode in goal_modes|sort(attribute='name') %}
           <option value="{{ mode.id }}"
             {% if goal and goal.goal_mode_id == mode.id %}selected{% endif %}
             {% if not goal and mode.id == GOAL_MODE_FIXED %}selected{% endif %}>
@@ -92,7 +92,7 @@
           <label for="income_unit_id" class="form-label">Income Unit</label>
           <select id="income_unit_id" name="income_unit_id" class="form-select">
             <option value="">Select unit...</option>
-            {% for unit in income_units %}
+            {% for unit in income_units|sort(attribute='name') %}
             <option value="{{ unit.id }}"
               {% if goal and goal.income_unit_id == unit.id %}selected{% endif %}>
               {{ unit.name }}

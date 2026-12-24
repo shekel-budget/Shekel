@@ -28,9 +28,9 @@ from app.exceptions import (
 )
 from app.extensions import db
 from app.models.account import Account
-from app.routes._redirect_target import RedirectTarget
+from app.routes._form_errors import FormRefusal
 from app.routes._retained_notice import flash_retained_notice
-from app.services import card_payment_lines, card_terms
+from app.services import card_payment_lines
 from app.services.balance_at import BalanceContext
 from app.services.card_payment_lines import (
     DeletedPayment,
@@ -55,7 +55,8 @@ _BECAUSE = {
 
 
 def follow_the_terms(
-    account: Account, before: DueDateSchedule | None, back: RedirectTarget,
+    account: Account, before: DueDateSchedule | None, after: DueDateSchedule,
+    refuse: FormRefusal,
 ) -> Response | tuple[FollowedPayment, ...]:
     """Move the card's unpaid payments to the due dates the door's write leaves.
 
@@ -67,16 +68,18 @@ def follow_the_terms(
         before: The card's due dates before the write
             (:func:`app.services.card_terms.due_dates_of`); ``None`` for a dormant card,
             which no repeat can follow (its doors refuse one, task#2788).
-        back: Where a refusal returns.
+        after: Its due dates with the write made, which the door reads once and the save
+            says the next statement from; both doors leave the card a version, so there
+            always are some.
+        refuse: The door's answer to a payment that cannot be moved, handed the sentence
+            once the write is rolled back: the save draws its form again as it was sent,
+            and the remove flashes and goes back to the card.
 
     Returns:
-        A refusal's redirect, the write rolled back; else what became of each payment, for
+        The door's refusal, the write rolled back; else what became of each payment, for
         :func:`flash_what_followed` once the caller has committed.  Empty for a save that
         moved no due date (a new credit limit), which runs no pass.
     """
-    after = card_terms.due_dates_of(
-        card_terms.load_card_term_versions(account.id),
-    )
     if before is None or after == before:
         return ()
     try:
@@ -88,8 +91,7 @@ def follow_the_terms(
         )
     except (NotFoundError, ShekelValidationError) as exc:
         db.session.rollback()
-        flash(f"Could not move this card's payments: {exc}", "danger")
-        return back.to_response()
+        return refuse(f"Could not move this card's payments: {exc}")
 
 
 def flash_what_followed(followed: tuple[FollowedPayment, ...]) -> None:

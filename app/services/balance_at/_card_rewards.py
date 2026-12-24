@@ -110,6 +110,7 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.books_boundary import books_hold
+from app.utils.effective_dated import starts_on
 from app.utils.money import ZERO, round_money
 from app.utils.plan_landing import landing_day
 
@@ -184,7 +185,7 @@ class AutomaticRedemption:
         """
         return _Credit(
             dated_on=self.on, held_from=self.on, amount=self.amount,
-            transfer_id=None, is_payment=False,
+            transfer_id=None, is_payment=False, recorded=False,
         )
 
     def as_line(self) -> CardLine:
@@ -789,8 +790,8 @@ def _automatic(
     """
     pending = deque(steps)
     changes = sorted(
-        version.effective_date for version in versions
-        if version.effective_date > opening.opened_on
+        starts_on(version) for version in versions
+        if starts_on(version) > opening.opened_on
     )
     closes = _redemption_closes(opening.opening_rewards, steps)
     redeemed: "list[AutomaticRedemption]" = []

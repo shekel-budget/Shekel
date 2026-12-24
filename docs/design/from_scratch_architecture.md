@@ -247,6 +247,16 @@ that.
 
 ### 3.1 One movement concept, not two
 
+**OVERRIDDEN IN PART by `event_model.md` (step#2024, 2026-12-22)**, which governs wherever the two
+differ. What stands: plans and what happened are recorded apart, a balance adds up only what
+happened, and `is_envelope` is the plan's kind. What does not:
+
+- `budget.transaction_entries` does not stay the general movement table. An event, its sides and its
+  shares replace it;
+- a bill is not *the one-movement case*: it takes several payments (R-BAL374);
+- *"Paid" stops being a state anyone sets* does not hold: the owner closes a plan, and Paid records
+  what remains and closes it (R-BAL374, R-BAL375). What coverage gives is what remains.
+
 **Every plan item is satisfied by zero or more MOVEMENTS.** A bill is the one-movement case; an
 envelope is the many-movement case. `budget.transaction_entries` becomes the general movement table,
 and `is_envelope` stops being a RECORD-side concept: the fold and the settle verb read movements

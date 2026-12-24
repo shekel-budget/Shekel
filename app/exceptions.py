@@ -742,18 +742,46 @@ class CardTermsRemovalRefused(ValidationError):
     question still hears it.
 
     Args:
-        effective_date: The date of the version the Remove named.
+        effective_date: The date of the version the Remove named, ``None``
+            for the card's starting terms.
 
     Attributes:
         effective_date: As above.
     """
 
-    def __init__(self, effective_date: date) -> None:
-        """Keep the date and state why these terms stay, and the way to re-date them."""
+    def __init__(self, effective_date: date | None) -> None:
+        """Keep the date and state why these terms stay, and what puts them right."""
         self.effective_date = effective_date
         super().__init__(
+            "The starting terms are this card's only terms, so they were not "
+            "removed: a card always keeps one set. To correct them, press Edit "
+            "beside them." if effective_date is None else
             f"The terms from {effective_date.strftime('%b %-d, %Y')} are this "
             f"card's only terms, so they were not removed: a card always keeps "
             f"one set. To change their date, save the terms again dated the "
             f"right day, then remove these."
         )
+
+
+class StatementDatesRefused(ValidationError):
+    """Two dates copied off a card statement do not say when it closes (step#6149).
+
+    Raised by :func:`app.services.card_statement.terms_printed_on` for dates
+    that are not one statement's, and for a due date that could mean two days of
+    the month, and by :func:`app.services.card_statement.refuse_a_statement_to_come`
+    for one that has not closed.  The terms form takes the dates (**ruling#6321**), so the schema
+    turns this into a refusal of the control it names, whose sentence the owner
+    reads.
+
+    Args:
+        field: The control the refusal belongs to.
+        message: What is wrong and which date to look for.
+
+    Attributes:
+        field: As above.
+    """
+
+    def __init__(self, field: str, message: str) -> None:
+        """Keep the control's name beside the sentence."""
+        self.field = field
+        super().__init__(message)

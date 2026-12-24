@@ -40,8 +40,9 @@
    had already deleted the recurrence_cell macro's per-pattern branches and the
    two globals nothing else named.
 
-   This partial needs nothing from the context: since plan step R7b-2 its
-   options arrive as a PickerModel from app.services.recurrence.picker_model.
+   Since plan step R7b-2 this partial's options arrive as a PickerModel from
+   app.services.recurrence.picker_model.  The one id it reads past that is the
+   global PLACEMENT_CONTAINING_DATE, the placement a new repeat opens on.
    recurrence_form.js drives the linked controls, the show / hide and the live
    preview off the element ids emitted here. #}
 
@@ -87,7 +88,9 @@
 {% macro recurrence_cadence_controls(picker, selected, offers_no_cadence=true) %}
 {% set sel_unit = selected.unit_id if selected else none %}
 {% set sel_interval = selected.interval_n if selected else none %}
-{% set sel_placement = selected.placement_id if selected else none %}
+{# With nothing stored, the paycheck that covers the date: the reading every
+   unit offers, and the one the script keeps as the unit changes. #}
+{% set sel_placement = selected.placement_id if selected else PLACEMENT_CONTAINING_DATE %}
 {% set sel_ceiling = selected.max_per_month if selected else none %}
 {% set sel_ceiling_applies = selected.ceiling_applies if selected else false %}
 {# Both projections of the offer set are served ready-made off the PickerModel
@@ -118,7 +121,7 @@
            deleted by an unchanged save. #}
         <option value="" {{ 'selected' if sel_unit is none else '' }}>Choose how it repeats</option>
         {% endif %}
-        {% for opt in picker.units %}
+        {% for opt in picker.units|sort(attribute='unit_label_many') %}
         <option value="{{ opt.unit_id }}" {{ 'selected' if sel_unit == opt.unit_id else '' }}>
           {{ opt.unit_label_many }}
         </option>
@@ -190,8 +193,8 @@
 <div class="mb-3 d-none" id="field-placement">
   <label for="recurrence_placement" class="form-label">Funded from</label>
   <select id="recurrence_placement" name="recurrence_placement" class="form-select">
-    {% for opt in picker.placements %}
-    <option value="{{ opt.placement_id }}" {{ 'selected' if sel_placement == opt.placement_id else '' }}>
+    {% for opt in picker.placements|sort(attribute='placement_label') %}
+    <option value="{{ opt.placement_id }}" {{ 'selected' if opt.placement_id == sel_placement else '' }}>
       {{ opt.placement_label }}
     </option>
     {% endfor %}
@@ -266,7 +269,7 @@
         {# data-needs names the control this shape needs a value from, so the
            script shows one and disables the rest without ever stating which
            shapes exist.  Empty for the shape that needs none. #}
-        {% for opt in picker.end_bounds %}
+        {% for opt in picker.end_bounds|sort(attribute='label') %}
         <option value="{{ opt.token }}" data-needs="{{ opt.needs_field_id or '' }}"
           {{ 'selected' if end.selected.token == opt.token else '' }}>
           {{ opt.label }}

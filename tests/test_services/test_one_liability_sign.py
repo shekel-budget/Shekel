@@ -319,7 +319,7 @@ class TestATileTracesWhatADebtOwes:
                 anchor_balance=Decimal("-1000.00"),
             )
             set_terms(visa.id, visa.user_id, _TERMS_FROM, {
-                **_terms(5, 27), "credit_limit": Decimal("5000.00"),
+                **_terms(27, 22), "credit_limit": Decimal("5000.00"),
             })
             db.session.commit()
 

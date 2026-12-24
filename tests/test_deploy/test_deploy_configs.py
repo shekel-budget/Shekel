@@ -298,7 +298,7 @@ class TestWudWatchesTheProductionContainers:
     """WUD, the homelab's update watcher, watches only a container labelled ``wud.watch=true``
     (opt-in since 2026-07-04), so these labels are what make it report an update to the
     database, Valkey or the app (ruling#3725): by tag and by digest, as Postgres's
-    ``18-alpine`` and Valkey's exact tags are rebuilt in place, and the app's ``latest`` moves
+    ``19-alpine`` and Valkey's exact tags are rebuilt in place, and the app's ``latest`` moves
     with every build."""
 
     #: The services ruling#3725 has WUD watch.

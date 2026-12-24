@@ -285,8 +285,8 @@ class MerchantDirectory:
             whole record, which is the disclosure ruling **bank_import:R-GX**
             already requires of the accepted register.
         templates: The recurring definitions a rule on this account may name,
-            ``(id, name)`` ascending by name -- the option list the open row
-            renders, and the same set :func:`~._stating.state_rules` checks a
+            ``(id, name)`` -- the option list the open row renders, which
+            sorts it, and the same set :func:`~._stating.state_rules` checks a
             submission against, so the control cannot offer what the door
             refuses.
     """

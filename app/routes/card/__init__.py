@@ -35,6 +35,8 @@ Module map:
   statements through the terms doors' change of the due dates.
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow the
   payment door's switch, asking first about any the owner changed.
+* :mod:`app.routes.card._terms_form` -- what the terms form holds and says,
+  blank, filled in, or sent back by a refused save (step#6149).
 * :mod:`app.routes.card._page` -- what the card's page shows of its terms,
   payment and short statements.
 * :mod:`app.routes.card.dashboard` -- the card's own page, its band's refresh

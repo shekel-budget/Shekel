@@ -1,33 +1,90 @@
 # Shekel's forge: Gitea on this host
 
-Gitea holds Shekel's code on this machine, so no outside company can hide it (ruling#4359). This
-folder is its whole setup: the compose file, Gitea's settings (`config/app.ini`) and this runbook.
-Gitea and its PostgreSQL (ruling#4434) are reachable from this host alone.
+Gitea holds Shekel's code on this machine, so no outside company can hide it (ruling#4359). It and
+its PostgreSQL (ruling#4434) are reachable from this host alone. This folder is all it runs by: the
+compose files, Gitea's settings (`config/app.ini`), the secret check (`secret-check/`), the programs
+that bring it up, copy it and upgrade it (`programs/`), and this runbook. The package
+`homelab-forge` installs them (`packages/homelab-forge/PKGBUILD`).
 
-The host runs this folder from a clone of Shekel's repository of its own, never from a session's
-worktree (ruling#4435). The files on the host are the repository's files, not a copy: a change lands
-here by a pull request, then reaches the host by a fetch and a restart, and a hand edit on the host
-shows in `git status`.
+**Until step#6275 is done, the live forge is not run by this file.** It runs from a clone of its
+own, `/opt/docker/gitea/shekel`, at commit 0b354510, and that clone's `forge/gitea/README.md` is its
+runbook. Until then:
+
+- A repository made on the live Gitea is given the secret check by that runbook's "Put it in a
+  repository". This file says the check runs in every repository by itself, which is not so there.
+- That runbook's "Take a change that landed in `dev`" is not run. `dev` no longer holds the scripts
+  the clone's nightly copy runs, nor files the clone's Gitea can start from.
+
+Step#6275 moves it, by the steps in `CUTOVER.md`, and takes this note out.
+
+## How a change reaches it
+
+Nobody changes a file of the forge's on this host. The installed files are root's, and a change
+comes one way (ruling#5335):
+
+1. A session lands it in `dev` by a pull request, and gives Josh the commit.
+2. Josh runs `sudo homelab-apply COMMIT`, reads each change it lists and approves it
+   (`forge/host/README.md`). That installs the package and restarts `homelab-forge.service`.
+3. The service copies the installed compose files, settings and secret check into a folder named by
+   what it holds, a **frozen set**, which nothing writes again. It brings the forge up from that,
+   waits until it is healthy, and removes the set before it.
+
+| What the change touches | What Gitea does |
+| --- | --- |
+| The compose files, `config/` or `secret-check/` | It is made again from the new set. For a few seconds a push fails, and is retried. The database is made again only when its own settings changed. |
+| The programs or the units alone | It runs on. |
+| An image's pin | It runs on as it was, and the service fails and alerts, until Josh runs the upgrade ("Upgrades"). |
+
+Gitea never reads the installed files themselves: pacman writes each in place, and a secret check
+read half written passes a push holding a key (measured 2026-12-22). The service refuses a package
+pacman does not find whole, and `pacman -Qkk homelab-forge` names a file changed since its install.
+
+Every command below that begins `sudo` is Josh's. A session gives him each one, and runs the rest.
+
+**To start the forge again by hand,** or a Gitea someone stopped:
+
+```bash
+sudo systemctl restart homelab-forge
+```
+
+It changes nothing on a forge already up. `docker logs gitea` and `docker logs gitea-db` need no
+more than Docker. A `docker compose` typed by hand takes two files of the set Gitea runs by, and is
+refused with the first alone:
+
+```bash
+live=/var/lib/homelab-forge/sets/current
+sudo docker compose -f "$live/docker-compose.yml" -f "$live/docker-compose.live.yml" ps
+```
 
 ## Where everything lives
 
 | Path | What | Owner |
-|------|------|-------|
-| `/opt/docker/gitea/shekel/` | The clone, detached at `origin/dev` | `josh` |
-| `/opt/docker/gitea/data/` | Gitea's repositories, settings it stores, logs of its jobs | uid 1100, 0700 |
-| `/opt/docker/gitea/secrets/` | `secret_key`, `internal_token`, `jwt_secret`, each 0400 | uid 1100, 0700 |
-| `/opt/docker/gitea/gitleaks/` | The secret check's `gitleaks`, a pinned static build | `josh` |
-| `/opt/docker/backups/gitea/` | The nightly copies (Backups, below) | `root`, 0700 |
+| --- | --- | --- |
+| `/usr/lib/homelab-forge/` | The programs, and in `set/` the approved set | root, the package's |
+| `/usr/bin/homelab-forge-upgrade`, `/usr/bin/homelab-forge-put-back` | Links to the two programs Josh runs | root, the package's |
+| `/usr/lib/systemd/system/` | `homelab-forge.service`, and the service and timer of `gitea-backup` and `gitea-restore-check`, with the links that enable them | root, the package's |
+| `/var/lib/homelab-forge/` | The forge's state, a btrfs subvolume of its own. In it: | root, group 1100, 0710 |
+| `data/` | Gitea's repositories, settings it stores, logs of its jobs | uid 1100, 0700 |
+| `secrets/` | `secret_key`, `internal_token`, `jwt_secret`, each 0400 | uid 1100, 0700 |
+| `copies/STAMP/` | The nightly copies ("Backups") | root, 0700 |
+| `sets/HASH/`, `sets/current` | The frozen set Gitea runs from, and a link to the one the service falls back to: the last Gitea came up whole from, or was put back by | root |
+| `data.replaced-STAMP/` | A data folder a copy replaced, kept until it is removed ("Put a copy back") | uid 1100, 0700 |
 | Docker volume `gitea-pgdata` | The database's files | the image's `postgres` |
 | Docker volume `gitea-pgsocket` | The database's socket, the one door to it | the image's `postgres` |
 
-Gitea runs as uid 1100, which no account on the host or in the image holds, so its files are not the
-sessions' user's. `data/` carries a `.nobackup` marker, which both restic jobs honour
-(`--exclude-if-present`): a copy of a running Gitea is not a backup, and the nightly copy is
-(Backups, below).
+`programs/common.sh` names the rest. No account can list the state folder without `sudo`. uid 1100
+may pass through it, since root's build of production's image reads `main` in `data/` as that uid
+(`forge/app-image/README.md`).
 
-`SECRET_KEY` encrypts each account's second factor: lose it and every second factor is lost. The
-secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
+Gitea runs as uid 1100, which no account on the host or in the image holds, so its files are not the
+sessions' user's, and `ls` shows them by that number. It is given no name on purpose: the login
+screen lists every account from 1000 up.
+
+`SECRET_KEY` encrypts each account's second factor: lose it and every second factor is lost.
+
+The night's two snapshots, on the media drive and off-site, save the whole state folder but the live
+`data/`, the folders a copy replaced, and what is still being made. A copy of a running Gitea is not
+a backup; the nightly copy is.
 
 ## What can reach it
 
@@ -43,71 +100,69 @@ secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
 
 ## Set it up on a fresh host
 
-On a host rebuilt after a loss, follow "After losing the host" instead: step 3 below makes new
-secrets, and a new `SECRET_KEY` loses every second factor.
+This makes an empty forge, for a host that never had one. On a host rebuilt after a loss, follow
+"After losing the host" instead: step 2 below makes new secrets, and a new `SECRET_KEY` loses every
+second factor.
 
-1. The clone, as `josh`. Only the root's files and `forge/` are checked out:
-
-   ```bash
-   mkdir -p /opt/docker/gitea
-   git clone --filter=blob:none --sparse git@github.com:shekel-budget/Shekel.git \
-       /opt/docker/gitea/shekel
-   git -C /opt/docker/gitea/shekel sparse-checkout set forge
-   git -C /opt/docker/gitea/shekel switch --detach origin/dev
-   ```
-
-   The secret check's `gitleaks`, which the compose file mounts read-only into Gitea:
+1. Install `homelab-apply`, by `forge/host/README.md`, then the package, with the full id of a
+   commit of `dev`. The homelab's `homelab-notify` comes before it, since pacman refuses this one
+   without it.
 
    ```bash
-   /opt/docker/gitea/shekel/forge/ci-inputs/install-tools.sh /opt/docker/gitea/gitleaks gitleaks
+   sudo homelab-apply COMMIT
    ```
 
-2. Josh, with `sudo`: the folders Gitea owns, and the marker that keeps the live folder out of the
-   snapshots.
+   It installs the package, and `homelab-forge.service` fails and alerts, saying
+   `/var/lib/homelab-forge/data is empty`. That is expected: the service never starts an empty
+   forge, since on a host that lost its data that would hide the loss. Step 3 starts this one.
 
-   ```bash
-   sudo install -d -o 1100 -g 1100 -m 0700 /opt/docker/gitea/data /opt/docker/gitea/secrets
-   sudo install -o 1100 -g 1100 -m 0444 /dev/null /opt/docker/gitea/data/.nobackup
-   ```
-
-3. The secrets, written by Gitea's own image, the one the compose file pins, as uid 1100, so no
-   secret passes through a file or a terminal the sessions' user can read. A secret that exists is
-   never overwritten (`set -o noclobber`): a new `SECRET_KEY` would lose every second factor. Each
-   is made before its file, so a `generate` that fails leaves no empty file to refuse a retry.
+2. The secrets, written by Gitea's own image, the one the set pins, as uid 1100, so no secret passes
+   through a file or a terminal the sessions' user can read. A secret that exists is never
+   overwritten (`set -o noclobber`): a new `SECRET_KEY` would lose every second factor. Each is made
+   before its file, so a `generate` that fails leaves no empty file to refuse a retry.
 
    ```bash
    (set -eo pipefail
-    image=$(docker compose -f /opt/docker/gitea/shekel/forge/gitea/docker-compose.yml \
+    approved=/usr/lib/homelab-forge/set
+    image=$(docker compose -f "$approved/docker-compose.yml" -f "$approved/docker-compose.live.yml" \
         config --format json | jq -er .services.gitea.image)
     for name in SECRET_KEY INTERNAL_TOKEN JWT_SECRET; do
         file=$(echo "$name" | tr 'A-Z' 'a-z')
         docker run --rm --network none --user 1100:1100 \
-            -v /opt/docker/gitea/secrets:/secrets --entrypoint sh "$image" -c \
+            -v /var/lib/homelab-forge/secrets:/secrets --entrypoint sh "$image" -c \
             "set -e; umask 0377; s=\$(/app/gitea/gitea generate secret $name); test -n \"\$s\"
              set -o noclobber; printf '%s' \"\$s\" > /secrets/$file"
     done)
    ```
 
-4. The database's volume, made outside the compose file so `docker compose down -v` cannot delete
-   it, then the stack:
+3. The first start, from a frozen set, then the service, which finds the forge up. The database's
+   volume is made outside the compose files so `docker compose down -v` cannot delete it.
 
    ```bash
-   docker volume create gitea-pgdata
-   cd /opt/docker/gitea/shekel/forge/gitea && docker compose up -d
+   (set -eo pipefail
+    docker volume create gitea-pgdata
+    frozen=$(sudo homelab-apply-hold /usr/lib/homelab-forge/freeze-set.sh)
+    sudo docker compose -f "$frozen/docker-compose.yml" -f "$frozen/docker-compose.live.yml" \
+        up --detach --wait
+    sudo systemctl start homelab-forge)
    ```
 
-5. Check it: Gitea answers on `127.0.0.1` alone.
+4. Check it: Gitea answers on `127.0.0.1` alone. The first prints `"status": "pass"`, and the second
+   is refused, exit 7.
 
    ```bash
-   curl -fsS http://127.0.0.1:3000/api/healthz      # "status": "pass"
+   curl -fsS http://127.0.0.1:3000/api/healthz
    lan=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-   curl -sS -m 5 "http://$lan:3000/"; echo "exit $?"   # refused: exit 7
+   curl -sS -m 5 "http://$lan:3000/"; echo "exit $?"
    ```
 
-6. The accounts (below).
+5. The accounts (below).
 
-7. Each repository: the secret check, the sessions' account and the tag rule go in before its first
-   push (below).
+6. Each repository: the sessions' account and the tag rule go in before its first push (below). The
+   secret check already runs in it.
+
+The two timers are on from step 1. The nightly copy fails until there is a repository, and the
+weekly test fails while any repository is empty.
 
 ## The accounts
 
@@ -129,9 +184,9 @@ asking gravatar.com about addresses.
 **The sessions' account, `shekel-session`.** A Bot account: it has no password and cannot sign in to
 the web page, and it is restricted, so it sees only the repositories it is added to. It is no
 administrator, and the creation limit of 0 (`config/app.ini`) bars it from making a repository, a
-fork included, so only an administrator makes one, and puts the secret check in it before its first
-push (below). Gitea's command line makes it, which needs Docker access, not a Gitea login, and
-writes its token straight into a file only `josh` reads, never to a terminal:
+fork included, so only an administrator makes one, and gives it the tag rule before its first push
+(below). Gitea's command line makes it, which needs Docker access, not a Gitea login, and writes its
+token straight into a file only `josh` reads, never to a terminal:
 
 ```bash
 docker exec gitea gitea admin user create --username shekel-session \
@@ -158,14 +213,14 @@ repository or an organization. With an `all`-scope token in place of its own, th
 still refused creating a repository (the creation limit), the admin API (no administrator) and an
 organization, and it cannot mint itself a token (that needs a password, and it has none).
 
-A fork is a repository too, with no secret check in it. Until
-`ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` (`config/app.ini`) the limit did not count one, and on a
-throwaway Gitea with the other settings the token forked the scratch repository into the account's
-own name and pushed a made-up key there. With it, the live Gitea refused the token every way to make
-a repository: a fork into its own name (403), the API's create and import, and a push to one that
-does not exist; a repository made from a template was refused on the throwaway, by the same limit
-(measured 2026-12-16). An administrator can still fork: the fork takes the secret check, the
-sessions' account and the tag rule as any new repository does.
+A fork is a repository too, and carries no tag rule. Without
+`ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` (`config/app.ini`) the limit does not count one: on a
+throwaway Gitea with that setting off, the token forked a repository into the account's own name and
+made a tag there that the first one's rule refused it (measured 2026-12-23). With it, the live Gitea
+refused the token every way to make a repository: a fork into its own name (403), the API's create
+and import, and a push to one that does not exist; a repository made from a template was refused on
+a throwaway, by the same limit (measured 2026-12-16). An administrator can still fork: the fork
+takes the sessions' account and the tag rule as any new repository does.
 
 **To replace the token**, mint a new one as above under a new `--token-name` and write it over the
 file (`rm` it first: `noclobber` refuses an existing one). Gitea's command line deletes no token, so
@@ -209,12 +264,9 @@ copy's scheduled runs (`forge/scheduled-checks/README.md`, "Before apply"). Each
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
 Docker access is root on this host: a session can run Gitea's command line, as the commands above
 do, or read Gitea's files. The accounts bind what goes through Gitea, which is what guards against a
-mistake; step#4360 takes sessions out of the `docker` group. Gitea's data and secrets are already
-another user's (uid 1100) for that day, but not the check it runs at every push: `/opt/docker/gitea`
-itself, the clone (`pre-receive.sh`, `gitleaks.toml`, `known-findings`) and
-`/opt/docker/gitea/gitleaks/` are `josh`'s (measured 2026-12-15), so a session without Docker could
-still loosen the check, or change the code Gitea runs as uid 1100. Who owns them is step#4360's to
-decide.
+mistake; step#4360 takes sessions out of the `docker` group. All else the forge has is ready for
+that day: its data and secrets are uid 1100's, and its settings, its secret check and the programs
+root runs are root's, changed only by what Josh approves.
 
 ## The secret check
 
@@ -250,8 +302,8 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   description. Gitea decodes one that starts `{base64}`, and so does the check.
 
 - **By what:** gitleaks 8.30.1 with the check's own rules, `secret-check/gitleaks.toml`, and the
-  list of findings already in Shekel's history, `secret-check/known-findings`, both read from this
-  clone, never from the push, so a push cannot loosen its own check: rules, an ignore file, git
+  list of findings already in Shekel's history, `secret-check/known-findings`, both read from the
+  frozen set, never from the push, so a push cannot loosen its own check: rules, an ignore file, git
   attributes or a `gitleaks:allow` comment that a push carries count for nothing. The rules are
   gitleaks's own, less every allowlist naming a path and the global one (ruling#4620; their header
   says what was cut, and why). Shekel's `.gitleaks.toml`, which exempts `.env` files and test files
@@ -275,10 +327,10 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   `-o title=` and in `-o description=`, plain and in base64, and a branch named for one, made
   through Gitea's API, was not made; a clean push with options passed (measured 2026-12-16). A merge
   through the API, whose message Gitea pushes, was refused with a key in it, a squash too (measured
-  2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Wikis, which are git repositories of
-  their own with no check in them, are off, and so are releases, whose notes and files Gitea keeps
-  outside git (`config/app.ini`, ruling#4462): the sessions' token is refused listing, reading and
-  making a release (403), and tags still push and list (measured 2026-12-14).
+  2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Wikis are off, since nothing here
+  uses one, and so are releases, whose notes and files Gitea keeps outside git (`config/app.ini`,
+  ruling#4462): the sessions' token is refused listing, reading and making a release (403), and tags
+  still push and list (measured 2026-12-14).
 
 - **Not read:** no path is exempt. A file git counts as binary, which the sessions' token can push,
   is not read; nor is a tag made through Gitea's tag API, which Gitea writes into the repository
@@ -300,31 +352,35 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
 
   So a secret goes in none of them, and one that did is replaced, as any leaked secret is.
 
-**Put it in a repository** as soon as Josh makes one, before its first push:
+**It runs in every repository**, and nothing is installed in one. Two settings of `config/app.ini`,
+under `[git.config]`, name the check as a pre-receive hook. Gitea writes them, as it starts, into
+the configuration every git it runs reads, so git runs the check before each push into any
+repository. Measured 2026-12-23 on throwaway Giteas 28.4.0 with no file of the check in any
+repository: a clean push passed, and a made-up key was refused in a repository just made, through
+the file API, in a fork and in a wiki's page (the last two let in for the test).
 
-```bash
-docker exec gitea /srv/shekel/forge/gitea/secret-check/install-hook.sh \
-    /var/lib/gitea/git/repositories/OWNER/NAME.git
-```
+git before 2.54 knows no such setting, and **passes every push without a word** (measured 2026-12-23
+with 2.53). Gitea's image holds 2.54.1. So the container's health check asks git to list the hook,
+and the weekly restore test pushes a planted secret into every repository and requires the refusal
+(ruling#4436).
 
-On disk Gitea writes `OWNER/NAME` in lower case: Shekel's is `shekel-budget/shekel.git`.
+A Gitea whose git does not list the hook is never healthy, but it takes pushes all the same until
+the service gives it up. With the hook's setting made wrong on purpose, each of ten pushes of a
+made-up key passed, over 90 s, and the next was refused, the forge back on the set before (measured
+2026-12-23). So the health check ends such a change, and two other things keep it out: the tests of
+`app.ini`, in CI, which push a key at the check by the settings themselves
+(`tests/test_forge/test_secret_check.py`); and for a new image, the upgrade's rehearsal, which
+pushes one at a copy before the live Gitea moves.
 
-The command writes `hooks/pre-receive.d/secret-check`, a shim running the check from this clone.
-Gitea runs every executable file in that folder and
-**skips one that is not executable without a word**, which would pass every push unchecked: the
-script reads its shim back, and the weekly restore test pushes a planted secret and requires the
-refusal (ruling#4436). `gitea admin regenerate hooks` rewrites `hooks/pre-receive` and
-`pre-receive.d/gitea` and leaves the shim alone (measured 2026-12-14).
-
-**The sessions' account and the tag rule**, Josh, in the repository's settings beside the check:
-under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI runs;
-under Tags, a protected tag `*` with `josh` alone allowed (ruling#4468). The rule refuses the
+**The sessions' account and the tag rule**, Josh, in each new repository's settings before its first
+push: under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI
+runs; under Tags, a protected tag `*` with `josh` alone allowed (ruling#4468). The rule refuses the
 sessions' account a tag at every door: the tag API, a push, deleting a tag and a release that makes
 one (measured 2026-12-14 on a throwaway Gitea 28.4.0: each 422, or the push refused with
 `Tag NAME is protected`). A site administrator the rule does not name is refused too (measured
 2026-12-15). Gitea refuses the rule with no one allowed. The weekly restore test and the checks
 after an upgrade require, in each repository, the tag API and a tag push both refused by the rule
-(`backup/check-gitea.sh`).
+(`programs/check-gitea.sh`).
 
 Shekel's own repository, `shekel-budget/Shekel`, took the rule only after its first push
 (2026-12-21), which brought `dev`, `main` and its seven existing tags: once the rule is on, only
@@ -349,7 +405,7 @@ tag that is no secret goes by a pull request into `dev` that adds it to
 `secret-check/known-findings` as `gitleaks` prints its fingerprint: `COMMIT:FILE:RULE:LINE` for a
 commit's changes, `ID.msg:RULE:LINE` for a commit or tag itself. Never by an allowlist in the rules,
 nor by a change to Shekel's `.gitleaks.toml`, which the check does not read. That pull request is
-pushed without the refused commit; once this clone takes it (below), the push passes.
+pushed without the refused commit; once Josh has applied it, the push passes.
 
 **The list before the move's first push.** `secret-check/known-findings` holds every finding the
 check reads in Shekel's branches and tags on GitHub as they stood on 2026-12-15 (task#4460), each
@@ -359,18 +415,18 @@ the first push of Shekel into Gitea, the move runs the check over every branch a
 in a throwaway repository inside Gitea's own image, from any checkout of Shekel on this host:
 
 ```bash
-clone=/opt/docker/gitea/shekel
 repo=$(git rev-parse --path-format=absolute --git-common-dir)
 git --git-dir="$repo" fetch --prune --tags origin
 out=$(mktemp)
 docker run --rm --pull never --network none --read-only --tmpfs /tmp:exec \
     --security-opt no-new-privileges:true --cap-drop ALL --user "$(id -u):$(id -g)" \
-    --volume "$repo:/repo:ro" --volume "$clone:/srv/shekel:ro" \
-    --volume /opt/docker/gitea/gitleaks:/srv/gitleaks:ro --env GITEA_PUSHER_ID=1 \
+    --volume "$repo:/repo:ro" \
+    --volume /usr/lib/homelab-forge/set/secret-check:/srv/secret-check:ro \
+    --env GITEA_PUSHER_ID=1 \
     --entrypoint bash "$(docker inspect --format '{{.Config.Image}}' gitea)" -c '
         mkdir -p "$TMPDIR"
         git init -q --bare /tmp/server.git
-        printf "#!/bin/sh\nexec /bin/bash /srv/shekel/forge/gitea/secret-check/pre-receive.sh\n" \
+        printf "#!/bin/sh\nexec /bin/bash /srv/secret-check/pre-receive.sh\n" \
             >/tmp/server.git/hooks/pre-receive
         chmod 0755 /tmp/server.git/hooks/pre-receive
         git --git-dir=/repo push -q /tmp/server.git "^refs/heads/HEAD" \
@@ -390,47 +446,58 @@ git 2.54 in Gitea's image and 2.56 on this host).
 check read ref names too). Otherwise each line printed is a finding the list lacks, and `$out` holds
 the check's whole answer. One that starts `ref-` is a branch's or tag's name, which no entry lets
 through: it is renamed on GitHub first. Each other is reviewed as the list's groups were, and added
-with a note by a pull request into `dev`; once this clone takes it (below), the block is run again
-until it exits 0. It reads `origin`'s branches and tags alone: a branch that never reached GitHub is
-checked when it is pushed into Gitea, as every push is.
+with a note by a pull request into `dev`; once Josh has applied it, the block is run again until it
+exits 0. It reads `origin`'s branches and tags alone: a branch that never reached GitHub is checked
+when it is pushed into Gitea, as every push is.
 
 **gitleaks's version** is pinned in `forge/ci-inputs/tools.txt`, by its address and the sha256 its
-release publishes, and CI installs the same build. A new one is a pull request moving its line
-there. It also replaces everything below the header of `secret-check/gitleaks.toml` with that
-release's `config/gitleaks.toml`, less the allowlists the header names, and lists in
-`known-findings` each finding the check makes of the file's own new lines, by the commit that adds
-them, as it lists the one 8.30.1's rules make of themselves. Then run the installer as in step 1 of
-the setup. Renovate proposes each new release (`forge/updates/renovate.yaml`).
+release publishes. CI installs the same build, and `homelab-apply` fetches it for the package,
+refusing a file of another sha256. A new one is a pull request moving its line there. It also
+replaces everything below the header of `secret-check/gitleaks.toml` with that release's
+`config/gitleaks.toml`, less the allowlists the header names, and lists in `known-findings` each
+finding the check makes of the file's own new lines, by the commit that adds them, as it lists the
+one 8.30.1's rules make of themselves. Renovate proposes each new release
+(`forge/updates/renovate.yaml`).
 
 ## Backups
 
-Gitea must be stopped to be copied whole (ruling#4436), so two timers run the scripts in `backup/`,
-each failure alerting through `notify-failure@`:
+Gitea must be stopped to be copied whole (ruling#4436), so two timers do it, each failure alerting
+through `notify-failure@`:
 
 - **Nightly at 01:40** (`gitea-backup.timer`): `backup.sh` stops Gitea, dumps its database, makes a
-  reflink copy of `data/` and starts Gitea again, a few seconds in which a push fails and is retried
-  (measured 2026-12-14: Gitea stopped cleanly in 0.2 s and answered 3 s after starting). Then it
-  lists every repository's refs in the copy. Each copy is `/opt/docker/backups/gitea/STAMP/`
-  (`gitea.dump`, `data/`, `refs`), the newest three kept, and the night's two restic snapshots, from
-  02:00, take them, with `secrets/` beside them.
+  reflink copy of `data/` and starts Gitea again, a few seconds in which a push fails and is
+  retried. Then it lists every repository's refs in the copy. Each copy is
+  `/var/lib/homelab-forge/copies/STAMP/`, its time in UTC, and holds all it takes to stand the forge
+  up again but the secrets: the dump (`gitea.dump`), `data/`, the list (`refs`) and the frozen set
+  Gitea ran by (`set/`). The newest three are kept, and the night's two snapshots, from 02:00, take
+  them, with `secrets/` beside them.
 - **Weekly on Sundays at 05:30** (`gitea-restore-check.timer`): `restore-check.sh` restores the
   newest copy and the secrets from the off-site repository, and requires the copy to be under 48
-  hours old and the secrets to equal the live ones. Then `check-copy.sh` stands a throwaway Gitea
-  and PostgreSQL up on it with no network, and requires `git fsck` to pass in every repository, the
-  refs to equal the copy's list, the dump to load, Gitea to answer its health check and pass four
-  named `gitea doctor check` checks, and, in every repository, as `shekel-session` with a token made
-  in the throwaway (ruling#4605), a clean commit to push, a tag on it to be refused by the tag rule
-  and a made-up key to be refused by the secret check.
+  hours old and the secrets to equal the live ones. It fails too on a copy named for a time still to
+  come, one made while the clock was ahead, and says to remove it: until then it is the newest. Then
+  `check-copy.sh` stands a throwaway Gitea and PostgreSQL up on it with no network, by the copy's
+  own set, and requires `git fsck` to pass in every repository, the refs to equal the copy's list,
+  the dump to load, Gitea to be healthy and pass four named `gitea doctor check` checks, and, in
+  every repository, as `shekel-session` with a token made in the throwaway (ruling#4605), a clean
+  commit to push, a tag on it to be refused by the tag rule and a made-up key to be refused by the
+  secret check.
+
+Whatever starts, stops or copies the forge waits for its turn. But an apply that changes this
+package stops a copy that is running: Gitea is started again, and the copy begins afresh. A copy
+that fails starts Gitea again too. One that is killed outright while Gitea is stopped cannot, and
+alerts: `sudo systemctl restart homelab-forge` brings Gitea up. With `no container is made for`,
+there is no forge to copy: Gitea is down, and the table in "When `homelab-forge.service` fails" says
+what to do.
 
 What the checks catch, each measured 2026-12-14 on a copy broken for it: a corrupt object
-(`git fsck`), refs that moved, a truncated dump, a secret Gitea cannot read (no health check), and a
-secret check that does not run because its shim or Gitea's own `hooks/pre-receive` lost its
-executable bit. git skips either hook without a word, and `gitea doctor check`'s hook check passed
-both: only the made-up key's push found them. Measured 2026-12-15 on copies of the live Gitea: a
-repository without the tag rule, and one whose rule allows the sessions' account too (in each, the
-tag API made it a tag), and one the sessions' account cannot write (its clean commit refused, the
-repository named). Measured again 2026-12-15 on a throwaway Gitea: a repository the account may only
-read (its clean commit refused) and one it is no collaborator in (its refs unread), each named.
+(`git fsck`), refs that moved, a truncated dump, and a secret Gitea cannot read (no health check).
+Measured 2026-12-15 on copies of the live Gitea: a repository without the tag rule, and one whose
+rule allows the sessions' account too (in each, the tag API made it a tag), and one the sessions'
+account cannot write (its clean commit refused, the repository named). Measured again 2026-12-15 on
+a throwaway Gitea: a repository the account may only read (its clean commit refused) and one it is
+no collaborator in (its refs unread), each named. Measured 2026-12-23 on a throwaway Gitea: settings
+that name no secret check (the made-up key's push passed), and Gitea's own `hooks/pre-receive`
+without its executable bit, which git skips without a word (the tag's push passed).
 
 **The checks leave each repository as they found it** (`check-gitea.sh`, measured 2026-12-15 on a
 throwaway Gitea). A check that fails after its clean push deletes every ref it made: the clean
@@ -444,284 +511,335 @@ repository is checked once its first branch is pushed, and the weekly test fails
 repository is empty. The sessions' token reaches no command line, where any user on the host could
 read it while the check runs.
 
-Installed 2026-12-14: the first copy stopped Gitea for 2.4 s, and restored from the off-site
-repository it passed every check of the weekly test, in 15 s. Under its own unit the test failed, as
-it should, on a copy made before the scratch repository had its tag rule (2026-12-15), and passed on
-the next night's, in 16 s (2026-12-16).
+**By hand:** `sudo systemctl start gitea-backup.service` makes a copy now, and
+`sudo systemctl start gitea-restore-check.service` runs the test.
+`journalctl -u gitea-restore-check.service -n 30` shows how a run went.
 
-**Install them**, Josh, with `sudo`, once and again after any change to a unit:
-
-```bash
-sudo install -m 0644 -t /etc/systemd/system \
-    /opt/docker/gitea/shekel/forge/gitea/backup/gitea-{backup,restore-check}.{service,timer}
-sudo systemctl daemon-reload
-sudo systemctl enable --now gitea-backup.timer gitea-restore-check.timer
-systemctl list-timers 'gitea-*'
-```
-
-The units run as root, and run the scripts from this clone, so a script's change needs no install.
-The clone is `josh`'s: who may change what root runs is step#4360's to decide.
-
-**By hand:** `sudo systemctl start gitea-backup.service` makes a copy now (before an upgrade,
-`backup.sh --leave-stopped` makes it: Upgrades, below);
-`sudo systemctl start gitea-restore-check.service` runs the test;
-`journalctl -u gitea-restore-check.service -n 30` shows how a run went. `check-copy.sh COPY SECRETS`
-runs the test's checks on a copy restored somewhere else. It refuses one under
-`/opt/docker/backups/`, since the throwaway Gitea writes into the copy it checks.
-
-## Take a change that landed in `dev`
+**To check one copy,** restore it somewhere it may be changed, since the throwaway Gitea writes into
+it: a copy in `copies/` is refused. The last word is the set to run it by, here the copy's own. It
+needs no live forge, so it runs on a rebuilt machine too.
 
 ```bash
-cd /opt/docker/gitea/shekel/forge/gitea
-(set -eo pipefail
- git -C /opt/docker/gitea/shekel fetch origin dev
- change=$(git -C /opt/docker/gitea/shekel diff HEAD origin/dev -- forge/gitea/docker-compose.yml)
- if grep -q '^[-+] *image:' <<<"$change"; then
-     echo "dev moves an image's pin: take it by Upgrades, below" >&2
-     exit 1
- fi
- git -C /opt/docker/gitea/shekel switch --detach origin/dev
- docker compose up -d --force-recreate gitea)
+sudo /usr/lib/homelab-forge/check-copy.sh COPY /var/lib/homelab-forge/secrets COPY/set
 ```
-
-A change that moves an image's pin is an upgrade, which needs its copy first: the block stops on one
-before moving anything, and Upgrades takes it, so an upgrade waiting in `dev` never rides in with
-another change. The diff is read into a variable first: `git diff | grep -q` under `pipefail` reads
-a match as a failure, since `grep` stops early and `git` dies of the closed pipe (measured
-2026-12-15 in zsh), and would have taken the upgrade.
-
-`--force-recreate`: Gitea reads `config/app.ini` only when it starts, and a plain `up -d` starts
-nothing when the compose file is unchanged (measured 2026-12-14). The database is made again too
-when the change moves its settings, and left running when it does not (measured 2026-12-15). The
-secret check's files and rules take effect with the switch alone, since Gitea reads them from this
-clone at each push.
-
-`git -C /opt/docker/gitea/shekel status` names any file edited on the host by hand: put it back
-(`git restore`) or land it by a pull request.
 
 ## Upgrades
 
 Gitea follows its security releases (28.4.0 alone fixed about 21 advisories), and its database
 follows PostgreSQL's minors and majors. wud tells Josh of each new release through ntfy (`alerts`),
-from its daily look at 09:00: the labels in `docker-compose.yml` have it watch Gitea's
+from its daily look at 09:00: the labels in `docker-compose.live.yml` have it watch Gitea's
 `X.Y.Z-rootless` tags, and the database's `N-alpine` tags and their digests (measured 2026-12-14:
 wud watched both, and offered the database `19-alpine`). `update-stack.sh` lists them and never
 applies one (its `EXTERNAL` list).
 
-**The pull request** moves one image's pin, its tag and its digest, and reads the release notes from
-the running version on: a setting a release renames or drops is changed in `config/app.ini` in the
-same pull request. For Gitea it also reads `models/user/user_system.go` at the new version:
-`ActionsUserID` must still be below 0, or the secret check takes a CI job for an account, and no
-check here runs a job to show it.
+**The pull request** moves one image's pin in `docker-compose.yml`, its tag and its digest, and
+reads the release notes from the running version on:
 
-**On the host**, once it has landed in `dev`, as `josh`. The `sudo` lines are Josh's; the rest needs
-Docker alone. Gitea is down from step 2 to step 4, a minute or two.
+- A setting a release renames or drops is changed in `config/app.ini` in the same pull request.
+- For Gitea it also reads `models/user/user_system.go` at the new version: `ActionsUserID` must
+  still be below 0, or the secret check takes a CI job for an account, and no check here runs a job
+  to show it.
+- A version that needs more than about two minutes to start, for a long migration say, is given a
+  longer `start_period` in its health check. Without it the upgrade fails at its rehearsal, with
+  Gitea back on the old version.
 
-1. The clone at the commit before the upgrade's merge, and Gitea made again from it, so the copy is
-   of what `$merge^1` runs. Set `merge` to the merge:
+**On the host,** once it has landed in `dev`:
 
-   ```bash
-   merge=COMMIT
-   cd /opt/docker/gitea/shekel/forge/gitea
-   (set -eo pipefail
-    git -C /opt/docker/gitea/shekel fetch origin dev
-    change=$(git -C /opt/docker/gitea/shekel diff HEAD "$merge^1" -- forge/gitea/docker-compose.yml)
-    if grep -q '^[-+] *image:' <<<"$change"; then
-        echo "a pin moves before the merge: take that upgrade first, by these steps" >&2
-        exit 1
-    fi
-    git -C /opt/docker/gitea/shekel switch --detach "$merge^1"
-    docker compose up -d --wait --force-recreate gitea)
-   ```
-
-   Never "take a change" here: `origin/dev` holds the merge, so it would upgrade Gitea before its
-   copy. The block stops, changing nothing, when the move to `$merge^1` would itself move a pin.
-
-2. The copy, with Gitea left stopped, so nothing is written between it and the upgrade; then the
-   weekly test's checks on it, since a failed upgrade is rolled back to it:
+1. Josh applies the commit. The new version does not start yet: `homelab-forge.service` fails,
+   saying `the installed set pins an image that is not the one running`, and alerts, once or twice.
+   Gitea runs on as it was.
 
    ```bash
-   sudo /opt/docker/gitea/shekel/forge/gitea/backup/backup.sh --leave-stopped
+   sudo homelab-apply COMMIT
    ```
 
-   Set `copy` to the folder its last line names (`gitea-backup: FOLDER made; ...`), and run the rest
-   as it stands, its `XXXXXX` too, which `mktemp` fills in itself:
+2. Josh runs the upgrade. It says what it moves from and to, gets the new image, then stops Gitea
+   and makes a copy, tries the new version on a second copy by the weekly test's checks, and puts
+   the copy in place under the new version, across a new major of PostgreSQL too. Gitea is down from
+   the copy to the end: 30 s in all on a throwaway forge holding one repository (measured
+   2026-12-23).
 
    ```bash
-   copy=/opt/docker/backups/gitea/STAMP
-   (set -eo pipefail
-    check=$(sudo mktemp -d /var/tmp/gitea-copy-check.XXXXXX)
-    sudo cp -a --reflink=auto "$copy" "$check/copy"
-    sudo /opt/docker/gitea/shekel/forge/gitea/backup/check-copy.sh "$check/copy" \
-        /opt/docker/gitea/secrets
-    sudo rm -rf "$check")
+   sudo homelab-forge-upgrade
    ```
 
-   The check stops at its first failure, leaving its folder in `/var/tmp` to look at. Unwrapped, a
-   `mktemp` that failed left `$check` empty and went on to the copy, whose target was then `/copy`,
-   as root (measured 2026-12-15 in zsh, with the template's `X`s filled in by hand).
+   It ends with `the forge is upgraded`, how long the copy it made stays, and the command that goes
+   back, naming the copy. Keep those lines. With no pin to move, it says there is nothing to upgrade
+   and changes nothing.
 
-   If the backup or the check fails, go no further: `docker start gitea` starts Gitea as it was (the
-   backup starts it itself when its copy fails).
-
-3. The upgrade:
-
-   ```bash
-   git -C /opt/docker/gitea/shekel switch --detach "$merge"
-   ```
-
-   - **Gitea:** `docker compose up --detach --wait gitea`. Gitea migrates its database as it starts.
-   - **PostgreSQL, the same major** (a minor, or the tag rebuilt):
-     `docker compose up --detach --wait db gitea`.
-   - **PostgreSQL, a new major:** put the copy back (below), which starts the new major on an empty
-     volume and loads the copy's dump into it. The new major's image refuses to start while the old
-     major's files are in the volume (measured 2026-12-14: `postgres:19-alpine` beside an 18 cluster
-     stopped with "there appears to be PostgreSQL data in /var/lib/postgresql/18/docker"), and
-     `pg_upgrade` needs both majors' programs in one image, so the dump carries the database across.
-
-4. The checks, on the live Gitea, as the sessions' account, in the scratch repository: its health
+3. A session checks the live Gitea, as the sessions' account, in the scratch repository: its health
    check, the four named `gitea doctor check` checks (a bare `gitea doctor check` runs none), and a
    commit pushing while a tag on it is refused by the tag rule and a made-up key by the secret
-   check.
+   check. The upgrade ran these on the copy alone.
 
    ```bash
    GITEA_TOKEN=$(sed -n 's/^password=//p' ~/.config/shekel-forge/credential) \
-       /opt/docker/gitea/shekel/forge/gitea/backup/check-gitea.sh gitea shekel-session josh/scratch.git
+       /usr/lib/homelab-forge/check-gitea.sh gitea shekel-session josh/scratch.git
    ```
 
-   The clone stays detached at `$merge` until the next change is taken from `dev`. A put-back's
-   `/opt/docker/gitea/data.replaced-STAMP` (below) is removed once the checks pass:
-   `sudo rm -rf /opt/docker/gitea/data.replaced-STAMP`.
-
-5. CI's slots: a slot that started machines while Gitea was down may have given up, alerting once.
+4. CI's slots: a slot that started machines while Gitea was down may have given up, alerting once.
    `forge/ci-runner/README.md`, "Upgrading", says which proofs to run and how to start such a slot
    again.
 
-**A failed upgrade** is one whose Gitea or database never reports healthy (`--wait` fails;
-`docker logs gitea` says why) or whose checks fail. Its rollback is the copy and the old pin
-together. Gitea refuses to start on a database a newer Gitea has migrated, so the old pin alone is
-no rollback (measured 2026-12-15: 28.4.0 on a database 29.0 had migrated logged "Your database
-(migration version: 382) is for a newer Gitea, you can not use the newer database for this old Gitea
-release (358)", exited and was restarted over and over, and `--wait` failed on it).
+**An upgrade that fails** says which of two things is true:
+
+- `the forge is not upgraded, and runs as it was`: nothing was changed. A session reads why above
+  that line, and mends or reverts the pull request.
+- `the upgrade stopped after its move began`: Gitea is down, or up and not healthy. Josh runs the
+  command it prints, which goes back to the old version. Nothing else does: until then each boot,
+  and each restart of the service, tries the new version again, on all the forge held. So where what
+  stopped it has passed, such as another program on Gitea's port,
+  `sudo systemctl restart homelab-forge` finishes the upgrade instead. Where the upgrade had already
+  set the data folder aside, that folder's path is above that line. It holds what the copy does, and
+  only a person removes it ("Put a copy back").
+
+Killed outright, it says nothing. `sudo systemctl restart homelab-forge` then either starts the
+forge as it was, saying to upgrade it, or says to put a copy back: the newest one, which the upgrade
+made.
+
+**To go back** to the old version, Josh runs the command the upgrade printed. The copy it names is
+kept for three nights, until three newer ones are made. After that the snapshots hold it: take it
+out first ("Put a copy back", "A copy older than three nights").
 
 ```bash
-cd /opt/docker/gitea/shekel/forge/gitea
-docker compose stop gitea
-git -C /opt/docker/gitea/shekel switch --detach "$merge^1"
+sudo homelab-forge-put-back /var/lib/homelab-forge/copies/STAMP
 ```
 
-Then put the copy back (below), and run the checks (step 4). Then revert the upgrade in `dev` by a
-pull request (`git revert -m 1 "$merge"`); the clone stays at `$merge^1` until `dev` holds the
-revert. Everything written to Gitea since the copy is lost: each session pushes its branches again,
-and `data.replaced-STAMP` holds the git objects pushed since. A rollback found to be needed days
-later loses those days too; the copy is kept three nights in `/opt/docker/backups/gitea/` and then
-in restic (seven daily, four weekly and six monthly snapshots), from which `restore-check.sh` shows
-how to take it.
+- The copy brings its own set, so the old version comes back with the data it wrote. The old version
+  alone is no way back: Gitea refuses to start on a database a newer one has migrated, and
+  PostgreSQL on another major's files (measured 2026-12-15 and 2026-12-14).
+- **Everything written to Gitea since the copy is lost from it.** Each session pushes its branches
+  again ("Put a copy back" says what is kept).
+- A session then reverts the upgrade in `dev` by a pull request (`git revert -m 1 MERGE`), and Josh
+  applies the commit that holds the revert.
+  **Until he does, `homelab-forge.service` fails at each boot and each apply,** saying to upgrade.
+  Gitea stays up on the old version. The upgrade is not run then: it would move the forge to the
+  version it came back from.
 
 ## Put a copy back
 
-This puts one of backup.sh's copies back as the live Gitea's data folder and database, on the images
-the clone pins: the rollback of a failed upgrade, a PostgreSQL major's upgrade, and the rebuild
-after losing the host. Set `copy` to the copy's folder first, as Upgrades step 2 and "After losing
-the host" step 1 do, then run the block as `josh`, Josh for its `sudo` lines. It stops at its first
-failure, and changes nothing unless the copy is whole.
+This makes a copy the live forge: its database, its data folder, and the set it was made under. It
+is the way back from an upgrade, and how a rebuilt machine is filled.
 
 ```bash
-copy=/opt/docker/backups/gitea/STAMP
+sudo homelab-forge-put-back COPY
 ```
 
-- `copy` unset stops the block, which sets none of its own: one it set would undo the step that
-  chose the copy.
-- The whole dump is read before anything changes, by the `pg_restore` of the database's image the
-  clone pins, the one that loads it: a dump cut short or corrupt stops the block while the old
-  database still stands. The block once checked the dump's size alone, so a cut one reached the load
-  only after the old database's volume was removed: in a major's upgrade, the old major's only
-  database.
-- Gitea is stopped first, so nothing writes while the copy goes in.
-- The database's volume is removed and made again, empty: PostgreSQL starts on it as on a first
-  start, and its health check waits for the real server, not the one the image's first start runs
-  for a moment (`docker-compose.yml`). The dump is loaded in one transaction, so a load that fails
-  leaves an empty database, never half of one: run the block again.
-- The live data folder is set aside as `data.replaced-STAMP`, not deleted, and the copy's goes in
-  its place, with the `.nobackup` the copy does not carry.
+- **`COPY`** is a copy's folder, in `/var/lib/homelab-forge/copies/` or wherever restic restored it.
+  A second word names another set to run it by, for a copy that holds none (below).
+
+- **What was written to Gitea since the copy is lost from it.** The data folder it replaces is kept
+  beside the new one, and its path is printed. The git objects pushed since are in it. Remove it
+  once nothing in it is wanted: no snapshot holds it, and nothing else removes it. Each time this
+  runs, passed or failed, it names every such folder that still stands.
+
+  ```bash
+  sudo rm -rf /var/lib/homelab-forge/data.replaced-STAMP
+  ```
+
+- **Nothing is changed until the whole copy is known to go in.** Its dump is read to the end, and
+  its data's refs must equal its list. A copy that fails either is refused, and Gitea runs on.
+
+- **Stopped part-way, it leaves Gitea down** and says to run it again, which finishes. The service
+  starts nothing in between.
+
+- **It does not start `homelab-forge.service`,** which would bring the installed set up at once, and
+  that may be what the copy is put back to escape. When it is not:
+  `sudo systemctl restart homelab-forge`.
+
+Then a session runs the checks ("Upgrades", step 3).
+
+**A copy older than three nights** is in the snapshots: seven daily, four weekly and six monthly,
+each holding the three newest copies of its night. The first command lists them, and the second
+takes the copies out of one, `ID`, to put back from there:
 
 ```bash
-cd /opt/docker/gitea/shekel/forge/gitea
-(set -eo pipefail
- : "${copy:?set copy to the copy's folder first}"
- sudo test -s "$copy/gitea.dump"
- sudo test -s "$copy/refs"
- sudo test -d "$copy/data/git/repositories"
- db_image=$(docker compose config --format json | jq -er .services.db.image)
- sudo cat "$copy/gitea.dump" | docker run --rm -i --network none --read-only --user postgres \
-     --entrypoint pg_restore "$db_image" --exit-on-error --file=/dev/null
- docker compose stop gitea
- docker compose rm --stop --force db
- docker volume rm --force gitea-pgdata
- docker volume create gitea-pgdata
- docker compose up --detach --wait db
- sudo cat "$copy/gitea.dump" |
-     docker compose exec -T db pg_restore -U gitea -d gitea --exit-on-error --single-transaction
- if sudo test -e /opt/docker/gitea/data; then
-     sudo mv /opt/docker/gitea/data "/opt/docker/gitea/data.replaced-$(date -u +%Y%m%dT%H%M%SZ)"
- fi
- sudo cp -a --reflink=always "$copy/data" /opt/docker/gitea/data
- sudo install -o 1100 -g 1100 -m 0444 /dev/null /opt/docker/gitea/data/.nobackup
- docker compose up --detach --wait gitea)
+sudo restic -r /mnt/media/.restic --password-file /etc/restic/local.password \
+    snapshots --tag homelab-daily
+sudo restic -r /mnt/media/.restic --password-file /etc/restic/local.password \
+    restore ID:/var/lib/homelab-forge/copies --target /var/tmp/forge-copies
 ```
 
-Then run the checks (Upgrades, step 4).
+The off-site repository holds them too, under the tag `docker-stack`:
 
-**Rehearsed 2026-12-15** on a scratch stack beside the live one, made from a copy of it holding the
-scratch repository. Each block was taken from this file and run in zsh, with only the live paths and
-names changed and a root container standing in for `sudo`:
+```bash
+sudo bash -c 'set -a; . /etc/restic/offsite.env
+    restic snapshots --tag docker-stack'
+sudo bash -c 'set -a; . /etc/restic/offsite.env
+    restic restore ID:/var/lib/homelab-forge/copies --target /var/tmp/forge-copies'
+```
 
-- the copy put back on a stack with no container, volume or data folder, as after losing the host:
-  42 s;
-- Gitea upgraded to a 29.0 development build, which migrated the database, then rolled back to
-  28.4.0 by the steps above: 37 s for the rollback;
-- PostgreSQL 18 upgraded to 19 (70 s with the copy and its check), then rolled back to 18: 42 s.
+### A copy from before the package
 
-After each, the checks passed and the scratch repository's refs equalled the copy's list. The block
-stopped before changing anything when `copy` named a folder that was no copy, and
-`backup.sh --leave-stopped` started Gitea again when its copy failed part-way.
+A copy made before step#6275 holds no `set/`, and each repository in it holds a file that runs the
+secret check from a folder that is gone. It is in `/opt/docker/backups/gitea` in the snapshots taken
+before that step deletes that folder, the last of which goes about six months later. This section
+goes then too.
 
-**Run live 2026-12-15**, the one path of Upgrades the rehearsal did not run: the live database from
-PostgreSQL 18.6 to 18.7 by the same-major steps, each block taken from this file, step 2's run by
-Josh in zsh. The copy and its checks passed; `docker compose up --detach --wait db gitea` made the
-database's container again on 18.7's image over the same volume, and reported it and Gitea healthy
-17 s after the switch; the checks passed. Gitea was down about 5 minutes, most of them step 2's
-check, whose first try stopped at a `mktemp` template filled in by hand (step 2 says why its block
-is now wrapped).
+1. Take it out as above, with `/opt/docker/backups/gitea` for the path.
 
-**Run again 2026-12-15** (task#4619) on a scratch stack beside the live one, each changed block in
-zsh as it stands, a root container standing in for `sudo`, with the old block run beside it:
+2. Put it back by the installed set. A newer Gitea or PostgreSQL than the copy's takes it, as in an
+   upgrade. It is refused, with nothing changed, when pacman does not find the package whole, or
+   while another install or a deploy runs.
 
-- the secrets (setup, step 3): each written as `generate` printed it, with no newline added, 0400
-  and uid 1100's, as the old block wrote them, and a second run refused, each unchanged; a
-  `generate` that failed left no file, where the old block left an empty one that refused the retry;
-- "Take a change": took a change that moved no pin, and refused one that moved the database's,
-  changing nothing;
-- Upgrades step 1: moved the clone to `$merge^1` and made Gitea again on its pins, and refused,
-  changing nothing, when a pin moved before the merge. The old steps, followed as written, made the
-  database again on the merge's image before any copy;
-- the put-back: stopped with `copy` unset, and stopped at its read of a dump cut in half while the
-  old database still stood. The old block removed the database's volume and left it empty;
-- "After losing the host": put the newest copy back in 19 s, its refs equal to the copy's list.
+   ```bash
+   sudo homelab-forge-put-back COPY /usr/lib/homelab-forge/set
+   ```
+
+3. Remove the old check's file from each repository. Until then it runs a check that is not there,
+   and every push is refused. The new check runs without it ("The secret check").
+
+   ```bash
+   sudo find /var/lib/homelab-forge/data/git/repositories \
+       -path '*.git/hooks/pre-receive.d/secret-check' -print -delete
+   ```
+
+4. The checks ("Upgrades", step 3).
+
+The runbook of the forge that made it is `git show 0b354510:forge/gitea/README.md`.
+
+## When `homelab-forge.service` fails
+
+`journalctl -u homelab-forge -n 30` says why, in a line that begins `bring-up:` or `freeze-set:`.
+
+| It says | What it means, and what to do |
+| --- | --- |
+| `the installed set pins an image that is not the one running` | Gitea runs on. An upgrade waits ("Upgrades", step 2), or one was undone and its revert is not applied yet ("To go back"). |
+| `so it runs from the one before it` | Gitea runs on, by the last set that worked. The change just applied does not start: `journalctl` and `docker logs gitea` say why. A session mends or reverts it. |
+| `pacman does not find the package homelab-forge whole` | Gitea runs on. An install was cut short, or a file was changed: the line names it. Apply the commit again. |
+| `nothing was changed`, after a line that another install or a deploy holds the lock | Gitea is as it was. Restart the service once that has ended. |
+| `cannot be written` | Gitea is down, and nothing is lost. After a rollback of `/`, follow the next section. |
+| `data is empty` | Gitea is down. After a rollback of `/`, follow the next section. On a rebuilt machine, "After losing the host". On a new one, "Set it up on a fresh host". |
+| `no container is made for` | Gitea is down: a copy is part-way back, or its container was removed. Put a copy back; after an upgrade that was killed, the newest. |
+| `nor from the set before it`, or `there is no other set` | Gitea is down, and `docker logs gitea` or `docker logs gitea-db` says why. If a restart does not bring it up, put the newest copy back. |
+
+## After a rollback of `/`
+
+The forge's files are a btrfs subvolume of their own inside `/`'s, and its database is in Docker's.
+So a snapshot of `/` holds neither, and a rollback parts nothing. But a rollback that puts a
+snapshot in `/`'s place leaves the forge's subvolume inside the old one. Gitea is then down: Docker
+starts the database, and refuses to start Gitea without its secrets. What stands where the forge's
+folder was depends on the snapshot (measured 2026-12-23):
+
+- **It holds the package:** what looks like an empty folder, in which nobody can write, root
+  included. The service fails, saying `cannot be written`, and alerts.
+- **It is older than the package:** nothing, and there is no service to say so. If the package is
+  then applied before the folder is moved, the service says `data is empty`.
+
+**Do not put a copy back:** that loses what was pushed since it was made, and nothing is lost yet.
+Do not delete the old `/` either before this is done: the forge is in it. Move the subvolume across,
+then install the package again.
+
+1. Find the subvolume. This prints its path, such as `path @old/var/lib/homelab-forge`. The one to
+   take is in the old root's, not in `@`.
+
+   ```bash
+   sudo btrfs subvolume list / | grep homelab-forge
+   ```
+
+2. Set `old` to that path, and run the rest as it stands. It stops before changing anything if `old`
+   is not a forge's folder. Where the package was applied before this, the folder that apply made is
+   set aside, as `homelab-forge.empty`.
+
+   ```bash
+   old=@old/var/lib/homelab-forge
+   (set -eo pipefail
+    top=$(mktemp -d)
+    sudo mount -o subvolid=5 "UUID=$(findmnt -no UUID /)" "$top"
+    trap 'sudo umount "$top" && rmdir "$top"' EXIT
+    sudo test -d "$top/$old/data/git/repositories"
+    if sudo test -e /var/lib/homelab-forge/data; then
+        sudo mv -T /var/lib/homelab-forge /var/lib/homelab-forge.empty
+    fi
+    sudo mv -T "$top/$old" "$top$(findmnt -no FSROOT /)/var/lib/homelab-forge"); echo "exit $?"
+   ```
+
+   It prints `exit 0`.
+
+3. The rollback took the package back with the rest of `/`. So a session reads which commit was
+   installed last, from pacman's log, which no rollback of `/` touches:
+
+   ```bash
+   sed -nE 's/.* homelab-forge \(.*r[0-9]+\.([0-9a-f]{40})-1\)$/\1/p' /var/log/pacman.log | tail -n 1
+   ```
+
+   Josh applies that commit again. An apply that finds the package unchanged starts nothing, so he
+   then starts the service himself:
+
+   ```bash
+   sudo homelab-apply COMMIT
+   sudo systemctl restart homelab-forge
+   ```
+
+   If the second says there is no such unit, the `homelab-apply` the rollback brought back did not
+   know this package yet. It has now installed the one that does: run both again.
+
+4. A session runs the checks ("Upgrades", step 3). Then Josh removes what was set aside, if anything
+   was: `sudo rm -rf /var/lib/homelab-forge.empty`. Gitea never ran on it.
 
 ## After losing the host
 
-`/opt/docker/RESTORE.md`'s rebuild (`bootstrap.sh`) restores `/opt/docker` from the off-site
-snapshot: this clone, gitleaks, `secrets/` and the nightly copies come back as they were, but not
-`data/`, which no snapshot holds (`.nobackup`), nor the database, and nothing starts Gitea. Never
-run step 3 of the setup here: the secrets are restored, and new ones would lose every second factor.
+`/opt/docker/RESTORE.md`'s rebuild (`bootstrap.sh`) takes the forge's copies and secrets out of the
+off-site snapshot, and leaves them beside the old `/etc`, in
+`/var/tmp/homelab-restore/var/lib/homelab-forge`. The package makes `/var/lib/homelab-forge` itself,
+so they are not put there for it. Never make new secrets here (step 2 of the setup): the old ones
+are restored, and new ones would lose every second factor.
 
-1. Put the newest copy back (above), with `copy` set to it:
+1. Install the package, with the full id of a commit of `dev`, once `homelab-apply` and
+   `homelab-notify` are in (`RESTORE.md`, Path B, steps 3 and 8). `homelab-forge.service` fails and
+   alerts, saying `data is empty`. That is expected.
 
    ```bash
-   copy=$(sudo find /opt/docker/backups/gitea -mindepth 1 -maxdepth 1 -name '20*Z' | sort | tail -n 1)
+   sudo homelab-apply COMMIT
    ```
 
-2. The checks (Upgrades, step 4).
+2. The secrets:
 
-3. The two timers (Backups, "Install them").
+   ```bash
+   sudo cp -a /var/tmp/homelab-restore/var/lib/homelab-forge/secrets/. /var/lib/homelab-forge/secrets/
+   ```
+
+3. The newest copy, then the service, which passes. Where that commit pins a newer version than the
+   copy's, the service fails instead, saying to upgrade: do that after step 4 ("Upgrades", step 2).
+
+   ```bash
+   staged=/var/tmp/homelab-restore/var/lib/homelab-forge/copies
+   copy=$(sudo find "$staged" -mindepth 1 -maxdepth 1 -name '20*Z' | sort | tail -n 1)
+   sudo homelab-forge-put-back "$copy"
+   sudo systemctl restart homelab-forge
+   ```
+
+4. The sessions' token. No off-site snapshot holds its file, so a session mints a new one ("To
+   replace the token", above) and runs the checks ("Upgrades", step 3).
+
+The two timers are on from step 1. **A snapshot from before step#6275** has no such folder:
+`bootstrap.sh` puts its copies back in `/opt/docker/backups/gitea` and its secrets in
+`/opt/docker/gitea/secrets`. Copy the secrets from there in step 2, and in step 3 follow "A copy
+from before the package".
+
+## What was rehearsed
+
+On throwaway forges on this host, 2026-12-23, on Gitea 28.4.0 and PostgreSQL 18 unless said:
+
+- **From this file,** each block run in zsh as it stands, with only the paths and the port changed
+  and stand-ins for `sudo` and `systemctl`: the setup's steps 2 to 4, the checks on the live Gitea,
+  a copy from before the package put back, and the check of every branch GitHub holds, which passed.
+- **A rollback of `/`,** by its section's blocks, on real btrfs: a subvolume stood for `/`, with the
+  forge's folder a subvolume inside it, and was made again from a snapshot. It was done with a
+  snapshot holding the package, with an older one, and with an older one and the package applied
+  before the move. Each time the forge came back with what was written after the snapshot, and
+  passed its checks. A link stood in for the `mount`, and a script for `homelab-apply`. The first
+  block, which only root can run, was not run.
+- **Upgrades:** PostgreSQL's minor, Gitea to 28.5.0, and PostgreSQL to 19, each in 30 s; then one
+  that failed its check, one told to stop, one killed, and one to PostgreSQL 19 whose move failed
+  because another program had Gitea's port: two restarts left it on 19, and a third, once the port
+  was free, brought it up with all it held.
+- **A copy put back:** the oldest, by its own set; four that were not whole, each refused; one by an
+  installed set with a file cut short, refused; and one killed at each of five points, which a
+  second run finished.
+- **The host lost:** the homelab's own off-site list made the snapshot, the forge was deleted whole,
+  and steps 2 and 3 brought it back with its secrets. The copy went back in 7 s.
+
+The weekly test passed on the live forge on 2026-12-14, 12-16 and 12-20 by the scripts before these,
+and by these on a throwaway forge and restic repository. Not yet run: `homelab-apply` of this
+package, and any of it under root's own systemd. Step#6275 is that run.

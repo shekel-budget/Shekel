@@ -28,7 +28,8 @@ def _places(rule, held, *, paydays=(), terms=()):
         rule: The rule, from :func:`rule_of`.
         held: The dates its rows hold.
         paydays: The owner's saved paydays, ascending.
-        terms: The card's ``(effective_date, close_day, due_day)`` versions.
+        terms: The card's ``(effective_date, days, due_day)`` versions, *days* being how
+            many days before its due date a statement closes.
 
     Returns:
         ``{date: place}``.
@@ -152,16 +153,16 @@ class TestTheCardsDueDates:
     """A due-date repeat walks each statement's due date under the terms in force at its close."""
 
     def test_a_terms_change_moves_the_later_due_dates(self):
-        """Close 5th, due 28th; from Feb 15 close 20th, due 10th.  From Jan 10 2026:
+        """Due the 28th, 23 days; from Feb 15 due the 10th, 18 days.  From Jan 10 2026:
 
         Jan 5 closes (due Jan 28, 1st), Feb 5 closes (due Feb 28, 2nd), then the new terms:
-        Feb 20 closes (due Mar 10, 3rd), Mar 20 closes (due Apr 10, 4th).  Dec 28 2025 falls
+        Feb 20 closes (due Mar 10, 3rd), Mar 23 closes (due Apr 10, 4th).  Dec 28 2025 falls
         due before the start, and Mar 28 under terms no longer in force: neither takes one.
         """
         rule = rule_of("due_date", date(2026, 1, 10), card_id=5)
         terms = [
-            (date(2025, 1, 1), 5, 28),
-            (date(2026, 2, 15), 20, 10),
+            (date(2025, 1, 1), 23, 28),
+            (date(2026, 2, 15), 18, 10),
         ]
 
         assert _places(

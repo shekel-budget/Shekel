@@ -20,7 +20,7 @@ still lands), and ``_acct_macros.detail_endpoint`` links a card here.
 
 import json
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from flask import redirect, render_template, request, url_for
@@ -39,6 +39,7 @@ from app.routes.accounts.reconcile import (
 from app.routes.card._bp import card_bp
 from app.routes.card._helpers import load_card_or_404
 from app.routes.card._page import card_page_context
+from app.routes.card._terms_form import RefusedSave, form_sent_back
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.card_page import (
@@ -51,8 +52,6 @@ from app.services.card_page import (
 from app.services.card_terms import load_card_term_versions
 from app.services.liability_sign import WordedBalance, worded_owed
 from app.utils.auth_helpers import require_owner
-
-_ONE_DAY = timedelta(days=1)
 
 #: The chart's x-axis day label: month abbreviation and un-padded day ("Dec 20"),
 #: the cash detail trend's convention.
@@ -115,18 +114,16 @@ def _day_path_chart(path: DayPath, today: date) -> str:
     page's hero does (:func:`~app.services.liability_sign.worded_owed`,
     ruling#5542), so the tooltip reads "$50.00 credit" for a card in credit
     and the script states no sign rule.  ``today_index`` is the pass's day's
-    position, where the solid line turns dashed.  Each close is marked on the
-    point of the day before it, the last day its statement covers (the cycle
-    is closed-open), and each due date on its own day; a close whose day
-    before falls before the path's first day is marked on that first day.  A
+    position, where the solid line turns dashed.  Each close is marked on its
+    own day, the last day its statement covers, and each due date on its.  A
     close is marked by its date alone (task#5728): the point under it is what
     the card held, not its statement's balance, which the band's chip states
     (:class:`StatementOnBand`).
 
     Args:
         path: The card's :class:`~app.services.card_page.DayPath`, which holds
-            *today* (it runs from before the latest close to a due date on or
-            after the pass's day).
+            *today* (it runs from the latest close, before the pass's day, to a
+            due date on or after it).
         today: The pass's day.
 
     Returns:
@@ -143,7 +140,7 @@ def _day_path_chart(path: DayPath, today: date) -> str:
         "today_index": position[today],
         "closes": [
             {
-                "at": position[max(closes - _ONE_DAY, days[0])],
+                "at": position[closes],
                 "on": closes.strftime(_CHART_DAY),
             }
             for closes in path.closes
@@ -195,14 +192,15 @@ def card_band_context(
     }
 
 
-@card_bp.route("/accounts/<int:account_id>/card")
-@require_owner
-def dashboard(account_id):
-    """The card's own page.
+def render_card_page(account: Account, refused: RefusedSave | None = None) -> str:
+    """Draw the card's page, with its terms form as it was sent where a save was refused.
 
-    Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
-    not-found, not-yours and not-a-card alike).  ONE read pass for the whole
-    page, as the cash detail page holds: the band, the warnings, the reconcile
+    The ONE renderer of ``card/dashboard.html``: :func:`dashboard` shows it,
+    and the terms' save door answers a refused save with it (step#6149, its
+    Decision 14), so what was typed comes back on the page it was typed on.
+
+    ONE read pass for the whole page, as the cash detail page holds: the band,
+    the warnings, the reconcile
     panel, the Outstanding difference and the Balance history all fold the
     card, and the pass memoizes the fold.  The Balance history and the
     Outstanding difference are nested under one name each for the reason the
@@ -211,8 +209,15 @@ def dashboard(account_id):
     that panel's POST target.  The other builders' keys are disjoint, and are
     merged into one mapping, so ``account`` is passed once.  The card's terms
     are read once, for the summaries and the band alike.
+
+    Args:
+        account: A card, owner-checked by the caller, with no write pending.
+        refused: Why the terms save this request posted was refused, its form
+            read off the request; ``None`` for a page that answers no save.
+
+    Returns:
+        The rendered page.
     """
-    account = load_card_or_404(account_id)
     ctx = BalanceContext.build(current_user.id)
     versions = load_card_term_versions(account.id)
     context = {
@@ -221,7 +226,11 @@ def dashboard(account_id):
             statement=reconcile_statement(account, ctx.calendar()),
             ctx=ctx,
         ),
-        **card_page_context(account, ctx, versions),
+        **card_page_context(
+            account, ctx, versions,
+            None if refused is None
+            else form_sent_back(versions, request.form, refused),
+        ),
         **card_band_context(account, ctx, versions),
     }
     return render_template(
@@ -230,6 +239,17 @@ def dashboard(account_id):
         books_difference=outstanding_context(account, ctx),
         **context,
     )
+
+
+@card_bp.route("/accounts/<int:account_id>/card")
+@require_owner
+def dashboard(account_id):
+    """The card's own page (:func:`render_card_page`).
+
+    Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
+    not-found, not-yours and not-a-card alike).
+    """
+    return render_card_page(load_card_or_404(account_id))
 
 
 @card_bp.route("/accounts/<int:account_id>/card/band")

@@ -63,11 +63,11 @@ from app.utils.balance_predicates import is_projected_clause
 _PLACES_BACK = 2
 
 #: How far either side of a statement's due date its new one is looked for.  A statement
-#: closes within 31 days of any day, and each falls due within 31 days of its close, so the
-#: nearest one's two dates are together at most 93 days away: 31 for the close and 62 for the
+#: closes within 31 days of any day, and falls due 1 to 28 days after its close, so the
+#: nearest one's two dates are together at most 89 days away: 31 for the close and 58 for the
 #: due date.  Several versions of the terms in a row can each skip a close and leave a longer
 #: gap, so the search ends on the first due date past this and not before it.
-_FURTHEST_PAIR = timedelta(days=93)
+_FURTHEST_PAIR = timedelta(days=89)
 
 
 @dataclass(frozen=True)

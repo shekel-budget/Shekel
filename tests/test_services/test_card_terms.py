@@ -30,8 +30,11 @@ earliest is the one exception.  What is pinned:
   removed, whose days the next one then governs; the card's only version is
   refused and stays; a row of another card, an unknown id and any id on a
   dormant card are ``False``, writing nothing.  The two-tab race is graded at
-  the door (``tests/test_routes/test_card_terms.py``), because the owner's
-  lock that serialises it is a request's.
+  the door (``tests/test_routes/test_card_terms_versions.py``), because the owner's
+  lock that serialises it is a request's;
+* the starting terms (step#6149's Decision 13, **ruling#6358**): stated with no
+  date, corrected in place by a second save with none, listed and in force before
+  every dated version, and removed or refused as any other is.
 """
 
 from datetime import date
@@ -56,10 +59,11 @@ from app.services.card_terms import (
 )
 from tests._test_helpers import create_account_of_type
 
-#: The terms through February: ruling#2333's worked example.
+#: The terms through February: ruling#2333's worked example, whose statement
+#: closing Feb 20 is due Mar 15, 23 days later.
 _FEBRUARY = {
-    "statement_close_day": 20,
     "payment_due_day": 15,
+    "days_from_close_to_due": 23,
     "min_payment_percent": Decimal("0.0200"),
     "min_payment_floor": Decimal("25.00"),
     "cashback_rate": Decimal("0.0150"),
@@ -67,11 +71,11 @@ _FEBRUARY = {
     "credit_limit": Decimal("5000.00"),
 }
 
-#: The terms from Mar 1: the close moves to the 5th, the due day to the 30th,
-#: cash back drops to 1.0%, and the two nullable terms are blanked.
+#: The terms from Mar 1: the statement closing Mar 5 is due Mar 30, 25 days
+#: later, cash back drops to 1.0%, and the two nullable terms are blanked.
 _MARCH = {
-    "statement_close_day": 5,
     "payment_due_day": 30,
+    "days_from_close_to_due": 25,
     "min_payment_percent": Decimal("0.0200"),
     "min_payment_floor": Decimal("25.00"),
     "cashback_rate": Decimal("0.0100"),
@@ -116,12 +120,13 @@ class TestADateChangeLeavesThePastStanding:
     def test_saving_march_leaves_februarys_statement_and_cash_back(self, app, seed_user):
         """The Feb 20 statement keeps $600.00 due Mar 15, minimum $25.00, and $9.00 back.
 
-        Close 20, due 15, 2% with a $25.00 floor, 1.5% back: the Feb 10
-        purchase is on ``[Jan 20, Feb 20)``, due Mar 15; its minimum is
+        Due the 15th, 23 days, 2% with a $25.00 floor, 1.5% back: the Feb 10
+        purchase is on the cycle after the Jan 23 close (Feb 15 less 23) through
+        Feb 20, due Mar 15; its minimum is
         max(25.00, 2% x 600.00 = 12.00) = $25.00 and its cash back
-        600.00 x 0.0150 = $9.00.  Saving March's terms (close 5, due 30,
+        600.00 x 0.0150 = $9.00.  Saving March's terms (due the 30th, 25 days,
         1.0%) from Mar 1 moves none of it; the statement after is the
-        changeover cycle ``[Feb 20, Mar 5)``, due Mar 30.  The example's
+        changeover cycle, Feb 21 to Mar 5, due Mar 30.  The example's
         March changes no minimum, so the March saved here also raises it to
         3% with a $35.00 floor: read from March, the Feb 20 minimum would be
         max(35.00, 3% x 600.00 = 18.00) = $35.00, so the check can fail.
@@ -131,7 +136,7 @@ class TestADateChangeLeavesThePastStanding:
             _set(account, date(2026, 1, 1), _FEBRUARY)
             before = self._what_feb_10_reads(account)
             assert before == (
-                CycleWindow(date(2026, 1, 20), date(2026, 2, 20)),
+                CycleWindow(date(2026, 1, 23), date(2026, 2, 20)),
                 date(2026, 3, 15),
                 Decimal("25.00"),
                 Decimal("0.0150"),
@@ -194,8 +199,8 @@ class TestTheReadAndTheWrite:
             march_id, march_updated = march.id, march.updated_at
             corrected = {
                 **_MARCH,
-                "statement_close_day": 6,
                 "payment_due_day": 1,
+                "days_from_close_to_due": 26,
                 "min_payment_percent": Decimal("0.0300"),
                 "min_payment_floor": Decimal("35.00"),
                 "cashback_rate": Decimal("0.0125"),
@@ -317,8 +322,8 @@ class TestTheRemove:
         """Jan 1 removed: Feb 10, and every day before Mar 1, reads March's terms.
 
         The series holds flat backwards (rule 1), so the days the removed
-        earliest version governed are the next version's now -- the close
-        that was the 20th is the 5th on them.  The other version is
+        earliest version governed are the next version's now -- the due day
+        that was the 15th is the 30th on them.  The other version is
         untouched.
         """
         with app.app_context():
@@ -327,7 +332,7 @@ class TestTheRemove:
             _set(account, date(2026, 3, 1), _MARCH)
             march_id = _version_on(account, date(2026, 3, 1))
             versions = load_card_term_versions(account.id)
-            assert terms_in_effect(versions, _FEB_10).statement_close_day == 20
+            assert terms_in_effect(versions, _FEB_10).payment_due_day == 15
 
             assert _remove(account, _version_on(account, date(2026, 1, 1))) is True
 
@@ -335,8 +340,8 @@ class TestTheRemove:
             assert [v.id for v in versions] == [march_id]
             for column, value in _MARCH.items():
                 assert getattr(versions[0], column) == value, column
-            assert terms_in_effect(versions, _FEB_10).statement_close_day == 5
-            assert terms_in_effect(versions, date(2025, 6, 1)).statement_close_day == 5
+            assert terms_in_effect(versions, _FEB_10).payment_due_day == 30
+            assert terms_in_effect(versions, date(2025, 6, 1)).payment_due_day == 30
 
     def test_the_cards_only_version_is_refused_and_stays(self, app, seed_user):
         """One version: the refusal names its date, and the version is untouched."""
@@ -427,3 +432,79 @@ class TestTheRemove:
 
             assert load_card_term_versions(account.id) == []
             assert len(load_card_term_versions(other.id)) == 1
+
+
+class TestTheStartingTerms:
+    """Rule 5 (Decision 13): the first terms carry no date, and every dated one is a change."""
+
+    def test_stated_again_they_are_corrected_in_place(self, app, seed_user):
+        """No date twice: one version, its id kept, the second save's terms.
+
+        The key holds two versions with no date equal, so the same statement
+        that corrects a dated version corrects this one.
+        """
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, None, _FEBRUARY)
+            first = _version_on(account, None)
+
+            _set(account, None, _MARCH)
+
+            versions = load_card_term_versions(account.id)
+            assert [(v.id, v.effective_date) for v in versions] == [(first, None)]
+            for column, value in _MARCH.items():
+                assert getattr(versions[0], column) == value, column
+
+    def test_they_come_first_and_govern_until_the_first_change(self, app, seed_user):
+        """Saved last, listed first; Feb 28 reads them and Mar 1 the change.
+
+        A card whose only version is dated can still be given its starting
+        terms (a page left open from before it had any): they take the days
+        before Mar 1, which that version held flat until then.
+        """
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, date(2026, 3, 1), _MARCH)
+
+            _set(account, None, _FEBRUARY)
+
+            versions = load_card_term_versions(account.id)
+            assert [v.effective_date for v in versions] == [None, date(2026, 3, 1)]
+            assert [
+                terms_in_effect(versions, day).payment_due_day
+                for day in (date(2020, 1, 1), date(2026, 2, 28), date(2026, 3, 1))
+            ] == [15, 15, 30]
+
+    def test_removed_the_next_terms_take_their_days_and_keep_their_date(
+        self, app, seed_user,
+    ):
+        """ruling#2587's Remove, on the starting terms: Mar 1's govern Feb 10, still dated."""
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, None, _FEBRUARY)
+            _set(account, date(2026, 3, 1), _MARCH)
+
+            assert _remove(account, _version_on(account, None)) is True
+
+            versions = load_card_term_versions(account.id)
+            assert [v.effective_date for v in versions] == [date(2026, 3, 1)]
+            assert terms_in_effect(versions, _FEB_10).payment_due_day == 30
+
+    def test_as_the_only_terms_they_are_refused_and_named(self, app, seed_user):
+        """The refusal names no date, since they have none, and says what puts them right."""
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, None, _FEBRUARY)
+            only = _version_on(account, None)
+
+            with pytest.raises(CardTermsRemovalRefused) as refused:
+                remove_terms(load_card_term_versions(account.id), only)
+            db.session.rollback()
+
+            assert refused.value.effective_date is None
+            assert str(refused.value) == (
+                "The starting terms are this card's only terms, so they were not "
+                "removed: a card always keeps one set. To correct them, press "
+                "Edit beside them."
+            )
+            assert _version_on(account, None) == only

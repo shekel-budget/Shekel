@@ -162,8 +162,8 @@ class TransferTab:
             account the owner picks, rather than leaving for it.  **A field the
             builder states**, for :attr:`~._panel.AddTab.records_a_refund`'s
             reason: the template never asks the line's sign.
-        accounts: The accounts the owner may pick, in the order the accounts
-            page sets.  Never empty: a line with none has its TRANSFER shut
+        accounts: The accounts the owner may pick, in no order: the tab sorts
+            the names it draws.  Never empty: a line with none has its TRANSFER shut
             (:meth:`TransferEnds.waits`) and carries no tab.
         came_back: The TRANSFER the last press refused for this line
             (:class:`CameBackTransfer`), or ``None`` on a card nobody has

@@ -1,7 +1,7 @@
 """an occurrence is known by its place in its schedule's line
 
 Revision ID: 6b51949c2c1b
-Revises: 1ea44adfeec8
+Revises: 4c7e19d2a5f8
 Create Date: 2026-12-22
 
 Step#5216, task#5687 (ruling#5682, ruling#5685).  A recurring definition's
@@ -142,7 +142,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "6b51949c2c1b"
-down_revision = "1ea44adfeec8"
+down_revision = "4c7e19d2a5f8"
 branch_labels = None
 depends_on = None
 
@@ -153,8 +153,8 @@ _DAYS_PER_WEEK = 7
 _MONTHS_PER_YEAR = 12
 _ONE_DAY = timedelta(days=1)
 #: ``card_statement._LONGEST_DUE_AFTER_CLOSE`` at this revision: no statement
-#: falls due more than 31 days after it closes.
-_LONGEST_DUE_AFTER_CLOSE = timedelta(days=31)
+#: falls due more than 28 days after it closes.
+_LONGEST_DUE_AFTER_CLOSE = timedelta(days=28)
 #: ``utils.dates.CALENDAR_DATE_MAX`` at this revision, where every walk stops.
 _CALENDAR_DATE_MAX = date(2100, 12, 31)
 
@@ -401,7 +401,8 @@ def _terms_in_force(terms: list[tuple], day: date) -> tuple[tuple, date | None]:
     the next version starts.
 
     Args:
-        terms: ``(effective_date, close_day, due_day)``, earliest first.
+        terms: ``(effective_date, days, due_day)``, earliest first: *days* is how
+            many days before its due date the version closes a statement.
         day: The day asked about.
 
     Returns:
@@ -418,6 +419,9 @@ def _terms_in_force(terms: list[tuple], day: date) -> tuple[tuple, date | None]:
 def _first_close_after(terms: list[tuple], day: date) -> date:
     """Return the card's first close strictly after *day* (``_first_close_after``).
 
+    Every statement of one version closes the same days before its due date, so
+    the first due date more than those days past *day* is the first close's.
+
     Args:
         terms: The card's versions, earliest first.
         day: The day to search after.
@@ -427,8 +431,8 @@ def _first_close_after(terms: list[tuple], day: date) -> date:
     """
     while True:
         version, end = _terms_in_force(terms, day + _ONE_DAY)
-        close_day = version[1]
-        close = _clamped_day(_grid_month_after(day, close_day), close_day)
+        lead, due_day = timedelta(days=version[1]), version[2]
+        close = _clamped_day(_grid_month_after(day + lead, due_day), due_day) - lead
         if end is None or close < end:
             return close
         day = end - _ONE_DAY
@@ -442,11 +446,9 @@ def _due_date_for(terms: list[tuple], closes: date) -> date:
         closes: The close date.
 
     Returns:
-        The first due day strictly after the close, under the version in
-        force at the close.
+        The close plus the days of the version in force at the close.
     """
-    due_day = _terms_in_force(terms, closes)[0][2]
-    return _clamped_day(_grid_month_after(closes, due_day), due_day)
+    return closes + timedelta(days=_terms_in_force(terms, closes)[0][1])
 
 
 def _due_date_walk(rule: _Rule, terms: list[tuple]):
@@ -667,15 +669,19 @@ def _card_terms(conn) -> dict[int, list[tuple]]:
         conn: The migration's connection.
 
     Returns:
-        ``{account id: [(effective_date, close_day, due_day)]}``.
+        ``{account id: [(effective_date, days, due_day)]}``, *days* being how many
+        days before its due date a statement closes.  A card's starting terms hold
+        no date and take effect before every day (``effective_dated.starts_on``).
     """
     terms: dict[int, list[tuple]] = defaultdict(list)
-    for account_id, effective, close_day, due_day in conn.execute(sa.text(
-        "SELECT account_id, effective_date, statement_close_day, "
+    for account_id, effective, days, due_day in conn.execute(sa.text(
+        "SELECT account_id, effective_date, days_from_close_to_due, "
         "payment_due_day FROM budget.credit_card_params "
-        "ORDER BY account_id, effective_date"
+        "ORDER BY account_id, effective_date NULLS FIRST"
     )):
-        terms[account_id].append((effective, close_day, due_day))
+        terms[account_id].append((
+            date.min if effective is None else effective, days, due_day,
+        ))
     return terms
 
 

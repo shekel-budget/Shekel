@@ -1,0 +1,58 @@
+"""What has not reached the bank yet: ``outstanding/<account>/...``, the reconcile list.
+
+* ``outstanding/<account>/<count or total>``: what the list says it offers in all;
+* ``outstanding/<account>/<plan>/settle/<figure>``: ticking a plan itself, what that would book
+  and the day the forecast has it on;
+* ``outstanding/<account>/<plan>/bought/<day>``: every purchase in the plan made that day and
+  not seen by the bank, smallest first.
+
+A purchase is a movement, so it is named by its plan and its day and never by its id.
+"""
+
+from collections import defaultdict
+from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
+
+from app.routes.accounts.reconcile import reconcile_statement
+from app.services.account_resolver import holds_anchored_cash
+from app.services.balance_at import BalanceContext
+from app.services.reconcile_service import OutstandingGroup, outstanding_set
+from tests.figures.names import fields_of, figures_text, plan_name
+from tests.figures.owners import Owner, accounts_of
+
+#: What a tick is named by, and what its caption says of matches and balances: the page family
+#: reads the page that prints it.
+_NOT_FIGURES = ("key", "withdraws", "shared", "balance_question")
+
+
+def read(owner: Owner) -> "Iterator[tuple[tuple[int | str | date, ...], Decimal | str]]":
+    """Yield what each account's list offers against the last balance typed for it.
+
+    An account of a kind that has no such list has none, nor one no balance was ever typed for.
+    """
+    ctx = BalanceContext.build(owner.user_id)
+    for account in accounts_of(owner.user_id):
+        if not holds_anchored_cash(account):
+            continue
+        statement = reconcile_statement(account, ctx.calendar())
+        if statement is None:
+            continue
+        offered = outstanding_set(statement, ctx)
+        for figure, value in fields_of(offered, "groups"):
+            yield (account.id, figure), value
+        for group in offered.groups:
+            for parts, value in _offers(group):
+                yield (account.id, plan_name(group.key), *parts), value
+
+
+def _offers(group: OutstandingGroup) -> "Iterator[tuple[tuple[str | date, ...], Decimal | str]]":
+    """Yield the plan's own tick, where it has one, and its purchases by day."""
+    if group.settle is not None:
+        for figure, value in fields_of(group.settle, *_NOT_FIGURES):
+            yield ("settle", figure), value
+    bought = defaultdict(list)
+    for purchase in group.purchases:
+        bought[purchase.purchased_on].append(purchase.amount)
+    for day, amounts in bought.items():
+        yield ("bought", day), figures_text(sorted(amounts))

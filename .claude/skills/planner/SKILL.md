@@ -7,10 +7,14 @@ description: Sort every open step of Shekel's plan into one of Josh's goals or t
 
 Josh's goals say what the work is for (ruling#5774). This skill keeps every open step in the goal it
 serves, or in the Backlog, so the plan he looks at is true. A step is sorted by what a goal says
-**done means**, never by its title, its arc or its Priority. CLAUDE.md's Rules hold here: rules 3, 4
-and 8 most of all. The planner never decides how a step is built (R-BAL335): a step whose fix looks
-wrong is sorted by its problem, and its text is left alone. It pauses nothing and lifts no pause: On
-hold is Josh's.
+**done means**, never by its title or its arc. CLAUDE.md's Rules hold here: rules 3, 4 and 8 most of
+all. The planner never decides how a step is built (R-BAL335): a step whose fix looks wrong is
+sorted by its problem, and its text is left alone. It pauses nothing and lifts no pause: On hold is
+Josh's.
+
+**`lane` starts this run by itself** once a step has gone unsorted a week (ruling#5775), in the
+worktree `~/projects/shekel-planner`, on a branch `planner` that stays on this machine: nothing is
+committed there. Josh asks for one sooner whenever he likes.
 
 `quill unsorted` says what is left: every open step's title and the goal it is in, those not sorted
 by the goals as they are first. A step is sorted by `quill goal` alone, and stays so until the words
@@ -83,7 +87,7 @@ no test suite.
    - A check that falls due on a later date, or once something else is done, keeps something right
      or current, so it is in that goal, and the reason says what it waits for.
    - That a step in G needs this one does not put it in G: `quill next` hands out what a step needs
-     just ahead of it, whatever goal it is in.
+     ahead of it, whatever goal it is in.
    - A goal's words mean what the rulings and documents on it say: the checkers of Fences made
      unnecessary are every fence of `docs/audits/fence_census_2026-10-11.md`.
 4. **The Backlog**: every goal, active or proposed, can be closed without it. The reason says what
@@ -95,7 +99,10 @@ gets a line of its own, and any other piece none.
 
 **Josh's word on a step stands.** Where a ruling holding his own words settles its goal or its pace,
 it is never moved to a goal lower in his rank, nor to the Backlog. Where one says it is to be built,
-it is never dropped but by a later ruling of his. The reason names the ruling.
+it is never dropped but by a later ruling of his. The reason names the ruling. A place he gave a
+step himself on the board is his word on its goal too: `quill unsorted` marks each such step "put
+there by Josh". It stays there, sorted, with no reason owed, and `quill goal` is never run on it.
+When its goal has closed, it is listed as not sorted, "by Josh", and is judged like any other.
 
 **A step only Josh can judge**, because which goal it serves, or whether to build it at all, turns
 on what his money means or what he wants, stays in the goal it is in, and its reason begins "Waits
@@ -161,7 +168,7 @@ In the first two, before each other step (L) goes, the one that stays (S) takes 
   does not is added to S;
 - each open finding L owns is handed on (`quill hand finding#F --to step#S`), to the open piece that
   would fix it where S is split;
-- a Priority of L's higher than S's, and each label S lacks, go to S.
+- each label S lacks goes to S.
 
 Then `quill drop step#L --why "..."`, naming S and saying that nothing of L is left.
 

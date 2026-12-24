@@ -99,7 +99,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | part of A-62 | Paid on income, Received on an expense (1) | too high | step#1206 |
 | part of A-62 | a payment of $0.00 (2) | too high | step#1041, then step#1178 for an item that is not a transfer |
 | part of A-62 | a deleted item marked paid (2) | too high | step#1178, and step#1041 for a transfer: the database refuses the payment and not the status, and un-archiving never brings such an item back |
-| part of A-62 | a bill's payment record, and a figure beside purchases (3) | too high | step#2024 |
+| part of A-62 | a bill's payment record, and a figure beside purchases (3) | too high | step#6239 for a figure beside purchases (2), step#6240 for a bill's payment record |
 | part of A-62 | the old card shape (2) | too high | step#1034 |
 | part of A-62 | purchase tracking on an income item (1) | too high | step#5902 |
 | part of A-62 | a plain item on a loan (1) | too high | step#5903 |
@@ -132,10 +132,10 @@ tracker's to say (`quill show step#N`), not this table's.
 | part of A-64 | `ck_users_security_event_kind` | fence | step#2389: its list is a copy of a Python enum |
 | part of A-64 | `ck_escrow_component_versions_tombstone_zero_amount` | fence | step#2317: the $0.00 on a removal only repeats the removal's flag |
 | part of A-64 | `ck_account_types_revolving_is_plain` | fence | step#2254: it keeps in step four flags that one stored kind replaces |
-| part of A-64 | `ck_transaction_entries_side_link_is_a_record` | fence | step#2024: on a transfer's side the mark only repeats the link |
+| part of A-64 | `ck_transaction_entries_side_link_is_a_record` | fence | step#6237: on a transfer's side the mark only repeats the link |
 | part of A-64 | the other 141 of today's 153 | not a fence | each states a rule of one fact, or of facts none of which the others give; `unit_has_day_of_month`, in three of them, is a copy its foreign key holds; `ck_recurrence_rules_weekday_reading` names an enum's two values to say which dates each allows, where a bare list of them would be a copy |
 | A-65 | the trigger families (8 at the census, 10 on 2026-12-22), e.g. `app/append_only_infrastructure.py:210`: a write the rule forbids, and what the audit log records | by part | the 3 rows below |
-| part of A-65 | the side-record band (`app/side_band_infrastructure.py`) | fence | step#2024: "settled" is held by a transfer's status, its figure and its records' days |
+| part of A-65 | the side-record band (`app/side_band_infrastructure.py`) | fence | step#6237: "settled" is held by a transfer's status, its figure and its records' days |
 | part of A-65 | append-only, deleted rows, levels, openings, pay stubs, card payments, pay entries | not a fence | each refuses, for every writer, a state no other stored value rules out |
 | part of A-65 | audit and sightings | not a fence | the one writes a record; the other deletes a bank line with its last sighting |
 | A-66 | the deploy's guards (9 at the census), e.g. `deploy/shekel-deploy.sh:336` (`preflight_migrations`), `:556` (`refuse_to_repin`): an unsafe deploy | by part | the 10 rows below |
@@ -180,7 +180,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | T-20 | `scripts/hooks/stop-check.sh` (informational greps): TODO markers, new disables, `except Exception` | fence | step#5922: nobody reads what it prints, and pylint's stock rules already refuse a TODO and a broad `except` |
 | T-21 | `scripts/hooks/session-start.sh`: nothing; it prints the session's context | not a fence | it prints the session's context and always exits 0 |
 | T-22 | `scripts/hooks/guard-pr-actions.sh`: a pull request opened or merged outside the coordinator (it asks) | gone | `6c073b1b8`; each session queues its own pull request |
-| T-23 | `.claude/settings.json` (hooks block): which hook runs when | wiring | it stays for the session's context and the context meter, which check nothing of ours |
+| T-23 | `.claude/settings.json` (hooks block): which hook runs when | wiring | it stays for the session's context and the words around a compaction, which check nothing of ours |
 | T-24 | `.pre-commit-config.yaml` (the pylint, duplicate-code, manual-harness and checker-test ids): the pylint floors and checker tests at commit | wiring | it runs stock pylint and the checkers' tests; the hook that runs W9901 alone over `tests/` ends with it, at step#1052, whose design is settled first (ruling#2081) |
 | T-27 | `.pre-commit-config.yaml` (`pylint-quill`, `quill-tests`, `pylint-ci`, `ci-tests`): the floor and tests of `tools/quill` and `tools/ci` | wiring | it runs stock pylint and the tools' own tests |
 | T-28 | `.github/workflows/ci.yml:338`, `docker-publish.yml:95-135`, `tax-law.yml:63`: a release with next year's tax law not yet transcribed | not a fence | it holds the law we carry against the calendar, a fact from outside; every pull request and every release image passes it |

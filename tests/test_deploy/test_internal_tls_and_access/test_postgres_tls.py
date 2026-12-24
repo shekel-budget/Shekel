@@ -96,7 +96,7 @@ class TestProdComposeOverridePostgresTLS:
     ) -> None:
         """``ssl_min_protocol_version=TLSv1.2`` bars TLS 1.0 and 1.1.
 
-        ASVS L2 V9.1.2 requires TLS 1.2 or higher.  Postgres 16's
+        ASVS L2 V9.1.2 requires TLS 1.2 or higher.  PostgreSQL's
         default minimum is already TLSv1.2, but pinning the
         directive explicitly prevents a future libssl downgrade
         (or a misconfigured Debian backport) from silently

@@ -170,14 +170,9 @@ def destinations_for(
             that plan step ``pay_calendar:C4-c`` dropped.
 
     Returns:
-        One :class:`~._creations.PurchaseDestination` per offerable row, oldest
-        pay period first and then by name -- a deterministic order, so the
-        chooser a screen shows does not depend on what the planner returned.
-        **Ordered by the paycheck's own PAYDAY rather than by its id**, which
-        is what "oldest" means: the two agree on every schedule written
-        forward, and plan step ``pay_calendar:C6`` inserts a payday
-        MID-SCHEDULE by design, which would give the newest row the newest id
-        in the middle of the sequence.
+        One :class:`~._creations.PurchaseDestination` per offerable row, in no
+        order: a line is offered its own paycheck's alone, and the chooser
+        sorts the names it draws.
     """
     # The owner's SAVED paychecks, keyed the way a row names one.  This ONE
     # mapping is both halves of the answer -- the scan's ownership scope on the
@@ -207,7 +202,7 @@ def destinations_for(
         )
         .all()
     )
-    offered = [
+    return [
         PurchaseDestination(
             transaction_id=txn.id,
             name=txn.name,
@@ -229,8 +224,6 @@ def destinations_for(
         for txn in rows
         if takes_a_purchase(txn)
     ]
-    offered.sort(key=lambda d: (d.period.start_date, d.label))
-    return offered
 
 
 def takes_a_purchase(txn: Transaction) -> bool:

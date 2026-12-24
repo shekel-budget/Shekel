@@ -70,19 +70,19 @@ def _paid_on(*paydays):
     )
 
 
-def _due_dates(close_day, due_day):
+def _due_dates(due_day, days):
     """Return a card's due-date schedule under one terms version from Jan 1 2026.
 
     Args:
-        close_day: The statement close day.
         due_day: The payment due day.
+        days: How many days before it a statement closes.
 
     Returns:
         The :class:`~app.services.card_statement.DueDateSchedule`.
     """
     return DueDateSchedule.of([SimpleNamespace(
-        effective_date=date(2026, 1, 1), statement_close_day=close_day,
-        payment_due_day=due_day,
+        effective_date=date(2026, 1, 1), payment_due_day=due_day,
+        days_from_close_to_due=days,
     )])
 
 
@@ -195,8 +195,8 @@ class TestEachUnitNumbersItsLine:
         ]
 
     def test_a_cards_due_dates_are_numbered_from_the_start(self):
-        """Closing the 20th, due the 15th, from Dec 4 at its 7th place: Dec 15 is the 7th."""
-        value = _due_date_repeat(_due_dates(20, 15), starts_at_place=7)
+        """Due the 15th, 25 days, from Dec 4 at its 7th place: Dec 15 is the 7th."""
+        value = _due_date_repeat(_due_dates(15, 25), starts_at_place=7)
 
         assert _walk(value, build_calendar(), date(2027, 2, 28)) == [
             Occurrence(7, date(2026, 12, 15)),
@@ -205,14 +205,14 @@ class TestEachUnitNumbersItsLine:
         ]
 
     def test_a_corrected_closing_day_keeps_each_due_dates_place(self):
-        """Closing day corrected from the 20th to the 5th: Dec 15 is still the 7th.
+        """The close corrected from 25 days before to 10: Dec 15 is still the 7th.
 
-        Closing the 20th, the Dec 15 payment is the Nov 20 statement's;
-        closing the 5th, it is the Dec 5 statement's, due the 15th after it.
+        25 days before it, the Dec 15 payment is the Nov 20 statement's; 10
+        days before, it is the Dec 5 statement's.
         Either way the first due date on or after Dec 4 is Dec 15, so every
         due date holds the place it held.
         """
-        corrected = _due_date_repeat(_due_dates(5, 15), starts_at_place=7)
+        corrected = _due_date_repeat(_due_dates(15, 10), starts_at_place=7)
 
         assert _walk(corrected, build_calendar(), date(2027, 2, 28)) == [
             Occurrence(7, date(2026, 12, 15)),
@@ -224,15 +224,15 @@ class TestEachUnitNumbersItsLine:
         """Due day corrected from the 15th to the 1st: Jan 1 takes the 7th place.
 
         What the walk alone does, pinned so the re-dating that must answer it
-        cannot miss it.  Closing the 20th and due the 1st, the Nov 20
+        cannot miss it.  Due the 1st and closing 11 days before, the Nov 20
         statement falls due Dec 1, before the repeat's first day (Dec 4), so
-        the walk's first due date is the Dec 20 statement's Jan 1 and it takes
+        the walk's first due date is the Dec 21 statement's Jan 1 and it takes
         the 7th place the Nov 20 statement's Dec 15 held.  A re-dating keeps
         the first unpaid occurrence on its old day where its new day has
         passed (ruling#5204) by starting the new dates at the next place,
         which the walk reads off the starting place rather than working out.
         """
-        corrected = _due_date_repeat(_due_dates(20, 1), starts_at_place=7)
+        corrected = _due_date_repeat(_due_dates(1, 11), starts_at_place=7)
 
         assert _walk(corrected, build_calendar(), date(2027, 2, 28)) == [
             Occurrence(7, date(2027, 1, 1)),

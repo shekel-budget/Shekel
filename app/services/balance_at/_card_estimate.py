@@ -507,6 +507,7 @@ def _the_rest(
                 amount=flow.signed,
                 transfer_id=None,
                 is_payment=isinstance(flow.template, TransferTemplate),
+                recorded=False,
             ))
         elif flow.signed < ZERO:
             debits.append((lands_on, flow.signed))

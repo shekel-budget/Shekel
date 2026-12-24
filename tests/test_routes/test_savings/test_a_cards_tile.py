@@ -44,7 +44,7 @@ def _card(seed_user, seed_periods, credit_limit):
     """
     card = _dormant_card(seed_user)
     set_terms(card.id, card.user_id, _TERMS_FROM, {
-        **_terms(5, 27), "credit_limit": credit_limit,
+        **_terms(27, 22), "credit_limit": credit_limit,
     })
     db.session.flush()
     _spend(seed_user, card, seed_periods[_THIS_PAYCHECK], "800.00", date(2026, 3, 16))

@@ -35,7 +35,7 @@ from app.models.credit_card_params import CreditCardParams
 from app.models.transfer_template import TransferTemplate
 from app.services.card_statement import (
     close_of_statement_paid_on,
-    cycle_containing,
+    last_close_before,
     minimum_payment,
 )
 from app.services.card_terms import load_card_term_versions
@@ -111,6 +111,10 @@ class _Payment:
         counts_to: The latest date money can carry and still shrink it.
         transfer_id: Its row, whose own money is never a credit against it;
             ``None`` for one asked of a due date, which has no money of its own.
+        by_arrival: Whether a payment counts from the day it arrived
+            (:meth:`~._card_credits._Credit.as_arrived`) and not the day it is
+            dated: for what was left at a due date that has passed, and nothing
+            else (step#1246's Decision 9).
     """
 
     mode: CardPaymentModeEnum
@@ -119,6 +123,7 @@ class _Payment:
     on_paydays: bool
     counts_to: date
     transfer_id: "int | None"
+    by_arrival: bool
 
 
 class _Answer(NamedTuple):
@@ -208,6 +213,7 @@ def _payment_of(
         on_paydays=on_paydays,
         counts_to=max(paycheck.end_date, dated_on) if on_paydays else dated_on,
         transfer_id=transfer_id,
+        by_arrival=False,
     )
 
 
@@ -217,17 +223,15 @@ def _day_before_the_row(_on_paydays: bool, dated_on: date, _terms: _CardTerms) -
 
 
 def _end_of_the_statement(on_paydays: bool, dated_on: date, terms: _CardTerms) -> date:
-    """Return the rule's day for a statement: the end of the day before its close.
+    """Return the rule's day for a statement: its close, whose end-of-day balance it holds.
 
     A row repeating on paydays pays the last statement to close STRICTLY before
-    its day: the cycle holding the day before the row opened on that close.  Any
-    other row's day is a deadline (:mod:`._card_payment`'s docstring).
+    its day.  Any other row's day is a deadline (:mod:`._card_payment`'s
+    docstring).
     """
     if on_paydays:
-        closes = cycle_containing(terms.versions, dated_on - _ONE_DAY).opens
-    else:
-        closes = close_of_statement_paid_on(terms.versions, dated_on)
-    return closes - _ONE_DAY
+        return last_close_before(terms.versions, dated_on)
+    return close_of_statement_paid_on(terms.versions, dated_on)
 
 
 def _what_is_owed(owed_then: Decimal, _valued_on: date, _terms: _CardTerms) -> Decimal:
@@ -238,8 +242,8 @@ def _what_is_owed(owed_then: Decimal, _valued_on: date, _terms: _CardTerms) -> D
 def _the_statement_minimum(
     owed_then: Decimal, valued_on: date, terms: _CardTerms,
 ) -> Decimal:
-    """Return the minimum of the statement whose balance is *owed_then*."""
-    return minimum_payment(terms.versions, valued_on + _ONE_DAY, owed_then)
+    """Return the minimum of the statement closing on *valued_on*, its balance *owed_then*."""
+    return minimum_payment(terms.versions, valued_on, owed_then)
 
 
 @dataclass(frozen=True)
@@ -275,7 +279,9 @@ _MODE_RULES = {
 }
 
 
-def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
+def _asked_of(
+    due_on: date, on: date, *, by_arrival: bool = False,
+) -> "dict[CardPaymentModeEnum, _Payment]":
     """Return the payments a statement's due date asks, one per amount.
 
     The payment :mod:`._card_payment`'s statements still to fall due are priced
@@ -286,6 +292,7 @@ def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
     Args:
         due_on: The due date.
         on: The pass's day.
+        by_arrival: :attr:`_Payment.by_arrival`.
 
     Returns:
         One :class:`_Payment` per member.
@@ -295,6 +302,7 @@ def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
         mode: _Payment(
             mode=mode, dated_on=due_on, lands_on=lands_on,
             on_paydays=False, counts_to=due_on, transfer_id=None,
+            by_arrival=by_arrival,
         )
         for mode in CardPaymentModeEnum
     }

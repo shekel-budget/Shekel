@@ -19,6 +19,11 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
+from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext
+from app.services.card_terms import load_card_term_versions, set_terms
+from app.services.generation_schedule import GenerationSchedule
+from app.services.transfer_recurrence import generate_for_template
 from tests._test_helpers import (
     constraint_name_from,
     create_savings_account,
@@ -30,6 +35,7 @@ from tests._test_helpers import (
     one_off_row_of,
     run_migration_callable,
 )
+from tests.test_services.test_due_date_repeat_read_pass import _card, _payment, _terms
 
 from ._helpers import PLACES
 
@@ -130,6 +136,42 @@ class TestTheBackfill:
         assert set(db.session.execute(sqlalchemy.text(
             "SELECT starts_at_place FROM budget.recurrence_rules"
         )).scalars()) == {1}
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_card_payments_rows_are_placed_by_every_version_of_its_terms(
+        self, seed_user,
+    ):
+        """Starting terms with no date, due the 27th; from Mar 1 due the 20th, 15 days.
+
+        The starting terms close Jan 5 and Feb 5, due Jan 27 (1st) and Feb 27 (2nd); then
+        Mar 5, Apr 5 and May 5 close, due Mar 20 (3rd), Apr 20 (4th) and May 20 (5th).
+        """
+        card = _card(seed_user)
+        [starting] = load_card_term_versions(card.id)
+        starting.effective_date = None
+        set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(20, 15))
+        standing = _payment(seed_user, card)
+        db.session.commit()
+        generate_for_template(
+            standing,
+            GenerationSchedule.for_pass(BalanceContext.build(seed_user["user"].id)),
+            seed_user["scenario"].id,
+        )
+        db.session.commit()
+        named = {
+            row.id: row.occurs_on for row in db.session.query(Transfer).filter_by(
+                transfer_template_id=standing.id,
+            )
+        }
+
+        run_migration_callable(PLACES.downgrade, db.session)
+        run_migration_callable(PLACES.upgrade, db.session)
+
+        placed = _places("transfers", named)
+        assert {day: placed[row_id] for row_id, day in named.items()} == {
+            date(2026, 1, 27): 1, date(2026, 2, 27): 2, date(2026, 3, 20): 3,
+            date(2026, 4, 20): 4, date(2026, 5, 20): 5,
+        }
 
     def test_a_placed_row_that_says_no_first_day_takes_the_day_it_is_due(
         self, seed_user, seed_periods,

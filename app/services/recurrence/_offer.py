@@ -254,7 +254,7 @@ def authorable_cadences() -> tuple[AuthorableCadence, ...]:
     Returns:
         One entry per authorable pair, in
         :class:`~app.enums.RecurrenceUnitEnum` declaration order (paycheck,
-        week, month, year, due date: the order the picker renders) and within
+        week, month, year, due date) and within
         a unit in :class:`~app.enums.PeriodPlacementEnum` declaration order.
     """
     offered = []

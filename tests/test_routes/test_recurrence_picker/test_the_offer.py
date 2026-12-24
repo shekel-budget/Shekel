@@ -317,10 +317,12 @@ class TestBothFormsRenderTheSameControls:
         """
         assert seed_periods_today
         with app.app_context():
-            expected = []
-            for option in cadence_options(cadences()):
-                if str(option.unit_id) not in expected:
-                    expected.append(str(option.unit_id))
+            offered = {
+                option.unit_label_many: str(option.unit_id)
+                for option in cadence_options(cadences())
+            }
+            # The box lists the units A to Z by the plural it draws (step#6377).
+            expected = [offered[plural] for plural in sorted(offered)]
 
         resp = auth_client.get(url)
         body = resp.data.decode()
@@ -338,8 +340,8 @@ class TestBothFormsRenderTheSameControls:
         """A user meets one vocabulary whichever kind they are creating.
 
         Identical but for the one unit only a transfer may repeat by, a card's
-        statement due dates (plan step credit_card:CC-6), which is the transfer
-        form's last entry and the transaction form's nowhere.
+        statement due dates (plan step credit_card:CC-6), which the transfer
+        form lists and the transaction form does not.
         """
         assert seed_periods_today
         with app.app_context():
@@ -351,7 +353,7 @@ class TestBothFormsRenderTheSameControls:
             option for option in _options(transfer, "recurrence_unit")
             if option[0] != due_dates
         ]
-        assert _options(transfer, "recurrence_unit")[-1][0] == due_dates
+        assert due_dates in [value for value, _ in _options(transfer, "recurrence_unit")]
         assert _options(transaction, "recurrence_placement") == _options(
             transfer, "recurrence_placement",
         )

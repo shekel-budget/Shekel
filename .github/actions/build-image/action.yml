@@ -1,63 +1,31 @@
-# Shekel Budget App -- the app image, built from a tree's Dockerfile
+# Shekel Budget App -- the app image, built from a tree's Dockerfile, on a runner
 #
-# The one recipe for building the app image (ruling#2752).  The release
-# (docker-publish.yml's build-and-push) pushes what it builds and signs its
-# digest; ci.yml's ``image`` job loads it into the runner's docker and checks
-# what it holds, so a change that breaks the build fails a pull request
-# rather than a release (task#2366).  The pinned build action and its
-# settings are here once; each caller says only whether the image is pushed
-# or loaded, its tags and labels, and the tree where it is not the checkout.
-# What each caller's job holds is its own: its runner label, its
-# environment, and the steps before this one.
-# The release's and the image job's run on one label and set up no builder
+# How a workflow's job builds the app image: it runs scripts/build_app_image.sh,
+# the one recipe (ruling#2752), whose header says what every build shares and
+# why.  The release (docker-publish.yml's build-and-push) pushes what it
+# builds and signs its digest; ci.yml's ``image`` job loads it into the
+# runner's docker and checks what it holds, so a change that breaks the build
+# fails a pull request rather than a release (task#2366).  Each caller says
+# only whether the image is pushed or loaded, its tags and labels, and the tree
+# where it is not the checkout.  What each caller's job holds is its own: its
+# runner label, its environment, and the steps before this one.
+#
+# The release's job and the image job run on one label and set up no builder
 # (tools/ci/test_ci_image.py reads ``docker/setup-buildx-action`` by name;
 # another way of setting one up, or a ``BUILDX_`` variable in a job's
-# environment, is review's to hold).
+# environment, is review's to hold).  So an image store that cannot hold the
+# provenance record refuses the image job's build at a pull request first.
 #
-# NO LAYER CACHE, read or written (ruling#2471): the image is built
-# from the checkout and what it pins and downloads, never from layers
-# another run left (.github/actions/install-lock's header says why).
+# THE SCRIPT IS THE CHECKOUT'S, and so is the tree it builds unless a caller
+# names another: the image job builds main's release from a worktree of
+# main's commit, for the upgrade it deploys (ruling#5132), by this same recipe.
 #
-# THE TREE IT BUILDS is the checkout, unless a caller names another: the
-# image job builds main's release from a worktree of main's commit, for the
-# upgrade it deploys (ruling#5132), by this same recipe.
-#
-# THE RUNNER'S OWN BUILDER (ruling#2742): this action sets up no
-# builder, and neither caller's job does, so the build runs on the runner's
-# Docker Engine and its own BuildKit, and no BuildKit image is pulled.
-#
-# THE PROVENANCE RECORD AT mode=max, asked for by name (ruling#2746,
-# ruling#2751), so the record rests on neither action's defaults.  Unasked,
-# build-push-action adds a record of its own only when the builder's
-# BuildKit version passes its check, which on the engine's builder wants a
-# ``-moby`` suffix the version buildx reads lacks (@docker/actions-toolkit
-# 0.100.0, read; unmeasured on a runner), and buildx's own default is the
-# minimal record, or none on an image store that cannot attach one.  Asked
-# for, it holds the build's definition and names the run attempt's URL as
-# its builder id.  It holds none of the GitHub Actions fields a Buildx
-# container builder added (the actor, the push event, the runner image);
-# the commit, ref, trigger, workflow and run are in the certificate the
-# release's signing step records (both read at the image of 2026-10-29).  A
-# store that cannot attach the record refuses the build before any push, so
-# the release fails closed and production keeps its image, and the image
-# job, on the same runner label, meets the same refusal at a pull request
-# first.  That refusal is read in buildx v0.38.1's build/opt.go, which
-# refuses an attestation on a ``docker`` driver that cannot store one
-# (2026-11-03), not measured: no daemon here runs the classic store.
-#
-# build-push-action's post step also uploads a build's record, the
-# provenance in it, as an artifact of the run (the release of 2026-10-29
-# uploaded one, on its container builder; on the engine's builder,
-# unmeasured until this action first runs).
-#
-# A CI JOB MACHINE'S SETTINGS, AS SECRETS (step#4458).  CI's own job machines
-# reach no internet, so the Dockerfile's steps that download mount the
-# machine's settings as optional secrets (the Dockerfile's header says which).
-# A machine names the folder holding them in SHEKEL_CI_BUILD_SECRETS
-# (forge/ci-runner/init.sh), each file the secret of its name, and the first
-# step passes each.  GitHub's runners name none, so none is passed and the
-# build is as it was.  tools/ci/test_build_image_action.py holds the boot to
-# this variable's name and its files' names to the Dockerfile's secrets.
+# THE BUILDER THE PROVENANCE RECORD NAMES is the run attempt, by its URL
+# (ruling#2746).  The record holds none of the GitHub Actions fields a Buildx
+# container builder added (the actor, the push event, the runner image;
+# ruling#2751); the commit, ref, trigger, workflow and run are in the
+# certificate the release's signing step records (both read at the image of
+# 2026-10-29).
 
 name: Build the app image
 description: The app image from the checkout's Dockerfile, or another tree's, pushed or loaded as its caller says.
@@ -89,30 +57,27 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: The machine's settings for the build's downloads
-      id: settings
-      shell: bash
-      run: |
-        set -euo pipefail
-        shopt -s nullglob
-        {
-            echo 'files<<SETTINGS_END'
-            if [[ -n ${SHEKEL_CI_BUILD_SECRETS:-} ]]; then
-                for file in "${SHEKEL_CI_BUILD_SECRETS}"/*; do
-                    echo "${file##*/}=${file}"
-                done
-            fi
-            echo 'SETTINGS_END'
-        } >> "${GITHUB_OUTPUT}"
-
+    # An assignment, so a build that fails fails the step and hands on no digest.
     - name: Build the image
       id: build
-      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-      with:
-        context: ${{ inputs.context }}
-        push: ${{ inputs.push }}
-        load: ${{ inputs.load }}
-        tags: ${{ inputs.tags }}
-        labels: ${{ inputs.labels }}
-        provenance: mode=max
-        secret-files: ${{ steps.settings.outputs.files }}
+      shell: bash
+      env:
+        TREE: ${{ inputs.context }}
+        PUSH: ${{ inputs.push }}
+        LOAD: ${{ inputs.load }}
+        TAGS: ${{ inputs.tags }}
+        LABELS: ${{ inputs.labels }}
+        BUILDER_ID: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+      run: |
+        set -euo pipefail
+        arguments=(--builder-id "${BUILDER_ID}")
+        [[ ${PUSH} != true ]] || arguments+=(--push)
+        [[ ${LOAD} != true ]] || arguments+=(--load)
+        while IFS= read -r label; do
+            [[ -z ${label} ]] || arguments+=(--label "${label}")
+        done <<<"${LABELS}"
+        while IFS= read -r tag; do
+            [[ -z ${tag} ]] || arguments+=(--tag "${tag}")
+        done <<<"${TAGS}"
+        digest="$(scripts/build_app_image.sh "${arguments[@]}" "${TREE}")"
+        echo "digest=${digest}" >> "${GITHUB_OUTPUT}"

@@ -167,10 +167,10 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             assert _paid_button_includes(html, txn.id)
             assert "Paid from" in html
 
-    def test_money_coming_in_offers_the_cash_then_the_cards(
+    def test_money_coming_in_offers_the_cash_and_the_cards(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """ruling#3310: a refund's "Received into" lists Checking, Savings, then the card."""
+        """ruling#3310: a refund's "Received into" lists Checking, the card and Savings, A to Z."""
         with app.app_context():
             checking = seed_user["account"]
             card = _card(seed_user)
@@ -179,8 +179,8 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             html = _popover(auth_client, txn.id)
             assert _picker(html) == [
                 (checking.id, True, checking.name),
-                (savings.id, False, savings.name),
                 (card.id, False, card.name),
+                (savings.id, False, savings.name),
             ]
             assert _paid_button_includes(html, txn.id)
             assert "Received into" in html

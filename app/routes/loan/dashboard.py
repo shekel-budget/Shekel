@@ -580,7 +580,8 @@ def _load_collateral_candidates(user_id):
         user_id: ``auth.users.id`` of the current owner.
 
     Returns:
-        list[Account]: active Property accounts, ordered for display.
+        list[Account]: active Property accounts, in no order: the picker
+        sorts what it draws.
     """
     return (
         db.session.query(Account)
@@ -590,7 +591,6 @@ def _load_collateral_candidates(user_id):
             Account.is_active.is_(True),
             AccountType.has_appreciation.is_(True),
         )
-        .order_by(Account.sort_order, Account.name)
         .all()
     )
 

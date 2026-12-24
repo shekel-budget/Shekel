@@ -236,6 +236,9 @@ amortization-fix.patch
 # scripts/_backup_lib.sh, _container_lib.sh
 #                 Host-side too: the helpers the backup family and
 #                 deploy/shekel-deploy.sh source on the host.
+# scripts/build_app_image.sh
+#                 Builds this image, on the host, a runner or a CI
+#                 machine: never run inside it.
 # scripts/dockerfile_uv.sh
 #                 Exports the Dockerfile's uv to the host or runner for
 #                 CI's jobs and the test suite's wrapper.
@@ -247,7 +250,10 @@ amortization-fix.patch
 #                 and tools/release read: developer and CI only.
 # scripts/check_tax_law.py
 #                 The tax-law alarm's command line, run by CI's and
-#                 the image publish's tax-law jobs on the runner.
+#                 the image publish's tax-law jobs on the runner, and
+#                 by a CI machine that built this image, which gives
+#                 the image the script from the source
+#                 (forge/ci-runner/app-image.sh).
 scripts/audit/
 scripts/hooks/
 scripts/vendor_google_fonts.py
@@ -260,6 +266,7 @@ scripts/retire_stale_containers.sh
 scripts/generate_pg_cert.sh
 scripts/_backup_lib.sh
 scripts/_container_lib.sh
+scripts/build_app_image.sh
 scripts/dockerfile_uv.sh
 scripts/test.sh
 scripts/build_test_db_image.py

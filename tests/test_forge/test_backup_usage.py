@@ -1,5 +1,5 @@
 """The forge's upgrade tools refuse a call they do not understand before they touch Gitea
-(``forge/gitea/backup/backup.sh`` and ``check-gitea.sh``, task#4446).
+(``forge/gitea/programs/backup.sh`` and ``check-gitea.sh``, task#4446).
 
 ``backup.sh --leave-stopped`` makes the copy an upgrade starts from and leaves Gitea stopped, so
 nothing is written between the copy and the upgrade. A misspelt flag taken for the nightly copy
@@ -7,7 +7,7 @@ would start Gitea again under the upgrade, so any argument but that one is a usa
 ``check-gitea.sh`` without its repositories or its token would push nothing or push refused for
 the wrong reason. Each test puts first on PATH a ``docker`` that records being called and fails,
 and requires the usage error with no call made. What the scripts do with Docker is measured on
-the host, as the runbook says (``forge/gitea/README.md``, "Put a copy back").
+throwaway forges (``forge/gitea/README.md``, "What was rehearsed").
 """
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BACKUP = ROOT / "forge/gitea/backup/backup.sh"
-CHECK = ROOT / "forge/gitea/backup/check-gitea.sh"
+BACKUP = ROOT / "forge/gitea/programs/backup.sh"
+CHECK = ROOT / "forge/gitea/programs/check-gitea.sh"
 
 
 def _run(tmp_path: pathlib.Path, script: pathlib.Path, *args: str,

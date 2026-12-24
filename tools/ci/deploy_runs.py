@@ -5,7 +5,8 @@ healthy app and a sign-in as the seeded owner:
 
 1. **From scratch.**  The checkout's README Quick Start, steps 2 to 4, on an empty volume.
 2. **Upgrade.**  Main's release installed by ITS README, then the checkout's README "Updating", to
-   the image under test.
+   the image under test: by its "Moving to Another PostgreSQL Major" too, when the checkout's
+   compose file pins another major than main's.
 3. **Restore**, on the upgraded stack: ``scripts/backup.sh``, then ``scripts/restore.sh`` of that
    backup.
 
@@ -64,6 +65,10 @@ _DOWNLOAD = "### 2. Download Configuration Files"
 _CONFIGURE = "### 3. Configure Environment"
 _START = "### 4. Create the Database Volume and Start"
 _UPDATE = "### Updating"
+_MOVE = "### Moving to Another PostgreSQL Major"
+#: The commands of that section's steps, one from each step's block, in its order.
+_MOVES = ("docker stop shekel-prod-app", "docker exec shekel-prod-db pg_dump",
+          "docker rm -f shekel-prod-db \\", "docker exec -i shekel-prod-db pg_restore -U")
 
 #: The port a browser leaves out of an ``http://`` address.
 _HTTP_PORT = 80
@@ -235,19 +240,19 @@ class Install:
     under_test: Release
     released: Release
 
-    def follow(self, release: Release, heading: str, command: str) -> None:
+    def follow(self, release: Release, heading: str, command: str) -> str:
         """Run the block of ``release``'s README under ``heading`` that runs ``command``, in this
         install's folder, the image it installs named as the README says a pinned one is, and
-        asked of no registry.
+        asked of no registry; what it printed.
 
         Raises:
             DeployFailed: when the README has no such block, or a command of it fails.
         """
         text = block(release.readme, heading, command).replace(RELEASED, release.image)
         print(f"-- README, {heading.lstrip('# ')}: {command} ...", flush=True)
-        _run(["bash", "-euo", "pipefail", "-c", f'source "{_STAND_INS}"\n{text}'], self.folder,
-             {"BUILT": release.image, "REVISION": release.revision,
-              "CHECKOUT": str(self.checkout)})
+        return _run(["bash", "-euo", "pipefail", "-c", f'source "{_STAND_INS}"\n{text}'],
+                    self.folder, {"BUILT": release.image, "REVISION": release.revision,
+                                  "CHECKOUT": str(self.checkout)})
 
     @property
     def _env_file(self) -> Path:
@@ -308,17 +313,36 @@ class Install:
         self.set("SHEKEL_IMAGE", release.image)
 
     def update_to(self, release: Release) -> None:
-        """README "Updating": ``release``'s files, its pin, the one-time hand-over where the
-        install predates the owner login, the passkey origin where it predates passkeys, and the
-        new release's start."""
+        """README "Updating": ``release``'s files, its pin, the database's move where they pin
+        another PostgreSQL major, the one-time hand-over where the install predates the owner
+        login, the passkey origin where it predates passkeys, and the new release's start."""
         self.follow(release, _DOWNLOAD, "docker pull")
         self.set("SHEKEL_IMAGE", release.image)
-        if not self.names("OWNER_ROLE_PASSWORD"):
+        predates_the_owner = not self.names("OWNER_ROLE_PASSWORD")
+        if predates_the_owner:
             self.set("OWNER_ROLE_PASSWORD", secrets.token_hex(24))
+        if self._moves_major(release):
+            for command in _MOVES:
+                self.follow(release, _MOVE, command)
+        if predates_the_owner:
             self.follow(release, _UPDATE, "docker exec shekel-prod-db")
         if not self.names("PASSKEY_ORIGIN"):
             self.set("PASSKEY_ORIGIN", self.origin)
         self.follow(release, _UPDATE, "docker compose pull")
+
+    def _moves_major(self, release: Release) -> bool:
+        """Whether the compose file in place pins another PostgreSQL major than the database
+        runs, read as the README has its reader compare them: from what its block prints.
+
+        Raises:
+            DeployFailed: when it prints either major not at all.
+        """
+        said = self.follow(release, _MOVE, "grep 'image: postgres:'")
+        pinned = re.search(r"image: postgres:(\d+)", said)
+        running = re.search(r"\(PostgreSQL\) (\d+)", said)
+        if pinned is None or running is None:
+            raise DeployFailed("the README's comparison of the PostgreSQL majors named not both")
+        return pinned.group(1) != running.group(1)
 
 
 # ------------------------------------------------------------------ what each must end in

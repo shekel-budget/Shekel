@@ -38,6 +38,17 @@ everything with a person or a judgment in it is here.
   left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`
   (CLAUDE.md, Multi-session operation): step 8 alone moves it, and step 11 runs its
   `deploy/verify_prod_deploy.sh`.
+- **Each answer of Josh's goes into `$R/answers.txt` before anything is done on it**: his words
+  exactly, with the step, the time, what he was asked and, for an approval, the cut. After a
+  compaction, or in a resumed run, an approval counts only as that file already holds it: one that
+  is not there is asked again, and never written in from the summary. His word to release needs no
+  line: `current.sh` exists because he gave it.
+- **A compaction is not a stop here either** (ruling#6542), but only the first part of this skill
+  comes back after one. Invoke `/release` again, read `current.sh`, `answers.txt` and what else `$R`
+  holds, and go on at the step they show; the start block below is not run again. Before an act
+  that changes anything outside `$R` (a push, an enqueue, an install, a host step, a deploy), read
+  whether it already happened, in its output file and in the thing it changes: one that did is not
+  done again.
 - **Production changes by two commands**, `sudo shekel-install` and `sudo shekel-deploy`
   (`docs/runbook/2_deployment.md` 2.1), which a session runs only on Josh's word: his "release" for
   step 4's dump, his approval at step 5 for the rest. The `sudo` rule asks no password for either.
@@ -152,8 +163,9 @@ what `main` holds beyond production:
 - A release whose record ends at "Not now" at step 10: resume it at step 9 by copying its record's
   `current.sh` back.
 - The start block refused with `an unfinished run`: a run that never reached step 13 (a lost
-  session, say) still holds `current.sh`. Read its record folder and Josh's last answer, then
-  resume it at its next step, or end it by step 13. Never delete the file.
+  session, say) still holds `current.sh`. Read its record folder, `answers.txt` first, then
+  resume it at its next step, or end it by step 13. A "Logged out, deploy now" given to the lost
+  session is spent, since he may have logged in again: step 10 asks anew. Never delete the file.
 - A release whose deploy rolled back or refused (step 11): STOP and tell Josh; it is never re-run
   from here.
 
@@ -185,12 +197,12 @@ Then, line by line:
   landed each member it names, never deleting a marker by hand (that leaves the code in
   production, unseen).
 - For each card reading `moves money: yes`, find the rehearsal kit its lane wrote as its "Release
-  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling#1980); a kit
-  written before that ruling is named by its lane's handoff file,
-  `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the
-  same file under `~/projects/shekel-handoffs/archive/` (`/handoff` moves it there). Append each
-  directory found to `current.sh` as `KITS="<dir> <dir> ..."`. For each with no kit, re-run with
-  `--unrehearsed step#N`; `plan` then refuses the release for it.
+  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling#1980); a kit written
+  before that ruling is named by its lane's handoff file,
+  `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the same
+  file under `~/projects/shekel-handoffs/archive/`. Append each directory found to `current.sh` as
+  `KITS="<dir> <dir> ..."`. For each with no kit, re-run with `--unrehearsed step#N`; `plan` then
+  refuses the release for it.
 - An `ADDED` migration needs no kit: step 4's row comparison rehearses every one
   (ruling#2873). `plan` takes no revision as unrehearsed: given one, it judges nothing (exit 2).
 - A refusal naming a card the tracker does not hold, a card that is no work, or an entry under
@@ -608,6 +620,34 @@ Where a card this release carries names another sync in `docs/runbook/2_deployme
 one runs in its place. Production reads nothing in this venv, so a failure holds nothing of the
 deploy: name it in the record (step 13) with uv's own words.
 
+Then dev's databases, at every release: their container is brought up from this checkout alone, and
+where the release pins another PostgreSQL major, its next `up` would meet the old one's files and
+refuse. The script moves every database, the dev copy and each lane's, or says `nothing to move`:
+
+```bash
+. ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
+: "${R:?}"
+~/projects/Shekel/tools/release/move_dev_database.sh > "$R/dev_database.txt" 2>&1; echo "exit=$?"
+```
+
+While it moves them (about 40 s, measured 2026-12-23) no session can write to dev's databases, and it ends
+their open connections. Nothing of the deploy waits on it, so go on whatever it says, and read the
+file for what is left to do:
+
+- `is in use`: a peer's statement or transaction is running, and nothing was changed. Run it again
+  later in this release, and end no peer's work for it.
+- `could not tell the PostgreSQL major`: nothing was changed, and the error above it says why. For a
+  container that is not running, `docker start shekel-dev-db`, never an `up`, then run it again.
+- `MB free, and moving it`: nothing was changed. Run it again once the disk has the room it names.
+- `is back, and nothing is lost`: the move failed and the old major runs as before. Fix what the
+  file names, or file a card for it.
+- `is NOT back` or `its server is not up`: run the command printed under it, now: every lane's dev
+  database is down until then.
+
+Until it has moved them no one brings that container up with compose, so a release that ends with
+it not done says so to Josh and in the record (step 13), which also names the folder of dumps it
+printed: they are what is kept of the old major.
+
 Then `dev`. No one can push to `dev` (ruleset `dev-queue`, whose bypass list is empty, R-BAL322),
 so `main` reaches it as a pull request from `main` through `dev`'s merge queue, the resync
 CLAUDE.md's Multi-session operation names (measured on a throwaway repository 10-18: it lands, and
@@ -634,11 +674,16 @@ carries, runs here first, as step 5 runs one before the merge, its output into
 `$R/host_<card>_<step>.txt`; a read that does not hold is a STOP, and nothing deploys.
 
 **The install**, of the merge: the deploy and its dry run each refuse an image whose commit is not
-the installed files' (ruling#5433). It restarts no container, so production goes on as it was.
+the installed files' (ruling#5433). It restarts no container, so production goes on as it was. The
+commit of the files it replaces is kept first, as `FILES`: production's database runs under those,
+so they are the ones steps 10 and 11 put back.
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${M:?}"
+FILES=${FILES:-$(pacman -Q homelab-shekel | sed -n 's/^homelab-shekel r[0-9]*\.\([0-9a-f]*\)-[0-9]*$/\1/p')}
+[ -n "$FILES" ] || { echo "pacman names no commit"; exit 1; }
+echo "FILES=\"$FILES\"" >> ~/projects/shekel-handoffs/releases/current.sh
 sudo shekel-install "$M" > "$R/install.txt" 2>&1; echo "exit=$?"
 ```
 
@@ -679,16 +724,20 @@ deploys exactly the image it checked, and a rebuild newer than it waits for the 
 Header "Deploy". "The release is merged and its image is built. Log out of Shekel in every tab,
 then pick 'Logged out, deploy now'; I will tell you when to log back in." Options: "Logged out,
 deploy now" or "Not now". On "Not now" nothing deploys and `main` is ahead of production. Put
-production's files back to the version that is running, `sudo shekel-install "$BASE"` in a block
-like step 9's, into `$R/install_back.txt` and read the same way: until then a restart from
-`/etc/shekel` would start that version under this release's files. The record says so, and the next
-`/release` stops at step 1 until this one resumes here at step 9, whose install runs again.
+production's files back to the ones it runs under, `sudo shekel-install "$FILES"` in a block that
+opens as step 9's does and guards `"${FILES:?}"`, into `$R/install_back.txt` and read the same way:
+until then a restart from `/etc/shekel` would start that version under this release's files. Never
+`$BASE`'s in their place: after an earlier release that moved the database to another PostgreSQL
+major and was rolled back, those pin the old one (`docs/runbook/2_deployment.md` 2.7). The record
+says so, and the next `/release` stops at step 1 until this one resumes here at step 9, whose
+install runs again.
 
 ## 11. Deploy, verify, read main's CI
 
-**Host steps first.** `shekel-deploy` re-pins the image and nothing else, and its rollback restores
-the image alone. A step that needs root is Josh's: ask him as step 5 asks for one before the merge.
-For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
+**Host steps first.** `shekel-deploy` moves the image's pin, and the database where the installed
+files pin another PostgreSQL major (`docs/runbook/2_deployment.md` 2.7), and nothing else. Its
+rollback restores the image alone. A step that needs root is Josh's: ask him as step 5 asks for one
+before the merge. For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
 host steps for, run them as 2.6 orders them around the block below, each block a call of its own
 opening with the source line, its output into `$R/host_<card>_<step>.txt`, and append the snapshot
 path a step prints for its rollback to `current.sh` as `HS`. A step, deploy or verify that fails
@@ -706,15 +755,23 @@ docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.Rest
 ```
 
 - A non-zero deploy rolled back or refused and named its dump: read `deploy.txt` whole, do not
-  re-run, and tell Josh. After a rollback the previous version runs under this release's files, and
-  the output names the install that puts its own back (`docs/runbook/2_deployment.md` 2.3): run it on
-  Josh's word. A block that died or was cut off did not stop the deploy, which is a unit of root's:
-  `journalctl -u shekel-deploy` holds its whole output.
+  re-run, and tell Josh. After a rollback the previous version runs under this release's files: on
+  Josh's word put back the ones it ran under, `sudo shekel-install "$FILES"` as step 10 does, then
+  the `up` that follows it in `docs/runbook/2_deployment.md` 2.3. The install the output names is of
+  that version's own files. Those are the same ones unless an earlier release moved the database to
+  another PostgreSQL major, and then they would take it down (2.7 there), so run `$FILES`'s alone.
+  Where the output says `Leave the installed files in place` instead, this release moved it: run no
+  install of older files, `$FILES`'s among them, whatever a later command prints. A block that died
+  or was cut off did not stop the deploy, which is a unit of root's: `journalctl -u shekel-deploy`
+  holds its whole output.
 - Verify exits 0 with `VERIFY OK`; its first line names the container, `$C`. After an in-place
   RESTART (not a fresh deploy) it reads VERIFY FAILED on gunicorn's `Control server error: [Errno
   13]` line (BAL-628): read the ERROR line before treating a failure as real.
 - The image reference ends in `$DIGEST`; health `healthy`; restarts 0.
-- Then tell Josh to reload and log back in, in one plain sentence of what changed.
+- Then tell Josh to reload and log back in, in one plain sentence of what changed. A step he does by
+  hand that waited for this release (`quill by-hand --after-release`) is now on the board's Direction
+  page, under Needs you, and nothing told his phone: when the release carries one, say that it is
+  there. `quill show step#N` of each card it carries prints them.
 - Main's CI (trap v): `gh run list --workflow ci.yml --branch main --json
   databaseId,headSha,attempt`; watch the run for `$M` into `$R/main_ci_<run>.txt` as step 6
   watches its queue run, its verdict the run's own line, read as step 0 says. `gh run list` hides
@@ -755,14 +812,14 @@ table and column, and each verdict with its exit (plan, the row comparison, each
 each queue run, the build, each host step, the install, the dry run, the deploy, verify, main's CI,
 the census);
 a run that ended early says where and why, and names what it left open. Beside it:
-`main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
-`dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
+`answers.txt`, `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`,
+`dump.txt`, `dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
 `before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`
 and `build_failed_<run>_attempt<n>.txt` (a build re-run), `install.txt`, `install_back.txt` (when
 step 10 wrote it), `dryrun.txt`, `deploy_since.txt`,
-`deploy.txt`, `verify.txt`, `main_ci_<run>.txt`, `cleanup.txt`.
+`deploy.txt`, `verify.txt`, `main_ci_<run>.txt`, `cleanup.txt`, `dev_database.txt`.
 
 The last act of every run, however it ended, moves `current.sh` into the record, so no later block
 reads this run's values: each sources a file that is gone and stops (`exit 1`). A resumed run

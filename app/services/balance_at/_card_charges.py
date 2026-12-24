@@ -13,11 +13,13 @@ one set of days.
 a statement's balance dates it: decided under ruling R-BAL207, measured
 against the other candidate, the day its row is dated
 (:func:`~._cash_plan.dated_on_a_card`).  A statement's balance is what the
-card owes at the end of the day before its close, less money into it dated
+card owes at the end of its closing day, less money into it dated
 by then that it does not hold yet
 (:meth:`~._card_payment.CardPayments.statement_closed_on`): money into the
 card is dated back by its row, and money out of it never is.  So a charge
-falls in the cycle whose statement holds it:
+falls in the cycle whose statement holds it.  The day it was bought is held beside
+that one (:attr:`CardCharge.bought_on`), because interest runs from it
+(:mod:`._card_interest`), and it decides no cycle:
 
 * a recorded charge on the day it posted
   (:attr:`~app.services.cash_ledger.CashSourceFact.settled_on`), the day the
@@ -34,10 +36,10 @@ falls in the cycle whose statement holds it:
 The two days part where a planned charge has no date of its own, which on a
 card is an envelope's unspent budget: dated its paycheck's day, landed no
 earlier than tomorrow.  $800 of Groceries on the card in the Jan 2 paycheck,
-nothing spent, close 5: read Jan 8, its row is dated Jan 2, in the cycle the
+nothing spent, closed Jan 5: read Jan 8, its row is dated Jan 2, in the cycle the
 Jan 5 statement closed, while the card takes it in Jan 9.  The Jan 5
 statement's balance is $0.00 and the Feb 5 one's $800.00, so the list puts
-it in the cycle from Jan 5, which the Feb 5 statement ends; dated by its row
+it in the cycle from Jan 6, which the Feb 5 statement ends; dated by its row
 it would sit in a cycle whose statement does not hold it, and be missing
 from the one whose statement does.
 
@@ -78,6 +80,11 @@ class CardCharge:
 
     Attributes:
         on: The day the card's balance takes it in (the module docstring).
+        bought_on: The day it was made, never after :attr:`on`: a recorded
+            purchase's own
+            (:attr:`~app.services.cash_ledger.CashSourceFact.purchased_on`),
+            which can be days before it posts.  Any other charge has the one
+            day, a bill paid on the card included.
         name: What it is called: a recorded movement's own description
             (:attr:`~app.services.cash_ledger.CashSourceFact.description`), a
             planned item's name (a row's, a transfer side's label, a purchase in
@@ -91,6 +98,7 @@ class CardCharge:
     """
 
     on: date
+    bought_on: date
     name: str
     owed: Decimal
     recorded: bool
@@ -108,8 +116,8 @@ def _recorded_charges(walk: CashLedgerWalk) -> "list[CardCharge]":
     """
     return [
         CardCharge(
-            on=fact.settled_on, name=fact.description, owed=owed(fact.delta),
-            recorded=True,
+            on=fact.settled_on, bought_on=fact.purchased_on,
+            name=fact.description, owed=owed(fact.delta), recorded=True,
         )
         for fact in walk.source_facts
         if fact.delta < ZERO
@@ -128,8 +136,8 @@ def _planned_charges(plan: _CashPlan) -> "list[CardCharge]":
     """
     return [
         CardCharge(
-            on=held.held_from, name=held.item.name, owed=owed(held.net),
-            recorded=False,
+            on=held.held_from, bought_on=held.held_from,
+            name=held.item.name, owed=owed(held.net), recorded=False,
         )
         for held in plan.held
         if held.net < ZERO
@@ -157,8 +165,8 @@ def _estimated_charges(
     """
     return [
         CardCharge(
-            on=flow.lands_on(as_of), name=flow.template.name,
-            owed=owed(flow.signed), recorded=False,
+            on=flow.lands_on(as_of), bought_on=flow.lands_on(as_of),
+            name=flow.template.name, owed=owed(flow.signed), recorded=False,
         )
         for flow in tier.flows_through(last_day)
         if flow.signed < ZERO
@@ -180,8 +188,7 @@ def card_charges_in(
     Args:
         card: The card, owner-checked by the caller.
         ctx: The read pass.
-        window: The cycle, closed-open: a charge on its close date is the next
-            cycle's.
+        window: The cycle, its close date its last day.
 
     Returns:
         The :class:`CardCharge` list by day: on one day the recorded, then the
@@ -198,7 +205,7 @@ def card_charges_in(
     charges = [
         *_recorded_charges(fold.walk),
         *_planned_charges(fold.plan),
-        *_estimated_charges(fold.estimate, window.valuation_date, ctx.as_of),
+        *_estimated_charges(fold.estimate, window.closes, ctx.as_of),
     ]
     return sorted(
         (charge for charge in charges if window.contains(charge.on)),

@@ -186,27 +186,21 @@ def serves_cash_detail(account: Account) -> bool:
 
 
 def list_grid_accounts(user_id: int) -> list[Account]:
-    """Return the user's active grid-eligible accounts, picker-ordered.
+    """Return the user's active grid-eligible accounts.
 
     The option list behind the settings page's "Default Grid Account"
     picker.  Applies the same amortizing-kind exclusion as
     :func:`resolve_grid_account` (ruling D4 / step A1) so the picker can
-    never offer an account the resolver would refuse, and keeps
-    ``account_service.list_active_accounts``'s ``(sort_order, name)``
-    ordering so the dropdown matches every other account picker.
+    never offer an account the resolver would refuse.  In no order: the
+    picker sorts the names it draws.
 
     Args:
         user_id: ``auth.users.id`` of the owner whose accounts to list.
 
     Returns:
-        The owner's active non-amortizing :class:`Account` rows, ordered
-        by ``sort_order`` then ``name``.
+        The owner's active non-amortizing :class:`Account` rows.
     """
-    return (
-        account_service.active_accounts_query(user_id, amortizing=False)
-        .order_by(Account.sort_order, Account.name)
-        .all()
-    )
+    return account_service.active_accounts_query(user_id, amortizing=False).all()
 
 
 def _first_active_checking_account(user_id) -> Account | None:
@@ -317,7 +311,7 @@ def resolve_grid_account(user_id, user_settings=None, override_account_id=None):
 
 
 def _active_revolving_accounts(user_id) -> list[Account]:
-    """Return the owner's active credit cards, picker-ordered.
+    """Return the owner's active credit cards, in one stable order.
 
     The card half of the cash-flow set: every active account whose type
     carries ``has_revolving_credit`` (plan step CC-1's flag), ordered the way

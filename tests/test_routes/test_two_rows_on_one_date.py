@@ -459,7 +459,7 @@ def test_a_transfer_put_on_a_cards_due_dates(auth_client, seed_user, paid_into):
     March's is due once, at $120.00.  The other account is no card, or one due on the 27th:
     matched on its dates, March's would be a second payment beside a new $100.00.
     """
-    visa = _card(seed_user, "Visa", due_day=10, close_day=15)
+    visa = _card(seed_user, "Visa", due_day=10, days=23)
     discover = _card(seed_user, "Discover")
     paying = _made(seed_user, "transfer", MONTHLY, date(2026, 3, 10), "100.00")
     if paid_into == "another card":

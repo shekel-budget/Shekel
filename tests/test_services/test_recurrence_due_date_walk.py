@@ -56,10 +56,10 @@ _CALENDAR = build_calendar(
     user_id=_USER_ID,
 )
 
-#: A card closing on the 20th, due on the 15th: due Dec 15, Jan 15, Feb 15 ...
+#: A card due on the 15th, closing 25 days before: due Dec 15, Jan 15, Feb 15 ...
 _SCHEDULE = DueDateSchedule.of([SimpleNamespace(
-    effective_date=date(2026, 1, 1), statement_close_day=20,
-    payment_due_day=15,
+    effective_date=date(2026, 1, 1), payment_due_day=15,
+    days_from_close_to_due=25,
 )])
 
 #: The day the paycheck in which the payment is set up began (ruling#2669: a

@@ -6,14 +6,14 @@ task#6248, by task#5692's first Decision, part B): the worked cases of that Deci
 end of a line, a line already over, and a change taken back.  What the terms doors do to the
 payments themselves is ``tests/test_routes/test_a_terms_change_moves_the_payments.py``.
 
-**The Decision's card** closes on the 20th and falls due on the 15th of the next month, and
-$1,000.00 is paid toward each statement.  Its line starts Jun 15, 2026, so Dec 15 is place 7.
-Today is Dec 4.
+**The Decision's card** falls due on the 15th, and closes each statement 25 days before: Nov
+20 for Dec 15's, Dec 21 for Jan 15's.  $1,000.00 is paid toward each statement.  Its line
+starts Jun 15, 2026, so Dec 15 is place 7.  Today is Dec 4.
 """
 
 from dataclasses import replace
 from datetime import date, timedelta
-from itertools import islice, takewhile
+from itertools import islice, product, takewhile
 from types import SimpleNamespace
 
 import pytest
@@ -35,16 +35,18 @@ _DEC_4 = date(2026, 12, 4)
 
 
 def _terms(*versions):
-    """The due dates of ``(effective from, close day, due day)`` versions."""
+    """The due dates of ``(effective from, due day, days from close to due)`` versions."""
     return DueDateSchedule.of([
         SimpleNamespace(
-            effective_date=day, statement_close_day=close, payment_due_day=due,
+            effective_date=day, payment_due_day=due, days_from_close_to_due=days,
         )
-        for day, close, due in versions
+        for day, due, days in versions
     ])
 
 
-_CLOSES_20_DUE_15 = _terms((_ALWAYS, 20, 15))
+_DUE_15 = _terms((_ALWAYS, 15, 25))
+#: The same statements, each due on the 1st: Nov 20's on Dec 1, 11 days on.
+_DUE_1 = _terms((_ALWAYS, 1, 11))
 
 
 @pytest.fixture(name="calendar")
@@ -82,44 +84,38 @@ class TestTheDecisionsCases:
         """Due the 1st: Dec 15's statement was due Dec 1, and Jan 1 is the next, place 8.
 
         The statement closing Nov 20 is due Dec 1, 14 days from Dec 15; the one closing Dec
-        20 is due Jan 1, 17 days away and 30 days from its close.  Read from Jun 15 with the
+        21 is due Jan 1, 17 days away and 31 days from its close.  Read from Jun 15 with the
         start left alone, place 1 is Jul 1's and Dec 15's place would be Jan 1.
         """
-        after = _terms((_ALWAYS, 20, 1))
-
-        new = restated(line, DueDateMove(_CLOSES_20_DUE_15, after), calendar, _DEC_4)
+        new = restated(line, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
         # Two places before Dec 15 is Oct 15, place 5: its statement is due Oct 1.
         assert (new.starts_on, new.starts_at_place) == (date(2026, 10, 1), 5)
-        dates = _dates(new, after, calendar)
+        dates = _dates(new, _DUE_1, calendar)
         assert (dates[7], dates[8]) == (date(2026, 12, 1), date(2027, 1, 1))
 
     def test_a_closing_day_corrected_alone_moves_nothing(self, line, calendar):
-        """Closes the 5th, still due the 15th: every date is the same, and so is the line."""
-        after = _terms((_ALWAYS, 5, 15))
+        """Closes 10 days before the 15th: every date is the same, and so is the line."""
+        after = _terms((_ALWAYS, 15, 10))
 
-        assert restated(
-            line, DueDateMove(_CLOSES_20_DUE_15, after), calendar, _DEC_4,
-        ) is line
+        assert restated(line, DueDateMove(_DUE_15, after), calendar, _DEC_4) is line
 
     def test_a_change_taken_back_the_next_day(self, line, calendar):
         """Due the 1st on Dec 4 and the 15th again on Dec 5: Dec 15 is place 7 as before."""
-        due_1st = _terms((_ALWAYS, 20, 1))
-        there = restated(line, DueDateMove(_CLOSES_20_DUE_15, due_1st), calendar, _DEC_4)
+        there = restated(line, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
         back = restated(
-            there, DueDateMove(due_1st, _CLOSES_20_DUE_15), calendar, date(2026, 12, 5),
+            there, DueDateMove(_DUE_1, _DUE_15), calendar, date(2026, 12, 5),
         )
 
-        dates = _dates(back, _CLOSES_20_DUE_15, calendar)
+        dates = _dates(back, _DUE_15, calendar)
         assert (dates[7], dates[8]) == (date(2026, 12, 15), date(2027, 1, 15))
 
     def test_a_line_that_has_not_begun_keeps_its_first_payment(self, line, calendar):
         """From Jan 10, 2027, first due Jan 15: due the 1st, that statement's is Jan 1."""
         ahead = replace(line, starts_on=date(2027, 1, 10))
-        after = _terms((_ALWAYS, 20, 1))
 
-        new = restated(ahead, DueDateMove(_CLOSES_20_DUE_15, after), calendar, _DEC_4)
+        new = restated(ahead, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
         assert (new.starts_on, new.starts_at_place) == (date(2027, 1, 1), 1)
 
@@ -127,43 +123,45 @@ class TestTheDecisionsCases:
 class TestWhereTheLineEnds:
     """It admits the same payments, whichever day they are due."""
 
-    def _end(self, line, calendar, end, due_day):
-        """The end stored for *line* ending *end* once it is due on *due_day*."""
-        after = _terms((_ALWAYS, 20, due_day))
+    def _end(self, line, calendar, end, after):
+        """The end stored for *line* ending *end* once it is due on *after*'s dates."""
         new = restated(
             replace(line, end_bound=EndsOnDate(on=end)),
-            DueDateMove(_CLOSES_20_DUE_15, after), calendar, _DEC_4,
+            DueDateMove(_DUE_15, after), calendar, _DEC_4,
         )
         return new.end_bound.end_date, max(_dates(new, after, calendar))
 
     def test_the_last_payment_moved_later_takes_it_along(self, line, calendar):
         """Ends Jan 16, 2027 with Jan 15's, place 8: due the 18th, it ends Jan 18."""
-        assert self._end(line, calendar, date(2027, 1, 16), 18) == (date(2027, 1, 18), 8)
+        due_18 = _terms((_ALWAYS, 18, 28))
+
+        assert self._end(line, calendar, date(2027, 1, 16), due_18) == (
+            date(2027, 1, 18), 8,
+        )
 
     def test_the_next_payment_moved_inside_it_stays_out(self, line, calendar):
         """Ends Jan 31 with Jan 15's: due the 1st, Feb 1 is outside it, so it stands.
 
         Ending Feb 10 it would take in Feb 1's, place 9, so it ends the day before.
         """
-        assert self._end(line, calendar, date(2027, 1, 31), 1) == (date(2027, 1, 31), 8)
-        assert self._end(line, calendar, date(2027, 2, 10), 1) == (date(2027, 1, 31), 8)
+        for end in (date(2027, 1, 31), date(2027, 2, 10)):
+            assert self._end(line, calendar, end, _DUE_1) == (date(2027, 1, 31), 8)
 
     def test_a_line_already_over_is_left_as_it_is(self, line, calendar):
         """It ended Sep 30 with Sep 15's, place 4, before the statement paired, Oct 15's."""
         over = replace(line, end_bound=EndsOnDate(on=date(2026, 9, 30)))
 
         assert restated(
-            over, DueDateMove(_CLOSES_20_DUE_15, _terms((_ALWAYS, 20, 1))), calendar, _DEC_4,
+            over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4,
         ) is over
 
     def test_a_number_of_payments_is_still_that_number(self, line, calendar):
         """Eight payments: the eighth was Jan 15, 2027 and is Jan 1."""
         eight = replace(line, end_bound=EndsAfterOccurrences(count=8))
-        after = _terms((_ALWAYS, 20, 1))
 
-        new = restated(eight, DueDateMove(_CLOSES_20_DUE_15, after), calendar, _DEC_4)
+        new = restated(eight, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
-        dates = _dates(new, after, calendar)
+        dates = _dates(new, _DUE_1, calendar)
         assert (max(dates), dates[8]) == (8, date(2027, 1, 1))
 
 
@@ -171,22 +169,18 @@ class TestTheNearestStatement:
     """``DueDateMove.taken_by`` looks far enough either side to find it."""
 
     def test_no_nearer_one_lies_outside_the_dates_it_looks_at(self):
-        """Every change between nine closing and nine due days, against a year of dates.
+        """Every change between nine due days and nine closes before them, against a year.
 
         The brute force reads every due date from half a year before to half a year after,
         and takes the fewest days between the two closes and the two due dates together,
         the earlier of two as near.
         """
-        days = (1, 5, 10, 15, 20, 25, 28, 30, 31)
+        due_days = (1, 5, 10, 15, 20, 25, 28, 30, 31)
+        closes_before = (1, 4, 8, 11, 14, 18, 21, 25, 28)
         half_a_year = timedelta(days=183)
         checked = 0
-        for old_close, old_due, new_close, new_due in (
-            (old_close, old_due, new_close, new_due)
-            for old_close in days for old_due in days
-            for new_close in days for new_due in days
-        ):
-            before = _terms((_ALWAYS, old_close, old_due))
-            after = _terms((_ALWAYS, new_close, new_due))
+        for old, new in product(product(due_days, closes_before), repeat=2):
+            before, after = _terms((_ALWAYS, *old)), _terms((_ALWAYS, *new))
             day = next(before.on_or_after(date(2026, 2, 10)))
             closed = close_of_statement_paid_on(before.terms, day)
             nearest = min(
@@ -200,15 +194,14 @@ class TestTheNearestStatement:
                 ),
             )
             assert DueDateMove(before, after).taken_by(day) == nearest, (
-                f"closes {old_close} due {old_due} to closes {new_close} due {new_due}"
+                f"(due day, days) {old} to {new}"
             )
             checked += 1
         assert checked == 9 ** 4
 
     def test_a_statement_the_change_leaves_alone_keeps_its_date(self):
         """New terms from Mar 1: January's and February's dates are their own."""
-        before = _CLOSES_20_DUE_15
-        after = _terms((_ALWAYS, 20, 15), (date(2026, 3, 1), 20, 1))
+        after = _terms((_ALWAYS, 15, 25), (date(2026, 3, 1), 1, 11))
 
-        for day in islice(before.on_or_after(date(2026, 1, 1)), 3):
-            assert DueDateMove(before, after).taken_by(day) == day
+        for day in islice(_DUE_15.on_or_after(date(2026, 1, 1)), 3):
+            assert DueDateMove(_DUE_15, after).taken_by(day) == day

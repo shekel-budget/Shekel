@@ -49,7 +49,6 @@ from tools.quill._fields import (
     EFFORT,
     EFFORT_FIELD,
     FIELDS,
-    RUBRIC,
     SUGGESTED_KINDS,
     SUGGESTED_OPTIONS,
 )
@@ -661,7 +660,7 @@ def file_parser(commands) -> None:
     for kind in SUGGESTED_KINDS:
         sub.choices[kind].add_argument(
             "--suggest", choices=SUGGESTED_OPTIONS,
-            help=f"the Priority the filing session suggests by the rubric in {RUBRIC}, which "
+            help="the Priority the filing session suggests, which "
                  "the developer accepts or sets aside (rulings plan#2800, plan#3224): a step at "
                  "the top level and a question name one, a leaf none (ruling plan#3229)")
         sub.choices[kind].add_argument(

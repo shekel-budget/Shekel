@@ -11,7 +11,7 @@ test that asserts it.
 
 **The one example**: $800 dated Jan 3, on a card whose books open Jan 1 with its
 first balance stated Jan 2, closing on the 5th and falling due on the 27th, so the
-Jan 5 statement is valued at the end of Jan 4 and falls due Jan 27.  **Paydays are
+Jan 5 statement is valued at the end of Jan 5 and falls due Jan 27.  **Paydays are
 Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27.**  Checking opens at $1,000.00.
 """
 

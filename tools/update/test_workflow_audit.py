@@ -238,12 +238,12 @@ def test_a_failure_of_zizmors_tells_nothing_and_exits_1(checkout, handed, capsys
             "workflow audit: nothing was told: zizmor exited 1, as it says above\n")
 
 
-def test_each_check_is_one_alert_the_most_severe_last(checkout, handed, capsys):
+def test_each_check_is_one_alert_the_most_severe_first(checkout, handed, capsys):
     """One ``found`` alert for each check, at its place; each mark the ``uses:`` its finding is
     about, read from the file even where zizmor points at the version comment; each advisory a
     mark of its own; one line for each place found; ``in_image`` the audited commit's ship
-    markers.  The check with the most severe finding last: ref-version-mismatch's Medium first,
-    then the two whose worst is High, by name."""
+    markers.  The check with the most severe finding first (step#5781's Decision 17): the two whose
+    worst is High, by name, then ref-version-mismatch, whose worst is Medium."""
     root, revision, zizmor = checkout
     zizmor.answer([_IMPOSTOR, _MISMATCH, _ADVISORY, _IMPOSTOR_IN_ACTION, _ADVISORY_TOO])
     plan = _Plan()
@@ -252,11 +252,6 @@ def test_each_check_is_one_alert_the_most_severe_last(checkout, handed, capsys):
             "zizmor's online check `{0}`, in `.github/` at `dev`'s commit `" + revision
             + "`: what {0} finds (https://docs.zizmor.sh/#{0}).")
     assert plan.sent == [
-        (WORKFLOW_AUDIT, {
-            "kind": "found", "place": "zizmor ref-version-mismatch", "marks": [_BUILD],
-            "lines": [f"{_WORKFLOW_PATH}:13: {_BUILD}: tag points to commit 263435318d21"],
-            "title": "Workflow audit: ref-version-mismatch",
-            "body": body.format("ref-version-mismatch"), "in_image": [4411, 4412]}),
         (WORKFLOW_AUDIT, {
             "kind": "found", "place": "zizmor impostor-commit", "marks": [_CHECKOUT, _CHECKOUT],
             "lines": [f"{_WORKFLOW_PATH}:9: {_CHECKOUT}: uses a commit that doesn't belong to "
@@ -271,13 +266,18 @@ def test_each_check_is_one_alert_the_most_severe_last(checkout, handed, capsys):
             "lines": [f"{_WORKFLOW_PATH}:13: {_BUILD}: GHSA-aaaa-bbbb-cccc",
                       f"{_WORKFLOW_PATH}:13: {_BUILD}: GHSA-dddd-eeee-ffff"],
             "title": "Workflow audit: known-vulnerable-actions",
-            "body": body.format("known-vulnerable-actions"), "in_image": [4411, 4412]})]
+            "body": body.format("known-vulnerable-actions"), "in_image": [4411, 4412]}),
+        (WORKFLOW_AUDIT, {
+            "kind": "found", "place": "zizmor ref-version-mismatch", "marks": [_BUILD],
+            "lines": [f"{_WORKFLOW_PATH}:13: {_BUILD}: tag points to commit 263435318d21"],
+            "title": "Workflow audit: ref-version-mismatch",
+            "body": body.format("ref-version-mismatch"), "in_image": [4411, 4412]})]
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"workflow audit: .github/ at {revision}: 5 found"
     assert out[1] == f"  impostor-commit: {_WORKFLOW_PATH}:9: {_CHECKOUT}: uses a commit that " \
                      "doesn't belong to the specified org/repo"
     assert out[6:] == [f"workflow audit: zizmor {check}: {_FILED}" for check in (
-        "ref-version-mismatch", "impostor-commit", "known-vulnerable-actions")]
+        "impostor-commit", "known-vulnerable-actions", "ref-version-mismatch")]
 
 
 def test_a_mark_and_line_found_twice_is_told_once(checkout, handed):
@@ -337,14 +337,14 @@ def test_an_alert_the_plan_took_nothing_of_leaves_the_others_told(checkout, hand
     root, _, zizmor = checkout
     zizmor.answer([_IMPOSTOR, _MISMATCH])
     plan = _Plan(Untaken("quill alert exited 1: refused: its title"),
-                 ["zizmor ref-version-mismatch"])
+                 ["zizmor impostor-commit"])
     assert _main(root, handed, plan) == 1
-    assert [alert["place"] for _, alert in plan.sent] == ["zizmor ref-version-mismatch",
-                                                          "zizmor impostor-commit"]
+    assert [alert["place"] for _, alert in plan.sent] == ["zizmor impostor-commit",
+                                                          "zizmor ref-version-mismatch"]
     assert capsys.readouterr().err == (
-        "workflow audit: zizmor ref-version-mismatch: nothing was told: quill alert exited 1: "
+        "workflow audit: zizmor impostor-commit: nothing was told: quill alert exited 1: "
         "refused: its title\n"
-        "workflow audit: failed: the plan took nothing for zizmor ref-version-mismatch\n")
+        "workflow audit: failed: the plan took nothing for zizmor impostor-commit\n")
 
 
 def test_what_zizmor_writes_is_read(tmp_path):

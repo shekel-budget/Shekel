@@ -731,8 +731,7 @@ class EndsAfterOccurrences(EndBound):
         return cls(count=max_occurrences)
 
 
-#: The closed set of shapes a closing bound can take, in the order a form
-#: offers them.
+#: The closed set of shapes a closing bound can take.
 #:
 #: **Stated once and read by everything that has an opinion about the set**:
 #: the picker's options (``_picker.end_bound_options``), the schema's accepted

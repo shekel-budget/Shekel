@@ -18,8 +18,9 @@
    path together.  card_page.js re-creates the chart when the canvas returns.
 
    The minimum and grace chips judge what was left of the latest statement at
-   its due date's end (ruling#5785): payments, refunds and true-ups dated by
-   then count, and a payment made later never does.  Before the due date that
+   its due date's end (ruling#5785): payments that reached the card by then and
+   refunds and true-ups dated by then count, and a payment that arrived later
+   never does, whatever day it was planned for.  Before the due date that
    is the plan's answer, and they say "as planned" (design principle 2).  The
    Due chip says what is left to pay now, a late payment counted.  Under the
    chips, what true-ups since the statement lowered the card by with no
@@ -130,11 +131,11 @@
   <div class="pulse-chart">
     <canvas id="card-day-path-canvas" data-chart='{{ chart_json }}'
             role="img"
-            aria-label="What {{ account.name }} owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, the last day the {{ latest.closes.strftime('%b %-d') }} statement covers, to the {{ path_end.strftime('%b %-d') }} due date"></canvas>
+            aria-label="What {{ account.name }} owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, when its latest statement closed, to the {{ path_end.strftime('%b %-d') }} due date"></canvas>
   </div>
   <div class="acctd-chart-cap">
-    What the card owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, the last day
-    the {{ latest.closes.strftime('%b %-d') }} statement covers, to the {{ path_end.strftime('%b %-d') }} due date.
+    What the card owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, when its
+    latest statement closed, to the {{ path_end.strftime('%b %-d') }} due date.
     Solid up to today, dashed ahead.
   </div>
   {% else %}

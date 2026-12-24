@@ -39,7 +39,7 @@
         <div class="col">
           <label for="from_account_id" class="form-label">From Account</label>
           <select id="from_account_id" name="from_account_id" class="form-select" required>
-            {% for acct in accounts %}
+            {% for acct in accounts|sort(attribute='name') %}
             <option value="{{ acct.id }}"
               {{ 'selected' if (template and template.from_account_id == acct.id) or (not template and prefill_from == acct.id) else '' }}>
               {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }})
@@ -80,7 +80,7 @@
                its own (task#4046), so recurrence_form.js shows the
                extra-payment sentence below while it is chosen; the route's set
                (card_payoff.card_ids_with_a_payment). #}
-            {% for acct in accounts %}
+            {% for acct in accounts|sort(attribute='name') %}
             <option value="{{ acct.id }}"
               {{ 'data-has-due-dates' if acct.id in due_date_cards else '' }}
               {{ 'data-has-a-payment' if acct.id in card_ids_with_a_payment else '' }}

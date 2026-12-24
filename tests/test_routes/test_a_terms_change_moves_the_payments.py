@@ -26,6 +26,7 @@ unless a case says otherwise.  A due day of 20 falls on Jan 20, Feb 20, Mar 20, 
 20 and May 20, the same five statements.
 """
 
+import html
 from datetime import date
 from decimal import Decimal
 
@@ -54,6 +55,7 @@ from tests._test_helpers import (
     restate_account_opening,
     state_template_price,
 )
+from tests.test_routes._card_terms_page import emitted_form, terms_form
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_services.test_due_date_repeat_read_pass import (
@@ -64,11 +66,12 @@ from tests.test_services.test_due_date_repeat_read_pass import (
     _payment,
 )
 
-#: The form's every control, due on the 20th from the first version's own day.
+#: The form's every control, due on the 20th from the first version's own day: the
+#: two dates say the 20th and 15 days, so it still closes on the 5th.
 _DUE_ON_20_FORM = {
     "effective_date": _TERMS_FROM.isoformat(),
-    "statement_close_day": "5",
-    "payment_due_day": "20",
+    "statement_closes_on": "2026-01-05",
+    "payment_due_on": "2026-01-20",
     "min_payment_percent": "2.00",
     "min_payment_floor": "25.00",
     "cashback_rate": "1.50",
@@ -165,7 +168,7 @@ def _corrected(auth_client, card, **typed):
     assert response.status_code == 302
     with auth_client.session_transaction() as session:
         said = [message for _category, message in session.pop("_flashes")]
-    assert said[0] == "Card terms saved."
+    assert said[0].startswith("Card terms saved. Your next statement closes ")
     return said[1:]
 
 
@@ -221,6 +224,29 @@ class TestTheUnpaidPaymentsMove:
             assert moved.due_date == date(2026, 2, 20)
             assert moved.pay_period_id == seed_periods[3].id
             assert moved.is_override is False
+
+    @pytest.mark.parametrize(("effective_date", "due"), [
+        (_TERMS_FROM.isoformat(), "Jan 20, 2026"), ("2026-03-01", "Jan 27, 2026"),
+    ])
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_save_names_the_next_statement_by_the_terms_it_left(
+        self, app, auth_client, seed_user, effective_date, due,
+    ):
+        """The one closing Jan 5 (Jan 27 less 22 days, Jan 20 less 15) is due as it closes.
+
+        Corrected from the start it is due Jan 20; from Mar 1 it is the old terms' still.
+        """
+        with app.app_context():
+            card, _template = _card_with_payment(seed_user)
+
+            auth_client.post(
+                f"/accounts/{card.id}/card/terms",
+                data={**_DUE_ON_20_FORM, "effective_date": effective_date},
+            )
+
+            assert _flashes(auth_client)[0] == (
+                f"Card terms saved. Your next statement closes Jan 5, 2026 and is due {due}."
+            )
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_first_payment_whose_new_date_is_before_the_start_is_still_the_first(
@@ -471,7 +497,7 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             response = auth_client.post(
                 f"/accounts/{card.id}/card/terms",
                 data={
-                    **_DUE_ON_20_FORM, "payment_due_day": "27",
+                    **_DUE_ON_20_FORM, "payment_due_on": "2026-01-27",
                     "credit_limit": "9000.00",
                 },
             )
@@ -544,6 +570,37 @@ class TestATypedAmountMovesWithItsPayment:
             assert _figure(typed, seed_user) == Decimal("300.00")
 
     @pytest.mark.usefixtures("seed_periods")
+    def test_a_correction_of_the_starting_terms_moves_it_too(
+        self, app, auth_client, seed_user,
+    ):
+        """Terms with no date, corrected by a form with none: Feb 27's is due Feb 20.
+
+        The form copies a statement that has closed, as a first save's does: closed Dec
+        5 and due Dec 20, which says the 20th and 15 days as the dated form does.
+        """
+        with app.app_context():
+            card, template = _card_with_payment(seed_user)
+            load_card_term_versions(card.id)[0].effective_date = None
+            db.session.commit()
+            typed = _typed_over(seed_user, template, date(2026, 2, 27))
+            undated = {
+                **_DUE_ON_20_FORM,
+                "statement_closes_on": "2025-12-05", "payment_due_on": "2025-12-20",
+            }
+            del undated["effective_date"]
+
+            response = auth_client.post(f"/accounts/{card.id}/card/terms", data=undated)
+
+            assert response.status_code == 302
+            assert _flashes(auth_client)[1:] == [
+                "Pay the Visa: Your $300.00 payment is now due Feb 20, 2026. "
+                "The next payment is due Jan 20, 2026.",
+            ]
+            assert _due_days(card) == [(None, 20)]
+            assert _live_dates(template) == _DUE_ON_20
+            assert _figure(typed, seed_user) == Decimal("300.00")
+
+    @pytest.mark.usefixtures("seed_periods")
     def test_on_a_date_that_did_not_move_it_is_not_named(
         self, app, auth_client, seed_user,
     ):
@@ -568,7 +625,7 @@ class TestATypedAmountMovesWithItsPayment:
             typed = _typed_over(seed_user, template, date(2026, 2, 27))
             _corrected(auth_client, card)
 
-            assert _corrected(auth_client, card, payment_due_day="22") == [
+            assert _corrected(auth_client, card, payment_due_on="2026-01-22") == [
                 "Pay the Visa: Your $300.00 payment is now due Feb 22, 2026. "
                 "The next payment is due Jan 22, 2026.",
             ]
@@ -726,7 +783,7 @@ class TestAPaymentThatKeepsItsDay:
             _corrected(auth_client, card)
             typed = _typed_over(seed_user, template, date(2026, 5, 20))
 
-            assert _corrected(auth_client, card, payment_due_day="27") == [
+            assert _corrected(auth_client, card, payment_due_on="2026-01-27") == [
                 "Pay the Visa: The payment due May 20, 2026 stays because its new date, "
                 "May 27, 2026, is after your last saved paycheck. "
                 "The next payment is due Jan 27, 2026.",
@@ -888,9 +945,12 @@ class TestRecordsAndRefusals:
                 f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
             )
 
-            assert response.status_code == 302
-            flashes = _flashes(auth_client)
-            assert len(flashes) == 1
-            assert flashes[0].startswith("Could not move this card's payments: ")
+            assert response.status_code == 422
+            form = html.unescape(terms_form(response.text))
+            assert "Nothing was saved. Could not move this card's payments: " in form
+            assert {
+                name: text for name, text in emitted_form(form).items()
+                if name in _DUE_ON_20_FORM
+            } == _DUE_ON_20_FORM
             assert _due_days(card) == [(_TERMS_FROM, 27)]
             assert _live_dates(template) == _DUE_ON_27

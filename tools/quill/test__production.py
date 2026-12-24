@@ -288,17 +288,18 @@ def test_the_release_s_tax_law_gate_runs_install_lock():
 
 
 def test_each_action_the_release_loads_runs_production(repo):
-    """The publish workflow, the three actions it loads and the script one of them runs, as
+    """The publish workflow, the three actions it loads and the scripts two of them run, as
     this checkout holds them, committed to a scratch repository whose ignore file excludes
     ``.github/``, ``scripts/`` and itself: the install action the release's tax-law gate runs
     takes its uv from ``.github/actions/dockerfile-uv`` (task#2484), which exports it by
     ``scripts/dockerfile_uv.sh`` (ruling#4699), and the release builds its image by
-    ``.github/actions/build-image`` (ruling#2752), so an edit to any of them changes
-    production too.  The checkout's files, not HEAD's, so the commit that changes the wiring
-    is graded before it is made."""
+    ``.github/actions/build-image`` (ruling#2752), which runs ``scripts/build_app_image.sh``
+    (task#6097), so an edit to any of them changes production too.  The checkout's files, not
+    HEAD's, so the commit that changes the wiring is graded before it is made."""
     names = (_production.PUBLISH, ".github/actions/install-lock/action.yml",
              ".github/actions/dockerfile-uv/action.yml",
-             ".github/actions/build-image/action.yml", "scripts/dockerfile_uv.sh")
+             ".github/actions/build-image/action.yml", "scripts/dockerfile_uv.sh",
+             "scripts/build_app_image.sh")
     held = {name: (arcs.REPO / name).read_text(encoding="utf-8") for name in names}
     sha = _files(repo, _commit(repo, "root"), "base",
                  {".dockerignore": ".dockerignore\n.github/\nscripts/\n", **held})

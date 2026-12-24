@@ -18,9 +18,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from build import Built, Sandbox
+from build import Built
 from homelab_apply import Host
 from machine import PACMAN, PACMAN_CONF, Commands, Machine
+from sandbox import Sandbox
 
 # Builds a commit of the files it is given (``conftest.py``'s ``built``); its packages.
 Build = Callable[..., list[Built]]
@@ -86,11 +87,13 @@ class Repository:
         self.git("switch", "--quiet", *(["--create"] if create else []), branch)
 
 
-def directly(command: list[str], environment: dict[str, str]) -> list[str]:
-    """The command line that runs a build's ``command``, with ``environment`` alone, as the test.
+def directly(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
+    """The command line that runs ``command``, with ``environment`` alone, as the test, which has
+    the network whatever ``network`` says.
 
-    The build in place of ``build.systemd_run``, which only root can start.
+    It stands in for ``sandbox.systemd_run``, which only root can start.
     """
+    del network
     return ["/usr/bin/env", "-i", *(f"{key}={value}" for key, value in environment.items()),
             *command]
 

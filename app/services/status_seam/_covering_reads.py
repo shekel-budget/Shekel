@@ -107,28 +107,25 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     spelling that agrees today is still two spellings (rule 14); one producer
     is what deleted it.
 
-    **TOTAL over the parent's contributing gate, as every reader of a
-    purchase is** (ruling **R-FM**): a soft-deleted or Cancelled
-    parent's purchases post nothing and fold to nothing
-    (``cash_ledger._movement_scope._movements_of``), so its covering
-    movement is worth nothing here too -- the producer's own gate, and this
-    module's ``is_balance_contributing`` guard went with the spelling.  The
-    first cut summed the movement regardless and the accepted register read a
-    soft-deleted bill as still holding (``test_withdrawal``'s soft-delete
-    case, 2026-09-16).  It raises nothing: a movement's figure is stored, so
-    there is no amount model to refuse, and the three readers no longer guard
-    a refusal that cannot come.
+    **It asks nothing of the row's state, as no reader of money that moved
+    does** (step#6230): a covering movement is worth what it moved for as long
+    as it stands.  The database keeps one only under a live row that is Paid
+    or Received (:mod:`app.side_band_infrastructure`,
+    :mod:`app.deleted_row_infrastructure`), so a deleted or Cancelled row is
+    worth ``0`` here because it holds none.  It raises nothing: a movement's
+    figure is stored, so there is no amount model to refuse, and the three
+    readers no longer guard a refusal that cannot come.
 
     Args:
         row: The transaction, with ``entries`` loaded or loadable -- or a
-            :class:`~app.services.transfer_legs.TransferLeg`, whose contributing
-            gate and direction are its transfer's and side's.
+            :class:`~app.services.transfer_legs.TransferLeg`, whose direction
+            is its side's.
         account_id: The account whose statement is asking -- the only
             account a covering movement is worth anything on.
 
     Returns:
-        The signed sum, ``Decimal("0")`` when nothing is covered,
-        contributing or on *account_id*.
+        The signed sum, ``Decimal("0")`` when nothing is covered on
+        *account_id*.
     """
     return sum(
         (

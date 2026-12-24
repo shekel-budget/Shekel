@@ -24,7 +24,7 @@ inside the Jan 2 paycheck, unless a class holds another day.
 
 **The common example** (:func:`_paid_by_payoff`): $800 bought Jan 3 and $100
 Jan 12, and the card's payoff rows each payday from Checking.  The Jan 5
-statement is $800.00 (the end of Jan 4), its minimum 2% of $800 = $16.00, so
+statement is $800.00 (the end of Jan 5), its minimum 2% of $800 = $16.00, so
 the $25.00 floor.  The card owes $800 + $100 = $900.00 at the end of Jan 15,
 the paycheck's last day, which the Jan 16 payoff row pays, by the Jan 27 due
 date: nothing is left of the statement and grace is kept, as planned.
@@ -419,7 +419,7 @@ class TestThePaymentLinesOnThePaychecksLastDay:
         at the end of today is not net of it: one line, no payment above it.
         """
         card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 5, 29)
+        _terms_from(card, _TERMS_FROM, 29, 24)
         _scheduled(seed_user, card)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
@@ -630,7 +630,7 @@ class TestTheCreditUsedChip:
     def _limited(self, seed_user, seed_periods, limit):
         """A card with a *limit* credit limit, $800 Jan 3 and $100 Jan 12 on it."""
         card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 5, 27, credit_limit=Decimal(limit))
+        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal(limit))
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
         return card
@@ -676,7 +676,7 @@ class TestACardInCredit:
     def test_the_hero_the_statement_and_the_path_say_credit(self, auth_client, seed_user):
         """Trued up to a $50.00 credit Jan 4: the Jan 5 statement is "$50.00 credit".
 
-        The statement's balance is the end of Jan 4, the true-up's $50.00
+        The statement's balance is the end of Jan 5, the true-up's $50.00
         credit (``-50.00`` owed), and nothing moves after it, so the hero and
         every point of the path read a $50.00 credit too.  Its minimum is
         $0.00 and nothing is left to pay.
@@ -708,37 +708,37 @@ class TestTheDayPath:
     def test_from_the_statement_to_its_due_date(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Jan 4 to Jan 27: $800.00, then $900.00 from Jan 12, then $0.00 from Jan 16.
+        """Jan 5 to Jan 27: $800.00, then $900.00 from Jan 12, then $0.00 from Jan 16.
 
-        The path starts at the end of Jan 4, the last day the Jan 5 statement
-        covers, and ends on its Jan 27 due date: 24 days.  The Jan 5 close is
-        marked on Jan 4's point (index 0); the due date on its own (index 23);
-        today, Jan 8, is index 4, where the line turns dashed.
+        The path starts at the end of Jan 5, the last day the Jan 5 statement
+        covers, and ends on its Jan 27 due date: 23 days.  The Jan 5 close is
+        marked on its own point (index 0), as the due date is (index 22); today,
+        Jan 8, is index 3, where the line turns dashed.
         """
         card, _template = _paid_by_payoff(seed_user, seed_periods)
 
         page = _page(auth_client, card)
         chart = _chart(page)
 
-        assert chart["labels"] == [f"Jan {day}" for day in range(4, 28)]
+        assert chart["labels"] == [f"Jan {day}" for day in range(5, 28)]
         owed = (
-            [Decimal("800.00")] * 8 + [Decimal("900.00")] * 4 + [Decimal("0.00")] * 12
+            [Decimal("800.00")] * 7 + [Decimal("900.00")] * 4 + [Decimal("0.00")] * 12
         )
         assert chart["owed"] == owed
         assert chart["figures"] == owed
-        assert chart["words"] == ["owed"] * 24
-        assert chart["today_index"] == 4
+        assert chart["words"] == ["owed"] * 23
+        assert chart["today_index"] == 3
         assert chart["closes"] == [{"at": 0, "on": "Jan 5"}]
-        assert chart["due_dates"] == [{"at": 23, "on": "Jan 27"}]
+        assert chart["due_dates"] == [{"at": 22, "on": "Jan 27"}]
         caption = re.search(r'<div class="acctd-chart-cap">(.*?)</div>', page, re.DOTALL)
         assert _words(caption.group(1)) == (
-            "What the card owes at the end of each day, from Jan 4, the last day "
-            "the Jan 5 statement covers, to the Jan 27 due date. Solid up to "
-            "today, dashed ahead."
+            "What the card owes at the end of each day, from Jan 5, when its "
+            "latest statement closed, to the Jan 27 due date. Solid up to today, "
+            "dashed ahead."
         )
         assert (
             f'aria-label="What {card.name} owes at the end of each day, from Jan '
-            f'4, the last day the Jan 5 statement covers, to the Jan 27 due date"'
+            f'5, when its latest statement closed, to the Jan 27 due date"'
         ) in page
 
     def test_money_still_to_reach_the_card_parts_its_line_from_the_statement(
@@ -749,10 +749,10 @@ class TestTheDayPath:
         The Jan 5 statement counts the $300 by its date: $800 - $300 = $500.00
         owed, which its chip states.  The card holds the $300 from the day it
         reaches the card, tomorrow (Jan 9, ruling R-G), so the line reads
-        $800.00 from Jan 4 through today (five points) and $500.00 from Jan 9
+        $800.00 from Jan 5 through today (four points) and $500.00 from Jan 9
         to Jan 27 (19).  The chart marks the close by its date alone
         (task#5728), so it states no statement figure for its line to
-        contradict: the script labelled the close with Jan 4's point,
+        contradict: the script labelled the close with its own point,
         "Jan 5 statement $800.00 owed", until then.
         """
         card = _card(seed_user)
@@ -765,7 +765,7 @@ class TestTheDayPath:
         assert _chip(page, "card-chip-statement") == (
             ["pulse-chip"], "Jan 5 statement $500.00 owed closed Jan 5",
         )
-        assert chart["owed"] == [Decimal("800.00")] * 5 + [Decimal("500.00")] * 19
+        assert chart["owed"] == [Decimal("800.00")] * 4 + [Decimal("500.00")] * 19
         assert chart["closes"] == [{"at": 0, "on": "Jan 5"}]
 
     def test_a_dormant_card_has_no_statement(self, auth_client, seed_user, seed_periods):

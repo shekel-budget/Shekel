@@ -7,15 +7,23 @@ names for a day, and the span ``[start, end)`` of days that walk gives it.
 What is pinned: an empty series is ``None``; the earliest row's span opens at
 the beginning of time (``None``) because the series holds flat backwards, on a
 day before it and on its own days alike; a later row's span opens at its own
-date; every span but the latest's ends at the next row's date; and the answer
-does not depend on the input order.
+date; every span but the latest's ends at the next row's date; the answer
+does not depend on the input order; and a row with NO date sorts before every
+dated one (step#6149), so it governs from the beginning of time to the first of
+them.
 """
 
 from datetime import date
 from types import SimpleNamespace
 
-from app.utils.effective_dated import in_effect_or_earliest, span_in_effect_or_earliest
+from app.utils.effective_dated import (
+    in_effect_on,
+    in_effect_or_earliest,
+    span_in_effect_or_earliest,
+    starts_on,
+)
 
+UNDATED = SimpleNamespace(effective_date=None)
 JAN = SimpleNamespace(effective_date=date(2026, 1, 1))
 MAR = SimpleNamespace(effective_date=date(2026, 3, 1))
 JUN = SimpleNamespace(effective_date=date(2026, 6, 1))
@@ -63,3 +71,30 @@ class TestTheSpanOfTheRowInEffect:
         span = span_in_effect_or_earliest([JUN, JAN, MAR], day)
         assert span == (MAR, date(2026, 3, 1), date(2026, 6, 1))
         assert span[0] is in_effect_or_earliest([JAN, MAR, JUN], day)
+
+
+class TestARowWithNoDate:
+    """It is what the series held before any change was stated: before every day."""
+
+    def test_it_starts_before_every_day_and_a_dated_row_on_its_own(self):
+        """The one ordering every walk here reads."""
+        assert starts_on(UNDATED) == date.min
+        assert starts_on(MAR) == date(2026, 3, 1)
+
+    def test_it_governs_until_the_first_dated_row(self):
+        """Given last and read on a day in 2020, then on Feb 28 and Mar 1, 2026."""
+        series = [JUN, MAR, UNDATED]
+        for day in (date(2020, 1, 1), date(2026, 2, 28)):
+            assert in_effect_on(series, day) is UNDATED
+            assert span_in_effect_or_earliest(series, day) == (
+                UNDATED, None, date(2026, 3, 1),
+            )
+        assert span_in_effect_or_earliest(series, date(2026, 3, 1)) == (
+            MAR, date(2026, 3, 1), date(2026, 6, 1),
+        )
+
+    def test_alone_it_governs_every_day(self):
+        """Unbounded both ways, as an only dated row is."""
+        assert span_in_effect_or_earliest([UNDATED], date(2026, 3, 1)) == (
+            UNDATED, None, None,
+        )

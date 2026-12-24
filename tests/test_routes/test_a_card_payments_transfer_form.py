@@ -158,7 +158,7 @@ def _card(seed_user):
         anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
     )
     db.session.flush()
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(5, 27))
+    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
     db.session.flush()
     return card
 

@@ -220,7 +220,7 @@ class _GridContext(NamedTuple):
 
     @property
     def members(self) -> tuple[Account, ...]:
-        """The set's members, in picker order; empty for the no-account owner.
+        """The set's members, the primary first; empty for the no-account owner.
 
         What the Add Transaction modal's account picker offers (plan step
         ``credit_card:CC-4-2``): every account a paycheck's plan item may live

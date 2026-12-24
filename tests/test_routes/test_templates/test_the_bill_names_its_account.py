@@ -73,16 +73,14 @@ class TestANewBillOpensOnThePrimary:
     ):
         """A savings account ahead of checking in the list is offered, not picked.
 
-        ``list_active_accounts`` orders by ``sort_order`` then name, so an
-        account placed first is the option a browser picks when nothing is
-        selected: before task#2931 a new bill opened on it.
+        The box lists the accounts A to Z, and a browser picks the first line
+        when nothing is selected: before task#2931 a new bill opened on it.
         """
         with app.app_context():
             checking = seed_user["account"].id
             savings = create_savings_account(
-                seed_user, db.session, "Savings", Decimal("5000.00"),
+                seed_user, db.session, "A Rainy Day", Decimal("5000.00"),
             )
-            savings.sort_order = -1
             db.session.commit()
             savings_id = savings.id
             html = auth_client.get("/templates/new").get_data(as_text=True)

@@ -11,7 +11,7 @@
 #
 # THE WEEKLY REBUILD (ruling#3724).  Each build takes Debian's newest
 # OpenSSL, libpq and Postgres client (the Dockerfile's apt-get lines, with no
-# layer cache: .github/actions/build-image), so a week with no release would
+# layer cache: scripts/build_app_image.sh), so a week with no release would
 # otherwise leave a Debian fix out of the image production can deploy.  The
 # schedule's run builds, pushes and signs exactly as a push to main does,
 # its certificate naming this file at refs/heads/main as a release's does, so
@@ -242,9 +242,10 @@ jobs:
         # would let a future tag-swap detach the signature from the
         # image bytes it attests to).
         #
-        # The build is .github/actions/build-image's, the one recipe ci.yml's
-        # ``image`` job builds by too (ruling#2752); its header says what
-        # the two share and why.
+        # The build is .github/actions/build-image's, which ci.yml's
+        # ``image`` job builds by too (ruling#2752): both run the one recipe,
+        # scripts/build_app_image.sh, whose header says what they share and
+        # why.
         id: build
         uses: $/.github/actions/build-image
         with:

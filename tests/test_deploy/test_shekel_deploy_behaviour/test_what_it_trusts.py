@@ -58,6 +58,7 @@ _OPENED = {
     "its functions": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_lib.sh", 0o020),
     "its refusals": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_refusals.sh", 0o020),
     "its run": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_run.sh", 0o020),
+    "its move": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_major.sh", 0o020),
     "its restore's run": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_restore.sh",
                           0o020),
     "the running-check": (lambda stack: stack.tree / "scripts" / "_container_lib.sh", 0o002),

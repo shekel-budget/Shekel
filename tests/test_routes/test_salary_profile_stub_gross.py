@@ -6,7 +6,7 @@ finding SAL-592) and **R-SAL105** ("Profile card, new + edit"), driven through
 the salary profile's own form:
 
 * the new and the edit form both carry the answer as a two-option select in
-  the Profile card, "no" first and chosen for a new job;
+  the Profile card, A to Z (step#6377), "no" chosen for a new job;
 * what the CREATE form posts is stored, and what the EDIT form posts is too --
   "no" over a stored "yes" included, which is the case a checkbox could not
   carry: an unticked box posts nothing, and the update door reads an absent
@@ -87,17 +87,17 @@ class TestTheSetting:
     ``seed_periods`` writes the schedule the create door seats a paycheck on.
     """
 
-    def test_the_new_form_offers_no_first_and_chooses_it(self, auth_client):
+    def test_the_new_form_offers_both_answers_and_chooses_no(self, auth_client):
         """Two options, "no" chosen, under their label and help line.
 
-        The words are R-SAL114's (the approved list, R-SAL115); the first
+        The words are R-SAL114's (the approved list, R-SAL115); the "no"
         option names the amounts taxed but not paid to you, which a stub's
         Gross Pay holds either way (ruling#5392, which changed its words).
         """
         page = auth_client.get("/salary/new").data.decode()
         assert _options(page) == [
-            ("false", "Base pay, taxable earnings and amounts taxed but not paid to you", True),
             ("true", "Also untaxed pay, such as a mileage reimbursement", False),
+            ("false", "Base pay, taxable earnings and amounts taxed but not paid to you", True),
         ]
         assert (
             f'<label for="{_FIELD}" class="form-label">What your pay stub\'s Gross Pay '

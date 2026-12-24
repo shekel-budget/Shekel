@@ -15,8 +15,8 @@ fold would save.  The band, the gates and the regions' order are
 2026.  **The card** closes on the 5th and falls due on the 27th, its minimum 2%
 of the balance with a $25.00 floor, cash back 1.5% redeemed by hand, no credit
 limit, from Dec 1 2025 (``_TERMS_FROM``), unless a test states other terms.
-**Today is held at Thu Jan 8**, so the open cycle runs Jan 5 to Feb 4 and
-closes Feb 5.
+**Today is held at Thu Jan 8**, so the open cycle runs Jan 6 to Feb 5, the
+day it closes.
 """
 
 import re
@@ -29,7 +29,7 @@ from app.extensions import db
 from app.services.card_apr import set_apr
 from app.services.card_terms import set_terms
 from tests._test_helpers import freeze_today
-from tests.test_routes.test_card_terms import _whole_div
+from tests.test_routes._card_terms_page import first_match, terms_form, whole_div
 from tests.test_routes.test_the_card_payment_door import _card
 from tests.test_routes.test_the_cards_own_page import (
     _HX,
@@ -112,10 +112,10 @@ class TestThisCyclesPurchases:
     def test_recorded_in_primary_ink_with_a_check_the_rest_in_secondary(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Gas posted Jan 6; Groceries Jan 12 and Books Feb 4 planned; the cycle Jan 5 - Feb 4.
+        """Gas posted Jan 6; Groceries Jan 12 and Books Feb 5 planned; the cycle Jan 6 - Feb 5.
 
-        The open cycle is ``[Jan 5, Feb 5)``: the header says "Jan 5 - Feb 4,
-        closes Feb 5".  Jan 3's $800 is the Jan 5 statement's, Feb 5's Dinner
+        The open cycle ends on its closing day: the header says "Jan 6 - Feb 5,
+        closes Feb 5".  Jan 3's $800 is the Jan 5 statement's, Feb 6's Dinner
         the next cycle's, and the refund no charge, so three rows, by day.
         Gas is recorded: primary ink, a check, and "posted" for a screen
         reader.  The planned two are in secondary ink, every cell, with no
@@ -126,7 +126,7 @@ class TestThisCyclesPurchases:
         page = _page(auth_client, card)
 
         cycle = re.search(r'id="card-purchases-cycle">(.*?)</span>', page, re.DOTALL)
-        assert _words(cycle.group(1)) == "Jan 5 - Feb 4, closes Feb 5"
+        assert _words(cycle.group(1)) == "Jan 6 - Feb 5, closes Feb 5"
         rows = _purchases(page)
         secondary = "text-body-secondary"
         assert [cells for cells, _row in rows] == [
@@ -134,7 +134,7 @@ class TestThisCyclesPurchases:
              ("text-end font-mono", "$40.00")],
             [(f"text-nowrap {secondary}", "Mon, Jan 12"), (secondary, "Groceries"),
              (f"text-end font-mono {secondary}", "$100.00")],
-            [(f"text-nowrap {secondary}", "Wed, Feb 4"), (secondary, "Books"),
+            [(f"text-nowrap {secondary}", "Thu, Feb 5"), (secondary, "Books"),
              (f"text-end font-mono {secondary}", "$20.00")],
         ]
         assert ["bi-check2" in row for _cells, row in rows] == [True, False, False]
@@ -152,7 +152,7 @@ class TestThisCyclesPurchases:
 
         page = _page(auth_client, card)
 
-        region = _whole_div('<div id="card-purchases-region"', page)
+        region = whole_div('<div id="card-purchases-region"', page)
         assert 'id="card-purchases-table"' not in region
         assert "Nothing bought or planned on the card this cycle yet." in _words(region)
 
@@ -206,7 +206,7 @@ class TestADormantCard:
 
         assert 'id="card-purchases-region"' not in page
         assert page.index(_TERMS) < page.index(_PAYMENT)
-        terms = _whole_div(_TERMS, page)
+        terms = whole_div(_TERMS, page)
         assert "No terms recorded yet." in _words(terms)
         assert '<form id="card-terms-form"' in terms
         assert "collapse" not in terms
@@ -234,7 +234,7 @@ class TestThePaymentSummary:
 
         page = _page(auth_client, card)
 
-        payment = _whole_div(_PAYMENT, page)
+        payment = whole_div(_PAYMENT, page)
         now = re.search(r'id="card-payment-now">(.*?)</p>', payment, re.DOTALL)
         assert _words(now.group(1)) == (
             f"{template.name}, from {seed_user['account'].name}: "
@@ -243,7 +243,7 @@ class TestThePaymentSummary:
         attributes, words = _toggle(payment, "card-payment-change")
         assert words == "Change"
         assert 'aria-expanded="false"' in attributes
-        folded = _whole_div('<div class="collapse" id="card-payment-change">', payment)
+        folded = whole_div('<div class="collapse" id="card-payment-change">', payment)
         assert f'action="/accounts/{card.id}/card/payment"' in folded
         assert 'id="card-payment-payoff" value="payoff"' in re.sub(r"\s+", " ", folded)
         assert 'id="card-payment-extras"' not in folded
@@ -255,7 +255,7 @@ class TestThePaymentSummary:
         card = _card(seed_user)
         db.session.commit()
 
-        payment = _whole_div(_PAYMENT, _page(auth_client, card))
+        payment = whole_div(_PAYMENT, _page(auth_client, card))
 
         assert "This card has no payment of its own." in _words(payment)
         assert "card-payment-change" not in payment
@@ -268,7 +268,7 @@ class TestThePaymentSummary:
         card, _template = _paid_by_payoff(seed_user, seed_periods)
         auth_client.post(f"/accounts/{card.id}/archive")
 
-        payment = _whole_div(_PAYMENT, _page(auth_client, card))
+        payment = whole_div(_PAYMENT, _page(auth_client, card))
 
         assert "This card is archived, and its payment with it." in _words(payment)
         assert "card-payment-change" not in payment
@@ -280,15 +280,18 @@ class TestTheTermsSummary:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_terms_in_force_and_the_apr_since_its_day(self, auth_client, seed_user):
-        """Read Jan 8: the Dec 1 terms (close 5 due 27), the 28.990% APR from Dec 15.
+        """Read Jan 8: the Dec 1 terms, the next statement, the 28.990% APR from Dec 15.
 
-        A second version, from Jan 10 (close 20 due 15, a $5,000.00 limit), is
-        not in force yet, so the summary is the Dec 1 terms': 2% with a $25.00
-        floor, no limit, 1.50% cash back redeemed by hand.  Two APR rows: 24.990%
-        from Nov 1 and 28.990% from Dec 15, the one in effect.
+        A second version, from Jan 10 (due the 15th, 26 days, a $5,000.00
+        limit), is not in force yet, so the summary is the Dec 1 terms': 2% with
+        a $25.00 floor, no limit, 1.50% cash back redeemed by hand.  The open
+        statement is dated by the version in force the day it closes, which is
+        the second: Feb 15 less 26 is Jan 20, where the Dec 1 terms alone would
+        have closed it Feb 5.  Two APR rows: 24.990% from Nov 1 and 28.990% from
+        Dec 15, the one in effect.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15,
+        _terms_from(card, date(2026, 1, 10), due_day=15, days=26,
                     credit_limit=Decimal("5000.00"))
         set_apr(card.id, date(2025, 11, 1), Decimal("0.2499"))
         set_apr(card.id, date(2025, 12, 15), Decimal("0.2899"))
@@ -297,7 +300,7 @@ class TestTheTermsSummary:
         page = _page(auth_client, card)
 
         assert _summary(page) == [
-            ("Statement", "closes the 5th, due the 27th"),
+            ("Statement", "next closes Jan 20, 2026, due Feb 15, 2026"),
             ("Minimum", "2.00%, at least $25.00"),
             ("Credit limit", "not tracked"),
             ("APR", "28.990% since Dec 15, 2025"),
@@ -310,12 +313,13 @@ class TestTheTermsSummary:
     def test_a_limit_and_an_automatic_redemption(self, auth_client, seed_user):
         """Terms with a $5,000.00 limit redeemed at $25.00; an APR only from next month.
 
+        Due the 27th, 22 days, read Jan 8: the open statement closes Feb 5.
         The one APR row is dated Feb 1, after today: none is in effect, and
         the summary says so rather than "none recorded"; its history holds it.
         """
         card = _dormant_card(seed_user)
         set_terms(card.id, card.user_id, _TERMS_FROM, {
-            "statement_close_day": 5, "payment_due_day": 27,
+            "payment_due_day": 27, "days_from_close_to_due": 22,
             "min_payment_percent": Decimal("0.0250"),
             "min_payment_floor": Decimal("35.00"),
             "cashback_rate": Decimal("0.0200"),
@@ -328,7 +332,7 @@ class TestTheTermsSummary:
         page = _page(auth_client, card)
 
         assert _summary(page) == [
-            ("Statement", "closes the 5th, due the 27th"),
+            ("Statement", "next closes Feb 5, 2026, due Feb 27, 2026"),
             ("Minimum", "2.50%, at least $35.00"),
             ("Credit limit", "$5,000.00"),
             ("APR", "none in effect today"),
@@ -346,25 +350,26 @@ class TestTheTermsSummary:
         ``card_terms.js`` opens).  APR history opens the rates.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
+        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
         set_apr(card.id, date(2025, 12, 15), Decimal("0.2899"))
         db.session.commit()
 
         page = _page(auth_client, card)
 
-        terms = _whole_div(_TERMS, page)
+        terms = whole_div(_TERMS, page)
         attributes, words = _toggle(terms, "card-terms-edit")
         assert words == "Edit"
         assert 'aria-expanded="false"' in attributes
-        edit = _whole_div('<div class="collapse" id="card-terms-edit">', terms)
+        edit = whole_div('<div class="collapse" id="card-terms-edit">', terms)
         assert edit.count("<form") == 2
         assert '<form id="card-terms-form"' in edit
         assert f'action="/accounts/{card.id}/card/rate"' in edit
-        assert 'id="effective_date" name="effective_date" required>' in edit
-        versions = _whole_div('<div class="collapse" id="card-terms-history-panel">', terms)
+        day = first_match(r'<input[^>]*name="effective_date"[^>]*>', terms_form(page))
+        assert 'value=""' in day and "required" in day
+        versions = whole_div('<div class="collapse" id="card-terms-history-panel">', terms)
         assert versions.count('hx-target="#card-terms-form"') == 2
         assert versions.count("In effect today") == 1
-        rates = _whole_div('<div class="collapse" id="card-apr-history-panel">', terms)
+        rates = whole_div('<div class="collapse" id="card-apr-history-panel">', terms)
         assert "28.990%" in rates
         assert f"/accounts/{card.id}/card/rate/" in rates
         assert terms.count('id="card-terms-form"') == 1

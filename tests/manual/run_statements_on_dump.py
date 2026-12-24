@@ -83,13 +83,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 # docstring): no import order resolves ``tools`` before the bootstrap runs, or
 # arms before ``exit_status`` is imported.
 # pylint: disable=wrong-import-position,wrong-import-order
-from tests.manual import exit_status
+from tools.ci import exit_status
 
 exit_status.arm(__name__)
 
-from tests.manual import _dump_runs
 from tools.rehearsal import bench
 from tools.rehearsal.sides import deploy, pinned_instant
+from tests.manual import _dump_runs
 
 import psycopg
 

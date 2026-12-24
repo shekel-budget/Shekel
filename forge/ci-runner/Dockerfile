@@ -156,6 +156,7 @@ COPY --chmod=0644 daemon.json /etc/docker/daemon.json
 COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0755 init.sh /usr/sbin/shekel-init
 COPY --chmod=0755 as-runner.sh /usr/local/sbin/shekel-as-runner
+COPY --chmod=0755 app-image.sh /usr/local/sbin/shekel-app-image
 
 # guest-root as an ext4 image, made without root: mkfs.ext4 copies the tree in,
 # owners as the build sees them.  The disk is attached read-only, so it has no

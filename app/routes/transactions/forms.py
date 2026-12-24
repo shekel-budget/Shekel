@@ -375,8 +375,8 @@ def render_full_edit(txn, *, page_refusal):
         # the envelope back undoes the same carry (**ruling#4901**).
         carried_on=carried_on(txn, ctx.amounts()),
         # **The "Paid from" picker** (plan step ``credit_card:CC-5-3``): the
-        # accounts a payment under this row may have been paid from, in
-        # picker order -- the row's own first, then every account of the
+        # accounts a payment under this row may have been paid from
+        # -- the row's own first, then every account of the
         # OWNER's that holds cash (ruling#3227; the SAME tuple the
         # add-purchase form renders and both doors gate on,
         # ``movement_account.paid_from_accounts``) -- and which one to preselect: what the row
@@ -584,7 +584,7 @@ def _tender_picker(txn, owner):
             by :func:`render_full_edit` for this picker and the Credit press.
 
     Returns:
-        The tuple to render, in picker order, and the id to preselect.
+        The accounts to offer and the id to preselect.
     """
     accounts = movement_account.paid_from_accounts(txn, owner)
     recorded_id = status_seam.tender_account_id_of(txn)

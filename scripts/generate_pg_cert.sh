@@ -4,7 +4,7 @@
 # Generates a self-signed X.509 certificate and RSA private key for
 # the shared-mode Postgres service in deploy/docker-compose.prod.yml
 # (audit finding F-154 / Commit C-37).  The output files are mounted
-# read-only into the postgres:18-alpine container at
+# read-only into the db container at
 # /etc/postgresql/certs/server.{crt,key} and read by the postgres
 # process at startup via the ``ssl_cert_file`` / ``ssl_key_file``
 # directives in the override's ``services.db.command`` block.
@@ -32,8 +32,9 @@
 #     sudo /etc/shekel/scripts/generate_pg_cert.sh [OPTIONS]
 #
 # Sudo is required because the key is root's and the postgres group's
-# (gid 70 in postgres:18-alpine), mode 0640, and only root can give a
-# file that group.  The key-file section below says why that owner.
+# (gid 70 in the image docker-compose.yml pins), mode 0640, and only
+# root can give a file that group.  The comment on POSTGRES_GID below
+# says why that owner.
 #
 # Options:
 #     --output-dir DIR    Output directory (default: deploy/postgres)
@@ -71,15 +72,16 @@ OUTPUT_DIR="${REPO_ROOT}/deploy/postgres"
 DAYS="825"
 CN="shekel-prod-db"
 # The key file is root's, in the postgres user's group, mode 0640.
-# postgres:18-alpine runs postgres as uid 70, gid 70 (the base
-# docker-compose.yml pins ``user: postgres`` on the db service), and
-# postgres refuses a key owned by any account but its own or root's
+# The image the base docker-compose.yml pins runs postgres as uid 70,
+# gid 70 (its db service sets ``user: postgres``), and postgres
+# refuses a key owned by any account but its own or root's
 # (check_ssl_key_file_permissions, src/backend/libpq/
 # be-secure-common.c): its own at 0600 or less, root's at 0640 or
 # less, read through the group.  Root's, so production's deploy, which
 # refuses any file in its stack's folder owned by an account other
 # than root (``trusted_tree``, deploy/shekel-deploy.sh), takes it.
-# Measured 2026-12-21 on the db service's pinned image, the key in a
+# Measured 2026-12-21 on PostgreSQL 18's pin and 2026-12-22 on 19.0's,
+# with the same answers (and the same uid and gid), the key in a
 # volume as a bind mount shows it: root:70 0640 started and served
 # TLSv1.3; 0644 was refused for group or world access, root:70 0600
 # and root:root 0640 for permission denied, 70:70 0640 for group

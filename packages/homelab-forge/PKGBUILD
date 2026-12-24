@@ -1,0 +1,85 @@
+# packages/homelab-forge/PKGBUILD -- Shekel's forge, Gitea, one local Arch
+# package.
+#
+# What Gitea runs by, and the programs that bring it up, copy it, check a copy,
+# put one back and upgrade it, root's, so nothing of the forge's changes but by
+# a commit of dev that Josh applies with homelab-apply (step#5338, ruling#5335;
+# runbook: forge/gitea/README.md).
+#
+# Built by homelab-apply's convention (step#5337, ruling#5333): pkgver from the
+# commit, pkgrel 1, no install script and no backup= file.  Each file has one
+# home, forge/gitea/ in the commit's tree or this folder, and package() copies
+# it from there with the mode git records.
+#
+# gitleaks, which the secret check runs in Gitea's container, is the one
+# download.  No source= names it: the file downloads, beside this one, does, by
+# its line in forge/ci-inputs/tools.txt, where CI's tools are, so the check a
+# push meets and the tests of it run one build.  homelab-apply fetches it,
+# checks its sha256 and gives package() the archive (forge/host/downloads.py).
+# It is the release's own, which is static: Gitea's image is Alpine, and Arch's
+# gitleaks is linked against glibc.  makepkg's strip would change its bytes, so
+# it is off.
+#
+# Installed:
+#   /usr/lib/homelab-forge/*.sh          the programs, forge/gitea/programs
+#   /usr/lib/homelab-forge/set/          the approved set: the compose files,
+#                                        config/ and secret-check/, gitleaks in
+#                                        it.  Gitea runs from a frozen copy,
+#                                        never from here (programs/common.sh)
+#   /usr/bin/homelab-forge-put-back      links to the two programs a person
+#   /usr/bin/homelab-forge-upgrade       runs
+#   /usr/lib/systemd/system/             the units, forge/gitea/programs, and
+#                                        the links that enable them:
+#     multi-user.target.wants/           homelab-forge.service, which brings the
+#                                        forge up
+#     timers.target.wants/               the nightly copy's timer, and the
+#                                        weekly restore check's
+#   /usr/lib/tmpfiles.d/homelab-forge.conf
+#                                        the state folder, /var/lib/homelab-forge,
+#                                        which pacman's hook makes at the install
+#
+# In no package: what the state folder holds, Gitea's secrets among it, and the
+# database, in Docker's volume gitea-pgdata.
+#
+# Its dependencies are what its programs run and, for homelab-notify, the alert
+# each of its units names.  homelab-apply's is homelab-apply-hold, which keeps
+# an install from beginning while the set is frozen.
+
+# shellcheck shell=bash disable=SC2034,SC2154 # makepkg sources this file with bash, reads the package's variables below and sets startdir, srcdir and pkgdir for package().
+pkgname=homelab-forge
+pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"
+pkgrel=1
+pkgdesc="Shekel's forge, Gitea: what it runs by, and what brings it up, backs it up and upgrades it"
+arch=(x86_64)
+depends=(bash coreutils diffutils docker docker-compose findutils grep homelab-apply
+    homelab-notify jq pacman restic systemd util-linux)
+options=(!strip !debug)
+
+package() {
+    local gitea="${startdir}/../../forge/gitea" lib="${pkgdir}/usr/lib/homelab-forge"
+    local units="${pkgdir}/usr/lib/systemd/system" command timer
+
+    install -d -m 0755 "${lib}/set" "${pkgdir}/usr/bin" \
+        "${units}/multi-user.target.wants" "${units}/timers.target.wants"
+
+    cp --no-dereference "${gitea}"/programs/*.sh "${lib}/"
+    cp --no-dereference "${gitea}"/docker-compose*.yml "${lib}/set/"
+    cp --recursive --no-dereference "${gitea}/config" "${gitea}/secret-check" "${lib}/set/"
+    # Its bytes alone: run under fakeroot, as package() is, bsdtar would give a
+    # file it unpacked the owner the archive names.
+    bsdtar -x -O -f "${HOMELAB_APPLY_DOWNLOADS}/gitleaks" gitleaks >"${srcdir}/gitleaks"
+    install -m 0755 "${srcdir}/gitleaks" "${lib}/set/secret-check/gitleaks"
+
+    for command in put-back upgrade; do
+        ln -s "../lib/homelab-forge/${command}.sh" "${pkgdir}/usr/bin/homelab-forge-${command}"
+    done
+
+    cp --no-dereference "${gitea}"/programs/*.service "${gitea}"/programs/*.timer "${units}/"
+    ln -s ../homelab-forge.service "${units}/multi-user.target.wants/homelab-forge.service"
+    for timer in gitea-backup gitea-restore-check; do
+        ln -s "../${timer}.timer" "${units}/timers.target.wants/${timer}.timer"
+    done
+
+    install -D -m 0644 "${startdir}/${pkgname}.tmpfiles" \
+        "${pkgdir}/usr/lib/tmpfiles.d/${pkgname}.conf"
+}

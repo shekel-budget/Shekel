@@ -209,8 +209,8 @@ def statement_closed_on(
 ) -> "StatementToFallDue":
     """Return the card's statement that closed on *closes*, asked of its own due date.
 
-    What the card's page states of its latest statement, closed on or before
-    the pass's day, until the next one closes (ruling#5543, step#1035):
+    What the card's page states of its latest statement, closed before the
+    pass's day, until the next one has closed (ruling#5543, step#1035):
     :func:`statements_to_fall_due` lists a statement only until its due date,
     and only under the due date a payment that day pays, so this prices the
     one statement by its close, through the same body

@@ -263,8 +263,8 @@ def cadence_options(
     per form: nothing a form renders is refused by its door.
 
     Args:
-        cadences: The ``(unit, placement)`` pairs this form offers, in the
-            order the form renders them.
+        cadences: The ``(unit, placement)`` pairs this form offers; the form
+            draws its lines A to Z, whatever their order here.
 
     Returns:
         One :class:`CadenceOption` per offered pair, in *cadences*' order.
@@ -779,9 +779,7 @@ def end_bound_options() -> tuple[EndBoundOption, ...]:
     serving them from the encoder's own table, applied to the bound.
 
     Returns:
-        One :class:`EndBoundOption` per shape, in the order the form offers
-        them: never first, because it is the default and the form's first
-        entry.
+        One :class:`EndBoundOption` per shape; the form draws them A to Z.
 
     Raises:
         KeyError: A shape has no copy in :data:`_END_BOUND_COPY`.

@@ -273,7 +273,7 @@ class TestADueDateRepeatPaysOnTheCardsDueDates:
     ):
         """May 27, Jun 27 and Jul 27 each pay the statement the bill before its close is on.
 
-        May 27 pays the May 5 statement: the card at the end of May 4 owes the
+        May 27 pays the May 5 statement: the card at the end of May 5 owes the
         Apr 10 bill, Apr 27 having paid the Apr 5 statement's Mar 10 bill, so
         $100.00.  Jun 27 pays Jun 5's, the May 10 bill, and Jul 27 Jul 5's, the
         Jun 10 bill: $100.00 each.  The occurrences are the card's due dates as

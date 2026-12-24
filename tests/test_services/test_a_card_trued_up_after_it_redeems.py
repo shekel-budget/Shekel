@@ -228,12 +228,12 @@ class TestEverythingOnTheCard:
 
 
 class TestAPaymentOfAStatement:
-    """Close Feb 5, valued at the end of Feb 4, due Feb 27."""
+    """Close Feb 5, valued at the end of Feb 5, due Feb 27."""
 
     @pytest.mark.parametrize(
         ("mode", "case"),
         [
-            # Feb 4 held 1,250 - 25 = 1,225, and 1,225 is left on Feb 10.
+            # Feb 5 held 1,250 - 25 = 1,225, and 1,225 is left on Feb 10.
             (_STATEMENT, _CASES["typed after it"]),
             # 500 bought since is the next statement's: 1,225 of the 1,725.
             (_STATEMENT, _Case(
@@ -241,9 +241,10 @@ class TestAPaymentOfAStatement:
                 bought=(("1250.00", _FEB_3), ("500.00", _day(2, 8))),
                 typed=(("1725.00", _FEB_10),),
             )),
-            # 3 + 50 = 53: Feb 4 and Feb 5.  The close held 2,475: 2% is 49.50.
+            # 3 + 50 = 53: Feb 4 and Feb 5, both by the close, which held 2,500 -
+            # 50 = 2,450: 2% is 49.00.
             (_MINIMUM, _Case(
-                "2450.00", "49.50", "3.00",
+                "2450.00", "49.00", "3.00",
                 bought=(("2500.00", _FEB_3),), typed=(("2450.00", _FEB_10),),
             )),
         ],

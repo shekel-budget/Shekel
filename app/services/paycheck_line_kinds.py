@@ -49,8 +49,8 @@ have one home rather than a spelling per template.
   account it funds (``target_account_id``, the contribution feed's hook);
   an earning takes nothing out of the paycheck and funds nothing, so the
   schema refuses a target on an earning kind through this predicate.
-* :func:`kind_options` -- the select's ``(id, label)`` pairs in waterfall
-  order, the enum's own order.
+* :func:`kind_options` -- every kind's ``(id, label)`` pair in waterfall
+  order, the enum's own order; the form's select draws them A to Z.
 
 Flask-free: reads the ref cache and returns plain values.
 """
@@ -210,7 +210,7 @@ def pre_tax_kind_ids() -> frozenset[int]:
 
 
 def kind_options() -> list[tuple[int, str]]:
-    """Return every kind as ``(id, label)``, in waterfall order, for a select.
+    """Return every kind as ``(id, label)``, in waterfall order.
 
     Returns:
         One pair a kind, taxable earning first and after-tax earning last.

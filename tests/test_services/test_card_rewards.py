@@ -70,9 +70,9 @@ def _day(month, day):
 
 
 def _terms(rate, threshold):
-    """A whole terms version: close 5, due 27, minimum 2% or $25, the rate and threshold given."""
+    """A whole terms version: due 27, 22 days, minimum 2% or $25, the rate and threshold given."""
     return {
-        "statement_close_day": 5, "payment_due_day": 27,
+        "payment_due_day": 27, "days_from_close_to_due": 22,
         "min_payment_percent": Decimal("0.0200"),
         "min_payment_floor": Decimal("25.00"),
         "cashback_rate": Decimal(rate), "auto_redeem_threshold": threshold,

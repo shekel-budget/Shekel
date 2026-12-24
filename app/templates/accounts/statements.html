@@ -117,7 +117,7 @@
           <div class="mb-3">
             <label for="source" class="form-label">Export kind</label>
             <select class="form-select" id="source" name="source" required>
-              {% for source in sources %}
+              {% for source in sources|sort(attribute='label') %}
               <option value="{{ source.value }}">{{ source.label }}</option>
               {% endfor %}
             </select>

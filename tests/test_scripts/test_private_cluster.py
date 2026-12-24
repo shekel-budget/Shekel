@@ -181,7 +181,7 @@ def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtim
         "postgres", '"$@"', "sh",
         "-c", "lock_timeout=10000", "-c", "statement_timeout=30000",
         "-c", "fsync=off", "-c", "synchronous_commit=off",
-        "-c", "full_page_writes=off", "-c", "max_locks_per_transaction=256",
+        "-c", "full_page_writes=off", "-c", "max_locks_per_transaction=512",
         "-c", "listen_addresses=", "-c", "unix_socket_directories=/sockets"]
 
 

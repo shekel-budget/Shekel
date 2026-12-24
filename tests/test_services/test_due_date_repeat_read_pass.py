@@ -25,9 +25,9 @@ reads the destination card's terms and attaches its
 13-26, P4 Feb 27-Mar 12, P5 Mar 13-26, P6 Mar 27-Apr 9, P7 Apr 10-23, P8 Apr
 24-May 7 and P9 May 8-21, the saved horizon's last day.
 
-**The card**: statements close on the 5th and fall due on the 27th, the
-first 27th strictly after the close (ruling R-CC26), so the dates on or after
-Jan 2 are Jan 27, Feb 27, Mar 27 and Apr 27 inside the horizon.
+**The card**: statements fall due on the 27th and close 22 days before, on the
+5th (step#6149), so the due dates on or after Jan 2 are Jan 27, Feb 27, Mar 27
+and Apr 27 inside the horizon.
 """
 
 from datetime import date, timedelta
@@ -77,10 +77,10 @@ _DUE_ON_27 = [
 _PAYMENT = Decimal("200.00")
 
 
-def _terms(close_day, due_day):
-    """Every term a version states, closing on *close_day*, due on *due_day*."""
+def _terms(due_day, days):
+    """Every term a version states, due on *due_day* and closing *days* before it."""
     return {
-        "statement_close_day": close_day, "payment_due_day": due_day,
+        "payment_due_day": due_day, "days_from_close_to_due": days,
         **_OTHER_TERMS,
     }
 
@@ -92,10 +92,13 @@ def _dormant_card(seed_user, name="Visa"):
     return card
 
 
-def _card(seed_user, name="Visa", *, close_day=5, due_day=27):
-    """A Credit Card of *seed_user*'s, its terms in force from Dec 1 2025, flushed."""
+def _card(seed_user, name="Visa", *, due_day=27, days=22):
+    """A Credit Card of *seed_user*'s, its terms in force from Dec 1 2025, flushed.
+
+    Due the 27th, 22 days: it closes on the 5th of every month.
+    """
     card = _dormant_card(seed_user, name)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(close_day, due_day))
+    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(due_day, days))
     db.session.flush()
     return card
 
@@ -323,7 +326,7 @@ class TestARepeatPayingNoCardIsRefused:
             with pytest.raises(RecurrenceResolutionError):
                 ctx.resolved_for(_due_date_spec(seed_user), definition)
 
-            set_terms(card.id, card.user_id, _TERMS_FROM, _terms(5, 27))
+            set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
             db.session.flush()
 
             resolved = ctx.resolved_for(_due_date_spec(seed_user), definition)
@@ -342,8 +345,8 @@ class TestATermsChangeMovesThemOnTheNextPass:
         """Due on the 20th from Mar 1: Jan 27, Feb 27, then Mar 20, Apr 20, May 20.
 
         The statements closing Jan 5 and Feb 5 stand under the old terms
-        (due Jan 27, Feb 27); the one closing Mar 5 is the new version's,
-        due the first 20th after it, Mar 20, and so on.  The pass built
+        (due Jan 27, Feb 27); the one closing Mar 5 (Mar 20 less 15) is the
+        new version's, due Mar 20, and so on.  The pass built
         before the change still walks the old dates: its memo is that pass's.
         """
         with app.app_context():
@@ -352,7 +355,7 @@ class TestATermsChangeMovesThemOnTheNextPass:
             before = BalanceContext.build(seed_user["user"].id)
             assert _occurrences(template, before) == _DUE_ON_27
 
-            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 20))
+            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(20, 15))
             db.session.flush()
             after = BalanceContext.build(seed_user["user"].id)
 

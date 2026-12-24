@@ -1,7 +1,8 @@
 # The tools CI and the forge run as downloaded binaries, each pinned by the sha256 of its download.
 #
-# install-tools.sh installs them by this list, and pins.py reads it, so that CI's sealed machines
-# are given the same files.  One to a line: its name, the download's sha256, the download's address.
+# install-tools.sh installs CI's by this list, homelab-apply fetches the forge's gitleaks by it
+# (packages/homelab-forge/downloads), and pins.py reads it, so that CI's sealed machines are given
+# the same files.  One to a line: its name, the download's sha256, the download's address.
 # Each sha256 is the digest GitHub recorded when the release's file was uploaded, and of the file
 # as downloaded (both read 2026-12-16).  Renovate proposes each new release by changing its address
 # alone (forge/updates/renovate.yaml), so a session writes the sha256, taken from that release;

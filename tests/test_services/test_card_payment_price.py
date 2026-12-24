@@ -10,7 +10,7 @@ The ceiling above that figure, ``B - Y``, is
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30, Feb 13 and
 Feb 27 2026 onward.  **The card closes on the 5th and falls due on the 27th**
 unless a test says otherwise, so the statement closing Jan 5 is valued at the end
-of Jan 4 and falls due Jan 27 (P1).  **Each pass is held at Jan 1**, ahead of
+of Jan 5 and falls due Jan 27 (P1).  **Each pass is held at Jan 1**, ahead of
 every row, unless a test holds it later to make a row overdue.
 """
 
@@ -80,10 +80,13 @@ def _dormant_card(seed_user):
     return card
 
 
-def _card(seed_user, *, close_day=5, due_day=27):
-    """:func:`_dormant_card`, closing and falling due as stated, flushed."""
+def _card(seed_user, *, due_day=27, days=22):
+    """:func:`_dormant_card`, due on *due_day* and closing *days* before it, flushed.
+
+    Due the 27th, 22 days: it closes on the 5th of every month.
+    """
     card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(close_day, due_day))
+    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(due_day, days))
     db.session.flush()
     return card
 
@@ -377,17 +380,42 @@ class TestTheStatementBalance:
         assert _price(template, date(2026, 1, 27)) == Decimal("700.00")
         assert _price(template, date(2026, 2, 27)) == _ZERO
 
-    def test_a_payment_on_the_close_day_counts(self, seed_user, seed_periods):
-        """$100 dated Jan 5 is outside the Jan 4 figure, so it is subtracted."""
+    def test_a_payment_the_day_after_the_close_counts(self, seed_user, seed_periods):
+        """$100 dated Jan 6 is outside the Jan 5 figure, so it is subtracted."""
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _one_off(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 5))
+        _one_off(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 6))
         template = _works_out(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
 
         assert _price(template, date(2026, 1, 27)) == Decimal("700.00")
+
+    @pytest.mark.parametrize(
+        ("paid_on", "still_asked"),
+        [(date(2026, 1, 5), "25.00"), (date(2026, 1, 6), "0.00")],
+        ids=["on-the-closing-day", "the-day-after"],
+    )
+    def test_a_payment_on_the_closing_day_is_not_toward_that_statement(
+        self, seed_user, seed_periods, paid_on, still_asked,
+    ):
+        """$100 on Jan 5 lowers the Jan 5 statement; on Jan 6 it pays toward it.
+
+        On the closing day it is inside the statement: 800 - 100 = $700, whose
+        minimum is max(2% x 700 = 14, 25) = $25.00, none of it paid since.  The
+        day after, the statement is $800, its minimum max(16, 25) = $25.00, and
+        the $100 has met it: $0.00.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        _one_off(seed_user, card, seed_periods[0], "100.00", paid_on)
+        template = _works_out(
+            seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
+            on_due_dates=True,
+        )
+
+        assert _price(template, date(2026, 1, 27)) == Decimal(still_asked)
 
     def test_a_payment_made_early_counts_from_the_day_it_moved(
         self, seed_user, seed_periods,
@@ -412,15 +440,17 @@ class TestTheStatementBalance:
             Decimal("700.00")
         )
 
-    def test_a_due_day_equal_to_the_close_day_pays_the_statement_before_it(
+    def test_a_due_date_that_is_a_closing_day_pays_the_statement_before_it(
         self, seed_user, seed_periods,
     ):
-        """Closes and falls due on the 5th: Feb 5 pays Jan 5's $800, not Feb 5's.
+        """Due the 31st, 28 days: Jan 31 pays Jan 3's $800, not Jan 31's own.
 
-        Mar 5 pays Feb 5's: $800 + $200 charged Jan 20 = $1,000 owed on Feb 4,
-        less the Feb 5 row's $800, which lands after that day: $200.
+        Jan 3 (Jan 31 less 28) falls due the day the next statement closes, Jan
+        31 (Feb 28 less 28).  Feb 28 pays Jan 31's: $800 + $200 charged Jan 20 =
+        $1,000, less the Jan 31 row's $800, which lands on the closing day,
+        inside that statement: $200.
         """
-        card = _card(seed_user, close_day=5, due_day=5)
+        card = _card(seed_user, due_day=31, days=28)
         _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         _spend(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 20))
         template = _works_out(
@@ -428,8 +458,26 @@ class TestTheStatementBalance:
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 2, 5)) == Decimal("800.00")
-        assert _price(template, date(2026, 3, 5)) == Decimal("200.00")
+        assert _price(template, date(2026, 1, 31)) == Decimal("800.00")
+        assert _price(template, date(2026, 2, 28)) == Decimal("200.00")
+
+    def test_a_payday_that_is_a_closing_day_pays_the_statement_before_it(
+        self, seed_user, seed_periods,
+    ):
+        """Due the 10th, 25 days: payday Jan 16 is a close, so it pays Dec 16's $0.00.
+
+        Feb 10 less 25 is Jan 16 and Jan 10 less 25 is Dec 16.  Read on Jan 16
+        the statement closing that day is still open, so its $800 waits for the
+        next payday, Jan 30.
+        """
+        card = _card(seed_user, due_day=10, days=25)
+        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        template = _works_out(
+            seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
+        )
+
+        assert _price(template, date(2026, 1, 16)) == _ZERO
+        assert _price(template, date(2026, 1, 30)) == Decimal("800.00")
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_dormant_card_refuses(self, seed_user):

@@ -23,7 +23,7 @@ import pytest
 from marshmallow import ValidationError as MarshmallowValidationError
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
@@ -31,6 +31,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.schemas.validation.statements import PurchaseDestination
 from app.services import status_seam
+from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import (
     NEW_ENVELOPE,
@@ -48,7 +49,11 @@ from app.services.statement_match import (
 from app.services.statement_match._placement import placements_for
 # pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
-from tests._test_helpers import resolved_amount, is_an_envelope
+from tests._test_helpers import (
+    is_an_envelope,
+    leftover_answer_for,
+    resolved_amount,
+)
 
 from ._builders import (
     add_purchase,
@@ -572,6 +577,50 @@ class TestTheTemplatePlacement:
 
             assert placement.kind is PlacementKind.UNRESOLVED
             assert "closed at a fixed figure" in placement.unresolved_reason
+
+    def test_a_paycheck_where_its_item_is_a_bill_is_not_PLACED_in(
+        self, app, db, seed_user,
+    ):
+        """Unpaid until paid in the later paycheck alone (step#6530): no purchase there.
+
+        The item is still offered, since it takes purchases now, so the line's own
+        paycheck decides: the answer places nothing there, and a page drawn before the
+        change is refused at the save.
+        """
+        with app.app_context():
+            existing = a_one_off_envelope(seed_user, name="Amazon")
+            a_rule(seed_user, "Amazon", template_id=existing.template_id)
+            later = a_later_period(seed_user)
+            for is_envelope, payday in (
+                (False, later.start_date), (True, later.start_date + timedelta(days=14)),
+            ):
+                save_answer(existing.template, AnswerSave(
+                    answer_id=leftover_answer_for(is_envelope=is_envelope),
+                    type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                    payday=payday,
+                ))
+                db.session.flush()
+            statement = an_import(seed_user)
+            line = _swipe(seed_user, statement, day=later.start_date)
+            db.session.commit()
+            view = RuleView.build(the_accounts(seed_user))
+            assert existing.template_id in view.placeable_templates
+
+            placement = placements_for(
+                the_merchant_id(seed_user, "Amazon"), view, [],
+                period=_paycheck(seed_user, later.id),
+            )
+
+            assert placement.kind is PlacementKind.UNRESOLVED
+            assert placement.select_value is None
+            with pytest.raises(
+                ValidationError, match="Amazon takes no purchases in this pay period",
+            ):
+                add_purchase(
+                    seed_user,
+                    PurchaseCreation(line_id=line.id, template_id=existing.template_id),
+                )
+            assert len(_rows_of(existing.template_id)) == 1
 
     def test_a_line_with_no_paycheck_places_nothing(self, app, db, seed_user):
         """A day before the books opened has no paycheck to place a row in."""

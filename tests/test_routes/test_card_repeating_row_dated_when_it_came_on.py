@@ -38,6 +38,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     create_account_of_type,
@@ -542,6 +543,74 @@ class TestABillMovedOntoTheCard:
         row = _first_row(bill)
         assert row.account_id == second.id
         assert (row.due_date, row.on_card_from) == (_JAN_28, _JAN_28)
+
+
+class TestAnItemThatIsBothInTurn:
+    """An envelope in one paycheck and a bill in the next, on the card (step#6530)."""
+
+    @pytest.mark.parametrize("was_envelope, expected", [
+        # Jan 16's stays the envelope it was, on its rule's day and with no day it came
+        # on.  From Jan 30 it is a bill, which the card counts from its date: it came
+        # on the day of the save, Jan 25.
+        (True, [(_JAN_16, None), (_JAN_30, _JAN_25), (_FEB_13, _JAN_25)]),
+        # And the other way: Jan 16's stays the bill set up on Jan 22, and from Jan 30
+        # its rows are envelopes.
+        (False, [(_JAN_22, _JAN_22), (_JAN_30, None), (_FEB_13, None)]),
+    ])
+    def test_each_row_is_dated_as_what_it_is_in_its_own_paycheck(  # pylint: disable=too-many-arguments
+        self, the_card, auth_client, seed_user, seed_periods, *, was_envelope, expected,
+    ):
+        """Set up on Jan 22, changed on Jan 25 starting with Jan 30's paycheck."""
+        card, _ = the_card
+        item = _set_up(
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=was_envelope),
+        )
+
+        with _later(auth_client, _JAN_25):
+            _edit(
+                auth_client, item,
+                leftover_answer_id=leftover_answer_for(is_envelope=not was_envelope),
+                leftover_start_period_id=seed_periods[2].id,
+            )
+
+        assert _dates(item)[:3] == expected
+
+    @pytest.mark.parametrize("was_envelope, expected", [
+        (True, [(_JAN_16, None), (_JAN_30, _JAN_25)]),
+        # Filled late, the bill of Jan 16 is due on its rule's day, not on Jan 25.
+        (False, [(_JAN_16, _JAN_16), (_JAN_30, None)]),
+    ])
+    def test_a_row_a_pass_adds_is_dated_the_same_way(  # pylint: disable=too-many-arguments
+        self, the_card, auth_client, seed_user, seed_periods, *, was_envelope, expected,
+    ):
+        """Both paychecks' rows gone and filled again on Jan 25, by a pass that is no save."""
+        card, _ = the_card
+        item = _set_up(
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=was_envelope),
+        )
+        save_answer(item, AnswerSave(
+            answer_id=leftover_answer_for(is_envelope=not was_envelope),
+            type_id=item.transaction_type_id, payday=_JAN_30,
+        ))
+        gone = (seed_periods[1].id, seed_periods[2].id)
+        db.session.query(Transaction).filter(
+            Transaction.template_id == item.id, Transaction.pay_period_id.in_(gone),
+        ).delete(synchronize_session=False)
+        db.session.commit()
+
+        with _held_at(_JAN_25):
+            filled = recurrence_engine.generate_for_template(
+                item,
+                GenerationSchedule.for_period_ids(
+                    BalanceContext.build(item.user_id), gone,
+                ),
+                seed_user["scenario"].id,
+            )
+            db.session.commit()
+
+        assert [(row.due_date, row.on_card_from) for row in filled] == expected
 
 
 class TestAStandingTransferIntoTheCard:

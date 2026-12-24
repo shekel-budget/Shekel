@@ -482,6 +482,27 @@ class TestTheBooksOpenToday:
         assert "due 2026-01-22" in refusal
         assert _OR_TOMORROW not in refusal
 
+    def test_an_envelope_moved_on_its_paychecks_last_day_is_not_promised_tomorrow(
+        self, on_jan_22, auth_client, seed_user, seed_periods,
+    ):  # pylint: disable=unused-argument
+        """Jan 29, when the card opens and Jan 16's paycheck ends: refused, no other day.
+
+        Books compare an envelope by its paycheck's last day, Jan 29 today and Jan 29
+        tomorrow, where a bill would be dated the day it came on.  The two days are one
+        here, which is what offered it "tomorrow" (step#6530).
+        """
+        envelope = _set_up(
+            auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
+        )
+
+        with _later(auth_client, _JAN_29):
+            card = _card_opened(seed_user, _JAN_29)
+            refusal = _refused(auth_client, envelope, account_id=str(card.id))
+
+        assert "projected in the paycheck ending 2026-01-29" in refusal
+        assert _OR_TOMORROW not in refusal
+
 
 class TestTheOpeningIsRestated:
     """The books-opening door, over a row the card dated Jan 22."""

@@ -36,6 +36,14 @@ def _under(figures, *parts):
     }
 
 
+def _paycheck_called(payday):
+    """What a report calls the fourteen days from *payday*: ``Feb 21 - Mar 06, 2026``, or
+    ``Dec 26, 2026 - Jan 08, 2027`` where they are in two years."""
+    last = payday + 13 * _DAY
+    opens = f"{payday:%b %d}" if payday.year == last.year else f"{payday:%b %d, %Y}"
+    return f"{opens} - {last:%b %d, %Y}"
+
+
 class TestLedgerLines:
     """``line/<chart account>/<day>/<payday>``."""
 
@@ -73,16 +81,21 @@ class TestIncomeStatements:
     """``income/<window>/<section>/<chart account>``."""
 
     def test_the_40_00_is_in_its_paycheck_its_month_and_its_year(self, read, world, seed_user):
-        """Nothing else is earned or spent, so each window that holds it reads the same."""
+        """Nothing else is earned or spent, so each window that holds it reads the same but for
+        what it is called."""
         income = read("income")
         spent_on = world.paydays[1] + 2 * _DAY
         category = seed_user["categories"]["Groceries"].id
-        for window in (
-            f"paycheck-{world.paydays[1]}", f"month-{spent_on:%Y-%m}", f"year-{spent_on:%Y}",
-        ):
+        for window, called in {
+            f"paycheck-{world.paydays[1]}": _paycheck_called(world.paydays[1]),
+            f"month-{spent_on:%Y-%m}": f"{spent_on:%B %Y}",
+            f"year-{spent_on:%Y}": f"{spent_on:%Y}",
+        }.items():
             assert _under(income, window) == {
+                "called": called,
                 "income/total": "0.00",
                 f"expense/category-Expense-{category}": "40.00", "expense/total": "40.00",
+                f"expense/category-Expense-{category}/called": "Family: Groceries",
                 "unrealized/total": "0.00",
                 "net_income": "-40.00", "comprehensive_income": "-40.00",
             }
@@ -111,17 +124,42 @@ class TestBalanceSheets:
             f"assets/linked-Asset-{world.checking}": "960.00",
             f"assets/linked-Asset-{world.savings}": "500.00",
             f"assets/linked-Asset-{world.archived}": "25.00",
+            f"assets/linked-Asset-{world.checking}/called": "Checking",
+            f"assets/linked-Asset-{world.savings}/called": "Savings",
+            f"assets/linked-Asset-{world.archived}/called": "Old Savings",
             "assets/total": "1485.00",
             f"liabilities/linked-Liability-{world.loan}": "12000.00",
+            f"liabilities/linked-Liability-{world.loan}/called": "Test Loan",
             "liabilities/total": "12000.00",
             f"equity/anchor_equity-Equity-{world.checking}": "1000.00",
             f"equity/anchor_equity-Equity-{world.savings}": "500.00",
             f"equity/anchor_equity-Equity-{world.archived}": "25.00",
             f"equity/equity_opening-Equity-{world.loan}": "-12000.00",
+            f"equity/anchor_equity-Equity-{world.checking}/called": "Checking -- Opening",
+            f"equity/anchor_equity-Equity-{world.savings}/called": "Savings -- Opening",
+            f"equity/anchor_equity-Equity-{world.archived}/called": "Old Savings -- Opening",
+            f"equity/equity_opening-Equity-{world.loan}/called": "Test Loan -- Opening",
             "equity/Retained Earnings": "-40.00",
             "equity/total": "-10515.00",
             "tie_out/assets": "1485.00", "tie_out/liabilities_plus_equity": "1485.00",
             "tie_out/ledger_net": "0.00", "tie_out/in_balance": "True",
+        }
+
+    def test_a_renamed_account_moves_its_names_alone(self, read, world, db):
+        """Its own line and its opening's, on every day it is on the books; no amount and no line
+        of another account."""
+        before = read("sheet")
+        db.session.get(Account, world.savings).name = "Rainy day"
+        db.session.commit()
+        after = read("sheet")
+        on = [day for day in dict.fromkeys(name.partition("/")[0] for name in before)
+              if f"{day}/assets/linked-Asset-{world.savings}" in before]
+        assert before.keys() == after.keys() and on
+        assert {name: after[name] for name in before if before[name] != after[name]} == {
+            f"{day}/{line}/called": called for day in on for line, called in (
+                (f"assets/linked-Asset-{world.savings}", "Rainy day"),
+                (f"equity/anchor_equity-Equity-{world.savings}", "Rainy day -- Opening"),
+            )
         }
 
     def test_the_days_that_are_read(self, read, world):
@@ -282,17 +320,31 @@ class TestSpending:
             for figure, value in (
                 ("amount", amount), ("share", share), ("delta", amount), ("is_new", "True"),
             )
+        } | {
+            f"category-{rent}/item_name": "Rent", f"category-{groceries}/item_name": "Groceries",
         }
         assert _under(report, "changes") == {
             f"category-{category}/{figure}": value
-            for category, amount in ((rent, "60.00"), (groceries, "40.00"))
+            for category, amount, group, item in (
+                (rent, "60.00", "Home/Car", "Rent"), (groceries, "40.00", "Family", "Groceries"),
+            )
             for figure, value in (
                 ("current", amount), ("prior", "0.00"), ("delta", amount), ("is_new", "True"),
+                ("group_name", group), ("item_name", item),
             )
         }
         assert _under(report, "surprises") == {
             f"row-{repair}/estimated": "50.00", f"row-{repair}/actual": "60.00",
-            f"row-{repair}/delta": "10.00", "net": "10.00",
+            f"row-{repair}/delta": "10.00", "net": "10.00", f"row-{repair}/name": "Repair",
+            f"row-{repair}/group_name": "Home/Car", f"row-{repair}/item_name": "Rent",
+        }
+
+    def test_what_the_report_says_it_is_of(self, spent, world):
+        """The account the grid opens on and the paycheck's days, of what is paid alone."""
+        report, _ = spent
+        assert _under(report, "scope") == {
+            "account_id": str(world.checking), "account_name": "Checking",
+            "settled_only": "True", "window_label": _paycheck_called(world.paydays[1]),
         }
 
     def test_an_owner_with_no_account_for_it_has_no_report(self, read, world, db):

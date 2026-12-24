@@ -291,7 +291,8 @@ class TestACard:
 
         It is spent the day the card's balance was typed, not the later one a bank file states.
         That day's month and year held the 100.00 and spend 101.00; the sixth paycheck held
-        nothing and spends 1.00.  The seventh's envelope, and one of the card's own, are left.
+        nothing and spends 1.00.  Where the category had no line it gains one, with its name.  The
+        seventh's envelope, and one of the card's own, are left.
 
         Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` -- two are the case
         and five the fixtures it is made of.
@@ -309,6 +310,8 @@ class TestACard:
             "card_charge", "income", "outstanding", "card", beside=_read_today())
         listed = f"outstanding/{charged.id}"
         spent = f"category-Expense-{seed_user['categories'][category].id}"
+        called = {"Rent": "Home: Rent", "Groceries": "Family: Groceries"}[category]
+        newly_called = {f"expense/{spent}/called": (None, called)}
         assert planted.moves == {
             f"card/{charged.id}/owed": ("100.00", "101.00"),
             f"{listed}/purchase_count": ("1", "2"),
@@ -322,6 +325,7 @@ class TestACard:
                     "expense/total": ("100.00", "101.00"),
                     "net_income": ("-100.00", "-101.00"),
                     "comprehensive_income": ("-100.00", "-101.00"),
+                    **(newly_called if in_all[0] is None else {}),
                 }.items()
             },
             **{
@@ -331,6 +335,7 @@ class TestACard:
                     "expense/total": ("0.00", "1.00"),
                     "net_income": ("0.00", "-1.00"),
                     "comprehensive_income": ("0.00", "-1.00"),
+                    **newly_called,
                 }.items()
             },
         }

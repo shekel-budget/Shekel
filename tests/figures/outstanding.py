@@ -6,7 +6,8 @@
 * ``outstanding/<account>/<plan>/bought/<day>``: every purchase in the plan made that day and
   not seen by the bank, smallest first.
 
-A purchase is a movement, so it is named by its plan and its day and never by its id.
+A purchase is a movement, so it is named by its plan and its day and never by its id.  What a plan
+or a purchase is called is not read (step#6509).
 """
 
 from collections import defaultdict
@@ -21,8 +22,8 @@ from app.services.reconcile_service import OutstandingGroup, outstanding_set
 from tests.figures.names import fields_of, figures_text, plan_name
 from tests.figures.owners import Owner, accounts_of
 
-#: What a tick is named by, and what its caption says of matches and balances: the page family
-#: reads the page that prints it.
+#: What a tick is named by, and what its caption says of matches and balances, whose amounts the
+#: page family reads.
 _NOT_FIGURES = ("key", "withdraws", "shared", "balance_question")
 
 

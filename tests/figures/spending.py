@@ -7,7 +7,10 @@ Its parts, as ``spending_report_service.SpendingReport`` has them:
 * ``series``: what was spent in each of the windows the chart draws, by how many back it is;
 * ``breakdown``: each category and each group of them;
 * ``changes``: each category beside the window before;
-* ``surprises``: each plan that came out different, and what they come to.
+* ``surprises``: each plan that came out different, and what they come to;
+* ``scope``: the account and the window the page says it is of.
+
+Each category and plan has its names beside its amounts, as the page shows them.
 """
 
 from collections.abc import Iterator
@@ -16,6 +19,7 @@ from app.extensions import db
 from app.models.user import User
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import (
+    SpendingGroupRow,
     SpendingReport,
     SpendingWindow,
     compute_spending_report,
@@ -41,6 +45,8 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, ...], object]]":
 
 def _figures(report: SpendingReport) -> "Iterator[tuple[tuple[str, ...], object]]":
     """Yield each figure of one report, by its part and what it is about."""
+    for figure, value in fields_of(report.scope):
+        yield ("scope", figure), value
     hero = report.hero
     yield ("hero", "spent_total"), hero.spent_total
     yield ("hero", "moved_total"), hero.moved_total
@@ -51,17 +57,24 @@ def _figures(report: SpendingReport) -> "Iterator[tuple[tuple[str, ...], object]
         yield ("hero", "payment_timing", figure), fact(value)
     for back, point in enumerate(reversed(report.series)):
         yield ("series", f"{back}-back"), fact(point.total)
-    for group in report.breakdown:
-        about = f"group-{owners_words(group.group_name)}"
-        for figure, value in fields_of(group, "group_name", "items"):
-            yield ("breakdown", about, figure), value
-        for item in group.items:
-            for figure, value in fields_of(item, "category_id", "item_name"):
-                yield ("breakdown", f"category-{item.category_id}", figure), value
+    for about, value in _breakdown(report.breakdown):
+        yield ("breakdown", *about), value
     for change in report.changes:
-        for figure, value in fields_of(change, "category_id", "group_name", "item_name"):
+        for figure, value in fields_of(change, "category_id"):
             yield ("changes", f"category-{change.category_id}", figure), value
     for row in report.surprises.rows:
-        for figure, value in fields_of(row, "item_key", "name", "group_name", "item_name"):
+        for figure, value in fields_of(row, "item_key"):
             yield ("surprises", plan_name(row.item_key), figure), value
     yield ("surprises", "net"), report.surprises.net
+
+
+def _breakdown(
+    groups: "list[SpendingGroupRow]",
+) -> "Iterator[tuple[tuple[str, str], object]]":
+    """Yield each figure of each group of categories, then of each category in it."""
+    for group in groups:
+        for figure, value in fields_of(group, "group_name", "items"):
+            yield (f"group-{owners_words(group.group_name)}", figure), value
+        for item in group.items:
+            for figure, value in fields_of(item, "category_id"):
+                yield (f"category-{item.category_id}", figure), value

@@ -29,10 +29,11 @@ get one too, told from it by a kind::
   (:mod:`app.card_only_infrastructure`): its functions name the table, so
   ``CASH_BACK_RULE`` goes and ``CARD_ITEM_RULE`` takes its place.
 
-**No row is added or removed and no figure moves.**  Every Cash back item, its
-key, its definition and its entries are what they were.  No card gets an
-Interest or a Fees item here: the app makes each the first time a charge is
-recorded under it.
+**No row of the owner's is added or removed and no figure moves.**  Every Cash
+back item, its key, its definition and its entries are what they were; giving
+each its kind adds one line to ``system.audit_log``, as any change to it does.
+No card gets an Interest or a Fees item here: the app makes each the first time
+a charge is recorded under it.
 
 ``ref.card_item_kinds`` is a read-only seed catalogue and is not audited, as
 ``ref.card_payment_modes`` is not.

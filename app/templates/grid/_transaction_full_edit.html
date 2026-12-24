@@ -76,10 +76,10 @@
    `put_on_the_card`, the route's `takes_off_the_card`, which the door's
    refusal asks too), and only where the settle verb would HONOUR it
    (`correctable`: a row whose record is its purchases has no ONE payment to
-   book anywhere).  Stated once here because two controls read it: the picker
-   itself and the Paid / Received buttons, which `hx-include` it so a one-click
-   settle from this card names the account shown.  The default keeps legacy
-   render sites without the context picker-less. #}
+   book anywhere).  Stated once here because two readers ask it: the picker
+   itself and `tender_caption` below.  Paid / Received are submits of the
+   form the picker is in, so a settle from this card names the account shown.
+   The default keeps legacy render sites without the context picker-less. #}
 {% set put_on_the_card = takes_off_the_card is defined and takes_off_the_card %}
 {% set tender_picker = tender_accounts is defined and tender_accounts|length > 1
    and correctable and not put_on_the_card
@@ -150,13 +150,18 @@
 {% set credit_presses = credit_offered and credit_cards and not paid_records_nothing %}
 {% set credit_frees = credit_presses and credit_frees_a_line %}
 {#- What the card NAMED, the one value every press on it posts back as
-    `shown_lines`: the Save's hidden field, Paid / Received's, Credit's and
-    Undo CC's `hx-vals` (the delete dialog names its own lines, below).  One
-    read names them, the row's payment's. -#}
+    `shown_lines`: the form's hidden field (Save, Paid and Received), and
+    Credit's and Undo CC's `hx-vals` (the delete dialog names its own lines,
+    below).  One read names them, the row's payment's. -#}
 {% set named_lines = shown_line_ids(payment_withdraws)
    if paid_caption or estimate_caption or zero_caption or tender_caption
       or off_card_frees or credit_frees
    else '' %}
+{#- **The card is ONE form, and a button that saves what is typed in it is a
+    submit of that form** (step#5160), wherever on the card it is drawn: it
+    names the form by this id and its act in a field of its own, so no button
+    lists the boxes it sends and none can leave one out. -#}
+{% set form_id = "txn-edit-" ~ txn.id %}
 {#- The card's root carries an id because a press refused as out of date
     REDRAWS it whole, retargeted here (ruling R-CC128, "Redraw all");
     `card_id` is the route's one spelling of it. -#}
@@ -181,20 +186,29 @@
     Due {{ txn.due_date.strftime('%-m/%-d') }}
   </div>
 
+  {#- **Enter in a box means Save.**  A browser answers Enter by pressing the
+      first submit of the form in the page, which would be Paid below, so this
+      one stands before it and names no act.  Clipped rather than
+      `display: none`, so that it is drawn for every engine: one that passes
+      over a submit it does not draw would press Paid. -#}
+  <button type="submit" form="{{ form_id }}" class="visually-hidden"
+          tabindex="-1" aria-hidden="true"></button>
+
   {# Frequent status actions first -- these target the cell by ID #}
   <div class="d-flex gap-1 flex-wrap mb-2">
     {# Paid renders ONLY from Projected -- the exact precondition of the
        projected -> done transition (grid audit D2, ruled 2026-07-11).
        The previous not-is_settled check left Paid showing on Cancelled
        rows, where mark_done is an invalid transition (route 400).  Mirrors
-       _mobile_card_actions.html and the cell's paybtn. #}
+       _mobile_card_actions.html and the cell's paybtn.
+
+       **It saves the boxes, then settles the row**, in one press: a submit of
+       the form below, whose act outranks the Status box
+       (`routes/_popup_act.py`).  It posted a hand-picked list to Mark Paid's
+       own door until step#5160, which dropped a typed amount. #}
     {% if txn.is_expense and txn.status_id == STATUS_PROJECTED %}
-    <button type="button" class="btn btn-xs btn-success flex-grow-1"
-            hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            {%- if tender_picker %} hx-include="#tender-{{ txn.id }}"{% endif %}
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
+    <button type="submit" form="{{ form_id }}" name="act" value="paid"
+            class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as paid">
       <i class="bi bi-check-circle"></i> Paid
     </button>
@@ -244,12 +258,8 @@
     {% endif %}
 
     {% if txn.is_income and txn.status_id == STATUS_PROJECTED %}
-    <button type="button" class="btn btn-xs btn-success flex-grow-1"
-            hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            {%- if tender_picker %} hx-include="#tender-{{ txn.id }}"{% endif %}
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
+    <button type="submit" form="{{ form_id }}" name="act" value="paid"
+            class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as received">
       <i class="bi bi-check-circle"></i> Received
     </button>
@@ -327,10 +337,13 @@
   </div>
   {%- endif %}
 
+  {#- One press at a time: every submit of the form goes quiet while one is in
+      flight, the ones drawn outside it included. -#}
   <form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
+        id="{{ form_id }}"
         hx-target="#txn-cell-{{ txn.id }}"
         hx-swap="innerHTML"
-        hx-disabled-elt="find button[type=submit]">
+        hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 
     {# Optimistic-locking pin: handler compares against
        txn.version_id and short-circuits with 409 when the form is
@@ -338,7 +351,7 @@
     <input type="hidden" name="version_id" value="{{ txn.version_id }}">
     {#- **What this card's captions NAMED** (plan step
         credit_card:CC-5-4a-5, rulings R-CC81 / R-CC127): `named_lines`,
-        posted on every Save.  ALWAYS rendered: a card that named nothing says
+        posted on every Save, Paid and Received.  ALWAYS rendered: a card that named nothing says
         so, where a surface with no caption (the grid's one-click Mark Paid)
         posts no field at all. -#}
     <input type="hidden" name="shown_lines" value="{{ named_lines }}">
@@ -499,8 +512,8 @@
          -- the seam's one default, ruling R-CC42), so an untouched Save posts
          an echo the door drops, and a bill reverted out of a settle from
          another account shows that account (one put on the card is home
-         again, ruling#3104).  On a Projected row the value rides the Paid /
-         Received buttons (`hx-include`) and a Save that sets Status to Paid;
+         again, ruling#3104).  On a Projected row the value rides Paid /
+         Received and a Save that sets Status to Paid;
          on a settled row a different pick re-points the payment.  The render
          predicate is `tender_picker`, stated once at the top of this card. #}
       {%- if tender_picker %}

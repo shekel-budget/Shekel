@@ -10,7 +10,8 @@ here is spelled here -- the transaction popover's redraw
 error fragment of the cell or card the press targeted
 (:func:`~app.routes.transactions._helpers._error_transaction_response`) --
 and Mark Paid's declaration, the one door a companion presses
-(:func:`_mark_paid_posted`).
+(:func:`_mark_paid_posted`), and the sentence a popup press on a deleted row
+is refused with (:func:`_popup_press_on_a_gone_row`).
 """
 
 from functools import partial
@@ -18,10 +19,15 @@ from functools import partial
 from flask_login import current_user
 
 from app.exceptions import NotFoundError
+from app.routes._popup_act import pressed_paid
 from app.routes._refused_press import answer_refused_press
 from app.routes._shown_lines import Posted, read_posted
+from app.services import status_seam
 from app.services.match_press import MARK_PAID, OwnerOnly
-from app.routes.transactions._helpers import _error_transaction_response
+from app.routes.transactions._helpers import (
+    _deleted_row_change_refusal,
+    _error_transaction_response,
+)
 from app.routes.transactions.forms import redraw_full_edit
 
 
@@ -54,6 +60,24 @@ def _refused(txn_id, exc, posted: Posted, target=None):
             status=404 if isinstance(exc, NotFoundError) else 400,
         ),
     )
+
+
+def _popup_press_on_a_gone_row(gone):
+    """Return the sentence a popup's press on a hidden row is refused with.
+
+    *"Each button names what it tried to do"* (ruling **R-CC105**), and since
+    step#5160 the popup's Paid and Save are one door: Paid's sentence is Mark
+    Paid's own, Save's :func:`._helpers._deleted_row_change_refusal`.
+
+    Args:
+        gone: The :class:`~app.utils.hidden_row.HiddenRow`.
+
+    Returns:
+        The refusal, naming the row.
+    """
+    if pressed_paid():
+        return status_seam.deleted_row_payment_refusal(gone)
+    return _deleted_row_change_refusal(gone)
 
 
 def _mark_paid_posted(txn, data):

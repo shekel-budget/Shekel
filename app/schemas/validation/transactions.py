@@ -10,6 +10,7 @@ from marshmallow import (
 
 from app.schemas.validation._helpers import (
     BaseSchema,
+    PopupAct,
     RowId,
     ShownIds,
     _NON_NEGATIVE_MONETARY,
@@ -157,6 +158,10 @@ class TransactionUpdateSchema(BaseSchema):
     # quick edit, whose door then names nothing.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
+    # Which button was pressed (step#5160): Paid and Received save the boxes as
+    # Save does, then settle the row.  Absent on Save and from the grid's quick
+    # edit.  ``routes._popup_act`` takes it out before the field loop.
+    act = fields.Enum(PopupAct, by_value=True)
     version_id = RowId(validate=validate.Range(min=1))
 
 

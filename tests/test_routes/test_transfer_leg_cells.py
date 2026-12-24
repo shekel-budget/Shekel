@@ -33,6 +33,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status
 from app.services import account_service, transfer_service
 from app.services.grid_view_service import leg_dom_id
+from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
     open_books_before_the_first_assertion,
@@ -500,7 +501,7 @@ class TestTheTransferDoorsServeTheLeg:
     def test_the_popover_from_a_leg_carries_the_leg_back_on_every_door(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The form, Paid and Cancel buttons all target the leg's cell and post its account."""
+        """The form, which Paid is a submit of, and Cancel target the leg's cell and name it."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -510,9 +511,10 @@ class TestTheTransferDoorsServeTheLeg:
             ).get_data(as_text=True)
             xfer_id = xfer.id
         target = f'hx-target="#{leg_dom_id(xfer_id, checking_id)}"'
-        assert html.count(target) == 3, html.count(target)
-        assert f'name="leg_account_id" value="{checking_id}"' in html
-        assert html.count(f'hx-vals=\'{{"leg_account_id": "{checking_id}"}}\'') == 2
+        assert html.count(target) == 2, html.count(target)
+        for says in ("Save", "Paid"):
+            assert press(html, says).posted["leg_account_id"] == [str(checking_id)]
+        assert html.count(f'hx-vals=\'{{"leg_account_id": "{checking_id}"}}\'') == 1
         assert 'name="amount_as_rendered"' in html
 
 
@@ -529,6 +531,7 @@ class TestTheTransfersPageCellShowsTheRecord:
     def test_a_corrected_settle_shows_the_record_struck_against_the_plan(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """``$187.50`` moved against a ``$200.00`` plan: both drawn, the plan struck through."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -550,6 +553,7 @@ class TestTheTransfersPageCellShowsTheRecord:
     def test_a_reverted_transfer_says_what_a_re_settle_would_book(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Set back to Projected, the cell names the figure a Paid would record."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -592,4 +596,3 @@ class TestTheTransfersPageCellShowsTheRecord:
         html = resp.get_data(as_text=True)
         assert "changed by another action" in html
         assert "$200.00" in html
-

@@ -52,8 +52,13 @@ from app.routes.transactions._gates import (
     _resolve_status_change,
     _stale_form_conflict,
 )
-from app.routes.transactions._press import _mark_paid_posted, _refused
+from app.routes.transactions._press import (
+    _mark_paid_posted,
+    _popup_press_on_a_gone_row,
+    _refused,
+)
 from app.routes._authored_figure import figure_was_authored
+from app.routes._popup_act import take_act
 from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
@@ -62,7 +67,6 @@ from app.routes._render_helpers import (
 )
 from app.routes._shown_lines import read_posted
 from app.routes.transactions._helpers import (
-    _deleted_row_change_refusal,
     _door_naming_a_gone_row,
     _error_transaction_response,
     _finalised_edit_response,
@@ -406,12 +410,17 @@ def _apply_status(txn, data, new_status_id, press: Press):
 
 @transactions_bp.route("/transactions/<int:txn_id>", methods=["PATCH"])
 @require_owner
-@_door_naming_a_gone_row(_deleted_row_change_refusal)
+@_door_naming_a_gone_row(_popup_press_on_a_gone_row)
 def update_transaction(txn, _target):
-    """Update a transaction's fields (inline edit save).
+    """Update a transaction's fields: the inline edit's save and the popup's.
 
     Returns the updated cell fragment.  Sends an HX-Trigger header
     to refresh the balance row.
+
+    **The popup's Paid and Received are this door too** (step#5160): submits of
+    the popup's one form, so what is typed in it is saved and the row settles in
+    one commit, as a Save with Status set to Paid does.  The button names its
+    act and this picks the status (:func:`~app.routes._popup_act.take_act`).
 
     Optimistic locking (commit C-18 / F-010) operates in two layers:
 
@@ -454,7 +463,8 @@ def update_transaction(txn, _target):
     deleted: this change cannot be saved.  Reload the page." (rulings
     **R-CC101**, **R-CC102**, **R-CC104**, **R-CC105**) -- "Archived" and
     "was archived" for a row whose recurring item is archived (rulings
-    **R-CC107**, **R-CC108**).  **It LOGS where the door it replaced was
+    **R-CC107**, **R-CC108**), and a Paid or Received says a payment cannot be
+    recorded under it.  **It LOGS where the door it replaced was
     silent** (review 6, L7): ``_get_owned_transaction`` refused another
     user's id and a missing id without a record, where this door, through
     ``auth_helpers.get_accessible_transaction_or_deleted``, emits
@@ -481,6 +491,9 @@ def update_transaction(txn, _target):
     # Taken out here: it names no column, and the field loop below
     # ``setattr``s every key it does not recognise.
     posted = read_posted(data, absent=NOTHING_SHOWN)
+    take_act(
+        data, settled_status_id=transaction_service.settled_status_id(txn),
+    )
 
     # Route-boundary FK ownership (commit C-29 / F-029).  Reject
     # cross-user ``pay_period_id`` / ``category_id`` before the

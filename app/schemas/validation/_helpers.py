@@ -17,6 +17,7 @@ here because it is the former, and that module subclasses it twice."""
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from enum import Enum
 
 from marshmallow import (
     Schema,
@@ -540,6 +541,17 @@ class ShownIds(fields.Field):
         if None in ids:
             raise self.make_error("invalid")
         return frozenset(ids)
+
+
+class PopupAct(Enum):
+    """What a full-edit popup's button asks for beside saving its boxes (step#5160).
+
+    Each member's value is what the button posts.  Save asks for nothing more
+    and posts none.  ``routes._popup_act`` is the one reader.
+    """
+
+    #: Paid on a bill or a transfer, Received on money coming in.
+    PAID = "paid"
 
 
 class ShownLinesSchema(BaseSchema):

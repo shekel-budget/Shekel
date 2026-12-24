@@ -32,7 +32,12 @@ does not commit.
 """
 
 from app.models.transaction import Transaction
-from app.services import definition_delete, definition_edit, transaction_service
+from app.services import (
+    definition_delete,
+    definition_edit,
+    status_seam,
+    transaction_service,
+)
 from app.services.amount_ownership import state_own_amount
 from app.services.card_today import today_on_a_card
 from app.services.one_off import (
@@ -357,7 +362,13 @@ def _apply_field_updates(
     records its money as its purchases, each on its own account, so there is
     no ONE payment to book elsewhere -- the settle verb's entries branch would
     ignore the tender as it ignores the figure, and the popover renders no
-    picker for the row (the same ``amount_correctable`` gate).
+    picker for the row (the same ``amount_correctable`` gate).  **An UNTOUCHED
+    picker is no choice, so it is let through** (step#5160): the popover is not
+    redrawn when a purchase is added in it, so its Save and its Paid still post
+    the account it was drawn with, and refusing that echo refused every press
+    on the open card.  The echo is the tender the row records
+    (``status_seam.tender_account_id_of``, what the picker is preselected from),
+    which both arms of the status verb drop.
 
     A refused call has already staged the ``setattr`` loop's mutations;
     ``_error_transaction_response`` rolls them back, exactly as the settle-day
@@ -459,9 +470,11 @@ def _apply_field_updates(
             "so an amount typed here would be discarded. Record the purchase "
             "instead, or correct one that is already there.",
         )
+    tender_account_id = data.get("tender_account_id")
     if (
-        data.get("tender_account_id") is not None
+        tender_account_id is not None
         and transaction_service.settles_from_entries(txn)
+        and tender_account_id != status_seam.tender_account_id_of(txn)
     ):
         return _error_transaction_response(
             txn.id,

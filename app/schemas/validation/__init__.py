@@ -64,6 +64,7 @@ helper, envelope-on-income rule) live in :mod:`._helpers`.
 from app.schemas.validation._helpers import (
     EFFECTIVE_DATE_MAX,
     EFFECTIVE_DATE_MIN,
+    PopupAct,
     ShownLinesSchema,
     form_payload,
 )
@@ -266,6 +267,7 @@ __all__ = [
     "PayoffCalculatorSchema",
     "PensionProfileCreateSchema",
     "PensionProfileUpdateSchema",
+    "PopupAct",
     "RaiseCreateSchema",
     "RaiseUpdateSchema",
     "RateChangeSchema",

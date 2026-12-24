@@ -823,16 +823,16 @@ def loan_payment_due_date(
     Its ``pay_period`` is read on EVERY call since the derivation moved into the
     shared :func:`installment_for` (previously only the no-``due_date`` branch
     touched it), so a caller must hand it a payment whose ``pay_period`` is
-    loaded.  **:func:`._legs.income_legs`' two producers are what
-    guarantee that**: each adds the parent's period to its load because it
-    sorts on it, so every production caller comes through the partition; a
+    loaded.  **The two loaders in :mod:`._legs` are what guarantee that**: each
+    adds the parent's period to its load because it sorts on it, and every
+    production caller comes through one of them; a
     transfer fetched by a bare ``session.get`` costs a lazy load here rather
     than only on the fallback path.
 
     Args:
         shadow: The payment's leg -- settled or projected.  Its
             ``pay_period`` must be loaded:
-            :func:`._legs.settled_income_legs` and
+            :func:`._legs.settled_payments` and
             :func:`._legs.projected_income_legs` each eager-load it (see
             the note above).  The name is the shadow era's.
         payment_day: The loan's contractual day-of-month due day

@@ -124,7 +124,7 @@ from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services.cash_ledger import rows_moving_money_on
+from app.services.money_moved import rows_moving_money_on
 from app.services.transfer_legs import (
     PlanItem,
     PlanParent,
@@ -615,7 +615,7 @@ class PlanScope:
             bill, or money spent.
         money_on_balance: ``True`` also loads a row filed OUTSIDE the set that
             has money on the balance account
-            (:func:`~app.services.cash_ledger.rows_moving_money_on`): a
+            (:func:`~app.services.money_moved.rows_moving_money_on`): a
             Savings bill marked Paid from checking.  The calendar's, whose
             totals count that money and so must draw the row it belongs to
             (ruling#4938).  A transfer needs no such arm: a side of it on

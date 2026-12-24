@@ -21,7 +21,7 @@ from app.services import (
     status_seam,
     transaction_service,
 )
-from app.services.cash_ledger import in_flight_movements
+from app.services.money_moved import on_its_way
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._release import planned_removals
 
@@ -117,8 +117,8 @@ class TestTheSettledParentRuleIsTheArithmetic:
         account_id, scenario_id = envelope.account_id, envelope.scenario_id
         assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
         assert [
-            (flight.entry_id, flight.delta)
-            for flight in in_flight_movements(account_id, scenario_id)
+            (flight.side.id, flight.amount)
+            for flight in on_its_way(account_id, scenario_id)
         ] == [(doomed.id, Decimal("-57.96"))]
 
         entry_service.delete_entry(doomed.id, seed_user["user"].id)
@@ -127,7 +127,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert db.session.get(TransactionEntry, doomed.id) is None
         db.session.expire(envelope)
         assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
-        assert in_flight_movements(account_id, scenario_id) == []
+        assert on_its_way(account_id, scenario_id) == []
 
     def test_a_STORED_figure_settlement_is_still_refused(
         self, app, db, seed_user,

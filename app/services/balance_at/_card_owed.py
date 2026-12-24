@@ -65,8 +65,8 @@ class _CardOwed:
         """
         return max(
             (
-                fact.observed_on for fact in self.walk.anchor_facts
-                if fact.observed_on <= day
+                fact.observed_on.civil for fact in self.walk.anchor_facts
+                if fact.observed_on.civil <= day
             ),
             default=date.min,
         )

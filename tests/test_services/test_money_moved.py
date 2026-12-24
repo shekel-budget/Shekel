@@ -1,0 +1,310 @@
+"""The one reader of money that moved: how much, on which account, on which day, for what.
+
+:mod:`app.services.money_moved` is read here against money made through the app's own doors
+(:mod:`tests._events`), and every figure and day it answers is compared with a literal.
+
+One paycheck holds everything, its first day being day 0:
+
+* **Groceries**, an envelope on checking, holds three purchases: Kroger, $40.25, made on day 2
+  and taken by the bank on day 3; a $7.10 refund made on day 4 that the bank has not shown;
+  and Target, $30.00, made on day 2 on the Visa, which has not shown it either.
+* **Electric**, $120.00, was paid from checking on day 3.
+* **Paycheck**, $2,572.78, reached checking on day 4.
+* **A $500.00 transfer** to Savings was sent on day 2; checking's bank line shows it on day 4
+  and Savings' on day 5.
+
+Electric is recorded after the paycheck, whose day is later, so the order recorded is not the
+bank's.
+"""
+
+from collections import namedtuple
+from decimal import Decimal
+
+import pytest
+
+from app import ref_cache
+from app.enums import TxnTypeEnum
+from app.extensions import db
+from app.models.scenario import Scenario
+from app.models.transaction import Transaction
+from app.services.money_moved import (
+    DayKnown,
+    HappenedDay,
+    by_account,
+    moved_for_owner,
+    moved_on,
+    on_its_way,
+    rows_moving_money_on,
+    share_of,
+)
+from app.services.settle_day import SettleDay
+from app.services.transfer_legs import transfer_sides
+from app.utils.dates import display_today
+from tests._cards import add_card
+from tests._events import bought, in_balance, matched, paid, purchases_of, transferred
+from tests._test_helpers import an_entered_day, create_transfer, one_off_row_of
+
+# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
+# balance, and the plans the event package's own tests are made on.
+# pylint: disable=shekel-private-module-import
+from tests.test_events._plans import a_plan, day_of, savings_of
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    an_assertion,
+    an_import,
+)
+
+World = namedtuple("World", "checking card savings groceries electric paycheck transfer")
+
+
+def _line(seed_user, account, amount, posted_on):
+    """A bank line of *account*'s."""
+    return a_bank_line(
+        seed_user, an_import(seed_user, account), amount=amount, posted_on=posted_on,
+    )
+
+
+@pytest.fixture(name="world")
+def _world(app, seed_user):
+    """The paycheck the module's docstring describes."""
+    del app
+    checking, card, savings = seed_user["account"], add_card(seed_user), savings_of(seed_user)
+    groceries = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+    electric = a_plan(seed_user, "Electric", "120.00")
+    paycheck = a_plan(seed_user, "Paycheck", "2572.78", is_income=True)
+    transfer = create_transfer(
+        seed_user, checking, savings, seed_user["bootstrap_period"], amount=Decimal("500.00"),
+    )
+    bought(
+        groceries, Decimal("40.25"), day_of(seed_user, 2),
+        bank_day=day_of(seed_user, 3), description="Kroger",
+    )
+    bought(groceries, Decimal("-7.10"), day_of(seed_user, 4), description="Kroger refund")
+    bought(
+        groceries, Decimal("30.00"), day_of(seed_user, 2), account=card, description="Target",
+    )
+    paid(paycheck, on=day_of(seed_user, 4))
+    paid(electric, on=day_of(seed_user, 3))
+    transferred(transfer, on=day_of(seed_user, 2))
+    matched(_line(seed_user, checking, "-500.00", day_of(seed_user, 4)), transfer)
+    matched(_line(seed_user, savings, "500.00", day_of(seed_user, 5)), transfer)
+    db.session.commit()
+    return World(checking, card, savings, groceries, electric, paycheck, transfer)
+
+
+def _one(shares, name):
+    """The share called *name*; fails where there is not exactly one."""
+    (share,) = [share for share in shares if share.name == name]
+    return share
+
+
+def _read(shares):
+    """What each share was called and what it moved its account by, in the order read."""
+    return [(share.name, share.amount) for share in shares]
+
+
+def _taken(share):
+    """The day the bank took *share* and how it is known, as a door is told a day."""
+    return SettleDay(share.side.bank_day.civil, share.side.bank_day.basis)
+
+
+def _amounts(shares):
+    """What each share moved its account by, smallest first."""
+    return sorted(share.amount for share in shares)
+
+
+class TestWhichMoney:
+    """``moved_on`` is what the bank took through one account, ``on_its_way`` the rest."""
+
+    def test_checking(self, world, seed_user):
+        """In the bank's order: day 3's $40.25 and $120.00 out, day 4's paycheck and transfer.
+
+        The refund is a purchase that comes back, so $7.10 is on its way IN.  The Visa's
+        $30.00 is for a checking envelope and moves nothing on checking.
+        """
+        scenario_id = seed_user["scenario"].id
+
+        moved = moved_on(world.checking.id, scenario_id)
+
+        assert _read(moved)[:2] == [
+            ("Kroger", Decimal("-40.25")), ("Electric", Decimal("-120.00")),
+        ]
+        assert _amounts(moved[2:]) == [Decimal("-500.00"), Decimal("2572.78")]
+        assert [share.side.bank_day.civil for share in moved] == [
+            day_of(seed_user, 3), day_of(seed_user, 3),
+            day_of(seed_user, 4), day_of(seed_user, 4),
+        ]
+        assert _read(on_its_way(world.checking.id, scenario_id)) == [
+            ("Kroger refund", Decimal("7.10")),
+        ]
+
+    def test_the_card(self, world, seed_user):
+        """$30.00 of the checking envelope's spending is on the Visa, and only there."""
+        scenario_id = seed_user["scenario"].id
+
+        assert moved_on(world.card.id, scenario_id) == []
+        (share,) = on_its_way(world.card.id, scenario_id)
+
+        assert (share.name, share.amount, share.side.bank_day) == (
+            "Target", Decimal("-30.00"), None,
+        )
+        assert share.plan is world.groceries
+        assert (share.side.account_id, share.plan.account_id) == (
+            world.card.id, world.checking.id,
+        )
+
+    def test_savings(self, world, seed_user):
+        """The transfer's other side: $500.00 in, on the day Savings' own bank shows."""
+        scenario_id = seed_user["scenario"].id
+
+        (share,) = moved_on(world.savings.id, scenario_id)
+
+        assert (share.amount, share.side.bank_day.civil) == (
+            Decimal("500.00"), day_of(seed_user, 5),
+        )
+        assert share.plan.transfer is world.transfer
+        assert on_its_way(world.savings.id, scenario_id) == []
+
+    def test_every_account_of_the_owners_at_once(self, world, seed_user):
+        """One load of the owner's money, filed by account, is each account's own list."""
+        scenario_id = seed_user["scenario"].id
+
+        shares = moved_for_owner(seed_user["user"].id, scenario_id)
+
+        assert _amounts(shares) == [
+            Decimal("-500.00"), Decimal("-120.00"), Decimal("-40.25"),
+            Decimal("500.00"), Decimal("2572.78"),
+        ]
+        assert [share.side.id for share in shares] == sorted(
+            share.side.id for share in shares
+        )
+        assert by_account(shares) == {
+            world.checking.id: moved_on(world.checking.id, scenario_id),
+            world.savings.id: moved_on(world.savings.id, scenario_id),
+        }
+
+    def test_only_the_scenarios_own(self, world, seed_user):
+        """A what-if's spending is in no baseline read, taken or on its way, and the reverse."""
+        what_if = Scenario(
+            user_id=seed_user["user"].id, name="What if", is_baseline=False,
+        )
+        db.session.add(what_if)
+        db.session.flush()
+        period = seed_user["bootstrap_period"]
+        envelope = one_off_row_of(
+            period, name="What-if groceries", amount="200.00",
+            user_id=seed_user["user"].id, account_id=world.checking.id,
+            scenario_id=what_if.id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            is_envelope=True,
+        )
+        bought(envelope, Decimal("11.00"), day_of(seed_user, 1), bank_day=day_of(seed_user, 1))
+        bought(envelope, Decimal("12.00"), day_of(seed_user, 1))
+        sent = create_transfer(
+            seed_user, world.checking, world.savings, period, amount=Decimal("13.00"),
+            scenario=what_if,
+        )
+        transferred(sent, on=day_of(seed_user, 1))
+        db.session.commit()
+        baseline_id, owner_id = seed_user["scenario"].id, seed_user["user"].id
+
+        assert _amounts(moved_on(world.checking.id, what_if.id)) == [
+            Decimal("-13.00"), Decimal("-11.00"),
+        ]
+        assert _amounts(moved_for_owner(owner_id, what_if.id)) == [
+            Decimal("-13.00"), Decimal("-11.00"), Decimal("13.00"),
+        ]
+        assert _amounts(on_its_way(world.checking.id, what_if.id)) == [Decimal("-12.00")]
+        assert _amounts(moved_on(world.checking.id, baseline_id)) == [
+            Decimal("-500.00"), Decimal("-120.00"), Decimal("-40.25"), Decimal("2572.78"),
+        ]
+        assert len(moved_for_owner(owner_id, baseline_id)) == 5
+        assert _amounts(on_its_way(world.checking.id, baseline_id)) == [Decimal("7.10")]
+
+    def test_the_plans_with_money_on_an_account(self, world):
+        """Groceries is a checking plan with money on both; Electric's is on checking alone."""
+        def rows_on(account):
+            return {
+                row.name for row in
+                db.session.query(Transaction).filter(rows_moving_money_on(account.id))
+            }
+
+        assert rows_on(world.checking) == {"Groceries", "Electric", "Paycheck"}
+        assert rows_on(world.card) == {"Groceries"}
+        assert rows_on(world.savings) == set()
+
+
+class TestTheTwoDays:
+    """The day it happened and the day the bank took it, each with how it is known."""
+
+    def test_a_purchase_has_a_day_of_its_own(self, world, seed_user):
+        """Kroger was bought on day 2 and reached the bank on day 3."""
+        kroger = _one(moved_on(world.checking.id, seed_user["scenario"].id), "Kroger")
+
+        assert kroger.is_purchase
+        assert kroger.happened == HappenedDay(day_of(seed_user, 2), DayKnown.OWN)
+        assert _taken(kroger) == an_entered_day(day_of(seed_user, 3))
+
+    def test_a_purchase_on_its_way_has_that_day_alone(self, world, seed_user):
+        """The refund came back on day 4, and the bank has not shown it."""
+        (refund,) = on_its_way(world.checking.id, seed_user["scenario"].id)
+
+        assert refund.is_purchase
+        assert refund.happened == HappenedDay(day_of(seed_user, 4), DayKnown.OWN)
+        assert refund.side.bank_day is None
+
+    def test_a_payment_happened_on_the_banks_day(self, world, seed_user):
+        """No table holds a day of a payment's own, and the answer says so."""
+        electric = _one(moved_on(world.checking.id, seed_user["scenario"].id), "Electric")
+
+        assert not electric.is_purchase
+        assert electric.happened == HappenedDay(day_of(seed_user, 3), DayKnown.BY_THE_BANK)
+        assert _taken(electric) == an_entered_day(day_of(seed_user, 3))
+
+    def test_each_side_of_a_transfer_answers_for_its_own_account(self, world, seed_user):
+        """Checking's bank says day 4 and Savings' says day 5, and neither borrows."""
+        scenario_id = seed_user["scenario"].id
+        (left,) = [
+            share for share in moved_on(world.checking.id, scenario_id)
+            if share.amount == Decimal("-500.00")
+        ]
+        (reached,) = moved_on(world.savings.id, scenario_id)
+
+        assert left.happened == HappenedDay(day_of(seed_user, 4), DayKnown.BY_THE_BANK)
+        assert reached.happened == HappenedDay(day_of(seed_user, 5), DayKnown.BY_THE_BANK)
+
+
+class TestOneMovementInHand:
+    """``share_of`` answers for one movement what the loads answer for all."""
+
+    def test_a_side_of_a_transfer(self, world, seed_user):
+        """Each side's record, in hand, is the share its account's list holds."""
+        scenario_id = seed_user["scenario"].id
+        listed = {
+            share.side.id: share
+            for account in (world.checking, world.savings)
+            for share in moved_on(account.id, scenario_id)
+        }
+
+        in_hand = [share_of(leg.record) for leg in transfer_sides(world.transfer)]
+
+        assert [share.amount for share in in_hand] == [Decimal("-500.00"), Decimal("500.00")]
+        assert in_hand == [listed[share.side.id] for share in in_hand]
+
+
+def test_the_balance_it_was_ticked_in(world, seed_user):
+    """Target, ticked in today's balance of the Visa, names it and keeps the day it was bought."""
+    scenario_id = seed_user["scenario"].id
+    (target,) = [
+        moved for moved in purchases_of(world.groceries)
+        if moved.side.account_id == world.card.id
+    ]
+    balance = an_assertion(seed_user, observed_on=display_today(), account=world.card)
+
+    in_balance(balance, target)
+
+    (share,) = moved_on(world.card.id, scenario_id)
+    assert (share.name, share.side.balance_id, share.side.bank_day.civil) == (
+        "Target", balance.id, day_of(seed_user, 2),
+    )
+    assert on_its_way(world.card.id, scenario_id) == []

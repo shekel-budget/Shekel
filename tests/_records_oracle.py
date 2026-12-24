@@ -55,7 +55,7 @@ def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
     **The narrowings are the posting rule, restated** (leaf ``X-bi-6-4a``):
     the worked-out ledger books a movement iff it is dated, whatever the
     parent's state (ruling **R-BAL101**, step#6230),
-    by its loader's clauses (``cash_ledger._movement_scope._dated_arms``)
+    by its loader's clauses (``money_moved.moved_for_owner``)
     and ``cash_ledger.movement_cash_leg`` -- and, for a transfer leg, iff it
     is the leg's RECORD, which the join this reads returns alone.
 

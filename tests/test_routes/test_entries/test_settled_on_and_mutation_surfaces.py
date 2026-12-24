@@ -17,7 +17,7 @@ from tests._test_helpers import (
     settle_instant_on,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import (
     _PURCHASED_ON,

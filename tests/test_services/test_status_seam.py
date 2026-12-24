@@ -38,7 +38,7 @@ from tests._test_helpers import (
     settlement_if_settling,
 )
 from tests._test_helpers import freeze_today
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 #: A civil day whose EVENING in ``America/New_York`` falls on the PREVIOUS UTC
 #: day's successor -- i.e. an instant where the two calendars disagree.  Frozen

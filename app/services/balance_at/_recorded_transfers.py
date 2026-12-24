@@ -26,10 +26,9 @@ from app.models.transfer import Transfer
 from app.services.cash_ledger import AmountBasis, amounts_by_key
 from app.services.loan_loaders import (
     projected_income_legs,
-    settled_income_legs,
+    settled_payments,
 )
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import cell_key, parent_of
+from app.services.transfer_legs import cell_key
 
 
 @dataclass(frozen=True)
@@ -62,11 +61,9 @@ def recorded_transfers_in(
     contribution into this account" (a transfer INTO it, excluding soft-deleted
     and balance-excluded ones), which the YTD and limit accounting already
     read.  **Both halves are legs of their transfers since plan step
-    balance:X-bi-6-4b**, divided by one test (ruling **R-BAL140**): a
-    contribution that has SETTLED is read by
-    :func:`~app.services.loan_loaders.settled_income_legs` and worth the figure
-    its transfer stores (:func:`~app.services.row_valuation
-    .settled_contribution` of its parent, **ruling#1983**); one still
+    balance:X-bi-6-4b**: a contribution that has SETTLED is read by
+    :func:`~app.services.loan_loaders.settled_payments` and worth the money
+    that arrived, ``$0.00`` for one closed at nothing; one still
     PROJECTED is read by :func:`~app.services.loan_loaders
     .projected_income_legs` and worth what the amount model prices the parent
     at (:func:`~app.services.cash_ledger.amounts_by_key`, the account's
@@ -77,9 +74,8 @@ def recorded_transfers_in(
     starts in.  It is windowed by account and scenario, which is the whole
     domain.
 
-    **Neither half adds a load to its producer's.**  A settled leg is worth a
-    column of the parent the producer loads and is dated by the record its one
-    join attaches.  A projected leg's parent is priced through its definition,
+    **Neither half adds a load to its producer's.**  A settled payment carries
+    its amount.  A projected leg's parent is priced through its definition,
     and the amount model's door loads what that reads before it prices
     (ruling#4121).  The payday each files under is its parent's period, which both
     producers load to sort on.
@@ -99,12 +95,12 @@ def recorded_transfers_in(
     """
     settled = [
         RecordedTransferIn(
-            payday=leg.pay_period.start_date,
-            transfer=leg.transfer,
-            amount=settled_contribution(parent_of(leg)),
+            payday=payment.leg.pay_period.start_date,
+            transfer=payment.leg.transfer,
+            amount=payment.amount,
             is_settled=True,
         )
-        for leg in settled_income_legs(account_id, basis.scenario_id)
+        for payment in settled_payments(account_id, basis.scenario_id)
     ]
     projected = projected_income_legs(account_id, basis.scenario_id)
     planned = amounts_by_key(projected, basis)

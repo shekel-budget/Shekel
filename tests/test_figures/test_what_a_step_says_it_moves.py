@@ -444,6 +444,80 @@ def test_a_paid_card_payments_page_asks_about_the_balance(
     }
 
 
+def test_a_paid_card_payments_page_asks_about_the_paying_account(
+    db, seed_user, seed_periods_today, tmp_path,
+):
+    """2,000.00 is typed for checking the day 300.00 is for the card: step#6528's module says both.
+
+    The 2,000.00 comes just after the 300.00, on a page that asked before too.  It is not said of
+    a payment sent the day after that balance, nor of one the bank's own line dates before it;
+    the same line on the balance's day leaves it open.
+    """
+    read_on = seed_periods_today[3].start_date
+    checking = seed_user["account"]
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Visa",
+        anchor_balance=Decimal("0.00"), observed_on=seed_periods_today[0].start_date,
+    )
+    paychecks = iter(seed_periods_today)
+
+    def page_of(sent, line=False):
+        """The page of 120.00 the card had by the balance's day, *sent* from checking."""
+        xfer = create_transfer(
+            seed_user, checking, card, next(paychecks), Decimal("100.00"), due_date=read_on,
+        )
+        db.session.commit()
+        transfer_service.settle_transfer(
+            xfer.id, xfer.user_id, submitted=typed(Decimal("120.00")),
+            side_days=(
+                transfer_service.SideDay(checking.id, an_entered_day(sent)),
+                transfer_service.SideDay(card.id, an_entered_day(read_on)),
+            ),
+        )
+        db.session.commit()
+        if line:
+            shown = a_bank_line(
+                seed_user, an_import(seed_user), amount="-120.00", posted_on=sent,
+                description=f"VISA PMT {xfer.id}",
+            )
+            db.session.commit()
+            scope = a_scope(seed_user)
+            accept_match(a_submission(scope, lines=[shown], transfers=[xfer]), scope)
+            db.session.commit()
+        return f"page/transfers/transfer-{xfer.id}/full-edit"
+
+    before = read_on - timedelta(days=1)
+    moves = {
+        page_of(before): ("120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 2000.00, 100.00"),
+        # Asked about the card already, as a payoff's was.
+        page_of(before): (
+            "120.00, 120.00, 300.00, 100.00", "120.00, 120.00, 300.00, 2000.00, 100.00"),
+        page_of(read_on + timedelta(days=1)): (
+            "120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 100.00"),
+        page_of(before, line=True): (
+            "120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
+            "120.00, 120.00, 120.00, 300.00, 120.00, 0.00, 100.00"),
+        page_of(read_on, line=True): (
+            "120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
+            "120.00, 120.00, 120.00, 300.00, 2000.00, 120.00, 0.00, 100.00"),
+    }
+    for account, holds in ((card, "-300.00"), (checking, "2000.00")):
+        cash_anchor_service.apply_anchor_true_up(
+            account=account, new_balance=Decimal(holds), observed_on=read_on)
+    db.session.commit()
+
+    done, written = _expect(
+        db, tmp_path,
+        (_MODULES / "a_paid_card_payment_asks_about_the_balance.py").read_text(encoding="utf-8"),
+        {page: said for page, (said, _) in moves.items()},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        page: after for page, (_, after) in moves.items()
+    }
+
+
 class _BeforeTheStep:
     """The records of a version that let a cancelled item keep its payment, which none can now.
 

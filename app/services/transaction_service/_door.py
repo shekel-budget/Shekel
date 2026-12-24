@@ -330,14 +330,15 @@ def _correction_for_status(
         # row records a figure and its source on its covering movement, or --
         # a close of nothing (ruling **R-BAL82**) -- nothing at all, and a
         # record with nothing to book names no tender (``Settlement`` refuses
-        # it); a crafted submission naming one for such a row meets this
-        # sentence rather than that constructor's ``ValueError``.
+        # it).  The page of an item closed at $0.00 draws "Paid from" beside
+        # its amount, so picking another account and typing no amount is an
+        # ordinary Save, and this is what it is told.
         record = recorded_settlement(txn)
         if record is None or record.source is None:
+            named = db.session.get(Account, tender).name
             raise ValidationError(
-                f"Transaction {txn.id} records no payment movement, so there "
-                "is nothing to move to another account: it settled at "
-                "$0.00. Type the amount that moved to record a payment."
+                f"{txn.name} was closed at $0.00, so it has no payment to move "
+                f"to {named}. Type the amount that moved too."
             )
     _reject_a_day_the_card_holds(
         txn, tender, txn.settled_on if settle_day is None else settle_day.day,

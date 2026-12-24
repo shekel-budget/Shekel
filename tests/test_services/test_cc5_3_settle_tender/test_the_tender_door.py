@@ -4,6 +4,7 @@ and a Paid from correction on a settled row.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -13,7 +14,7 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import status_seam, transaction_service
+from app.services import entry_service, status_seam, transaction_service
 from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
 from app.services.transaction_service import settle_transaction
@@ -180,6 +181,7 @@ class TestTheTenderGate:
     def test_a_missing_account_is_not_found_the_same_way(
         self, app, seed_user, seed_periods,
     ):
+        """An id no account has: the sentence another owner's account gets."""
         with app.app_context():
             txn = _hotel_bill(seed_user, seed_periods[0])
             with pytest.raises(NotFoundError, match=r"^Account not found\.$"):
@@ -187,6 +189,7 @@ class TestTheTenderGate:
             self._still_projected(txn)
 
     def test_an_archived_card_is_refused(self, app, seed_user, seed_periods):
+        """An archived card takes no payment, and the refusal says it is archived."""
         with app.app_context():
             card = _card(seed_user)
             card.is_active = False
@@ -385,7 +388,9 @@ class TestATenderCorrectionOnASettledRow:
             movement = _movement(txn)
             assert movement.reconciled_by_id is not None
             assert txn.reconciled_by_id is not None
-            assert ledger_net(db.session, checking_ledger, scenario_id) - checking_before == -_HOTEL
+            assert ledger_net(
+                db.session, checking_ledger, scenario_id,
+            ) - checking_before == -_HOTEL
             first_id, version_before = movement.id, txn.version_id
 
             _correct_tender(txn, savings.id)
@@ -430,7 +435,7 @@ class TestATenderCorrectionOnASettledRow:
     def test_a_tender_beside_a_revert_is_refused_and_an_echo_beside_one_is_dropped(
         self, app, seed_user, seed_periods,
     ):
-        """The figure's rule (ruling **R-EG**) applied to the account: refuse a change, drop an echo."""
+        """The figure's rule (ruling **R-EG**) for the account: refuse a change, drop an echo."""
         with app.app_context():
             checking = seed_user["account"]
             card = _card(seed_user)
@@ -465,7 +470,6 @@ class TestATenderCorrectionOnASettledRow:
         with app.app_context():
             card = _card(seed_user)
             txn = _hotel_bill(seed_user, seed_periods[0], is_envelope=True)
-            from app.services import entry_service  # pylint: disable=import-outside-toplevel
             entry_service.create_entry(
                 txn.id, seed_user["user"].id,
                 entry_service.EntryDetails(
@@ -476,7 +480,9 @@ class TestATenderCorrectionOnASettledRow:
             settle_transaction(txn)
             db.session.commit()
             assert txn.covering_movements == []
-            with pytest.raises(ValidationError, match=r"no single account its money moved through"):
+            with pytest.raises(
+                ValidationError, match=r"no single account its money moved through",
+            ):
                 transaction_service.apply_requested_status(
                     txn, txn.status_id,
                     stated=transaction_service.StatedRecord(tender_account_id=card.id),
@@ -492,7 +498,10 @@ class TestATenderCorrectionOnASettledRow:
             settle_transaction(txn, submitted=typed(Decimal("0.00")))
             db.session.commit()
             assert txn.covering_movements == []
-            with pytest.raises(ValidationError, match=r"records no payment movement"):
+            with pytest.raises(ValidationError, match=re.escape(
+                "Hotel was closed at $0.00, so it has no payment to move to Savings. "
+                "Type the amount that moved too."
+            )):
                 transaction_service.apply_requested_status(
                     txn, txn.status_id,
                     stated=transaction_service.StatedRecord(tender_account_id=savings.id),
@@ -511,7 +520,6 @@ class TestATenderCorrectionOnASettledRow:
         with app.app_context():
             savings = add_savings(seed_user)
             txn = _hotel_bill(seed_user, seed_periods[0], is_envelope=True)
-            from app.services import entry_service  # pylint: disable=import-outside-toplevel
             entry_service.create_entry(
                 txn.id, seed_user["user"].id,
                 entry_service.EntryDetails(

@@ -439,6 +439,31 @@ class TestACloseAtNothing:
         assert button.press(auth_client).status_code == 200
         assert _fresh(row).status_id == _status(StatusEnum.PROJECTED)
 
+    def test_another_account_needs_the_amount_that_moved(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """"Paid from" alone is told so in words; with $118.00 beside it Savings paid it."""
+        savings = add_savings(
+            seed_user, observed_on=_payday(seed_periods_today) - timedelta(days=30),
+        )
+        row = _one_paid("bill", seed_user, seed_periods_today)
+        assert _save(auth_client, row, settled_amount="0.00").status_code == 200
+
+        refused = _save(auth_client, row, tender_account_id=str(savings.id))
+
+        assert refused.status_code == 400
+        assert (
+            "Electric was closed at $0.00, so it has no payment to move to Savings. Type "
+            "the amount that moved too."
+        ) in html.unescape(refused.get_data(as_text=True))
+        assert not events_of(_fresh(row))
+
+        assert _save(
+            auth_client, row, tender_account_id=str(savings.id), settled_amount="118.00",
+        ).status_code == 200
+        payment = payment_of(_fresh(row))
+        assert (payment.side.account_id, payment.amount) == (savings.id, Decimal("118.00"))
+
     def test_a_transfer_says_it_was_closed(
         self, auth_client, seed_user, seed_periods_today,
     ):

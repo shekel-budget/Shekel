@@ -22,7 +22,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     settlement_if_settling,
 )
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from tests._test_helpers import create_settled_transfer
 
@@ -90,7 +90,7 @@ class TestPostedPurchaseEffect:
         movements are -110.00 of expense; the card purchase is a movement on
         the card, excluded by its own ``account_id``, exactly as the read's
         loader leaves it out of checking's fold
-        (``cash_ledger._movement_scope._dated_arms``).
+        (``money_moved.moved_for_owner``).
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]

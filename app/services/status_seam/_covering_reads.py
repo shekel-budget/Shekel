@@ -82,7 +82,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     reader left once every caller asked about one account, so the parameter
     is REQUIRED: a default would keep the wrong meaning as what a caller
     gets by saying nothing.  The fold reads the same fact the same way
-    (``cash_ledger._events.settled_cash_facts`` folds a movement on its own
+    (``money_moved.moved_on`` folds a movement on its own
     account, ruling **R-BAL75**).  Through ``X-bi-3e``'s first cut those
     three readers spelled ``settled_cash_leg`` ALONE and two of them read
     every accepted bill as a match that stopped holding and every undo as

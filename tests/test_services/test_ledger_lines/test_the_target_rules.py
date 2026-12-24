@@ -48,7 +48,8 @@ from app.services.ledger_lines import (
     worked_out_lines,
 )
 from app.services.loan_ledger import walk_loan_ledger
-from app.services.transfer_legs import movement_parent, transfer_sides
+from app.services.money_moved import share_of
+from app.services.transfer_legs import transfer_sides
 from app.utils.dates import display_today
 # The framing of an account's walk into its corrections, which the read calls
 # over each account's walk, is package-private, and these cases reach it by
@@ -133,7 +134,7 @@ class TestTheMovementRuleNamesKeys:
             )
             (movement,) = txn.entries
 
-            target = purchase_target(movement, movement_parent(movement))
+            target = purchase_target(share_of(movement))
 
             assert target == {
                 linked_key(seed_user["account"]): Decimal("-40.00"),
@@ -161,7 +162,7 @@ class TestTheMovementRuleNamesKeys:
             )
 
             targets = {
-                leg.record.account_id: purchase_target(leg.record, leg)
+                leg.record.account_id: purchase_target(share_of(leg.record))
                 for leg in transfer_sides(xfer)
             }
 
@@ -445,7 +446,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                 *(pair for _, lines in lines_by_account for pair in _booked(lines)),
                 *(
                     leg for side in transfer_sides(xfer)
-                    for leg in purchase_target(side.record, side).items()
+                    for leg in purchase_target(share_of(side.record)).items()
                 ),
             ]) == _sorted_lines(_booked(worked_out_lines(scenario_pass(_db.session, scenario_id))))
 

@@ -512,7 +512,7 @@ def reject_cancelling_held_purchases(
 
     **No trigger stands behind it, and no balance rests on it**: money that
     moved counts whatever became of its plan
-    (``cash_ledger._movement_scope._movements_of``), so checking stays at
+    (``money_moved.moved_on``), so checking stays at
     `$960.00` if this is ever passed.
 
     **It asks whether there is a purchase, never what they come to**: a

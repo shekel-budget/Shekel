@@ -221,7 +221,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import cached_property, partial
@@ -361,10 +361,7 @@ class CardPayments:
         return {row.credit.transfer_id: row.credit for row in self.priced_rows}
 
     def _rows_priced(
-        self,
-        rows: "list[_WorkedOutRow]",
-        planned: "list[_Credit]",
-        stated_by: date = date.max,
+        self, rows: "list[_WorkedOutRow]", planned: "list[_Credit]",
     ) -> "list[_PricedPayment]":
         """Return *rows* priced in date order, each joining what the next one reads.
 
@@ -374,7 +371,6 @@ class CardPayments:
                 it reads the plan's own: held from its landing day, counted by
                 its date (:meth:`_left_once_planned`).  None for the plan as
                 it stands.
-            stated_by: See :meth:`_answer`.
 
         Returns:
             Each row priced, in *rows*' order.
@@ -385,7 +381,6 @@ class CardPayments:
                 for row in rows
             ],
             planned,
-            stated_by=stated_by,
         )
 
     def _rows_dated_by(self, day: date) -> "list[_WorkedOutRow]":
@@ -396,7 +391,9 @@ class CardPayments:
         """Return every worked-out row, those dated by *day* as the end of it knew them.
 
         What each counts for is :func:`~._card_rows_known.rows_known_by`'s to
-        say; this prices them for it, reading no true-up after *day*.
+        say; this prices them for it as *day* knew them.  Each lands the day
+        after, so it reads no true-up and no money after *day*
+        (:meth:`_payment_known_by`).
 
         Args:
             day: The day: a due date that has passed, or a day of a cycle.
@@ -407,11 +404,25 @@ class CardPayments:
         return rows_known_by(
             day, list(self._priced.values()), self.corrections,
             lambda: [
-                row.credit for row in self._rows_priced(
-                    self._rows_dated_by(day), [], stated_by=day,
+                each.credit for each in self._in_date_order(
+                    [self._payment_known_by(row, day) for row in self._rows_dated_by(day)],
+                    [],
                 )
             ],
         )
+
+    def _payment_known_by(self, row: _WorkedOutRow, day: date) -> _Payment:
+        """Return *row*'s payment as the end of *day* knew it: landing the day after.
+
+        Args:
+            row: A worked-out row dated by *day*.
+            day: The day.
+
+        Returns:
+            The :class:`_Payment`, counting money dated by *day* alone.
+        """
+        payment = self._row_payment(row.leg.transfer, row.dated_on, day + _ONE_DAY)
+        return replace(payment, counts_to=min(payment.counts_to, day))
 
     def priced_after_the_plan(
         self,
@@ -449,7 +460,6 @@ class CardPayments:
         payments: "list[_Payment]",
         beside: "list[_Credit]",
         debits: "Sequence[tuple[date, Decimal]]" = (),
-        stated_by: date = date.max,
     ) -> "list[_PricedPayment]":
         """Return *payments* priced in their order, each joining what the next one reads.
 
@@ -463,7 +473,6 @@ class CardPayments:
                 held from its landing day, counted by its date.
             debits: Money out of the card the running total does not hold,
                 each ``(the day it lands, its signed amount)``.
-            stated_by: See :meth:`_answer`.
 
         Returns:
             Each payment priced, in *payments*' order.
@@ -472,7 +481,6 @@ class CardPayments:
         for payment in payments:
             answer = self._answer(
                 payment, [*(each.credit for each in priced), *beside], debits,
-                stated_by,
             )
             priced.append(_PricedPayment(
                 credit=_Credit(
@@ -530,7 +538,6 @@ class CardPayments:
         payment: _Payment,
         priced: "list[_Credit]",
         debits: "Sequence[tuple[date, Decimal]]",
-        stated_by: date = date.max,
     ) -> _Answer:
         """Return ``max(0, min(A - X, what is left))`` for one payment (the module docstring).
 
@@ -542,9 +549,6 @@ class CardPayments:
             debits: Money out of the card the running total does not hold:
                 past the last saved paycheck, the estimate's
                 (:meth:`priced_after_the_plan`); none for the plan.
-            stated_by: The last day a true-up can be dated and be read; every
-                one the payment's landing leaves it, but for a row asked what
-                it was known to be by a past day (:meth:`_rows_known_by`).
 
         Returns:
             The :class:`_Answer`: the price, how far the side that set it
@@ -569,15 +573,14 @@ class CardPayments:
 
         before_landing = payment.lands_on - _ONE_DAY
         left_through = max(payment.counts_to, before_landing)
-        stated_through = min(before_landing, stated_by)
         if rule.pays_a_statement:
             left_from = valued_on
             left_now = self._owed.left_of_statement(
                 owed_then, others, valued_on,
-                paid_through=left_through, stated_through=stated_through,
+                paid_through=left_through, stated_through=before_landing,
             )
         else:
-            left_from = max(valued_on, self._owed.last_true_up(stated_through))
+            left_from = max(valued_on, self._owed.last_true_up(before_landing))
             left_now = self._owed.owed_without(
                 payment.transfer_id, left_from, priced, debits,
             ) - _money_coming(others, left_from, left_through)

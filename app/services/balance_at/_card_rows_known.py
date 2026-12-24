@@ -1,25 +1,34 @@
 """Balance-at-T seam -- what is known to have gone of a card's unmarked payments by a past day.
 
-Step#6524's second Decision, and finding#6531.  Whether a statement was paid by a
-due date that has passed (ruling#5785), and what a cycle's interest accrues on each
-day, are asked of a day gone by.  A payment recorded says which day it arrived; a
-worked-out row nobody has marked says nothing, and its price NOW reads every
-true-up since (:mod:`._card_payment`).  So the balance typed after the bank took a
-payment, which confirms it, brought its price to $0.00 and erased it: the
-statement read as missed.  And one typed that shows nothing went left the price
-whole, and the statement read as paid.
+Step#6524's Decision on it, as recorded again after its review, and finding#6531.
+Whether a statement was paid by a due date that has passed (ruling#5785), and what a
+cycle's interest accrues on each day, are asked of a day gone by.  A payment
+recorded says which day it arrived; a worked-out row nobody has marked says nothing,
+and its price NOW reads every true-up since (:mod:`._card_payment`).  So the balance
+typed after the bank took a payment, which confirms it, brought its price to $0.00
+and erased it: the statement read as missed.  And one typed that shows nothing went
+left the price whole, and the statement read as paid.
 
 **The rows dated by a day T count, at the end of T**:
 
 1. for nothing, where a balance was typed for T: that figure says what had gone;
-2. otherwise at their price, reading no true-up dated after T.  Money recorded
-   since still counts against it, so a payment made late takes the row's place;
-3. together, the oldest first, for no more than the first day after T with a
-   balance typed shows the card went down by, that day's balances netted.  With
-   none typed since, nothing says otherwise, and the price stands.
+2. where one was typed later, for what they asked as T knew them, reading no
+   true-up and no money dated after T; and together, the oldest first, for no
+   more than the first day after T with a balance typed shows the card went down
+   by, that day's balances netted;
+3. where none was typed since, for what they ask now.
 
 $900 owed, a row for all of it dated Jan 16 and unmarked, due Jan 27.  $0 typed Jan
 28: all $900 had gone.  $300 typed: $600 had.  $900 typed: nothing had.
+
+**Money recorded since is read once, in the books the later balance is measured
+against.**  A payment made late in the row's place leaves that balance nothing more
+to show, so the row counts for nothing; one made for newer purchases leaves it the
+row's own.  Taken off the row's price as well, the second erased a payment that was
+made: $800 owed and unmarked, $900 bought and paid since, $0 typed.  With no balance
+typed nothing tells the two apart, and what the row asks now leaves that money
+out: the side a late fee is on (ruling#4159).  *It reads the second one wrong,
+as the plan prices that row* (step#6610).
 
 **Only the first later balance is read**, because it says what had gone by its own
 day, and each one after it measures what moved since that one: a purchase nobody
@@ -64,7 +73,8 @@ def rows_known_by(
         rows: Every worked-out row at its price now.
         corrections: The card's true-ups' corrections, the fold's own.
         priced_then: The rows dated by *day*, oldest first, priced reading no
-            true-up after it.  Asked only where that parts from *rows*.
+            true-up and no money after it.  Asked only where a balance was
+            typed for it or since.
 
     Returns:
         One credit per row.  One dated after *day* is at its price now: it is
@@ -80,7 +90,7 @@ def rows_known_by(
     )
     if typed_on is None:
         return rows
-    # Typed for *day* itself, it shows nothing went after it: rule 1 is rule 3's $0.00.
+    # Typed for *day* itself, nothing went between the two: rule 1 is rule 2's cap at $0.00.
     went = max(ZERO, -moved_by_true_ups(corrections, day, typed_on))
     return [
         *_capped_together(priced_then(), went),

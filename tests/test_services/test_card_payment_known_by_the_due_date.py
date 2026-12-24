@@ -1,14 +1,15 @@
 """
 Shekel Budget App -- an unmarked card payment, asked whether it was in by a past day
 
-Step#6524's second decision, and finding#6531.  Once a due date has passed, a payment
-the app works out and nobody has marked paid counts toward the statement:
+Step#6524's decision on it, as recorded again after its review, and finding#6531.
+Once a due date has passed, a payment the app works out and nobody has marked paid
+counts toward the statement:
 
 1. for nothing, where a balance was typed for that day: it says what had gone;
-2. otherwise at its price, reading no balance typed after that day, while money
-   recorded since still counts;
-3. for no more, together and oldest first, than the first day after it with a
-   balance typed shows the card went down by.
+2. with one typed later, for what it asked by that day, reading no balance and no
+   money after it, and for no more, together and oldest first, than the first
+   day after it with a balance typed shows the card went down by;
+3. with none typed since, for what it asks today.
 
 Until then it was read at today's price, which that later balance lowers: the
 update that confirmed a payment erased it, and the statement read as missed.
@@ -27,11 +28,18 @@ from decimal import Decimal
 import pytest
 
 from app.enums import CardPaymentModeEnum
-from app.services.balance_at import BalanceContext, statement_closed_on
+from app.services.balance_at import (
+    BalanceContext,
+    NextCardPayment,
+    statement_closed_on,
+)
 from app.services.balance_at._card_interest import card_interest
 from tests.test_services.test_card_interest_for_a_cycle import _at_29
+from tests.test_services.test_card_payment_dates import _bought_and_refunded
 from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _cancel,
     _payoff,
+    _scheduled,
     _true_up,
 )
 from tests.test_services.test_card_payment_price import (
@@ -54,6 +62,8 @@ _JAN_28 = date(2026, 1, 28)
 _JAN_29 = date(2026, 1, 29)
 _JAN_30 = date(2026, 1, 30)
 _JAN_31 = date(2026, 1, 31)
+_FEB_1 = date(2026, 2, 1)
+_FEB_2 = date(2026, 2, 2)
 _FEB_3 = date(2026, 2, 3)
 _FEB_5 = date(2026, 2, 5)
 _FEB_6 = date(2026, 2, 6)
@@ -80,6 +90,13 @@ def _statement(card, as_of, closes=_JAN_5):
     """*card*'s statement closing on *closes*, as a fresh pass held at *as_of* reads it."""
     return statement_closed_on(
         card, BalanceContext.build(card.user_id, as_of=as_of), closes,
+    )
+
+
+def _interest(card, as_of):
+    """What the cycle closing Feb 5 charges, as a fresh pass held at *as_of* reads it."""
+    return card_interest(
+        card, BalanceContext.build(card.user_id, as_of=as_of), _FEB_5,
     )
 
 
@@ -219,16 +236,92 @@ class TestABalanceTypedForTheDayItself:
 
 
 class TestMoneyRecordedSince:
-    """A payment recorded after the due date takes the unmarked one's place."""
+    """The books a later balance is measured against hold it, so the payment does not drop by it too."""
 
-    def test_the_unmarked_payment_drops_by_it(
+    def test_a_payment_for_newer_purchases_is_not_taken_off_it(
+        self, seed_user, seed_periods,
+    ):
+        """$900 bought Jan 28 and paid by Jan 30's row, $0.00 typed Jan 31: Jan 16's $800 went.
+
+        $800.00 bought Jan 3 is the whole Jan 5 statement.  The records owe 800 + 900 -
+        900 = $800.00 on Jan 31, so all $800.00 of Jan 16's row went.  Taken off it,
+        Jan 30's $900.00 left it $0.00, and the statement read missed and Lost.
+        """
+        card = _at_29(_card(seed_user))
+        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        template = _payoff(seed_user, card)
+        _spent(seed_user, card, seed_periods[1], "900.00", _JAN_28)
+        _settle(_row(template, _JAN_30), _JAN_30)
+        _true_up(card, "0.00", _JAN_31)
+
+        statement = _statement(card, _FEB_1)
+
+        assert statement.paid_with.payments == Decimal("800.00")
+        assert (statement.minimum_met, statement.grace_kept) == (True, True)
+        assert _interest(card, _FEB_6) == _ZERO
+
+    def test_nor_is_one_in_its_own_paycheck(
         self, seed_user, seed_periods, paid_each_payday,
     ):
-        """$800 paid Jan 29 and $200.00 in credit typed Jan 30: Jan 16's row was $100.00.
+        """$400 bought Jan 28 and paid Jan 29, $0.00 typed Jan 31: Jan 16's $900.00 went.
 
-        It asks the $900.00 less the $800.00 recorded in its paycheck.  The records say
-        $100.00 owed, so $300.00 more went than they hold, and the row counts for no
-        more than it asks: 800 - 100 = $700.00 was left of the statement on Jan 27.
+        Jan 29 is in Jan 16's paycheck, so today that row asks $400.00 less.  The
+        records owe 900 + 400 - 400 = $900.00 on Jan 31, and by Jan 27 it asked it all.
+        """
+        card, _template = paid_each_payday
+        _spent(seed_user, card, seed_periods[1], "400.00", _JAN_28)
+        _settle(_one_off(seed_user, card, seed_periods[1], "400.00", _JAN_29), _JAN_29)
+        _true_up(card, "0.00", _JAN_31)
+
+        statement = _statement(card, _FEB_1)
+
+        assert statement.paid_with.payments == Decimal("900.00")
+        assert statement.grace_kept is True
+
+    def test_nor_is_a_refund(self, seed_user, seed_periods):
+        """$25 refunded Feb 1, the card in credit by it on Feb 2: Jan 16's $800.00 went.
+
+        The records owe 800 - 25 = $775.00, so 775 + 25 = $800.00 went besides.
+        """
+        card = _at_29(_card(seed_user))
+        _bought_and_refunded(
+            seed_user, card, seed_periods[0],
+            bought=("800.00", _JAN_3), refund=("25.00", _FEB_1, _FEB_1),
+        )
+        _payoff(seed_user, card)
+        _true_up(card, "-25.00", _FEB_2)
+
+        statement = _statement(card, _FEB_3)
+
+        assert statement.paid_with.payments == Decimal("800.00")
+        assert statement.grace_kept is True
+
+    @pytest.mark.parametrize("typed", [None, "100.00", "900.00"])
+    def test_a_late_payment_in_its_place_leaves_it_nothing_on_time(
+        self, seed_user, seed_periods, paid_each_payday, typed,
+    ):
+        """Jan 16's never sent, $900 paid Jan 29 and recorded: nothing was in by Jan 27.
+
+        With no balance typed, Jan 16's row asks 900 - 900 = $0.00 now.  Typed Feb 1,
+        the records owe $0.00, so no balance shows anything else went.
+        """
+        card, _template = paid_each_payday
+        _settle(_one_off(seed_user, card, seed_periods[1], "900.00", _JAN_29), _JAN_29)
+        if typed is not None:
+            _true_up(card, typed, _FEB_1)
+
+        statement = _statement(card, _FEB_2)
+
+        assert statement.left_by_due_date == _left("25.00", "800.00", "900.00")
+        assert (statement.minimum_met, statement.grace_kept) == (False, False)
+
+    def test_what_went_besides_a_late_payment_is_the_unmarked_ones(
+        self, seed_user, seed_periods, paid_each_payday,
+    ):
+        """$800 paid Jan 29 and $200.00 in credit typed Jan 30: $300.00 of Jan 16's went.
+
+        The records owe 900 - 800 = $100.00, so 100 + 200 = $300.00 went besides, and
+        800 - 300 = $500.00 was left of the statement on Jan 27.
         """
         card, _template = paid_each_payday
         _settle(_one_off(seed_user, card, seed_periods[1], "800.00", _JAN_29), _JAN_29)
@@ -236,9 +329,52 @@ class TestMoneyRecordedSince:
 
         statement = _statement(card, _JAN_31)
 
-        assert statement.paid_with.payments == Decimal("100.00")
-        assert statement.left_by_due_date[_STATEMENT] == Decimal("700.00")
+        assert statement.paid_with.payments == Decimal("300.00")
+        assert statement.left_by_due_date[_STATEMENT] == Decimal("500.00")
         assert (statement.minimum_met, statement.grace_kept) == (True, False)
+
+    def test_it_counts_for_no_more_than_it_asked(self, paid_each_payday):
+        """$100.00 in credit typed Jan 28: $1,000.00 went, and Jan 16's row asked $900.00."""
+        card, _template = paid_each_payday
+        _true_up(card, "-100.00", _JAN_28)
+
+        assert _statement(card, _JAN_29).paid_with.payments == Decimal("900.00")
+
+
+class TestAScheduledPayment:
+    """A payment of the statement on its due date is read as a payday's is."""
+
+    @pytest.mark.parametrize(("typed", "went", "kept"), [
+        ("100.00", "800.00", True), ("900.00", "0.00", False),
+    ])
+    def test_the_first_balance_after_it_says_what_went(
+        self, seed_user, seed_periods, typed, went, kept,
+    ):
+        """Jan 27's $800.00 unmarked, over $900.00 of records: $100.00 typed Jan 28 is all of it."""
+        card = _at_29(_card(seed_user))
+        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _spent(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+        _scheduled(seed_user, card)
+        _true_up(card, typed, _JAN_28)
+
+        statement = _statement(card, _JAN_29)
+
+        assert statement.paid_with.payments == Decimal(went)
+        assert (statement.minimum_met, statement.grace_kept) == (kept, kept)
+
+
+class TestThePaymentThatComesNext:
+    """One dated after the due date is named at what it asks today."""
+
+    def test_it_is_still_named_once_a_balance_is_typed(self, paid_each_payday):
+        """Jan 16's row cancelled, $900.00 typed Jan 28: Jan 30's $900.00 comes next."""
+        card, template = paid_each_payday
+        _cancel(_row(template, _JAN_16))
+        _true_up(card, "900.00", _JAN_28)
+
+        assert _statement(card, _JAN_29).paid_with.next_payment == NextCardPayment(
+            dated_on=_JAN_30, amount=Decimal("900.00"),
+        )
 
 
 class TestAPaymentTypedOver:
@@ -266,9 +402,7 @@ class TestTheInterest:
         card, _template = paid_each_payday
         _true_up(card, "0.00", _JAN_28)
 
-        assert card_interest(
-            card, BalanceContext.build(card.user_id, as_of=as_of), _FEB_5,
-        ) == _ZERO
+        assert _interest(card, as_of) == _ZERO
 
     def test_one_it_shows_short_is_charged_on_the_rest(self, paid_each_payday):
         """$300.00 typed Jan 28: $200.00 was left on Jan 27, and $5.08 accrues.
@@ -282,6 +416,4 @@ class TestTheInterest:
         card, _template = paid_each_payday
         _true_up(card, "300.00", _JAN_28)
 
-        assert card_interest(
-            card, BalanceContext.build(card.user_id, as_of=_FEB_6), _FEB_5,
-        ) == Decimal("5.08")
+        assert _interest(card, _FEB_6) == Decimal("5.08")

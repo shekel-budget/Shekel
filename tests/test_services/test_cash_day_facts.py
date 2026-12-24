@@ -206,9 +206,9 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert opening.delta == Decimal("600.00")
 
             facts = _series(
-                seed_user, opening.observed_on, opening.observed_on,
+                seed_user, opening.observed_on.civil, opening.observed_on.civil,
             ).facts
-            assert facts[opening.observed_on].asserted == Decimal("600.00")
+            assert facts[opening.observed_on.civil].asserted == Decimal("600.00")
 
     def test_the_OPENING_EQUITY_is_level_and_the_first_assertion_is_movement(
         self, app, seed_user, seed_periods, db,
@@ -241,7 +241,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             opening = assertion_corrections(walk, None)[0]
 
             facts = _series(
-                seed_user, opening.observed_on, opening.observed_on,
+                seed_user, opening.observed_on.civil, opening.observed_on.civil,
             ).facts
 
             # The seed is the level, and it is a real figure -- so "asserted is
@@ -251,7 +251,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             # The declaration agrees with the books it opened, so it corrects
             # nothing and the day carries no assertion movement.
             assert opening.delta == _ZERO
-            assert facts[opening.observed_on].asserted == _ZERO
+            assert facts[opening.observed_on.civil].asserted == _ZERO
 
     def test_the_three_tiers_sum_to_the_days_change_in_balance(
         self, app, seed_user, seed_periods, db, monkeypatch,
@@ -295,7 +295,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             ).anchor_facts[0]
-            first, last = opening.observed_on, date(2026, 4, 30)
+            first, last = opening.observed_on.civil, date(2026, 4, 30)
             series = _series(seed_user, first - timedelta(days=1), last)
             facts = series.facts
 
@@ -385,7 +385,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             ).facts
             fact = facts[opening_day]
 
-            assert second.observed_on == opening_day
+            assert second.observed_on.civil == opening_day
             assert fact.asserted == second.delta
             assert fact.balance - facts[
                 opening_day - timedelta(days=1)

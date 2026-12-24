@@ -88,7 +88,7 @@ class TestPostedPurchaseEffect:
         movements are -110.00 of expense; the card purchase is a movement on
         the card, excluded by its own ``account_id``, exactly as the read's
         loader leaves it out of checking's fold
-        (``cash_ledger._movement_scope._dated_arms``).
+        (``money_moved.moved_for_owner``).
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]

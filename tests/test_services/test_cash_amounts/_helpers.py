@@ -11,7 +11,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services.cash_ledger import in_flight_movements
+from app.services.money_moved import on_its_way
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from tests._cards import add_card
 from tests._events import bought
@@ -122,7 +122,7 @@ def _in_flight(txn):
     reservation in two: :func:`_entry_aware_amount` holds the envelope's
     UNSPENT budget and the plan's in-flight tier holds each un-dated purchase
     on *txn*'s account (one on a card is the card's) at its own figure,
-    ``-delta`` under an expense.  The cases that
+    ``-amount`` under an expense.  The cases that
     read it through :func:`_held_back`, in ``test_the_reservation.py`` and
     ``test_the_posting_day.py``, assert both halves and their sum, which is
     the figure each asserted of
@@ -130,9 +130,9 @@ def _in_flight(txn):
     """
     return sum(
         (
-            -fact.delta
-            for fact in in_flight_movements(txn.account_id, txn.scenario_id)
-            if fact.transaction_id == txn.id
+            -share.amount
+            for share in on_its_way(txn.account_id, txn.scenario_id)
+            if share.plan is txn
         ),
         Decimal("0"),
     )

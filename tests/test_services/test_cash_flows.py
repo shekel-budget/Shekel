@@ -62,7 +62,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.services import transaction_service
-from app.services.cash_ledger import in_flight_movements, planned_deltas
+from app.services.cash_ledger import planned_deltas
+from app.services.money_moved import on_its_way
 from app.services.transfer_legs import planned_transfer_legs
 from tests._cards import add_card
 from tests._events import bought, planted
@@ -291,7 +292,7 @@ class TestEachItemIsPricedByItsOwnRule:
     @staticmethod
     def _in_flight(seed_user):
         """Return the account's movements in flight, as the plan loads them (entry order)."""
-        return in_flight_movements(
+        return on_its_way(
             seed_user["account"].id, seed_user["scenario"].id,
         )
 

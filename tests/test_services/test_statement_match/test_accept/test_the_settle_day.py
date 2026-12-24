@@ -71,7 +71,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
     through the status door, so the row's covering movement keeps the old day
     (``status_seam._covering._mirror_assertion`` is what moves it).  The
     balance walk and the ledger read both read that MOVEMENT's day
-    (:class:`app.services.cash_ledger.CashSourceFact`), never the row's.
+    (:attr:`app.services.money_moved.Side.bank_day`), never the row's.
     Planted 2026-11-10, it failed each: the old day's balance read
     ``Decimal('820.00')`` where ``820.00 + 180.00`` was due, and the ledger
     still netted ``-180.00`` on the old day and nothing on the bank's.  Until

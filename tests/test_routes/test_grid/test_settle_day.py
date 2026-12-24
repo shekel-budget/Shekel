@@ -21,7 +21,6 @@ from tests._ledger_reads import (
 from tests._test_helpers import (
     field_is_disabled,
     one_off_row_of,
-    typed as typed_figure,
 )
 
 

@@ -71,6 +71,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
 from app.services.cash_ledger import AnchorPoint
+from app.services.money_moved import share_of
 from app.services.stated_figure import StatedFigure
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.reconcile_service._zero_payment import (
@@ -357,7 +358,10 @@ class Statement:
         opened_on = self.card_books_open_on
         if opened_on is None or item.account_id != self.account_id:
             return None
-        return tick_day_on_a_card(item, opened_on=opened_on)
+        return tick_day_on_a_card(
+            share_of(item) if isinstance(item, TransactionEntry) else item,
+            opened_on=opened_on,
+        )
 
     def settle_day_of(self, item: "_Ticked") -> SettleDay:
         """Return the day a tick records for *item*: its own on a card, else :attr:`settle_day`.

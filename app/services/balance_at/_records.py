@@ -35,6 +35,7 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.services.cash_ledger import CashAnchorFact, CashLedgerWalk
+from app.utils.kinds_of_day import ObservedOn
 from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
@@ -82,7 +83,7 @@ def _typed_for(
     already typed for the day, whose figure nothing reads (the replay measures what
     precedes it), and a card's plan keyed by that walk: a payment into the card
     counts from its own date once a balance is typed for that date or later
-    (:func:`~._cash_plan._held_by_a_true_up`).  The redemptions the card makes by
+    (:meth:`~._cash_plan.CardDates.balance_holds`).  The redemptions the card makes by
     itself are the fold's own: typing a balance earns and redeems no cash back, so
     the figure measured against holds each one made by *day* (task#6167).  Off a
     card the plan reads nothing of the walk, so it is not loaded again.
@@ -99,7 +100,7 @@ def _typed_for(
     anchors = folded.walk.anchor_facts
     unsaved = CashAnchorFact(
         anchor_id=_NOT_SAVED, account_id=account.id, anchor_balance=ZERO,
-        observed_on=day,
+        observed_on=ObservedOn(day),
         asserted_at=datetime.combine(day, time.min, tzinfo=timezone.utc),
         recorded_on=day, is_opening=False,
     )
@@ -197,7 +198,7 @@ def records_balance_at(
     walk, laid_on = _typed_for(account, ctx, as_of)
     of_the_day = [
         correction for correction in assertion_corrections(walk, laid_on)
-        if correction.observed_on == as_of
+        if correction.observed_on.civil == as_of
     ]
     taken_in_since = sum(
         (

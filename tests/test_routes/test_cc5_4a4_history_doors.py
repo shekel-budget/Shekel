@@ -51,7 +51,7 @@ from app.services import (
     transaction_service,
     transfer_service,
 )
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from app.services.pay_calendar import calendar_for
 from app.services.pay_period_locks import (
     PeriodLockReason,
@@ -99,7 +99,7 @@ def _settled_cash(seed_user, account=None):
     """The account's settled cash: what the bank has been seen to move."""
     account = account or seed_user["account"]
     return sum(
-        (fact.delta for fact in settled_cash_facts(
+        (share.amount for share in moved_on(
             account.id, seed_user["scenario"].id,
         )),
         Decimal("0"),

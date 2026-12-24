@@ -23,7 +23,7 @@ import pytest
 from app.exceptions import BaselineMissingError
 from app.models.account import Account
 from app.models.scenario import Scenario
-from app.services import balance_at, cash_ledger, dashboard_service, status_seam
+from app.services import balance_at, cash_ledger, dashboard_service
 from app.services.balance_at import BalanceContext
 from tests._events import bought
 from tests._test_helpers import (

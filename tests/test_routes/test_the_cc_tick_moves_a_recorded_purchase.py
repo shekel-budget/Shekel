@@ -34,7 +34,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, entry_service, transaction_service
+from app.services import entry_service, money_moved, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay
@@ -186,7 +186,7 @@ class TestTheTickMovesThePurchase:
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
             scenario_id = seed_user["scenario"].id
-            assert [m.entry_id for m in cash_ledger.in_flight_movements(
+            assert [m.side.id for m in money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             )] == [kroger.id]
 
@@ -195,10 +195,10 @@ class TestTheTickMovesThePurchase:
             assert response.status_code == 200, response.get_data(as_text=True)
             assert _stored(kroger.id) == (visa.id, None)
             assert [
-                (m.entry_id, m.delta, m.purchased_on)
-                for m in cash_ledger.in_flight_movements(visa.id, scenario_id)
+                (m.side.id, m.amount, m.happened.day)
+                for m in money_moved.on_its_way(visa.id, scenario_id)
             ] == [(kroger.id, Decimal("-12.34"), _day(seed_user))]
-            assert cash_ledger.in_flight_movements(
+            assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
 
@@ -363,10 +363,10 @@ class TestTheTickMovesThePurchase:
             assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert settled_figure(paid) == Decimal("12.34")
             assert [
-                (m.entry_id, m.delta)
-                for m in cash_ledger.in_flight_movements(visa.id, scenario_id)
+                (m.side.id, m.amount)
+                for m in money_moved.on_its_way(visa.id, scenario_id)
             ] == [(kroger.id, Decimal("-12.34"))]
-            assert cash_ledger.in_flight_movements(
+            assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
 

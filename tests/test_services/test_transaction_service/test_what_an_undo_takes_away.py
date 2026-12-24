@@ -7,9 +7,9 @@ import pytest
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
-from app.models.account import AccountAnchorHistory
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_contribution, settled_figure
+from tests._events import in_balance
 from tests._test_helpers import (
     amount_basis_for,
     generate_row_of,
@@ -18,6 +18,10 @@ from tests._test_helpers import (
     typed,
 )
 from app.services.amount_ownership import state_own_amount
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import _make_entry, _make_template
 
@@ -56,26 +60,23 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            self._settle(txn, submitted=typed(Decimal("245.32")))
-            db.session.flush()
-            assert txn.settled_on is not None
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
-            )
             # A statement is recorded as having SHOWN this money, so the
             # release below has something to release.  Asserting
             # ``reconciled_by_id is None`` after a revert without this is
             # vacuous -- it passes on a build that never clears the link (found
             # by adversarial review, 2026-08-17).
-            anchor = (
-                db.session.query(AccountAnchorHistory)
-                .filter_by(account_id=txn.account_id)
-                .order_by(AccountAnchorHistory.id.desc())
-                .first()
+            in_balance(
+                an_assertion(seed_user, observed_on=seed_periods[0].start_date), txn,
             )
-            assert anchor is not None, "the fixture account carries no anchor"
-            txn.reconciled_by_id = anchor.id
+            transaction_service.apply_requested_status(
+                txn, txn.status_id,
+                stated=transaction_service.StatedRecord(figure=typed(Decimal("245.32"))),
+            )
             db.session.flush()
+            assert txn.settled_on is not None
+            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
+                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
+            )
             assert txn.reconciled_by_id is not None
 
             self._revert(txn)

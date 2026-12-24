@@ -78,7 +78,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         control = _corrections(account, scenario)[first_at][0]
         control_balance = _fold_at(account, scenario, date(2026, 2, 15))
 
-        txn.reconciled_by_id = later.id
+        status_seam.record_clearing(txn, later.id)
         db.session.commit()
 
         assert _corrections(account, scenario)[first_at][0] == control
@@ -114,7 +114,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             account, Decimal("3000.00"),
             _instant(2026, 2, 28, 9, 0, 0),
         )
-        txn.reconciled_by_id = ticked.id
+        status_seam.record_clearing(txn, ticked.id)
         db.session.commit()
 
         assert _fold_at(account, scenario, date(2026, 2, 28)) == Decimal(

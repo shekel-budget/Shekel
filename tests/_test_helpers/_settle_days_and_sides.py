@@ -46,22 +46,31 @@ def default_settle_day(period, status_id):
     the pay period's ``start_date``, because that is precisely what every reader
     derived for such a row before plan step X-f1: these builders never set
     ``paid_at``, so ``to_display_civil_date(None, period.start_date)`` answered
-    the period start.  Stamping ``display_today()`` instead would silently move
-    that cash to today and re-date whatever figure the fixture was built to
-    grade.
+    the period start.  Stamping ``display_today()`` for every row instead would
+    silently move that cash to today and re-date whatever figure the fixture
+    was built to grade.
+
+    **In a paycheck still to come it is today** (step#6465): what the app writes
+    when a later paycheck's bill is marked Paid, where the period's start is a
+    day that has not happened and every door refuses it.  A case that needs the
+    money ON that later day moves its own today there (:func:`freeze_today`).
 
     Args:
         period: The :class:`~app.models.pay_period.PayPeriod` the row sits in.
         status_id: The ``ref.statuses.id`` the row is built in.
 
     Returns:
-        ``period.start_date`` for a settled status, ``None`` for any other.
+        ``period.start_date``, or today where that is earlier, for a settled
+        status; ``None`` for any other.
     """
     # pylint: disable=import-outside-toplevel  -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
     from app.utils.balance_predicates import settled_status_ids
+    from app.utils.dates import display_today
 
-    return period.start_date if status_id in settled_status_ids() else None
+    if status_id not in settled_status_ids():
+        return None
+    return min(period.start_date, display_today())
 
 
 def typed(amount):

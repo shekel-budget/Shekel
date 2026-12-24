@@ -18,11 +18,10 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
-from app.services import transfer_legs, transfer_service
+from app.services import transfer_service
 from app.services.settle_day import SettleDay
-from app.services.settle_day_writer import record_settle_day
 from app.utils.dates import display_today
+from tests._events import in_balance, reopened, shown
 from tests._ledger_reads import (
     net_booked_by_day,
 )
@@ -32,11 +31,14 @@ from tests._test_helpers import (
     create_savings_account,
     create_transfer,
     open_books_before_the_first_assertion,
-    refused_by_database_rule,
     transfer_side_record,
     transfer_side_settle_day,
     typed,
 )
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 BORROWED = SettledDayBasisEnum.BORROWED
 
@@ -118,18 +120,10 @@ class TestAPaidPress:
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
             day = display_today() - timedelta(days=5)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, Decimal("-300.00"), day, account=seed_user["account"])
             db.session.commit()
 
-            transfer_service.update_transfer(
-                xfer.id, owner,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            reopened(xfer)
             db.session.commit()
             assert _days(xfer) == (None, None)
 
@@ -180,16 +174,12 @@ class TestACorrection:
             left = display_today() - timedelta(days=6)
             arrived = display_today() - timedelta(days=4)
 
-            transfer_service.settle_transfer(
+            shown(xfer, Decimal("-300.00"), left, account=seed_user["account"])
+            transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
-                side_days=(
-                    transfer_service.SideDay(
-                        xfer.from_account_id, an_observed_day(left),
-                    ),
-                    transfer_service.SideDay(
-                        xfer.to_account_id, an_entered_day(arrived),
-                    ),
-                ),
+                side_days=(transfer_service.SideDay(
+                    xfer.to_account_id, an_entered_day(arrived),
+                ),),
             )
             db.session.commit()
 
@@ -215,12 +205,7 @@ class TestACorrection:
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
             day = display_today() - timedelta(days=3)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, Decimal("-300.00"), day, account=seed_user["account"])
             db.session.commit()
             assert _days(xfer)[1] == _borrowed(day)
 
@@ -255,26 +240,15 @@ class TestAFigureCorrection:
             owner = seed_user["user"].id
             left = display_today() - timedelta(days=6)
             arrived = display_today() - timedelta(days=4)
-            transfer_service.settle_transfer(
+            # Ticked on a balance typed that day, and then the bank showed it.
+            anchor = an_assertion(seed_user, observed_on=left, balance="700.00")
+            in_balance(anchor, xfer)
+            shown(xfer, Decimal("-300.00"), left, account=seed_user["account"])
+            transfer_service.update_transfer(
                 xfer.id, owner,
-                side_days=(
-                    transfer_service.SideDay(
-                        xfer.from_account_id, an_observed_day(left),
-                    ),
-                    transfer_service.SideDay(
-                        xfer.to_account_id, an_entered_day(arrived),
-                    ),
-                ),
-            )
-            anchor = (
-                db.session.query(AccountAnchorHistory)
-                .filter_by(account_id=xfer.from_account_id)
-                .order_by(AccountAnchorHistory.id.desc())
-                .first()
-            )
-            transfer_service.record_leg_clearing(
-                transfer_legs.leg_of(xfer, xfer.from_account_id),
-                anchor.id,
+                side_days=(transfer_service.SideDay(
+                    xfer.to_account_id, an_entered_day(arrived),
+                ),),
             )
             db.session.commit()
             assert _records(xfer)[0].reconciled_by_id == anchor.id
@@ -304,12 +278,7 @@ class TestASettleOverASettledTransfer:
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
             day = display_today() - timedelta(days=6)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, Decimal("-300.00"), day, account=seed_user["account"])
             db.session.commit()
 
             assert transfer_service.settle_transfer(

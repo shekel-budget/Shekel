@@ -300,7 +300,7 @@ class TestTheOpeningEquityIsTheSeed:
         assert folded[date(2026, 4, 6)] == Decimal("5363.56")
 
     def test_the_fold_is_the_seed_plus_the_steps_and_nothing_else(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """The pin that the fold adds NO term of its own (plan step X-f3c-2a).
 
@@ -331,6 +331,8 @@ class TestTheOpeningEquityIsTheSeed:
         and $1,750.00 from 04-01.  **The three at-and-after figures are unchanged from before this
         step**, which is the evidence the assembly moved and the money did not.
         """
+        # The day of the last record.
+        freeze_today(monkeypatch, date(2026, 4, 1))
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(

@@ -45,6 +45,7 @@ from app.services.scenario_resolver import get_baseline_scenario
 from tests._test_helpers import (
     append_balance_assertion,
     default_settle_day,
+    freeze_today,
     one_off_row_of,
     open_books_before_the_first_assertion,
     settle_day_columns,
@@ -157,9 +158,11 @@ class TestTheThreeTiersSumToTheDaysMovement:
     """The identity, and what breaks it."""
 
     def test_a_settled_row_lands_wholly_in_RECORDED(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """Cash the app's own row moved is the only tier that saw money move."""
+        # The day the rent is paid.
+        freeze_today(monkeypatch, date(2026, 4, 6))
         with app.app_context():
             _settled(
                 db, seed_user, seed_periods[6], "Rent", "500.00",
@@ -294,7 +297,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert facts[opening.observed_on.civil].asserted == _ZERO
 
     def test_the_three_tiers_sum_to_the_days_change_in_balance(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """The identity, over a span carrying all three kinds at once.
 
@@ -310,6 +313,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
         calendar opens in 2024 and April 2026 never sees that day.  A test of
         an identity must span the one day the identity has a special case on.
         """
+        # The day the balance is stated, after both rows have settled.
+        freeze_today(monkeypatch, date(2026, 4, 10))
         with app.app_context():
             _settled(
                 db, seed_user, seed_periods[6], "Rent", "500.00",
@@ -434,7 +439,7 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
     """Two seam entries reporting one day's balance is the drift shape."""
 
     def test_both_entries_report_the_same_balance_on_every_day(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """``cash_daily_balance_series`` and this one are one running total.
 
@@ -446,6 +451,8 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
         maintaining an agreement -- and it is the assertion that notices if one
         of them ever grows its own assembly.
         """
+        # The day the balance is stated, after the rent is paid.
+        freeze_today(monkeypatch, date(2026, 4, 8))
         with app.app_context():
             _settled(
                 db, seed_user, seed_periods[6], "Rent", "500.00",

@@ -28,8 +28,9 @@ read pass in, plain values out; no Flask symbol, no write, and today is handed i
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 
+from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -47,7 +48,12 @@ from app.services.recurrence import (
     occurrences,
     stored_cadence,
 )
-from app.utils.dates import CALENDAR_DATE_MAX, month_ordinal
+from app.utils.dates import (
+    CALENDAR_DATE_MAX,
+    DAYS_PER_WEEK,
+    MONTHS_PER_YEAR,
+    month_ordinal,
+)
 
 
 @dataclass(frozen=True)
@@ -379,6 +385,42 @@ def reading_on(resolved: ResolvedRecurrence, day: date) -> MonthReading:
     return MonthReading()
 
 
+def day_nearest(repeat: ResolvedRecurrence, day: date) -> date | None:
+    """Return the date nearest *day* that falls on *repeat*'s day, whatever its own dates are.
+
+    What a date gone by says of a bill due *day* (**ruling#5860**, task#6413): "the 10th" of a
+    bill due Apr 1 is Apr 10, in its own month, whichever month the 10th was typed in.
+
+    Args:
+        repeat: The recurrence whose day is asked for.  How many months, years or weeks apart
+            its dates are is not read.
+        day: The day a bill is due.
+
+    Returns:
+        For a repeat in months, its day in the month of *day* (the 31st is Feb 28, the third
+        Tuesday that month's); in years, its month and day in the nearest year; in weeks, the
+        nearest of its weekday.  ``None`` for a repeat on paydays or on a card's due dates,
+        which has no day of its own.
+    """
+    if repeat.unit is RecurrenceUnitEnum.WEEK:
+        furthest = DAYS_PER_WEEK // 2
+        ahead = (repeat.starts_on.weekday() - day.weekday() + furthest) % DAYS_PER_WEEK
+        return day + timedelta(days=ahead - furthest)
+    coordinate = repeat.month_coordinate
+    if coordinate is None:
+        return None
+    if repeat.unit is RecurrenceUnitEnum.MONTH:
+        return coordinate.date_in(month_ordinal(day))
+    that_year = month_ordinal(repeat.starts_on.replace(day=1, year=day.year))
+    return min(
+        (
+            coordinate.date_in(that_year + months)
+            for months in (-MONTHS_PER_YEAR, 0, MONTHS_PER_YEAR)
+        ),
+        key=lambda one: abs((one - day).days),
+    )
+
+
 def apart(one: date, other: date, *, by_month: bool) -> tuple[int, int]:
     """Return how far apart two dates are, as the nearest place is judged.
 
@@ -396,4 +438,11 @@ def apart(one: date, other: date, *, by_month: bool) -> tuple[int, int]:
     return abs(month_ordinal(one) - month_ordinal(other)), days
 
 
-__all__ = ["DefinitionLine", "LinePlace", "apart", "reading_on", "rows_by_place"]
+__all__ = [
+    "DefinitionLine",
+    "LinePlace",
+    "apart",
+    "day_nearest",
+    "reading_on",
+    "rows_by_place",
+]

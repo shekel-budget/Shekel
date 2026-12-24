@@ -99,7 +99,9 @@ def _kept_after(auth_client, seed_user, kind):
             _pay(auth_client, _row_of(bill, first))
         _saved(auth_client, bill, starts_on=typed.isoformat())
         assert _to_pay(bill, today) == _each([kept, *_on(typed.day, 3, 4, 5)], _HUNDRED)
-        assert _starts(bill) == (typed, 2 if first < kept else 1)
+        # A past date moves the day alone, so the dates begin at the first bill still, on its
+        # new day: Jan 10 for the one from Jan 25 (task#6413's Decision).
+        assert _starts(bill) == (date(2026, first.month, typed.day), 1)
         return bill
     return made
 
@@ -143,7 +145,7 @@ class TestOneDueAfterTheEnd:
         """Both its days are within the end, so the pair the rule stores is left alone."""
         with _later(auth_client, today):
             assert _ended(auth_client, bill, today, **end) == [(_FEB_25, _HUNDRED)]
-            assert _starts(bill) == (_FEB_10, 2)
+            assert _starts(bill) == (date(2026, 1, 10), 1)
 
             _saved(auth_client, bill, **_NEVER)
             assert _to_pay(bill, today) == [(_FEB_25, _HUNDRED), *_TENTHS]

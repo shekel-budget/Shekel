@@ -227,6 +227,23 @@ class TestASaveAfterThat:
                 _on(5, 4, 5, 6, 7, 8), _TWO_HUNDRED,
             )
 
+    def test_a_day_gone_by_that_an_old_one_has(self, auth_client, weekly_made_monthly):
+        """Mar 25 typed, then "the 20th" on Mar 12: $200.00 and the old $50.00 on Mar 20.
+
+        Both are owed.  Mar 20 typed ahead is refused, since a day already taken is likelier a
+        slip; a date gone by names no such day (task#6413's Decision).
+        """
+        with _later(auth_client, _MAR_11):
+            _typed(auth_client, weekly_made_monthly, _MAR_11, starts_on="2026-03-25")
+        with _later(auth_client, _MAR_12):
+            left = _typed(
+                auth_client, weekly_made_monthly, _MAR_12, starts_on="2026-02-20",
+            )
+
+            assert left == sorted(
+                _each(_LEFT, _FIFTY) + _each(_on(20, 3, 4, 5, 6, 7), _TWO_HUNDRED),
+            )
+
     def test_a_rename_an_archive_and_an_unarchive(self, auth_client, weekly_made_monthly):
         """None of the three states a date, so none moves one."""
         with _later(auth_client, _MAR_11):

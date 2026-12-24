@@ -136,6 +136,25 @@ class TestTheDateTypedIsTheNextOnes:
         assert _row_of(paying, _FEB_25).id == march
         assert _starts(paying) == (_FEB_25, 2)
 
+    def test_a_date_in_a_month_with_one_paid_and_one_not(
+        self, auth_client, seed_user, kind,
+    ):
+        """Feb 20 unpaid, March's put on Feb 27 and paid early: Feb 26 is Feb 20's new day.
+
+        Feb 27 is the nearer, and paid: read as its, the date would go to April's, which
+        would be due in February while Feb 20 stayed due beside it.
+        """
+        paying = _monthly(seed_user, kind, date(2026, 2, 20))
+        _saved(auth_client, paying, starts_on="2026-02-27", next_due_taken_by="2")
+        _pay(auth_client, _row_of(paying, date(2026, 2, 27)))
+
+        _saved(auth_client, paying, starts_on="2026-02-26")
+
+        assert _live_dates(paying) == [
+            date(2026, 2, 26), date(2026, 2, 27), date(2026, 4, 26),
+        ]
+        assert _starts(paying) == (date(2026, 2, 26), 1)
+
     def test_a_deleted_month_stays_deleted(self, auth_client, seed_user, kind):
         """finding#5196: March deleted, then the 20th typed for February: none in March."""
         paying = _monthly(seed_user, kind, _FEB_25)

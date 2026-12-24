@@ -83,6 +83,20 @@ class ComingDate:
 
 
 @dataclass(frozen=True)
+class DateGoneBy:
+    """A date typed that has already passed.
+
+    Attributes:
+        day: The date.
+        new_schedule_starts: Where the save changes how often it repeats, the first of the new
+            dates, which are counted from *day*.  ``None`` where *day* states the day alone.
+    """
+
+    day: date
+    new_schedule_starts: date | None
+
+
+@dataclass(frozen=True)
 class ComingDates:
     """What an edit page shows is due next.
 
@@ -92,8 +106,7 @@ class ComingDates:
             where nothing more is due.
         refusal: Why the save would be refused, in the words it would use, or ``None``.
         notice: What the save would say beside going ahead, or ``None``.
-        gone_by: The date typed where it has passed, which states the day alone, or
-            ``None``.
+        gone_by: The date typed where it has passed, and what it does, or ``None``.
         asks_what_starts_it: Whether the save changes how often it repeats and names no
             date, so the one marked is the one the new schedule starts with.
         asked_about: The days of those the save asks whether to keep, in order, however far
@@ -106,7 +119,7 @@ class ComingDates:
     dates: tuple[ComingDate, ...] = ()
     refusal: str | None = None
     notice: str | None = None
-    gone_by: date | None = None
+    gone_by: DateGoneBy | None = None
     asks_what_starts_it: bool = False
     asked_about: tuple[date, ...] = ()
     gone_for_good: tuple[GoneRow, ...] = ()
@@ -175,7 +188,11 @@ def coming_dates(
             ),
             key=lambda coming: coming.due_after,
         )),
-        notice=settled.notice, gone_by=settled.gone_by,
+        notice=settled.notice,
+        gone_by=None if settled.gone_by is None else DateGoneBy(
+            day=settled.gone_by,
+            new_schedule_starts=saved.starts_on if settled.starts_a_new_rhythm else None,
+        ),
         asks_what_starts_it=settled.names_no_date,
         asked_about=tuple(row.day for row in off.staying if row.is_asked_about),
         gone_for_good=off.gone_for_good,

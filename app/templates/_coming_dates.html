@@ -53,8 +53,10 @@
     Which {{ noun }} does the new schedule start with?
     {%- elif taking is not none -%}
     Which {{ noun }} is due <strong>{{ taking.due_after.strftime('%b %-d, %Y') }}</strong>?
+    {%- elif listed.gone_by is not none and listed.gone_by.new_schedule_starts is not none -%}
+    Counting from {{ listed.gone_by.day.strftime('%b %-d, %Y') }}, which has already passed, the new schedule starts {{ listed.gone_by.new_schedule_starts.strftime('%b %-d, %Y') }}.
     {%- elif listed.gone_by is not none -%}
-    {{ listed.gone_by.strftime('%b %-d, %Y') }} has already passed, so it only sets which day this repeats on.
+    {{ listed.gone_by.day.strftime('%b %-d, %Y') }} has already passed, so it only sets which day this repeats on.
     {%- elif compares -%}
     Due next, after you save:
     {%- else -%}

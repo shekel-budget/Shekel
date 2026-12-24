@@ -9,15 +9,18 @@ the schedule's line that takes it (``starts_on`` and ``starts_at_place``,
 **ruling#5682**, **ruling#5685**), so the maintain pass re-dates the bills there are
 and never adds or ends one.
 
-**Which place takes a typed date.**  The one whose own date is nearest; for a monthly
-repeat, the one fewest months away, so a bill in the typed month always wins.
+**A date of today or later is the day something will be due** (:func:`_re_dated`).  The place
+whose own date is nearest takes it; for a monthly repeat, the one fewest months away, so a
+bill in the typed month always wins.  When that place is paid or deleted, the next unpaid one
+after it takes the date: rent paid on Dec 1 with Dec 28 typed on Dec 22 is January's rent, due
+early.  On paydays it is the payday of the paycheck it falls in, or the next one where that
+payday has gone by.
 
-* **A date of today or later** is the day something will be due.  When the place it
-  names is paid or deleted, the next unpaid one after it takes the date: rent paid on
-  Dec 1 with Dec 28 typed on Dec 22 is January's rent, due early.
-* **A date already past** states the day alone.  The place it names takes it whatever
-  its state, and the pass leaves an unpaid row where its place's new date has passed
-  (**ruling#5204**, :meth:`~app.services._line_dates.LineDates.moves`).
+**A date already past states the day alone** (:func:`_on_another_day`, task#6413), so no place
+takes it: each bill still to be paid keeps its month and changes its day.  With $50.00 put off
+to Apr 1, "Mar 10" typed on Mar 15 is Apr 10, May 10.  The pass leaves an unpaid row where its
+place's new date has passed (**ruling#5204**,
+:meth:`~app.services._line_dates.LineDates.moves`).
 
 **The owner can pick another** for a date of today or later: any unpaid one the date does
 not put out of order (:func:`_could_take`).  The page offers those the save would go ahead
@@ -48,6 +51,7 @@ handed in.
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
+from itertools import islice, takewhile
 
 from app.enums import RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
@@ -57,20 +61,26 @@ from app.services.line_places import (
     DefinitionLine,
     LinePlace,
     apart,
+    day_nearest,
     reading_on,
 )
 from app.services.balance_at import BalanceContext
 from app.services.new_rhythm import NewRhythm, is_a_new_rhythm
+from app.services.pay_calendar import paychecks_from
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
     UNSET,
     EndBound,
     MonthReading,
+    Occurrence,
     RecurrenceSubmission,
+    ResolvedRecurrence,
     end_bound_before_start_message,
+    follows_card_due_dates,
     has_day_of_month_coordinate,
     occurrences,
+    place as paycheck_funding,
     stored_cadence,
 )
 from app.services.recurring_definition import UnsavedDefinition, resolved_rule_of
@@ -104,6 +114,14 @@ _NOTHING_LEFT_TO_MOVE = (
     "The next due date was not changed: {day} has already passed, and nothing is "
     "due after it."
 )
+_LOSES_ONE_NOT_PLANNED = (
+    "{day} has already passed, and the one due {due} isn't in your plan yet, so it would "
+    "be lost. Choose a date of today or later."
+)
+_NO_DAY_TO_SET = (
+    "The next due date was not changed: {day} has already passed, and this is due on "
+    "{dates}. Choose a date of today or later to move it."
+)
 
 
 @dataclass(frozen=True)
@@ -135,8 +153,8 @@ class SettledNextDue:
         notice: What to tell the owner beside a save that goes ahead, or ``None``.
         could_take: The places the owner may have take a typed date of today or later, in
             order: each one the save would go ahead with.  Empty where none was typed.
-        gone_by: The date typed where it has passed, which states the day alone, or
-            ``None``.
+        gone_by: The date typed where it has passed, or ``None``.  It states the day alone,
+            but with a change of how often it repeats, whose dates are counted from it.
         starts_a_new_rhythm: Whether the save changes how often it repeats, so the old
             schedule's dates end at the submission's place and the new one's start there
             (:func:`~app.services.new_rhythm.end_the_old_line`).
@@ -189,28 +207,27 @@ def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
 
 
 def _place_taking(
-    day: date, places: tuple[LinePlace, ...], *, by_month: bool, is_ahead: bool,
+    day: date, places: tuple[LinePlace, ...], *, by_month: bool,
 ) -> LinePlace:
-    """Return the place a typed date belongs to (the module docstring states the rule).
+    """Return the place a date of today or later belongs to (the module docstring's rule).
 
     Args:
         day: The first date the new schedule gives from the one typed.
         places: The schedule's places (:meth:`DefinitionLine.of_this_rhythm`), far enough
             for *day* (:meth:`DefinitionLine.places_through`).
         by_month: See :func:`apart`.
-        is_ahead: Whether *day* is today or later.
 
     Returns:
         The nearest place, an unpaid one ahead of a paid or deleted one as near, then the
-        nearer day, then the earlier; and, for a day ahead that a paid or deleted place
-        is nearest, the next unpaid one after it.
+        nearer day, then the earlier; and, where a paid or deleted place is nearest, the
+        next unpaid one after it.
     """
     def nearness(place: LinePlace) -> tuple[int, bool, int, int]:
         months_or_days, days = apart(day, place.day, by_month=by_month)
-        return months_or_days, is_ahead and not place.is_unpaid, days, place.number
+        return months_or_days, not place.is_unpaid, days, place.number
 
     nearest = min(places, key=nearness)
-    if not is_ahead or nearest.is_unpaid:
+    if nearest.is_unpaid:
         return nearest
     return next(
         (
@@ -322,6 +339,8 @@ def settle_on_line(
         ), is_left_alone=is_left_alone)
     if is_left_alone:
         return _dates_kept(rule, submission, line, pays_into)
+    if submission.starts_on < line.today:
+        return _on_another_day(rule, submission, line, pays_into)
     return _re_dated(rule, submission, line, pays_into)
 
 
@@ -461,11 +480,204 @@ def _dates_kept(
     return SettledNextDue(kept, notice=notice)
 
 
+def _read_as_typed(
+    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
+    pays_into: int | None,
+) -> ResolvedRecurrence:
+    """Return what the repeat means from the date typed, its first place and with no end."""
+    return line.ctx.resolved_for(
+        replace(
+            submission.applied_to(rule),
+            starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
+        ),
+        UnsavedDefinition(to_account_id=pays_into),
+    )
+
+
+def _on_another_day(
+    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
+    pays_into: int | None,
+) -> SettledNextDue:
+    """Return the settled answer for a date gone by, which states the day alone.
+
+    **No bill changes its month, and none is added or dropped** (**ruling#5860**,
+    **ruling#5682**): $80.00 every 2 months, next due Apr 1, with "Mar 5" typed on Mar 10 is
+    Apr 5, Jun 5, Aug 5.  Matched to a bill as a date ahead is, it was Apr 1, May 5, Jul 5, and
+    a bill put off to Apr 1 was due Apr 1 and Apr 10 (task#6413).
+
+    Args:
+        rule: The stored rule.
+        submission: What the form stated, its start, before today, among it.
+        line: The line as it stands.
+        pays_into: See :func:`settle_next_due`.
+
+    Returns:
+        The :class:`SettledNextDue`: the first date on the new day and its place, or the
+        stored dates kept with a notice, where the repeat has no day of its own or nothing is
+        left to move.
+    """
+    typed = _read_as_typed(rule, submission, line, pays_into)
+    if day_nearest(typed, line.today) is None:
+        notice = _NO_DAY_TO_SET.format(
+            day=_worded(submission.starts_on),
+            dates=(
+                "the card's due dates" if follows_card_due_dates(typed.unit)
+                else "paydays"
+            ),
+        )
+        return _dates_kept(rule, submission, line, pays_into, notice=notice)
+    begins = _first_on_another_day(line, typed)
+    end = submission.end_bound_over(line.authored)
+    if not _anything_is_due(_from(typed, begins, line), end, line.today):
+        return _dates_kept(
+            rule, submission, line, pays_into,
+            notice=_NOTHING_LEFT_TO_MOVE.format(day=_worded(submission.starts_on)),
+        )
+    lost = _never_planned_on(line, typed, begins)
+    return SettledNextDue(
+        replace(
+            submission, starts_on=begins.day, reading=reading_on(typed, begins.day),
+            starts_at_place=begins.place_in_line, taken_by=UNSET,
+        ),
+        refusal=None if lost is None else _LOSES_ONE_NOT_PLANNED.format(
+            day=_worded(submission.starts_on), due=_worded(lost.day),
+        ),
+        gone_by=submission.starts_on,
+    )
+
+
+def _first_on_another_day(
+    line: DefinitionLine, typed: ResolvedRecurrence,
+) -> Occurrence:
+    """Return where the schedule's dates begin once each is on *typed*'s day.
+
+    **Where they did**, or at the earliest unpaid bill from before them that runs on into them
+    with no month missing: on "the 5th", $200.00 due Apr 25 and then May 20 is Apr 5 and May 5.
+    One with a month missing after it stays as it is, since a schedule from it would fill the
+    gap.
+
+    **Then past the last place due by today that no row holds.**  Its month was in the
+    account's books when they opened, or its paycheck ended with nothing planned, and on its
+    new day it would be planned: $100.00 on the 5th, in books opened Feb 8, is due first on
+    Mar 5, and on "the 10th" on Mar 10 (**ruling#5682**).  One whose paycheck is not saved yet
+    is still to be planned, and stays.
+
+    Args:
+        line: The line as it stands.
+        typed: The repeat on its new day (:func:`~app.services.line_places.day_nearest`).
+
+    Returns:
+        The first of the dates, and its place.
+    """
+    begins_now = line.resolved.starts_at_place
+    on_new_day = {
+        place.number: day_nearest(typed, place.day)
+        for place in line.of_this_rhythm(line.rows.values()) if place.number < begins_now
+    } | {begins_now: day_nearest(typed, line.resolved.starts_on)}
+    begins = next(
+        one for one in (
+            Occurrence(place_in_line=number, day=on_new_day[number])
+            for number in sorted(on_new_day)
+            if number == begins_now or line.rows[number].is_unpaid
+        )
+        if all(
+            on_new_day.get(each.place_in_line) == each.day
+            for each in islice(
+                _from(typed, one, line), begins_now - one.place_in_line + 1,
+            )
+        )
+    )
+    unheld = max(
+        (
+            place.number for place in line.places_through(line.today)
+            if place.day <= line.today and place.number not in line.rows
+            and not _is_not_saved_yet(line, place.day, line.resolved)
+        ),
+        default=0,
+    )
+    return next(
+        one for one in _from(typed, begins, line) if one.place_in_line > unheld
+    )
+
+
+def _is_not_saved_yet(
+    line: DefinitionLine, day: date, repeat: ResolvedRecurrence,
+) -> bool:
+    """Whether the paycheck funding *day* is one the owner has still to add.
+
+    Args:
+        line: The line, whose read pass holds the owner's calendar.
+        day: A date of *repeat*'s.
+        repeat: The repeat, which says which paycheck funds a day.
+
+    Returns:
+        ``False`` for a day in a saved paycheck, and for one before the first, which none
+        will ever hold.
+    """
+    calendar = line.ctx.calendar()
+    return (
+        paycheck_funding(day, calendar, repeat.placement) is None
+        and day >= calendar.saved()[0].start_date
+    )
+
+
+def _never_planned_on(
+    line: DefinitionLine, typed: ResolvedRecurrence, begins: Occurrence,
+) -> LinePlace | None:
+    """Return the bill still to come that its new day would lose, or ``None``.
+
+    A bill whose new day has passed keeps its old one on its row (**ruling#5204**).  One no row
+    holds has nothing to keep it: due Feb 28, past the saved paychecks, with "Feb 10" typed on
+    Feb 16, it would be Feb 10's, in a paycheck that has ended and is never filled again.
+
+    Args:
+        line: The line as it stands.
+        typed: The repeat on its new day.
+        begins: The first of its dates (:func:`_first_on_another_day`).
+
+    Returns:
+        The first of them.  The end the save leaves is not asked: it admits a later date than
+        this bill's old day, or nothing would be left to move (:func:`_anything_is_due`).
+    """
+    def is_lost(day: date) -> bool:
+        """Whether no paycheck, saved or still to be, can take a bill due *day*."""
+        paycheck = paycheck_funding(day, line.ctx.calendar(), typed.placement)
+        if paycheck is None:
+            return not _is_not_saved_yet(line, day, typed)
+        return paycheck.end_date < line.today
+
+    gone_by = dict(takewhile(
+        lambda one: one.day < line.today, _from(typed, begins, line),
+    ))
+    return next(
+        (
+            place for place in line.places_through(line.today)
+            if place.is_unpaid and place.number not in line.rows
+            and place.number in gone_by and is_lost(gone_by[place.number])
+        ),
+        None,
+    )
+
+
+def _from(
+    typed: ResolvedRecurrence, begins: Occurrence, line: DefinitionLine,
+) -> Iterator[Occurrence]:
+    """Yield *typed*'s dates from *begins*, each with its place, as if it had no end."""
+    reading = reading_on(typed, begins.day)
+    return occurrences(
+        replace(
+            typed, starts_on=begins.day, starts_at_place=begins.place_in_line,
+            nominal_day=reading.nominal_day, weekday_reading=reading.weekday_reading,
+        ),
+        line.ctx.calendar(), through=CALENDAR_DATE_MAX,
+    )
+
+
 def _re_dated(
     rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
     pays_into: int | None,
 ) -> SettledNextDue:
-    """Return the settled answer for a date the owner changed.
+    """Return the settled answer for a date of today or later the owner typed.
 
     Args:
         rule: The stored rule.
@@ -474,41 +686,34 @@ def _re_dated(
         pays_into: See :func:`settle_next_due`.
 
     Returns:
-        The :class:`SettledNextDue`: the date and its place, a refusal, or the stored
-        dates kept with a notice.
+        The :class:`SettledNextDue`: the date and its place, or a refusal.
     """
-    new = line.ctx.resolved_for(
-        replace(
-            submission.applied_to(rule),
-            starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
-        ),
-        UnsavedDefinition(to_account_id=pays_into),
-    )
-    by_month = new.unit is RecurrenceUnitEnum.MONTH and new.interval_n == 1
-
-    def days_from(day: date) -> Iterator[date]:
-        """Yield the new schedule's dates from *day* on."""
-        return (
-            occurrence.day for occurrence in occurrences(
-                new, line.ctx.calendar(), through=CALENDAR_DATE_MAX,
-            ) if occurrence.day >= day
+    new = _read_as_typed(rule, submission, line, pays_into)
+    calendar = line.ctx.calendar()
+    if new.unit is RecurrenceUnitEnum.PERIOD:
+        # The payday of a paycheck already open has gone by, and no bill moves to a past day.
+        first = next(
+            paycheck.start_date
+            for paycheck in paychecks_from(calendar, submission.starts_on)
+            if paycheck.start_date >= line.today
         )
-
-    first = next(days_from(new.starts_on), submission.starts_on)
-    is_ahead = first >= line.today
+    else:
+        first = next(
+            (one.day for one in occurrences(new, calendar, through=CALENDAR_DATE_MAX)),
+            submission.starts_on,
+        )
     places = line.places_through(first)
-    # The schedule's own, which alone a new date can go to.  The refusals read them all: an
-    # older rhythm's bill keeps its day, so nothing else may be due on it.
+    # The schedule's own, which alone a new date can go to.  The refusals read them all: a day
+    # typed that an older rhythm's bill already has is likelier a slip than a second bill.
     its_own = tuple(line.of_this_rhythm(places))
-    if not is_ahead and first < its_own[0].day:
-        first = _nearest_to_the_first_place(
-            days_from(first), its_own[0], by_month=by_month,
-        )
-    place = _place_taking(first, its_own, by_month=by_month, is_ahead=is_ahead)
+    place = _place_taking(
+        first, its_own,
+        by_month=new.unit is RecurrenceUnitEnum.MONTH and new.interval_n == 1,
+    )
     end = submission.end_bound_over(line.authored)
     unplanned = _unplanned(line, first)
-    could_take = _could_take(first, place, its_own, end, unplanned) if is_ahead else ()
-    if is_ahead and submission.taken_by is not UNSET:
+    could_take = _could_take(first, place, its_own, end, unplanned)
+    if submission.taken_by is not UNSET:
         place = next(
             (one for one in could_take if one.number == submission.taken_by), None,
         )
@@ -516,26 +721,16 @@ def _re_dated(
             return SettledNextDue(
                 submission, refusal=_PICK_CANNOT_TAKE_IT.format(day=_worded(first)),
             )
-
-    if not is_ahead and not _anything_is_due(
-        days_from(first), place.number, end, line.today,
-    ):
-        return _dates_kept(
-            rule, submission, line, pays_into,
-            notice=_NOTHING_LEFT_TO_MOVE.format(day=_worded(submission.starts_on)),
-        )
     return SettledNextDue(
         replace(
             submission, starts_on=first, reading=reading_on(new, first),
-            starts_at_place=place.number,
-            taken_by=place.number if is_ahead else UNSET,
+            starts_at_place=place.number, taken_by=place.number,
         ),
-        refusal=_refusal_of(first, place, places, end, unplanned) if is_ahead else None,
+        refusal=_refusal_of(first, place, places, end, unplanned),
         could_take=tuple(
             one for one in could_take
             if _refusal_of(first, one, places, end, unplanned) is None
         ),
-        gone_by=None if is_ahead else submission.starts_on,
     )
 
 
@@ -592,50 +787,23 @@ def _could_take(
     return tuple(sorted(found, key=lambda place: place.number))
 
 
-def _nearest_to_the_first_place(
-    days: Iterator[date], first_place: LinePlace, *, by_month: bool,
-) -> date:
-    """Return the new schedule's date for its first place, for a date typed before it.
-
-    A past date states the day alone, and no bill of it was owed before its first: with
-    the first on Feb 3, Jan 18 typed on Jan 25 is the 18th, so the first is due Feb 18.
-
-    Args:
-        days: The new schedule's dates from the one typed.
-        first_place: The schedule's first place.
-        by_month: See :func:`apart`.
-
-    Returns:
-        The date nearest *first_place*'s, the earlier of two as near.
-    """
-    nearest = next(days)
-    for day in days:
-        if apart(day, first_place.day, by_month=by_month) >= apart(
-            nearest, first_place.day, by_month=by_month,
-        ):
-            return nearest
-        nearest = day
-    return nearest
-
-
 def _anything_is_due(
-    days: Iterator[date], number: int, end: EndBound, today: date,
+    dates: Iterator[Occurrence], end: EndBound, today: date,
 ) -> bool:
-    """Whether the new dates name anything due today or later that *end* admits.
+    """Whether *dates* name anything due today or later that *end* admits.
 
     Args:
-        days: The new schedule's dates from the settled one.
-        number: The place the first of them takes.
+        dates: The schedule's new dates in order, as if it had no end.
         end: The end the save leaves.
         today: The owner's day.
 
     Returns:
         ``False`` when every date left has passed or falls past the end.
     """
-    for place_in_line, day in enumerate(days, start=number):
-        if not end.admits(place_in_line=place_in_line, occurrence=day):
+    for one in dates:
+        if not end.admits(place_in_line=one.place_in_line, occurrence=one.day):
             return False
-        if day >= today:
+        if one.day >= today:
             return True
     return False
 

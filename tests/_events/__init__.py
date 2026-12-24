@@ -8,7 +8,16 @@ The acts that make money move are in :mod:`._acts`, each through the app's own d
 A test whose subject IS a column, a constraint or a migration names it, as before.
 """
 
-from ._acts import bought, in_balance, matched, paid, planted, reopened, transferred
+from ._acts import (
+    bought,
+    in_balance,
+    matched,
+    paid,
+    planted,
+    reopened,
+    shown,
+    transferred,
+)
 from ._read import (
     all_events,
     event,
@@ -62,6 +71,7 @@ __all__ = [
     "purchases_of",
     "reopened",
     "share_for",
+    "shown",
     "side_on",
     "transferred",
 ]

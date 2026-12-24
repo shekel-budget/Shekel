@@ -94,8 +94,8 @@ def _create_visible_tracked_txn(seed_user, seed_periods):
 def _create_other_user_txn():
     """Create a second owner with a pay period and a one-off of their own.
 
-    Used for cross-user isolation tests.  The row is a rule-less
-    definition's whose ``is_envelope`` is False, so it is not entry-capable.
+    Used for cross-user isolation tests.  The row is an envelope, so it takes
+    purchases and only its owner decides whether a request may reach them.
 
     Returns:
         dict with keys: user, transaction.
@@ -168,6 +168,7 @@ def _create_other_user_txn():
         scenario_id=scenario.id,
         transaction_type_id=expense_type.id,
         category_id=category.id,
+        is_envelope=True,
     )
     db.session.commit()
 

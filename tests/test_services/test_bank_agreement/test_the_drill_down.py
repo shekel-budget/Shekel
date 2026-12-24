@@ -6,11 +6,11 @@ from decimal import Decimal
 import pytest
 
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._events import bought, event_of, matched, paid
 from tests._test_helpers import (
-    add_entry,
+    add_txn,
     an_entered_day,
     generate_row_of,
     make_expense_template,
@@ -65,9 +65,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
     ):
         """A line carries its statement line's id and a row its movement's.
 
-        Plan step ``balance:X-bk-2`` (step#1192): the reconcile's act sheet
-        cancels or matches exactly the movement and the line this lists, so
-        each item names its own record -- two lines of one day and figure, or
+        Each item names its own record: two lines of one day and figure, or
         two rows of one name, could not otherwise be told apart.  The second
         line and the second row share the first's day and figure, so an id
         read off the wrong record of a pair cannot pass.
@@ -222,22 +220,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             line = db.session.query(BankStatementLine).filter(
                 BankStatementLine.account_id == seed_user["account"].id,
             ).one()
-            match = StatementMatch(
-                account_id=seed_user["account"].id,
-                user_id=seed_user["user"].id,
-                filed_at_import=False,
-            )
-            db.session.add(match)
-            db.session.flush()
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                bank_statement_line_id=line.id,
-            ))
-            (payment,) = txn.covering_movements
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                transaction_entry_id=payment.id,
-            ))
+            matched(line, event_of(txn))
             db.session.commit()
 
             detail = bank_agreement.day_detail(
@@ -291,21 +274,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             line = db.session.query(BankStatementLine).filter(
                 BankStatementLine.account_id == seed_user["account"].id,
             ).one()
-            match = StatementMatch(
-                account_id=seed_user["account"].id,
-                user_id=seed_user["user"].id,
-                filed_at_import=False,
-            )
-            db.session.add(match)
-            db.session.flush()
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                bank_statement_line_id=line.id,
-            ))
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                transaction_entry_id=txn.covering_movements[0].id,
-            ))
+            matched(line, event_of(txn))
             db.session.commit()
 
             detail = bank_agreement.day_detail(
@@ -335,15 +304,15 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
-            envelope = _settled(
-                db, seed_user, seed_periods[4], "Groceries", "100.00",
-                date(2026, 3, 3),
+            envelope = add_txn(
+                db.session, seed_user, seed_periods[4], "Groceries", "100.00",
+                is_envelope=True,
             )
-            add_entry(
-                db.session, seed_user, envelope, Decimal("31.00"),
-                date(2026, 3, 3), settled_on=date(2026, 3, 3),
-                description="Food Lion",
+            bought(
+                envelope, Decimal("31.00"), date(2026, 3, 3),
+                bank_day=date(2026, 3, 3), description="Food Lion",
             )
+            paid(envelope, on=date(2026, 3, 3))
             db.session.commit()
 
             detail = bank_agreement.day_detail(

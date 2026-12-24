@@ -393,15 +393,20 @@ class TestTheExtraPaymentSentence:
             assert "d-none" in page.tags["to-account-extra-payment"]["class"].split()
             assert page.words("to-account-extra-payment").startswith(_EXTRA_PAYMENT)
 
+    @pytest.mark.parametrize("link", ["to_account", "account"])
     def test_the_create_form_opened_on_the_card_says_so(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, link,
     ):
-        """Opened with the card as the destination, the sentence is shown."""
+        """Opened with the card as the destination, the sentence is shown.
+
+        By a link that names it as To, and by the Accounts page's menu, whose link names the
+        account alone (step#5006).
+        """
         with app.app_context():
             card = _card(seed_user)
             _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
-            page = _read(auth_client.get(f"/transfers/new?to_account={card.id}"))
+            page = _read(auth_client.get(f"/transfers/new?{link}={card.id}"))
 
             assert "d-none" not in page.tags["to-account-extra-payment"]["class"].split()
 

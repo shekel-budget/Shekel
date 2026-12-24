@@ -21,7 +21,6 @@ from decimal import Decimal
 import pytest
 
 from app.enums import (
-    SettledDayBasisEnum,
     StatementSourceEnum,
     StatusEnum,
 )
@@ -35,7 +34,6 @@ from app.services.balance_at import BalanceContext, card_rewards
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.settle_day import SettleDay
 from app.services.statement_match import (
     IncomeCreation,
     RowKind,
@@ -662,10 +660,7 @@ class TestNothingHeldBackIsFiledInstead:
             a_scope(seed_user, card),
         ).declined_lines[line.id]
         away = _LINE_DAY + timedelta(days=20)
-        redeemed_by_hand(
-            seed_user, card, "25.00", on=away,
-            posted=SettleDay(day=away, basis=SettledDayBasisEnum.OBSERVED),
-        )
+        redeemed_by_hand(seed_user, card, "25.00", on=away)
 
         assert "for exactly this figure, and it is dated too far away" in (
             review_set(a_scope(seed_user, card)).declined_lines[line.id]

@@ -25,7 +25,7 @@ diff on such a copy would read identical while measuring nothing.  So the forge
 opens :data:`PROOF_PAGE` before it hands the client back, and a session the app
 does not let in stops the script there, naming why and what to do.
 
-It stops with :data:`~tests.manual.exit_status.NOTHING_MEASURED`, the status the
+It stops with :data:`~tools.ci.exit_status.NOTHING_MEASURED`, the status the
 measurements here give for "nothing was measured", so no caller reads it as a
 verdict of its own: ``verify_render_surfaces.py`` exits 1 for a page that did
 not answer.
@@ -45,7 +45,7 @@ from flask.testing import FlaskClient
 from app.extensions import db
 from app.services import sign_in_service
 from app.utils.session_helpers import login_session_stamps
-from tests.manual.exit_status import NOTHING_MEASURED
+from tools.ci.exit_status import NOTHING_MEASURED
 
 #: The page the forge proves itself on: every role's own Security page
 #: (ruling#3435), behind the sign-in and behind the two-factor hold, so it
@@ -66,7 +66,7 @@ def signed_in_client(app: Flask, user_id: int) -> FlaskClient:
         The test client, carrying the session.
 
     Raises:
-        SystemExit: With :data:`~tests.manual.exit_status.NOTHING_MEASURED`,
+        SystemExit: With :data:`~tools.ci.exit_status.NOTHING_MEASURED`,
             after printing why to stderr, when :data:`PROOF_PAGE` does not
             answer 200: the account is held at two-factor setup, the app
             refused the session, or the page answered something else.

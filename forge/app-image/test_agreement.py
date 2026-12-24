@@ -15,6 +15,7 @@ import yaml
 from shekel_build import CONSOLES, GITEA, Commands
 
 FORGE = Path(__file__).resolve().parents[1]
+PACKAGES = FORGE.parent / "packages"
 UNIT = (FORGE / "app-image" / "shekel-build.service").read_text(encoding="utf-8")
 
 
@@ -30,22 +31,38 @@ def _set_in(script: str) -> dict[str, str]:
 
 
 def test_main_is_read_where_gitea_keeps_it_as_the_account_gitea_runs_as() -> None:
-    """The folder on this host is where Gitea's compose file mounts the folder its settings keep
-    repositories in, each at ``OWNER/NAME.git`` in lower case; and the account is the container's,
-    whose group has the same number."""
-    compose = yaml.safe_load((FORGE / "gitea" / "docker-compose.yml").read_text(encoding="utf-8"))
-    gitea = compose["services"]["gitea"]
+    """The folder on this host is where the live forge's compose file mounts the folder Gitea's
+    settings keep repositories in, each at ``OWNER/NAME.git`` in lower case; and the account is the
+    container's, whose group has the same number."""
+    gitea, live = (yaml.safe_load((FORGE / "gitea" / name).read_text(encoding="utf-8"))[
+        "services"]["gitea"] for name in ("docker-compose.yml", "docker-compose.live.yml"))
     settings = configparser.ConfigParser(interpolation=None)
     # Gitea's file begins with settings of no section, which Python's reader needs one for.
     settings.read_string("[DEFAULT]\n" + (FORGE / "gitea" / "config" / "app.ini").read_text(
         encoding="utf-8"))
     kept = PurePosixPath(settings["repository"]["ROOT"])
     mounts = {PurePosixPath(inside): PurePosixPath(here) for here, inside, *_ in (
-        volume.split(":") for volume in gitea["volumes"])}
+        volume.split(":") for volume in live["volumes"])}
     below, = (inside for inside in mounts if kept.is_relative_to(inside))
     folder = mounts[below] / kept.relative_to(below)
     assert GITEA.url == f"{folder}/shekel-budget/shekel.git"
     assert gitea["user"] == f"{GITEA.account}:{GITEA.account}"
+
+
+def test_the_account_main_is_read_as_may_reach_the_folder() -> None:
+    """Each folder above it that the forge's package makes, by its tmpfiles entry, lets that
+    account, or its group, whose number is the same, or every account, pass through: the git that
+    reads ``main`` has no right of root's to pass one that does not (``forge/host/mirror.py``)."""
+    entries = [line.split() for line in (
+        PACKAGES / "homelab-forge" / "homelab-forge.tmpfiles").read_text(
+            encoding="utf-8").splitlines() if line and not line.startswith("#")]
+    above = {path: (int(mode, 8), user, group) for _, path, mode, user, group, _ in entries
+             if PurePosixPath(GITEA.url).is_relative_to(path)}
+    assert set(above) == {"/var/lib/homelab-forge", "/var/lib/homelab-forge/data"}
+    account = str(GITEA.account)
+    for path, (mode, user, group) in above.items():
+        passes = 0o100 if user == account else 0o010 if group == account else 0o001
+        assert mode & passes, path
 
 
 def test_the_machine_is_run_by_ci_s_own_script_within_ci_s_limits() -> None:

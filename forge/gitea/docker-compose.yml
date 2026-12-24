@@ -1,23 +1,24 @@
 # Shekel's forge: Gitea and its PostgreSQL (step#4377; runbook: forge/gitea/README.md).
 #
-# The host runs this file from a clone of Shekel's repository of its own, following dev
-# (ruling#4435), at /opt/docker/gitea/shekel; Gitea's data and secrets sit beside that
-# clone, outside it, under /opt/docker/gitea. Reachable from this host alone: Gitea is
-# published on 127.0.0.1, and the database has no network at all.
+# What every forge of ours is, and nothing of the live one. Two files beside it each add to it, and
+# compose is always given it with one of them (programs/common.sh):
+#   docker-compose.live.yml       the live forge: its names, port, network, volumes, data and secrets
+#   docker-compose.throwaway.yml  a throwaway one, which a copy is checked on: no network, and the
+#                                 data and secrets it is given
+# So what is added here and named in neither is a throwaway's own, never the live forge's. Without
+# one of them it has no secrets, and compose refuses it.
 #
-# Upgrades are a pull request moving a pin below, never update-stack.sh (the runbook).
-
-name: gitea
+# The three, config/ and secret-check/ are the forge's approved set, which the package homelab-forge
+# installs. Gitea runs from a frozen copy of it that root makes, /var/lib/homelab-forge/sets/HASH
+# (programs/bring-up.sh), so each path starting ./ below is that copy's, and a change to these files
+# reaches Gitea only when the forge is next brought up.
+#
+# A pin below moves by a pull request and then the upgrade command, never by bringing the forge up,
+# which refuses a pin that is not the running container's, nor by update-stack.sh (the runbook).
 
 services:
   db:
     image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-    container_name: gitea-db
-    restart: unless-stopped
-    labels:
-      - "wud.tag.include=^\\d+-alpine$$"
-      - "wud.watch=true"
-      - "wud.watch.digest=true"
     user: postgres
     # No TCP listener: Gitea reaches the database through the Unix socket in gitea-pgsocket,
     # the one volume the two containers share, so the database needs no network and no
@@ -34,12 +35,15 @@ services:
     # Ready only once the real server runs as the container's first process. On a first start the
     # image runs initdb and a temporary server of its own, which pg_isready also answers for
     # (measured 2026-12-14), so pg_isready alone could call an empty database healthy just before
-    # the image stops it: the runbook's `up --wait db` loads a copy into it.
+    # the image stops it: a copy's dump is loaded into it as soon as it is healthy.
     healthcheck:
       test: ["CMD-SHELL", "grep -qx postgres /proc/1/comm && pg_isready -U gitea -d gitea"]
       interval: 10s
       timeout: 5s
       retries: 5
+      # Asked each second while it starts, so whoever waits for it, with Gitea down, goes on at once.
+      start_period: 30s
+      start_interval: 1s
     logging:
       driver: json-file
       options:
@@ -59,11 +63,6 @@ services:
 
   gitea:
     image: gitea/gitea:28.4.0-rootless@sha256:15ab7fadb44981a2b781f40c712cad07066197f395100ea1c6326e14e5bb073a
-    container_name: gitea
-    restart: unless-stopped
-    labels:
-      - "wud.tag.include=^\\d+\\.\\d+\\.\\d+-rootless$$"
-      - "wud.watch=true"
     depends_on:
       db:
         condition: service_healthy
@@ -71,32 +70,38 @@ services:
     # (step#4360 then takes sessions out of the docker group). The image has no account for
     # it, so Gitea reads its name from USER, which app.ini's RUN_USER must equal.
     user: "1100:1100"
+    # Whoever stops Gitea, compose making it again among them, gives it a minute to end cleanly
+    # before Docker kills it, not Docker's 10 seconds.
+    stop_grace_period: 1m
     environment:
       USER: git
-    ports:
-      - "127.0.0.1:3000:3000"
-    networks:
-      - gitea
     volumes:
       - ./config:/etc/gitea:ro
-      # The secret check (README.md) runs from this clone, with its rules (gitleaks.toml) and its
-      # list, and with the pinned gitleaks install-tools.sh put on the host. Folders, never a
-      # file: a checkout or an install replaces a file with a new one, which a file's mount
-      # would not see until Gitea was made again.
-      - ../..:/srv/shekel:ro
-      - /opt/docker/gitea/gitleaks:/srv/gitleaks:ro
-      - /opt/docker/gitea/data:/var/lib/gitea
+      # The secret check (README.md), with its rules (gitleaks.toml), its list and the pinned
+      # gitleaks, which the package puts beside it.
+      - ./secret-check:/srv/secret-check:ro
       - gitea-pgsocket:/var/run/postgresql
     secrets:
       - gitea_secret_key
       - gitea_internal_token
       - gitea_jwt_secret
+    # Healthy only while git also lists the secret check among its hooks, in the configuration Gitea
+    # hands every git it runs: a git too old to run a hook its settings name would pass every push.
+    # This ends such a Gitea and does not keep it out: it takes pushes, unread, until the bring-up
+    # gives it up, about a minute and a half on (measured 2026-12-23). What keeps one out is the
+    # tests of app.ini (tests/test_forge/test_secret_check.py) and, for a new image, the upgrade's
+    # rehearsal.
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/healthz"]
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -o /dev/null http://127.0.0.1:3000/api/healthz
+          && HOME=/var/lib/gitea/data/home git hook list pre-receive | grep -qx secret-check
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
+      start_interval: 1s
     logging:
       driver: json-file
       options:
@@ -114,27 +119,6 @@ services:
     tmpfs:
       - /tmp
 
-networks:
-  # Its own bridge, outside the daemon's address pool (172.33.0.0/16) and the host firewall's
-  # edge range (172.34.0.0/16), pinned for the tracker and the CI machine to join later.
-  gitea:
-    name: gitea
-    ipam:
-      config:
-        - subnet: 172.35.0.0/24
-
 volumes:
-  # Made once by the runbook, so `docker compose down -v` cannot delete the database.
   gitea-pgdata:
-    external: true
   gitea-pgsocket:
-    name: gitea-pgsocket
-
-secrets:
-  # 0400 files of uid 1100 in a 0700 folder of uid 1100 (the runbook makes them).
-  gitea_secret_key:
-    file: /opt/docker/gitea/secrets/secret_key
-  gitea_internal_token:
-    file: /opt/docker/gitea/secrets/internal_token
-  gitea_jwt_secret:
-    file: /opt/docker/gitea/secrets/jwt_secret

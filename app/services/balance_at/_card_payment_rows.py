@@ -49,11 +49,8 @@ def rows_from(
     Each read as every reader of it reads it: a worked-out row as the credit
     its price makes (*priced*), and a row typed over at its own figure, held
     from the day the running total takes it in
-    (:attr:`~._cash_plan._CashPlan.held`), which a true-up dated by the row's
-    day makes that day itself (ruling#2963).  A row typed over and dated by
-    the card's books' opening is inside the opening balance, which holds it
-    already (:attr:`~._cash_plan.OwnDay.moves`), so the running total takes it
-    in on no day of its own: it is held from its own date.
+    (:attr:`~._cash_plan._CashPlan.held`): its own date, or tomorrow where that
+    is later (ruling R-G), whatever balance has been typed for the card.
 
     Args:
         plan: The card's plan.
@@ -84,7 +81,7 @@ def rows_from(
             continue
         rows.append(_Credit(
             dated_on=dated_on,
-            held_from=held_from.get(item, dated_on),
+            held_from=held_from[item],
             amount=plan.deltas[item],
             transfer_id=transfer_id,
             is_payment=True,

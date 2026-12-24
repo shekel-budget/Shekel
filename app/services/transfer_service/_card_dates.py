@@ -4,10 +4,9 @@ Shekel Budget App -- Transfer Service: THE DATE A CARD KEEPS A PAYMENT ON
 A payment into a card marked from the account that pays it -- ticked on that
 account's reconcile panel, matched to its bank line, or pressed Paid -- says
 when the money left THAT account, and nothing of when the card took it.  The
-card already counts the payment from the payment's own date (ruling#2963
-and ruling#4823), so a card's side with no day of its own keeps that date
-(**ruling#4906**, developer 2026-12-19), and only a day a person types
-moves it.
+card dates the payment by the payment's own date (ruling#4823), so a card's side
+with no day of its own keeps that date (**ruling#4906**, developer 2026-12-19),
+and only a day a person types moves it.
 
 **What it cost while the card's side copied the other side's day**
 (task#4811; measured): $800 on the card Jan 3, $200 sent to it Jan 5, the card

@@ -32,13 +32,13 @@ from app.services.pay_calendar import DerivedPeriod
 def day_on_a_card(day: date, since: date | None) -> date:
     """Return the day a row due on *day* is dated, on a card since *since*.
 
-    **A card counts a row from its date** (ruling#2926) and a true-up holds what is
-    dated on or before it (ruling#2963), so a row dated before it came onto the card
-    is one a true-up made in between takes for money already in the card's balance, and it
-    is never paid.  A row is therefore dated no earlier than the day it came on
-    (**ruling#2965**, **ruling#4836**).  $100 set up on Jan 22 in Jan 16's paycheck, the card
-    trued up to $0 on Jan 20: dated Jan 16 the true-up holds it and Jan 30 pays $0.00;
-    dated Jan 22 Jan 30 pays $100.00.
+    **A card counts a bill from its date** (ruling#2926) and a true-up holds the bills
+    dated on or before it, so a bill dated before it came onto the card is one a true-up
+    made in between takes for money already in the card's balance, and it is never paid.
+    A row, bill or payment, is therefore dated no earlier than the day it came on
+    (**ruling#2965**, **ruling#4836**).  A $100 bill set up on Jan 22 in Jan 16's
+    paycheck, the card trued up to $0 on Jan 20: dated Jan 16 the true-up holds it and
+    Jan 30 pays $0.00; dated Jan 22 Jan 30 pays $100.00.
 
     Args:
         day: The day it would be due off a card: its paycheck's first day, or the one

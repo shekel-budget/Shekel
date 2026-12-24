@@ -193,23 +193,24 @@ def due_date_for(
 
     **Why a card differs.**  Off a card the default is balance-neutral:
     ``DerivedPeriod.attribution_day`` budgets a row to its paycheck either way, and
-    an overdue one lands tomorrow (ruling R-G).  On a card a row counts from this
-    date (ruling#2926) and a true-up includes what is dated on or before it
-    (ruling#2963).  Trued up to $0 on Jan 20, with $100 added on Jan 22 to Jan
+    an overdue one lands tomorrow (ruling R-G).  On a card a bill counts from this
+    date and a true-up includes the bills dated on or before it (ruling#2926).
+    Trued up to $0 on Jan 20, with a $100 bill added on Jan 22 to Jan
     16's paycheck: dated Jan 16 the true-up holds it and the card reads $0.00, and
     dated Jan 22 the card owes $100.00.  A paycheck that has ended still takes today:
-    the ruling says "once its paycheck has started".
+    the ruling says "once its paycheck has started".  An extra payment takes the same
+    day: no true-up holds one until it is marked paid
+    (``balance_at._cash_plan.own_day_on_a_card``), and its date is then the day the
+    card counts it from.
 
-    **The day of a true-up is inside it.**  A true-up closes its own day, so a row
+    **The day of a true-up is inside it.**  A true-up closes its own day, so a bill
     added on Jan 22 after a true-up dated Jan 22 is dated into it and the card does
-    not read it, as a row dated any earlier day is not read.  The ruling's words are
-    "on or before it", and the same cost is stated for a transfer at
-    ``balance_at._cash_plan._day_it_counts_from``.
+    not read it, as a bill dated any earlier day is not read.
 
     **Who passes** *card_today*.  A door the owner adds a row at, and
     :func:`due_date_after_move` for a row that follows its paycheck on a card, but not
     for an envelope: no card counts from an envelope's date
-    (``balance_at._cash_plan._day_it_counts_from``), and today's date on a row in an
+    (``balance_at._cash_plan.own_day_on_a_card``), and today's date on a row in an
     older paycheck would refuse its own carry-forward.  Nothing else does.  A bank
     line's row states the day the line posted on a card
     (``statement_match._uncategorized``), because a line can be weeks old, and a
@@ -257,7 +258,7 @@ class RowToMove:
             because this module reads no clock; ``None`` for any other row, which
             takes ruling R-BAL33.  An envelope on a card is one of those: no card
             counts from an envelope's date
-            (``balance_at._cash_plan._day_it_counts_from``).
+            (``balance_at._cash_plan.own_day_on_a_card``).
         is_extra_payment: Whether the row is a transfer rather than a bill, one-time or
             standing (ruling#2991).  Read only beside *card_today*.
         rule_day: For a repeating row, the day its rule dates its occurrence in the
@@ -290,9 +291,9 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
     flat (**R-BAL21**) and ``attribution_day`` budgets the row to its paycheck.
 
     **On a card the date decides money, so position cannot** (**ruling#2976**,
-    amending both).  A row counts from its date (ruling#2926) and a true-up
-    includes what is dated on or before it (ruling#2963), so the date says
-    whether the bill was bought, and three clauses read it in this order:
+    amending both).  A bill counts from its date and a true-up includes the bills
+    dated on or before it (ruling#2926), so the date says whether the bill was
+    bought, and three clauses read it in this order:
 
     * **A date typed in the same save stands.**  It differs from the one the row held,
       which is how it is told from the one every form re-posts.
@@ -310,7 +311,7 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
       Jan 20, $200 added Jan 22 to Jan 16's paycheck, moved to Jan 30's, $800 trued up
       Jan 25, it reads Jan 30, Jan 30 pays $600, and checking is $200.  The ruling's
       stated cost: this replaces a date typed on an extra payment earlier.  **The day of
-      a true-up is inside it**, as :func:`due_date_for` says: a row taking today on the
+      a true-up is inside it**, as :func:`due_date_for` says: a bill taking today on the
       day of a true-up is held by it.
 
     **A repeating row on a card takes the same clauses** (**ruling#2991**), and the

@@ -53,15 +53,14 @@ is no part of the statement either; after a drop it takes back as much of it: $1
 typed Jan 20 in the example above and $150 on Jan 25 leave $50 of the statement,
 until the payment the drop was is recorded (step#6609).
 
-**An unmarked row dated by that true-up is inside it, in the fold itself**, because
-a balance read off the website already holds money sent and not yet marked
-(:func:`~._cash_plan._day_it_counts_from`), so A and B read one figure and the rule
-carries no exception for it.  A purchase nobody has seen post, in flight or put on
-the card by Credit and not ticked, is on top of it, in the
-fold itself too (ruling#5060 and ruling#5061), so a row for everything on the card
-pays it: $250 trued up Jan 20 and $55 bought by then ask $305.  A row this rule has
-priced stays outside: its figure was worked out from that true-up, and the money
-is still to leave, so the next row reads it.
+**An unmarked payment is outside that true-up, in the fold itself**
+(ruling#6503 and ruling#6516, :func:`~._cash_plan.own_day_on_a_card`), one of the
+owner's own amount as one this rule has priced: the money is still to leave, so A and
+B read one figure, the row counts it where its window holds it, and the next row
+reads it.  An unmarked bill dated by the true-up is inside it (ruling#2926).  A
+purchase nobody has seen post, in flight or put on the card by Credit and not ticked,
+is on top of it, in the fold itself too (ruling#5060 and ruling#5061), so a row for
+everything on the card pays it: $250 trued up Jan 20 and $55 bought by then ask $305.
 
 **Past the last saved paycheck the walk goes on** (task#4526,
 ruling#4547): each occurrence the payment's definition owes there, which no row
@@ -90,9 +89,10 @@ dated by its own day as well (:func:`~._card_payment_rule._payment_of`).
 **Money dated by the day before an overdue row lands counts wherever its window
 ends.**  Only an overdue row has such money, because only its landing day is later
 than its date.  So with no true-up after its date, an unmarked one-off and a marked
-one read one figure.  The cost: a row the bank really did take reads low once money
-or a lower true-up follows it, $0.00 if that is all of it, and checking reads high
-by the difference until the row is marked with the real figure.
+one read one figure; with one, only the marked one is inside it.  The cost: a row the
+bank really did take reads low once money or a lower true-up follows it, $0.00 if that
+is all of it, and checking reads high by the difference until the row is marked with
+the real figure.
 
 **Which statement a row pays follows its repeat too.**  A row repeating on paydays
 pays the last to close strictly before its day, its date being only the paycheck's.
@@ -184,11 +184,9 @@ refund after its close), the minimum's offer is what meets it.  **A second press
 plan twice**: two payments
 dated one day count as one of their sum, so planning any amount lowers each
 figure offered by as much, to $0.00 at the least, and a page
-drawn before it is stale (:mod:`app.services.card_statement_payment`).  **A
-due date whose balance is already stated offers nothing**: a payment dated by
-the card's last true-up is inside that figure (ruling#2963,
-:func:`~._cash_plan._held_by_a_true_up`), so one planned for a statement due on
-the day of a true-up would pay none of it.
+drawn before it is stale (:mod:`app.services.card_statement_payment`).  A due
+date whose balance is already typed offers them too (ruling#6699): a planned
+payment is inside no typed balance (:func:`~._cash_plan.own_day_on_a_card`).
 
 **A true-up after a statement's balance was taken leaves its minimum**
 (ruling#4159): it restates what the card owes, which the ceiling reads, but not
@@ -201,9 +199,8 @@ names what the true-ups the rule reads after its balance was taken lowered the
 card by, added up (ruling#4178), as of the latest: the fold's own
 corrections (:attr:`~._assertions.CashAnchorCorrection.delta`), never worked
 out again.  Added up, a typo a later true-up fixes, or a charge that posts
-after one, lowers nothing.  A payment recorded, or one planned at the owner's
-own figure and dated by the true-up, is inside that correction, so it lowers
-nothing.  A worked-out payment row is not, as above: money the bank took for
+after one, lowers nothing.  A payment recorded is inside that correction, so it
+lowers nothing.  One still planned is not, as above: money the bank took for
 one still unmarked is named until the row is marked, and on a statement that
 row has paid in full, though the page draws only a short one.  Closed Jan 5, due Jan 27,
 $800 bought Jan 3, nothing paid, the card trued up to $300 on Jan 20: the Jan
@@ -266,8 +263,6 @@ from ._card_rewards import AutomaticRedemption
 from ._card_rows_known import rows_known_by
 from ._cash_plan import (
     _CashPlan,
-    _held_by_a_true_up,
-    _stated_through,
     _WorkedOutRow,
     dated_on_a_card,
 )
@@ -850,23 +845,15 @@ class CardPayments:
                 (ruling R-G).
 
         Returns:
-            The :class:`StatementChoices`: nothing offered on a due date whose
-            balance is already stated (ruling#2963, which no planned
-            payment can pay any of), nor for a statement the plan pays in
-            full.
+            The :class:`StatementChoices`: nothing offered for a statement the
+            plan pays in full.
 
         Raises:
             AmountUnresolvable: The card has no terms, so no statement.
         """
-        if _held_by_a_true_up(statement.due_on, _stated_through(self.walk)):
-            return StatementChoices(
-                offered=(), due_date_stated=True, above_what_is_left={},
-                enough_for_the_minimum=None,
-            )
         if statement.shortfall is None:
             return StatementChoices(
-                offered=(), due_date_stated=False, above_what_is_left={},
-                enough_for_the_minimum=None,
+                offered=(), above_what_is_left={}, enough_for_the_minimum=None,
             )
         asked = _asked_of(statement.due_on, on)
         offered = tuple(
@@ -883,7 +870,6 @@ class CardPayments:
         minimum = figures.get(CardPaymentModeEnum.MINIMUM_PAYMENT)
         return StatementChoices(
             offered=offered,
-            due_date_stated=False,
             above_what_is_left={
                 mode: figure - statement.still_to_pay[mode]
                 for mode, figure in offered
@@ -903,10 +889,9 @@ class CardPayments:
         The payment the card's page plans (``card_statement_payment``) as the
         fold would read it: a transfer into the card dated *asked*'s due date,
         landing where *asked* does (ruling R-G, :func:`app.utils.plan_landing.landing_day`),
-        and dated after the card's last true-up, which the caller has asked
-        (:func:`~._cash_plan._held_by_a_true_up`), so it is no part of that
-        figure.  Every worked-out row dated by that day is priced again around
-        it, so a row that counts it drops as it would.  A row dated later
+        so it is no part of any balance typed for the card.  Every worked-out row
+        dated by that day is priced again around it, so a row that counts it drops
+        as it would.  A row dated later
         cannot move *asked*'s figure: it is held after the last day the rule
         reads a balance for *asked* (the day before *asked* lands), and dated
         after the last day it counts money from (the due date), so it is left

@@ -4,8 +4,8 @@ Shekel Budget App -- a repeating row is dated no earlier than the day it came on
 Plan step **credit_card:CC-6**, its task#4810 (finding#2970 and finding#2971;
 **ruling#4836** and **ruling#4837**, over ruling#2965 and ruling#4598).  A bill set up on
 the card, or moved onto it, was dated by its repeat alone: the paycheck's first day, or a
-day of the month already past.  A true-up made since then holds what is dated on or before
-it (ruling#2963), so the card read too little and the payoff row paid nothing for it.
+day of the month already past.  A true-up made since then holds a bill dated on or before
+it (ruling#2926), so the card read too little and the payoff row paid nothing for it.
 Each row now saves the day it came onto the card and is due the later of that day and its
 repeat's.  Unchanged: off a card, an envelope, and the card's own worked-out payment.
 

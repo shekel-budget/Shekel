@@ -9,8 +9,8 @@ day the owner types moves it.
 **The one example**, the ruling's: $800 on the card Jan 3, on a card whose books
 open Jan 1, closing on the 5th and falling due on the 27th.  $200 is sent to it
 dated Jan 5.  On Jan 6 the card's website says $600 and the card is trued up to it.
-Then the $200 is marked.  The card owes 800 - 200 = $600.00 from Jan 5 whether the
-$200 is marked or not (ruling#2963), and the Jan 27 payment asks $600.00.
+Then the $200 is marked.  The card owes 800 - 200 = $600.00 from Jan 5, and the Jan 27
+payment asks $600.00.  Until it is marked the $200 is still to come (ruling#6503).
 **Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27.**  Checking opens at
 $1,000.00.
 
@@ -161,14 +161,13 @@ class TestHoweverItIsMarked:
         $400.00 from the day checking was marked, and $400.00 on Jan 27.
         """
         card, template, transfer = _example(seed_user, seed_periods)
-        days = (_JAN_4, _JAN_5, _JAN_6, _JAN_8, _JAN_19, _JAN_21)
-        expected = [Decimal("-800.00")] + [Decimal("-600.00")] * 5
-        assert [_card_at(seed_user, card, day) for day in days] == expected
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("600.00")
 
         _mark(door, monkeypatch, seed_user, transfer)
 
-        assert [_card_at(seed_user, card, day) for day in days] == expected
+        days = (_JAN_4, _JAN_5, _JAN_6, _JAN_8, _JAN_19, _JAN_21)
+        assert [_card_at(seed_user, card, day) for day in days] == (
+            [Decimal("-800.00")] + [Decimal("-600.00")] * 5
+        )
         assert _price(template, _JAN_27, _JAN_21) == Decimal("600.00")
 
     def test_each_side_records_its_own_day(

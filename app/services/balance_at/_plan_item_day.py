@@ -6,8 +6,8 @@ row from its own date (ruling#2926), so a card's row dated outside its
 paycheck was drawn on one day and stepped its card's balance on another:
 $800.00 bought Jan 14 with its row in the Jan 16 paycheck was drawn Jan 16 while
 the card owed it from Jan 14.  :func:`plan_item_day` asks the rule the fold's plan
-load asks (:func:`~._cash_plan.counted_day`), with the card's two days read off
-the card's fold on this pass rather than a second time.
+load asks (:func:`~._cash_plan.counted_day`), with the day the card's books opened
+read off the card's fold on this pass rather than a second time.
 
 **A module of its own** because :mod:`._cash_flow`, where the cash readers live,
 stands within fifty lines of the 1,000-line ceiling; and it cannot live in
@@ -62,8 +62,8 @@ def plan_item_day(item: PlanItem, account: Account, ctx: "BalanceContext") -> da
             pass's calendar does not hold.
     """
     _require_scenario(ctx)
-    card = (
-        _cash_fold.assembled_fold(account, ctx).plan.card
+    card_opened_on = (
+        _cash_fold.assembled_fold(account, ctx).plan.card_opened_on
         if is_revolving(account) else None
     )
-    return counted_day(item, ctx.calendar(), card).day
+    return counted_day(item, ctx.calendar(), card_opened_on).day

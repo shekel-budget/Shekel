@@ -276,25 +276,27 @@ class TestALaterChangeKeepsIt:
             Decimal("200.00"), Decimal("300.00"), Decimal("300.00"),
         )
 
-    def test_unmarked_a_later_balance_holds_it(self, client, seed_user, card, payoff):
-        """The same row, still unmarked, and $300.00 typed Jan 24: that balance holds it.
+    def test_unmarked_no_later_balance_holds_it(self, client, seed_user, card, payoff):
+        """The same row, still unmarked, and $300.00 typed Jan 24: the $500.00 is still to come.
 
-        The card owes $300.00 from Jan 24 and Jan 30 asks $300.00; from Jan 17, the day of
-        the balance it came after, to Jan 23 it reads 800 - 500 = $300.00 too.
+        Nothing says the $300.00 holds it (ruling#6516), so the card reads $800.00 to Jan
+        23 and $300.00 on Jan 24, and the $500.00 leaves tomorrow: Jan 30 asks nothing, as
+        300 - 500 is below zero, and checking reads 1,000 - 500 = $500.00.  The save that
+        types the $300.00 asks.
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
         _saved(client, row, amount="500.00")
         with _held_at(_JAN_24):
             _true_up(card, "300.00", _JAN_24)
-            assert _ends_at(seed_user, card, payoff, as_of=_JAN_24)[1:] == (
-                Decimal("300.00"), Decimal("300.00"),
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_24) == (
+                Decimal("500.00"), Decimal("300.00"), _ZERO,
             )
             days = [
                 -_balances(seed_user, card, _JAN_24, day)[1]
                 for day in (_JAN_16, _JAN_17, _JAN_20)
             ]
-        assert days == [Decimal("800.00"), Decimal("300.00"), Decimal("300.00")]
+        assert days == [Decimal("800.00")] * 3
 
     def test_marked_after_that_later_balance_it_stays_in_it(
         self, client, seed_user, card, payoff,

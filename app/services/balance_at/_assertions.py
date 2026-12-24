@@ -86,18 +86,14 @@ class CardLine(NamedTuple):
         net: What it moves the card by, signed into the account.
         counts_on_top: Whether no balance typed for the card holds it: a purchase
             or refund the bank has not been seen to take (ruling#5060).
-        after_balance_id: The last balance typed for the card that it is not in,
-            for a payment into the card known to have come after one; ``None``
-            for everything else, whose day decides.
         movement_id: The ``budget.transaction_entries`` row it is, for a purchase
             in flight; ``None`` for one with no movement yet.
-        name: What it is called; a transfer's side can have no name.
+        name: What it is called.
     """
 
     day: date
     net: Decimal
     counts_on_top: bool
-    after_balance_id: int | None
     movement_id: int | None
     name: str | None
 
@@ -358,10 +354,8 @@ def _lines(
         _Line(
             day=line.day, amount=line.net, waiting=line.counts_on_top,
             held_by=None if line.counts_on_top
-            else coverage.anchor_holding(
-                _PlannedLine(line.day), line.after_balance_id,
-            ),
-            came_after=line.after_balance_id is not None,
+            else coverage.anchor_holding(_PlannedLine(line.day), None),
+            came_after=False,
             movement_id=line.movement_id, name=line.name,
         )
         for line in card_lines or ()

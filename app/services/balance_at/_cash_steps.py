@@ -50,7 +50,7 @@ def card_lines(
         :func:`~._assertions.assertion_corrections` must be told and an empty tuple
         does not say.
     """
-    if plan.card is None:
+    if plan.card_opened_on is None:
         return None
     return (
         *(item.as_line() for item in plan.priced_on_their_dates),

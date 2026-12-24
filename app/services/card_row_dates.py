@@ -33,7 +33,7 @@ a card counts from its date:
   recorded late is not dated late, and a payment due on the 20th stays due then.
 
 **Off a card the day is ``None``** and the rule's day stands, as it does for an envelope,
-which no card counts from its date (``balance_at._cash_plan._day_it_counts_from``), and
+which no card counts from its date (``balance_at._cash_plan.own_day_on_a_card``), and
 for the card's own worked-out payment, whose rows are placed by its repeat
 (ruling#2669, ruling#2671).
 

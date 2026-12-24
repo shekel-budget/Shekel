@@ -6,16 +6,15 @@ there would leave out.
 
 **It replays the books as if the balance were already typed** (task#5064).
 What a typed balance holds is decided by its being typed: a card's balance leaves
-out a purchase nobody has seen post (ruling#5060), and takes in a payment to
-the card dated by its day, marked or not (ruling#2963).  So the account's
+out a purchase nobody has seen post (ruling#5060).  So the account's
 balance the moment before the save is not what the save is measured against.
 *It answered that balance until then*, and on a card the form said one figure and
 the history card, once saved, another: $250.00 of posted records and a $55.00
-purchase not ticked read $305.00 before the save and $250.00 after it; $800.00
-owed and $200.00 sent, not marked, read $800.00 before and $600.00 after.
+purchase not ticked read $305.00 before the save and $250.00 after it.  A payment
+into the card not marked paid is in neither figure (ruling#6503).
 
 **A module of its own**, where the reader stood in :mod:`._cash_flow` until that
-task: the replay needs the card's plan keyed as if the balance were typed, which
+task: the replay needs a walk holding an assertion nobody has saved, which
 no other reading there does, and that module stood at 955 lines of the 1,000-line
 ceiling.  The dependency runs one way.
 
@@ -40,7 +39,6 @@ from app.utils.money import ZERO, round_money
 from . import _cash_fold
 from ._assertions import CardLine, assertion_corrections, on_top_by
 from ._cash_flow import _require_civil_date
-from ._cash_plan import _cash_plan
 from ._cash_steps import card_lines
 from ._inputs import _require_scenario
 
@@ -80,12 +78,10 @@ def _typed_for(
 
     The walk with an unsaved assertion in its place among the others, after any
     already typed for the day, whose figure nothing reads (the replay measures what
-    precedes it), and a card's plan keyed by that walk: a payment into the card
-    counts from its own date once a balance is typed for that date or later
-    (:func:`~._cash_plan._held_by_a_true_up`).  The redemptions the card makes by
-    itself are the fold's own: typing a balance earns and redeems no cash back, so
-    the figure measured against holds each one made by *day* (task#6167).  Off a
-    card the plan reads nothing of the walk, so it is not loaded again.
+    precedes it).  The card's lines are the fold's own: no plan item counts from
+    another day because a balance is typed, and typing one earns and redeems no cash
+    back, so the figure measured against holds each redemption made by *day*
+    (task#6167).
 
     Args:
         account: The account.
@@ -106,12 +102,7 @@ def _typed_for(
     walk = replace(folded.walk, anchor_facts=sorted(
         [*anchors, unsaved], key=lambda anchor: anchor.observed_on,
     ))
-    if folded.plan.card is None:
-        return walk, None
-    plan = _cash_plan(
-        account, folded.plan.basis, ctx.as_of, folded.calendar, walk,
-    )
-    return walk, card_lines(plan, folded.redemptions)
+    return walk, card_lines(folded.plan, folded.redemptions)
 
 
 def records_balance_at(

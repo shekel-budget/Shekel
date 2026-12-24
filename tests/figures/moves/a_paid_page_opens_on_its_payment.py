@@ -4,14 +4,15 @@
 report moves.  What a paid item's page says, amount by amount:
 
 1. what its Undo button asks first: the payment that goes, the plan it goes back to (a transfer's
-   names none) and the bank line that is freed.  An envelope closed from its purchases names what
-   it would hold back again, where something is left, and again what it carried into a later one,
-   which comes back out.  Where the undo is refused, nothing: a leftover spent in a paid envelope
-   (ruling#3977), and a card's Cash back row (step#1038);
+   names none) and the bank line that is freed, or the one other items keep.  An envelope closed
+   from its purchases names what it would hold back again, where something is left, and again
+   what it carried into a later one, which comes back out.  Where the undo is refused, nothing: a
+   leftover spent in a paid envelope (ruling#3977), and a card's Cash back row (step#1038);
 2. the amount box, what a card's payoff asks beside it, the bank line under it, and the $0.00 that
    unmatches it, which a row put on a card from another account is not offered;
 3. the planned amount, as text, and what each earlier envelope carried into it;
-4. what the page ended with before, its delete question: the panel above it is all that changed.
+4. what the page ended with before, its delete question: the panel above it is all that changed,
+   so a line other items keep is not in it.
 
 **ruling#6497** deletes the payment records that items set back and then cancelled had kept, so
 such an item's pages no longer say the old amount.
@@ -20,7 +21,8 @@ A list's offer no longer says whether its tick closes an envelope: its kind says
 
 Not stated here, so a run on a dump holding one fails on that item's page: a card the undo would
 leave in credit, an item closed at $0.00 that is no envelope, an undo refused because the item is
-due on or before its account's opening, and a bill's bank line worded with an amount in it.
+due on or before its account's opening, a bill's bank line worded with an amount in it, and a
+transfer whose bank line other items keep.
 """
 
 from collections import defaultdict
@@ -51,6 +53,20 @@ SELECT min(m.transaction_entry_id), array_agg(l.amount ORDER BY l.posted_on, l.i
 FROM budget.statement_match_members m
 LEFT JOIN budget.bank_statement_lines l ON l.id = m.bank_statement_line_id
 GROUP BY m.match_id HAVING count(m.transaction_entry_id) = 1
+"""
+#: Each payment whose match names something else of the app's too, with the match's bank lines:
+#: they stay matched to the rest.  A payment is in one match at most.
+_SHARED = """
+SELECT payment.transaction_entry_id, array_agg(l.amount ORDER BY l.posted_on, l.id)
+FROM budget.statement_match_members payment
+JOIN budget.statement_match_members m ON m.match_id = payment.match_id
+JOIN budget.bank_statement_lines l ON l.id = m.bank_statement_line_id
+WHERE EXISTS (
+    SELECT FROM budget.statement_match_members other
+    WHERE other.match_id = payment.match_id
+    AND other.transaction_entry_id <> payment.transaction_entry_id
+)
+GROUP BY payment.transaction_entry_id
 """
 #: Each envelope whose leftover went into a later one that still counts, and whether that is paid.
 _CARRIED_ON = """
@@ -95,14 +111,18 @@ def expected(figures, records):
 
 
 def _payments(records):
-    """Return each row's payments, then each transfer's: amount, account and lines it frees."""
+    """Return each row's payments, then each transfer's.
+
+    Each is its amount, its account, the bank lines it frees and those other items keep.
+    """
     freed = {
         entry: [amount for amount in lines if amount is not None]
         for entry, lines in records.execute(_FREED)
     }
+    shared = dict(records.execute(_SHARED))
     of_rows, of_transfers = defaultdict(list), defaultdict(list)
     for entry, row, transfer, amount, account in records.execute(_PAYMENTS):
-        payment = (amount, account, freed.get(entry, []))
+        payment = (amount, account, freed.get(entry, []), shared.get(entry, []))
         (of_transfers[transfer] if row is None else of_rows[row]).append(payment)
     return of_rows, of_transfers
 
@@ -121,9 +141,9 @@ def _plan(figures, row):
 def _payment_page(plan, payments, account):
     """Return what a paid row's page says of the one payment it holds."""
     own, carried, _ = plan
-    (amount, paid_from, lines), = payments
-    unsigned = [abs(line) for line in lines]
-    zero = [Decimal(0)] if lines and paid_from == account else []
+    (amount, paid_from, lines, shared), = payments
+    unsigned = [abs(line) for line in [*lines, *shared]]
+    zero = [Decimal(0)] if unsigned and paid_from == account else []
     return [
         amount, own + sum(carried), *unsigned, amount, *unsigned, *zero,
         own, *carried, amount, *lines,
@@ -155,7 +175,7 @@ def _transfer_page(planned, payments, before):
     which can hold a number of its own.
     """
     amount = payments[0][0]
-    lines = [line for _, _, freed in payments for line in freed]
+    lines = [line for _, _, freed, _ in payments for line in freed]
     unsigned, zero = [abs(line) for line in lines], [Decimal(0)] if lines else []
     ends = iter(before[3 + len(zero):])
     while lines:

@@ -246,6 +246,44 @@ def test_a_paid_bills_page_opens_on_its_payment(  # pylint: disable=too-many-arg
     assert said == {page: after}
 
 
+def test_a_paid_bills_page_names_a_line_other_items_keep(
+    db, seed_user, seed_periods_today, tmp_path,
+):
+    """Hotel, planned 115.00 and paid 120.00, and Parking, 30.00, are one bank line of -150.00.
+
+    Each page asks about its own payment and plan, then the 150.00 that stays matched to the
+    other; its box holds its payment, under it the 150.00 and the 0.00 that takes it out of the
+    match; then its plan.  The delete question named no bank line, and still names none.
+    """
+    period = seed_periods_today[4]
+    hotel, parking = (
+        add_txn(db.session, seed_user, period, name, Decimal(planned), due_date=period.start_date)
+        for name, planned in (("Hotel", "115.00"), ("Parking", "30.00"))
+    )
+    db.session.commit()
+    paid(hotel, on=period.start_date, amount=Decimal("120.00"))
+    paid(parking, on=period.start_date, amount=Decimal("30.00"))
+    db.session.commit()
+    _matched_line(
+        db, seed_user, seed_user["account"], period.start_date, "-150.00", "HOTEL",
+        transactions=[hotel, parking],
+    )
+    of_hotel, of_parking = (
+        f"page/transactions/row-{row.id}/full-edit" for row in (hotel, parking)
+    )
+
+    said = _opens(db, tmp_path, {
+        of_hotel: "115.00, 115.00, 120.00, 120.00", of_parking: "30.00, 30.00, 30.00, 30.00",
+    }, {
+        f"plan/row-{hotel.id}/budgeted": "115.00", f"plan/row-{parking.id}/budgeted": "30.00",
+    })
+
+    assert said == {
+        of_hotel: "120.00, 115.00, 150.00, 120.00, 150.00, 0.00, 115.00, 120.00",
+        of_parking: "30.00, 30.00, 150.00, 30.00, 150.00, 0.00, 30.00, 30.00",
+    }
+
+
 @pytest.mark.parametrize("later_is_paid", [False, True])
 def test_a_paid_envelopes_page_says_what_it_holds_back(
     db, seed_user, seed_periods_today, tmp_path, later_is_paid,

@@ -27,7 +27,8 @@ before it paid, $300.00 accrues on all 31 days, Jan 6 to Feb 5, $7.48.
 **A payment counts from the day it arrived, and a refund from the day it was
 made** (:attr:`~._card_credits._Credit.arrived_on`), as the due date's own answer
 counts them, so a payment not yet marked paid, which the balance takes in
-tomorrow, counts here from its own day.  A refund comes off ``old`` even when it
+tomorrow, counts here from its own day, one the app works out for what is known to
+have gone by each day (:mod:`._card_rows_known`).  A refund comes off ``old`` even when it
 returns a newer purchase, because the due date counts it toward the statement
 (step#1246's Decision 11).  **A purchase counts from the day it was bought**, and
 never before the cycle opened: its posting day decides only which cycle holds it

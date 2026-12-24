@@ -128,7 +128,9 @@ way until it is ticked (ruling#5061).
 arrived instead** (finding#6106, ruling#5785): $800 dated Jan 27 and moved Jan 30
 is off what is left now, but was not in by Jan 27, so its minimum was missed and
 grace lost (:attr:`_Payment.by_arrival`).  A refund keeps the day it was made.
-No price of a row reads it.
+No price of a row reads it.  A worked-out row nobody has marked has no day it
+arrived, and its price now reads the true-ups since, so it counts for what is known
+to have gone by then (:mod:`._card_rows_known`, finding#6531).
 
 **A card's statements still to fall due are the rule asked of their due dates**
 (task#2681, ruling#4116, ruling#4117 and ruling#4118):
@@ -258,6 +260,7 @@ from ._card_payment_rule import (
     _PricedPayment,
 )
 from ._card_rewards import AutomaticRedemption
+from ._card_rows_known import rows_known_by
 from ._cash_plan import (
     _CashPlan,
     _held_by_a_true_up,
@@ -358,7 +361,10 @@ class CardPayments:
         return {row.credit.transfer_id: row.credit for row in self.priced_rows}
 
     def _rows_priced(
-        self, rows: "list[_WorkedOutRow]", planned: "list[_Credit]",
+        self,
+        rows: "list[_WorkedOutRow]",
+        planned: "list[_Credit]",
+        stated_by: date = date.max,
     ) -> "list[_PricedPayment]":
         """Return *rows* priced in date order, each joining what the next one reads.
 
@@ -368,6 +374,7 @@ class CardPayments:
                 it reads the plan's own: held from its landing day, counted by
                 its date (:meth:`_left_once_planned`).  None for the plan as
                 it stands.
+            stated_by: See :meth:`_answer`.
 
         Returns:
             Each row priced, in *rows*' order.
@@ -378,6 +385,32 @@ class CardPayments:
                 for row in rows
             ],
             planned,
+            stated_by=stated_by,
+        )
+
+    def _rows_dated_by(self, day: date) -> "list[_WorkedOutRow]":
+        """Return the worked-out rows dated by *day*, in :attr:`_ordered_rows`' order."""
+        return list(takewhile(lambda row: row.dated_on <= day, self._ordered_rows))
+
+    def _rows_known_by(self, day: date) -> "list[_Credit]":
+        """Return every worked-out row, those dated by *day* as the end of it knew them.
+
+        What each counts for is :func:`~._card_rows_known.rows_known_by`'s to
+        say; this prices them for it, reading no true-up after *day*.
+
+        Args:
+            day: The day: a due date that has passed, or a day of a cycle.
+
+        Returns:
+            One credit per worked-out row.
+        """
+        return rows_known_by(
+            day, list(self._priced.values()), self.corrections,
+            lambda: [
+                row.credit for row in self._rows_priced(
+                    self._rows_dated_by(day), [], stated_by=day,
+                )
+            ],
         )
 
     def priced_after_the_plan(
@@ -416,6 +449,7 @@ class CardPayments:
         payments: "list[_Payment]",
         beside: "list[_Credit]",
         debits: "Sequence[tuple[date, Decimal]]" = (),
+        stated_by: date = date.max,
     ) -> "list[_PricedPayment]":
         """Return *payments* priced in their order, each joining what the next one reads.
 
@@ -429,6 +463,7 @@ class CardPayments:
                 held from its landing day, counted by its date.
             debits: Money out of the card the running total does not hold,
                 each ``(the day it lands, its signed amount)``.
+            stated_by: See :meth:`_answer`.
 
         Returns:
             Each payment priced, in *payments*' order.
@@ -437,6 +472,7 @@ class CardPayments:
         for payment in payments:
             answer = self._answer(
                 payment, [*(each.credit for each in priced), *beside], debits,
+                stated_by,
             )
             priced.append(_PricedPayment(
                 credit=_Credit(
@@ -494,6 +530,7 @@ class CardPayments:
         payment: _Payment,
         priced: "list[_Credit]",
         debits: "Sequence[tuple[date, Decimal]]",
+        stated_by: date = date.max,
     ) -> _Answer:
         """Return ``max(0, min(A - X, what is left))`` for one payment (the module docstring).
 
@@ -505,6 +542,9 @@ class CardPayments:
             debits: Money out of the card the running total does not hold:
                 past the last saved paycheck, the estimate's
                 (:meth:`priced_after_the_plan`); none for the plan.
+            stated_by: The last day a true-up can be dated and be read; every
+                one the payment's landing leaves it, but for a row asked what
+                it was known to be by a past day (:meth:`_rows_known_by`).
 
         Returns:
             The :class:`_Answer`: the price, how far the side that set it
@@ -519,24 +559,25 @@ class CardPayments:
         others = self._owed.others_than(payment.transfer_id, priced)
         if payment.by_arrival:
             others = [credit.as_arrived() for credit in others]
-        counted = _payments_apart(others)[0] if rule.payments_only else others
         owed_then = self._owed.owed_by_date(
             payment.transfer_id, valued_on, others, priced, debits,
         )
         asked = rule.figure(owed_then, valued_on, self.terms) - _counted_after(
-            counted, valued_on, payment.counts_to,
+            _payments_apart(others)[0] if rule.payments_only else others,
+            valued_on, payment.counts_to,
         )
 
         before_landing = payment.lands_on - _ONE_DAY
         left_through = max(payment.counts_to, before_landing)
+        stated_through = min(before_landing, stated_by)
         if rule.pays_a_statement:
             left_from = valued_on
             left_now = self._owed.left_of_statement(
                 owed_then, others, valued_on,
-                paid_through=left_through, stated_through=before_landing,
+                paid_through=left_through, stated_through=stated_through,
             )
         else:
-            left_from = max(valued_on, self._owed.last_true_up(before_landing))
+            left_from = max(valued_on, self._owed.last_true_up(stated_through))
             left_now = self._owed.owed_without(
                 payment.transfer_id, left_from, priced, debits,
             ) - _money_coming(others, left_from, left_through)
@@ -554,8 +595,9 @@ class CardPayments:
         What a cycle's interest accrues on (:mod:`._card_interest`), by the one
         spelling the payment rule reads
         (:meth:`~._card_owed._CardOwed.left_of_statement`), each payment counted
-        from the day it arrived (:meth:`~._card_credits._Credit.as_arrived`), as
-        what was left at a due date that has passed counts it.
+        as what was left at a due date that has passed counts it: from the day it
+        arrived (:meth:`~._card_credits._Credit.as_arrived`), and one nobody has
+        marked as *day* knew it (:meth:`_rows_known_by`).
 
         Args:
             closes: A close date of the card's.
@@ -566,7 +608,7 @@ class CardPayments:
             What is left, negative where more than the statement has gone, which
             is off what has been bought since.
         """
-        priced = list(self._priced.values())
+        priced = self._rows_known_by(day)
         others = [
             credit.as_arrived() for credit in self._owed.others_than(None, priced)
         ]
@@ -723,8 +765,12 @@ class CardPayments:
         others = self._owed.others_than(None, priced)
         balance = self._owed.owed_by_date(None, closes, others, priced, ())
         passed = on > due_on
+        by_then = self._rows_known_by(due_on) if passed else priced
         payments, rest = _payments_apart(
-            [credit.as_arrived() for credit in others] if passed else others
+            [
+                credit.as_arrived()
+                for credit in self._owed.others_than(None, by_then)
+            ] if passed else others
         )
         still_to_pay = self._left_of(_asked_of(due_on, on), priced)
         return StatementToFallDue(
@@ -741,7 +787,7 @@ class CardPayments:
             ),
             still_to_pay=still_to_pay,
             left_by_due_date=(
-                self._left_of(_asked_of(due_on, due_on, by_arrival=True), priced)
+                self._left_of(_asked_of(due_on, due_on, by_arrival=True), by_then)
                 if passed else still_to_pay
             ),
             lowered_by_true_ups=TrueUpDrop.between(
@@ -764,7 +810,8 @@ class CardPayments:
 
         Args:
             asked: The payments a due date asks (:func:`_asked_of`).
-            priced: Every worked-out row, priced.
+            priced: Every worked-out row, priced; as that day knew it, asked
+                of one that has passed (:meth:`_rows_known_by`).
 
         Returns:
             One figure per member, never negative.
@@ -867,12 +914,7 @@ class CardPayments:
             dated_on=asked.dated_on, held_from=asked.lands_on, amount=amount,
             transfer_id=None, is_payment=True, recorded=False,
         )]
-        priced = self._rows_priced(
-            list(takewhile(
-                lambda row: row.dated_on <= asked.dated_on, self._ordered_rows,
-            )),
-            planned,
-        )
+        priced = self._rows_priced(self._rows_dated_by(asked.dated_on), planned)
         return self._price(
             asked, [*(each.credit for each in priced), *planned],
         )

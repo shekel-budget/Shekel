@@ -207,7 +207,9 @@ class PaidWith:
         payments: The transfers into the card dated after its balance was
             taken and by its due date; once that has passed, those that
             arrived then (:attr:`~._card_credits._Credit.arrived_on`), as
-            :attr:`next_payment` reads them too.
+            :attr:`next_payment` reads them too, and a worked-out one nobody
+            has marked for what is known to have gone by then
+            (:mod:`._card_rows_known`).
         credits: The other money into the card in that window, a refund or a
             redemption, which lowers what is owed, and so the statement
             balance's and the card's figures, but is no payment toward the
@@ -286,7 +288,10 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
             :attr:`due_on` counts, and a refund made by then, and a payment that
             had reached the card by then, whatever day its row is dated
             (finding#6106, :attr:`~._card_credits._Credit.arrived_on`); one that
-            arrived later never does.  :attr:`balance` still goes by the row's day, so a
+            arrived later never does.  A worked-out payment nobody has marked
+            counts for what is known to have gone by then, a true-up after
+            :attr:`due_on` read for that alone (finding#6531,
+            :mod:`._card_rows_known`).  :attr:`balance` still goes by the row's day, so a
             payment dated by the close that arrived after :attr:`due_on` is off
             the balance and leaves the statement unpaid here.
             :attr:`minimum_met`, :attr:`grace_kept` and :attr:`shortfall` read

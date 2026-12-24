@@ -712,9 +712,12 @@ thead .sticky-col {
   padding: 12px;
   /* Fixed positioning escapes the grid-scroll-wrapper's overflow:auto
      clipping.  The popover is now a sibling of the wrapper, not a child,
-     so it cannot be obscured by the sticky tfoot. */
+     so it cannot be obscured by the sticky tfoot.  Its place is clamped to the
+     window, not to the page under the header, so it is drawn over the sticky
+     header too (Bootstrap's 1020; 1030 is its layer for fixed elements): under
+     it, a tall card lost its title and what a refusal said (step#6528). */
   position: fixed;
-  z-index: 100;
+  z-index: 1030;
 }
 
 /* Card context line under the transaction name. */

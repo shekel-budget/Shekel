@@ -138,9 +138,10 @@ def _resolved_days(
     after = balance_it_came_after(DatedPayment(
         transfer=transfer, settlement=settlement, by_date=by_date,
         first_dated=current == NO_DAYS,
-        # The card's list states the payment's own date (``reconcile_service.
-        # _rows.Statement.settle_day_of``); the card's bank line is ``observed``.
-        ticked_on_card=(
+        # A Yes and the card's own list each state a day a person gave
+        # (``_balance_question.mark_as_sent``, ``reconcile_service._transfers``);
+        # the card's bank line is ``observed``.
+        said_on_card=(
             stated.income is not None
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),

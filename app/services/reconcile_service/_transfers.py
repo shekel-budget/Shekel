@@ -89,7 +89,7 @@ from functools import partial
 
 from sqlalchemy.orm import selectinload
 
-from app.exceptions import PageOutOfDate
+from app.enums import SettledDayBasisEnum
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_legs, transfer_service
 from app.services.cash_ledger import AmountBasis
@@ -99,8 +99,15 @@ from app.services.reconcile_service._offers import (
     OutstandingGroup,
     OutstandingTransaction,
 )
+from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import TransferLeg
+from app.services.transfer_service import (
+    AnswerRefused,
+    BalanceAnswer,
+    BalanceQuestion,
+    SideDay,
+)
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
 
 
@@ -154,12 +161,14 @@ def _settle_one(
             which put the card owing $200 more Jan 5-19 once ticked.
         answers: As :func:`arm_hearing`.  An answer is stored before the settle,
             which dates the card's side by it.  Whether one was OWED is asked after:
-            only the verb says whether the figure it booked was a person's.
+            only the verb says whether the figure it booked was a person's.  **A tick
+            on the card's own list is itself a Yes**: its balance showed the payment.
 
     Raises:
-        PageOutOfDate: A person's amount was booked over a payoff whose card had a
-            balance typed since, and nobody said whether that balance includes it
-            (**ruling#5127**), or the answer is about another balance.
+        AnswerRefused: Nobody said whether the card's last typed balance includes a
+            payment it could hold, whose amount the card does not work out or a person
+            typed here (**ruling#5127**, **ruling#6698**).
+        PageOutOfDate: The answer is about another balance.
 
     Returns:
         Whether the verb booked *submitted* as a human's correction -- the
@@ -169,24 +178,23 @@ def _settle_one(
         predicate asked beforehand is also what stops the loan freeze being
         resolved twice for one tick.
     """
-    question = None
-    if answers is not None and not leg.is_income:
-        answer = answers.get(leg.transfer.id)
-        if answer is None:
-            question = transfer_service.balance_question(leg.transfer)
-        else:
-            transfer_service.record_balance_answer(leg.transfer, answer)
+    question = transfer_service.balance_question(leg.transfer, statement.calendar)
+    answer = (answers or {}).get(leg.transfer.id)
+    if leg.is_income and question is not None:
+        answer = question.answer(already_in=True)
+    if answer is not None:
+        transfer_service.record_balance_answer(leg.transfer, question, answer)
+    unanswered = (
+        answers is not None and answer is None
+        and question is not None and question.already_in is None
+    )
     corrected = transfer_service.settle_transfer(
         leg.transfer.id, statement.owner_id,
         submitted=submitted,
-        side_days=(
-            transfer_service.SideDay(
-                leg.account_id, statement.settle_day_of(leg),
-            ),
-        ),
+        side_days=_days_of(leg, statement, question, answer),
     )
-    if corrected and question is not None and question.already_in is None:
-        raise PageOutOfDate(question.unanswered)
+    if unanswered and (corrected or question.decides):
+        raise AnswerRefused(question.unanswered)
     # WHICH statement showed THIS LEG (ruling **R-FL**), through the transfer
     # service, the one door onto a side's payment record (``CLAUDE.md``'s
     # transfer invariant 4).  Only this leg takes it, even though the settle
@@ -195,6 +203,50 @@ def _settle_one(
     # carries why that asymmetry is correct.
     transfer_service.record_leg_clearing(leg, statement.anchor.anchor_id)
     return corrected
+
+
+def _days_of(
+    leg: TransferLeg,
+    statement: _rows.Statement,
+    question: BalanceQuestion | None,
+    answer: BalanceAnswer | None,
+) -> "tuple[SideDay, ...]":
+    """Return the days a tick on *leg* states: its own account's, and rarely the card's.
+
+    **On the card's own list** the payment's own date, and never before a balance he
+    said it was not in (``transfer_service.day_after_its_balance``).
+
+    **The card's day beside checking's** is stated for one case.  The card's side keeps
+    the payment's own date (**ruling#4906**), and a payment with no due date has none, so
+    it would take checking's statement day: a Yes about the card's Jan 17 balance,
+    ticked on checking's Jan 20 statement, would put it after the balance that holds it.
+
+    Args:
+        leg: The leg ticked.
+        statement: The statement being reconciled.
+        question: What the payment raises, or ``None``.
+        answer: What the owner said, or ``None``.
+
+    Returns:
+        The stated days.
+    """
+    day = statement.settle_day_of(leg)
+    if leg.is_income:
+        return (SideDay(
+            leg.account_id,
+            transfer_service.day_after_its_balance(leg.transfer, day),
+        ),)
+    stated = (SideDay(leg.account_id, day),)
+    if (
+        answer is None or not answer.already_in
+        or leg.transfer.due_date is not None
+        or day.day <= question.balance.observed_on
+    ):
+        return stated
+    return (*stated, SideDay(
+        leg.transfer.to_account_id,
+        SettleDay(day=question.sent_on, basis=SettledDayBasisEnum.ENTERED),
+    ))
 
 
 def _load(
@@ -389,10 +441,12 @@ def outstanding_transfers(
             is_correctable=True,
             is_income=leg.is_income,
             kind=OfferKind.TRANSFER,
-            # Not on the card's own list: its balance showed the payment.
+            # Not on the card's own list, where the tick is itself the answer.
             balance_question=(
                 None if leg.is_income
-                else transfer_service.balance_question(leg.transfer)
+                else transfer_service.balance_question(
+                    leg.transfer, statement.calendar,
+                )
             ),
         )
         groups.append(OutstandingGroup(

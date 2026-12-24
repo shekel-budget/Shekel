@@ -1,8 +1,10 @@
 """Transfer-template and ad-hoc transfer validation schemas."""
 
+from dataclasses import replace
 
 from marshmallow import (
     fields,
+    post_load,
     pre_load,
     validate,
     validates_schema,
@@ -291,10 +293,21 @@ class TransferUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "amount")
-    # Whether the card's typed balance already includes this payment, asked where
-    # another amount is typed over a payoff (ruling#5127).  Absent where the
-    # popup did not ask or nobody answered; the service refuses the second.
+    # Whether the card's typed balance already includes this payment (ruling#5127),
+    # and for one not paid yet the day a Yes says it was sent (ruling#6698), which
+    # :meth:`date_the_answer` puts on the answer.  Absent where the popup did not ask
+    # or nobody answered; the service refuses the second.
     balance_answer = BalanceAnswerField()
+    balance_sent_on = fields.Date()
+
+    @post_load
+    def date_the_answer(self, data, **kwargs):
+        """Put the day the payment was sent on the answer it was given with."""
+        sent_on = data.pop("balance_sent_on", None)
+        answer = data.get("balance_answer")
+        if answer is not None and answer.already_in:
+            data["balance_answer"] = replace(answer, sent_on=sent_on)
+        return data
     status_id = RowId()
     pay_period_id = RowId()
     name = fields.String(validate=validate.Length(max=200))

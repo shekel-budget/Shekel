@@ -6,6 +6,8 @@ quick-edit, or full-edit mode.  Every URL and endpoint name is preserved
 verbatim from the pre-split ``app/routes/transfers.py``.
 """
 
+import json
+
 from flask import render_template, request
 from flask_login import current_user
 
@@ -35,6 +37,10 @@ from app.routes._render_helpers import (
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._helpers import _get_owned_transfer
 from app.utils.digit_strings import parse_row_id
+from app.utils.error_fragments import designed_error
+
+#: The query argument that opens the popup on the question Paid waits for.
+PAID_WAITS = "paid_waits"
 
 
 @transfers_bp.route("/transfers/cell/<int:xfer_id>", methods=["GET"])
@@ -74,13 +80,39 @@ def get_full_edit(xfer_id):
     SHADOW row, which returned this template with ``source_txn_id``; the leg
     has no row, so the cell asks the transfer's own door.  Whether the card
     may be drawn at all is :func:`_drawable_card`'s, which its redraw asks too.
+
+    **A press of Paid that had to ask opens it with ``?paid_waits``**
+    (:func:`open_the_question`), saying so where the question still stands.
     """
     card = _drawable_card(
         xfer_id, parse_row_id(request.args.get("leg_account_id")),
     )
     if card is None:
         return "Not found", 404
-    return render_full_edit(*card, page_refusal=None)
+    waits = transfer_service.AskedBeforePaid() if PAID_WAITS in request.args else None
+    return render_full_edit(*card, refusal=waits)
+
+
+def open_the_question(xfer_id):
+    """Answer a one-click Paid that must first be told if a balance holds the payment.
+
+    Nothing on the page is replaced: the ``askBeforePaid`` event reaches the button
+    pressed, and ``static/js/grid_edit.js`` opens the transfer's popup from it, the one
+    :func:`get_full_edit` draws for :data:`PAID_WAITS`.
+
+    Args:
+        xfer_id: The transfer the press named, not marked paid.
+
+    Returns:
+        A designed 400 that swaps nothing and carries the event.
+    """
+    body, status, headers = designed_error("", 400, reswap="none")
+    asked = {
+        "xferId": xfer_id,
+        "legAccountId": parse_row_id(request.form.get("leg_account_id")),
+    }
+    headers["HX-Trigger"] = json.dumps({"askBeforePaid": asked})
+    return body, status, headers
 
 
 def _drawable_card(xfer_id, leg_account_id):
@@ -122,7 +154,7 @@ def _drawable_card(xfer_id, leg_account_id):
     return xfer, leg_account_id
 
 
-def render_full_edit(xfer, leg_account_id, *, page_refusal):
+def render_full_edit(xfer, leg_account_id, *, refusal):
     """Render the transfer full-edit popover from the pair's current state.
 
     **ONE render for the popover's GET and for its REDRAW** (plan step
@@ -138,8 +170,8 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         leg_account_id: The account of the grid leg the popover was opened
             from, validated as one of the transfer's endpoints, or ``None``
             for the transfers page.
-        page_refusal: :attr:`~app.exceptions.PageOutOfDate.facts` for a
-            redraw, else ``None``.
+        refusal: What refused the press a redraw answers
+            (:class:`~app.exceptions.PageOutOfDate`), else ``None``.
 
     Returns:
         The rendered ``transfers/_transfer_full_edit.html``.
@@ -156,6 +188,12 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
     # the submitted id and moves the transfer; both legs read its period.
     calendar = calendar_for(current_user.id)
     periods = period_move_options(calendar, xfer.pay_period_id)
+    question = transfer_service.balance_question(xfer, calendar)
+    # Paid was pressed and waits on the answer (ruling#6698), unless it was given
+    # since, on another page.
+    paid_waits = isinstance(refusal, transfer_service.AskedBeforePaid)
+    if paid_waits and (question is None or not question.holds_paid):
+        paid_waits, refusal = False, None
     # The sides' records, loaded ONCE for their readers below -- the two day
     # boxes, what an undo takes away and the withdrawal caption (ledger row
     # **BAL-530**: the figures and the caption each loaded them) -- into the
@@ -173,7 +211,11 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         card_id=full_edit_dom_id(xfer.id),
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(xfer, calendar),
-        page_refusal=page_refusal,
+        # Its own words where the question below is what was wrong; the page's
+        # being out of date otherwise.
+        refusal=refusal,
+        answer_refused=isinstance(refusal, transfer_service.AnswerRefused),
+        paid_waits=paid_waits,
         # What a paid transfer's popover says of undoing it (step#6229), and
         # ``None`` for one that is not paid, whose body is the planned one.
         undo=transfer_undo(xfer),
@@ -185,9 +227,9 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         payoff_moves=transfer_service.payoff_moves(xfer, periods),
         leg_account_id=leg_account_id,
         budgets=transfer_budgets(xfer),
-        # Whether the card's typed balance already includes this payment, asked
-        # where another amount is typed (ruling#5127).
-        balance_question=transfer_service.balance_question(xfer),
+        # Whether the card's typed balance already includes this payment
+        # (ruling#5127, ruling#6698).
+        balance_question=question,
         settled=transfer_settled_amount(xfer, current_user.id),
         # One date box per side (ruling **R-BAL108**), each prefilled with
         # its side's OWN day or left empty for a side borrowing the other's
@@ -226,7 +268,7 @@ def full_edit_dom_id(xfer_id):
     return f"xfer-full-edit-{xfer_id}"
 
 
-def redraw_full_edit(xfer_id, facts):
+def redraw_full_edit(xfer_id, refusal):
     """Re-read a transfer after a refused press and draw its card again (ruling **R-CC128**).
 
     The transfer popover's half of
@@ -238,8 +280,7 @@ def redraw_full_edit(xfer_id, facts):
 
     Args:
         xfer_id: The transfer the press named.
-        facts: :attr:`~app.exceptions.PageOutOfDate.facts`, drawn above the
-            card.
+        refusal: The :class:`~app.exceptions.PageOutOfDate` drawn above the card.
 
     Returns:
         The :class:`~app.routes._refused_press.RedrawnCard`, or ``None`` where
@@ -251,7 +292,7 @@ def redraw_full_edit(xfer_id, facts):
     if card is None:
         return None
     return RedrawnCard(
-        full_edit_dom_id(xfer_id), render_full_edit(*card, page_refusal=facts),
+        full_edit_dom_id(xfer_id), render_full_edit(*card, refusal=refusal),
     )
 
 

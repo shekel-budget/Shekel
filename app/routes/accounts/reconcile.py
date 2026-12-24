@@ -168,10 +168,10 @@ def _submitted_balance_answers(
     """Return ``{transfer id: answer}`` for the answers the panel posted.
 
     Whether the balance typed for a card already includes a payment: on the paying
-    account's list one whose amount the owner typed over (**ruling#5127**), on the
-    card's each it shows already marked paid (**ruling#5128**).  A value that spells
-    no answer is dropped, and the save is then refused as unanswered where the question
-    stands.
+    account's list one whose amount the card does not work out (**ruling#5127**,
+    **ruling#6698**), on the card's each it shows already marked paid (**ruling#5128**).
+    A value that spells no answer is dropped, and the save is then refused as unanswered
+    where the question stands.
 
     **The last value posted under a name is the answer.**  A payment shown ticked posts
     "not in it" from a hidden field and "in it" from the box after it, which a browser
@@ -679,8 +679,8 @@ def record_reconciliation(account_id):
         db.session.commit()
     except PageOutOfDate as exc:
         # What the page showed about a card's balance has changed: a payment
-        # unticked that the list no longer shows, or an amount typed over a
-        # payoff with nobody saying whether the balance includes it
+        # unticked that the list no longer shows, or a payment ticked with
+        # nobody saying whether the balance includes it
         # (**ruling#5127**, **ruling#5128**).  The panel is drawn again from
         # current state below, so the refusal's facts are followed by the
         # panel's own remedy rather than the reload a plain surface needs --

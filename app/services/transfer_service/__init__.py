@@ -89,9 +89,12 @@ Architecture:
 """
 
 from app.services.transfer_service._balance_question import (
+    AnswerRefused,
+    AskedBeforePaid,
     BalanceAnswer,
     BalanceQuestion,
     balance_question,
+    day_after_its_balance,
     record_balance_answer,
 )
 from app.services.transfer_service._create import (
@@ -121,6 +124,8 @@ from app.services.transfer_service._validation import (
 )
 
 __all__ = [
+    "AnswerRefused",
+    "AskedBeforePaid",
     "BalanceAnswer",
     "BalanceQuestion",
     "PayoffMove",
@@ -130,6 +135,7 @@ __all__ = [
     "balance_question",
     "create_transfer",
     "date_after_move",
+    "day_after_its_balance",
     "delete_transfer",
     "file_every_transfer",
     "payoff_moves",

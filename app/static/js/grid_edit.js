@@ -376,16 +376,21 @@ function openFullEdit(txnId, triggerEl) {
  * asked (balance:X-bi-6-1).  Sent as ?leg_account_id= so the popover's form
  * and quick buttons target that cell and post the id back for its re-render;
  * the transfers page passes none and the popover targets #xfer-cell-<id>.
+ *
+ * paidWaits (optional): Paid was pressed and first asks whether the card's typed
+ * balance already holds the payment (ruling#6698), so the popover says so.
  */
-function openTransferFullEdit(xferId, triggerEl, legAccountId) {
+function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
     const cell = triggerEl.closest('td');
     const popover = positionPopover(cell);
     if (!popover) return;
     activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
 
     activePopoverFetchController = new AbortController();
-    const legQuery = legAccountId ? '?leg_account_id=' + legAccountId : '';
-    fetch('/transfers/' + xferId + '/full-edit' + legQuery, {
+    const query = new URLSearchParams();
+    if (legAccountId) query.set('leg_account_id', legAccountId);
+    if (paidWaits) query.set('paid_waits', '1');
+    fetch('/transfers/' + xferId + '/full-edit?' + query, {
         headers: { 'HX-Request': 'true' },
         signal: activePopoverFetchController.signal
     })
@@ -681,6 +686,13 @@ function openCellFullEdit(opener) {
     }
     openFullEdit(parseInt(opener.dataset.txnId, 10), opener);
 }
+
+// A one-click Paid -- the cell's tick, the phone card's Mark Paid -- on a payment
+// nobody has said is in the card's typed balance, or not (ruling#6698).  Nothing was
+// saved, and the server's answer raises this on the button pressed.
+document.addEventListener('askBeforePaid', function(e) {
+    openTransferFullEdit(e.detail.xferId, e.target, e.detail.legAccountId, true);
+});
 
 // A box the browser refuses can sit folded under the card's "More options":
 // the name emptied, or the due date.  The browser can neither focus nor point

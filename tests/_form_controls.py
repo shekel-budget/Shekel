@@ -255,8 +255,9 @@ class _PopupControls(EnabledFormControls):
     and that reader refuses: named buttons (a button posts only when pressed,
     which :func:`press` adds), a disabled option (not offered), a control
     outside the form that names it, and the balance question's disabled
-    fieldset, which ``static/js/balance_question.js`` opens while the box it
-    names holds another amount than it was drawn with.
+    fieldsets, one inside the other, which ``static/js/balance_question.js``
+    opens: the question while the box it names holds another amount than it was
+    drawn with, and the day a Yes gives while that Yes is chosen.
     """
 
     def __init__(self, form_id, typed):
@@ -266,7 +267,8 @@ class _PopupControls(EnabledFormControls):
         self.offered: "dict[str, list[str]]" = {}
         self.limits: "dict[str, dict[str, str | None]]" = {}
         self._boxes: "dict[str, tuple[str, str]]" = {}
-        self._shut = False
+        #: Whether each fieldset open here is shut, innermost last.
+        self._fieldsets: "list[bool]" = []
 
     def handle_starttag(self, tag, attrs):
         """Read one control by the browser's rules, or pass over it."""
@@ -276,9 +278,14 @@ class _PopupControls(EnabledFormControls):
             self.form = attributes if self._inside else self.form
             return
         if tag == "fieldset":
-            self._shut = "disabled" in attributes and not self._opens(attributes)
+            self._fieldsets.append(
+                "disabled" in attributes and not self._opens(attributes),
+            )
             return
-        if tag == "button" or self._shut or (tag == "option" and "disabled" in attributes):
+        if (
+            tag == "button" or any(self._fieldsets)
+            or (tag == "option" and "disabled" in attributes)
+        ):
             assert "selected" not in attributes, f"a browser posts no {attributes}"
             return
         stands_in = self._inside
@@ -294,13 +301,19 @@ class _PopupControls(EnabledFormControls):
             self.offered.setdefault(self._select, []).append(attributes["value"])
 
     def handle_endtag(self, tag):
-        """Open what follows a shut fieldset, and close the rest as the shared reader does."""
+        """Close a fieldset, and the rest as the shared reader does."""
         if tag == "fieldset":
-            self._shut = False
+            self._fieldsets.pop()
         super().handle_endtag(tag)
 
     def _opens(self, attributes):
-        """Whether the script has opened this fieldset, by the amount box it names."""
+        """Whether the script has opened this fieldset, by the control it names."""
+        if "data-shown-by" in attributes:
+            # None where the radio stands in a question still shut, which is unread.
+            name, says = self._boxes.get(attributes["data-shown-by"], (None, None))
+            if name in self.typed:
+                return self.typed[name] == says
+            return says in self.controls.get(name, [])
         name, drawn = self._boxes.get(attributes.get("data-asks-of-amount"), (None, None))
         return name in self.typed and Decimal(self.typed[name]) != Decimal(drawn)
 

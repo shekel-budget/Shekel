@@ -29,7 +29,7 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -37,10 +37,10 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, entry_service, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import SettleDay, record_settle_day
+from app.services.settle_day import record_settle_day
 from app.services.statement_match import accept_match, matched_subjects
 from tests._cards import add_card
-from tests._test_helpers import create_account_of_type, typed
+from tests._test_helpers import an_entered_day, create_account_of_type, typed
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _KROGER_LINE,
@@ -386,10 +386,7 @@ class TestThePostingDayGoesWithTheOldAccount:
             visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
-            record_settle_day(kroger, SettleDay(
-                day=_day(seed_user) + timedelta(days=1),
-                basis=SettledDayBasisEnum.ENTERED,
-            ))
+            record_settle_day(kroger, an_entered_day(_day(seed_user) + timedelta(days=1)))
             db.session.commit()
 
             response = _save(auth_client, txn, kroger, _ticked)
@@ -407,10 +404,7 @@ class TestThePostingDayGoesWithTheOldAccount:
             visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
-            typed_day = SettleDay(
-                day=_day(seed_user) + timedelta(days=1),
-                basis=SettledDayBasisEnum.ENTERED,
-            )
+            typed_day = an_entered_day(_day(seed_user) + timedelta(days=1))
 
             entry_service.update_entry(
                 kroger.id, seed_user["user"].id,
@@ -441,9 +435,7 @@ class TestThePostingDayGoesWithTheOldAccount:
             with pytest.raises(ValidationError, match=r"books open on"):
                 entry_service.update_entry(
                     kroger.id, seed_user["user"].id, on_card=True,
-                    settle_day=SettleDay(
-                        day=cards_opening, basis=SettledDayBasisEnum.ENTERED,
-                    ),
+                    settle_day=an_entered_day(cards_opening),
                 )
             db.session.rollback()
             assert _stored(kroger.id) == (txn.account_id, None)

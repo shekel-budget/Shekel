@@ -5,10 +5,9 @@ holding chip's link, the books bound, and the two sentences above an ADD's OK.
 import re
 from datetime import date, datetime, timezone
 
-from app.enums import SettledDayBasisEnum
-from app.services.settle_day import SettleDay
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
+from tests._test_helpers import an_entered_day
 from tests.test_services.test_outstanding_difference import _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests.test_services.test_statement_match._builders import (
@@ -556,9 +555,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                         seed_user, name=name, amount=amount, account=savings,
                     ),
                     tender_account_id=seed_user["account"].id,
-                    settle_day=SettleDay(
-                        day=day, basis=SettledDayBasisEnum.ENTERED,
-                    ),
+                    settle_day=an_entered_day(day),
                 )
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-54.12",

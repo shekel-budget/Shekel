@@ -31,14 +31,13 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.extensions import db as _db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import definition_edit
-from app.services.settle_day import SettleDay
 from app.services.transaction_service import (
     StatedRecord,
     apply_requested_status,
@@ -51,6 +50,7 @@ from app.services.transaction_service import (
 from app.services.statement_match import accept_match
 from tests._test_helpers import (
     add_entry,
+    an_entered_day,
     create_account_of_type,
     generate_row_of,
     leave_a_kept_payment,
@@ -197,9 +197,7 @@ def _settled_bill(seed_user, name="Hotel", *, day_offset=1):
     )
     row = generate_row_of(template, seed_user["bootstrap_period"])
     _db.session.commit()
-    settle_transaction(row, settle_day=SettleDay(
-        day=_day(seed_user, day_offset), basis=SettledDayBasisEnum.ENTERED,
-    ))
+    settle_transaction(row, settle_day=an_entered_day(_day(seed_user, day_offset)))
     _db.session.commit()
     return row
 
@@ -714,9 +712,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         )
         db.session.commit()
-        settle_transaction(row, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ))
+        settle_transaction(row, settle_day=an_entered_day(_day(seed_user)))
         db.session.commit()
         act = _matched(seed_user, row)
         leave_a_kept_payment(row)

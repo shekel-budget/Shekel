@@ -10,7 +10,6 @@ tests/_events/_acts.py: the package itself, whose one bare writer this is
 tests/_events/_read.py: the package itself, whose one reader this is
 tests/_ledger_reads.py
 tests/_legacy_credit.py
-tests/_matched_payment.py
 tests/_money_moved.py
 tests/_records_oracle.py
 tests/_test_helpers/__init__.py
@@ -137,7 +136,6 @@ tests/test_routes/test_carry_forward_preview.py
 tests/test_routes/test_cash_back_item_doors.py
 tests/test_routes/test_cc5_2_purchase_picker.py
 tests/test_routes/test_cc5_3_tender_picker.py
-tests/test_routes/test_cc5_4a1_tender_caption.py
 tests/test_routes/test_cc5_4a3_captions.py
 tests/test_routes/test_cc5_4a4_hidden_row_doors/_helpers.py
 tests/test_routes/test_cc5_4a4_hidden_row_doors/test_a_deleted_row_holds_no_money.py
@@ -192,7 +190,6 @@ tests/test_routes/test_statement_reconcile/test_the_scriptless_pane.py
 tests/test_routes/test_statement_reconcile/test_the_settled_tabs.py
 tests/test_routes/test_statement_reconcile/test_the_skipped_tab.py
 tests/test_routes/test_statement_reconcile/test_the_standing_rules.py
-tests/test_routes/test_statement_reconcile/test_what_the_page_says.py
 tests/test_routes/test_statement_reconcile/test_where_a_difference_goes.py
 tests/test_routes/test_statements/test_the_days_lines.py
 tests/test_routes/test_statements/test_the_delete_post.py

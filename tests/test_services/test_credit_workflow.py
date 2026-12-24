@@ -460,7 +460,11 @@ class TestNegativePaths:
 
     def _create_expense(self, seed_user, seed_periods, amount="100.00",
                         status_name="Projected"):
-        """Helper: create an expense in the first period with the given status."""
+        """Helper: create an expense in the first period with the given status.
+
+        The status is laid by hand, a Paid one with no payment under it: the case that asks for
+        one counts that the refused door wrote no movement, and a payment is one.
+        """
         status = db.session.query(Status).filter_by(name=status_name).one()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 

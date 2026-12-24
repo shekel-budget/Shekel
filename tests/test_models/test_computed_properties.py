@@ -45,6 +45,7 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import TransferLeg, parent_of
 from app.utils.dates import add_months
 from tests._tax_configs import own_year_rules
+from tests._events import transferred
 from tests._test_helpers import (
     add_txn,
     amount_basis_for,
@@ -358,24 +359,28 @@ class TestTransferAmountResolves:
                 account_type_id=savings_type.id,
                 name="Savings",
                 anchor_balance=Decimal("0"),
+                observed_on=seed_periods[0].start_date,
             ),
         )
         db.session.add(savings)
         db.session.flush()
 
-        status = db.session.query(Status).filter_by(name=status_name).one()
+        status = StatusEnum(status_name)
+        opens_as = StatusEnum.PROJECTED if status is StatusEnum.DONE else status
         xfer = Transfer(
             user_id=seed_user["user"].id,
             from_account_id=seed_user["account"].id,
             to_account_id=savings.id,
             pay_period_id=seed_periods[0].id,
             scenario_id=seed_user["scenario"].id,
-            status_id=status.id,
+            status_id=ref_cache.status_id(opens_as),
             name="Test Transfer",
             amount_ownership=AmountOwnership.own(amount),
         )
         db.session.add(xfer)
         db.session.flush()
+        if status is StatusEnum.DONE:
+            transferred(xfer)
         return xfer
 
     def test_projected_resolves_to_its_own_amount(
@@ -676,22 +681,11 @@ class TestDaysUntilDue:
 
     def _make_txn(self, seed_user, seed_periods, status_name, due_date_val):
         """Helper: create a transaction with given status and due_date."""
-        status = db.session.query(Status).filter_by(name=status_name).one()
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test Due",
-            amount=Decimal("100.00"),
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Groceries"].id,
-            due_date=due_date_val,
+        return add_txn(
+            db.session, seed_user, seed_periods[0], "Test Due", "100.00",
+            status_enum=StatusEnum(status_name), due_date=due_date_val,
+            category_key="Groceries",
         )
-        txn.status_id = status.id
-        db.session.flush()
-        return txn
 
     def test_days_until_due_future(self, app, seed_user, seed_periods):
         """Projected transaction with future due_date returns positive days."""

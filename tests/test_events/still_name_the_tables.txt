@@ -141,7 +141,6 @@ tests/test_routes/test_cc5_4a5b_purchase_and_credit_doors.py
 tests/test_routes/test_cc5_4a5c2_statement_screen.py
 tests/test_routes/test_cc5_4a5c_reconcile_panel.py
 tests/test_routes/test_companion_routes/test_entries_and_mark_done.py
-tests/test_routes/test_designed_error_fragments.py
 tests/test_routes/test_entries/_helpers.py
 tests/test_routes/test_entries/test_a_reference_the_database_refuses.py: stages a purchase the database refuses; its checks are still to convert
 tests/test_routes/test_entries/test_access_and_popover.py

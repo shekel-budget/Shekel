@@ -19,6 +19,7 @@ from app.services.cash_ledger import (
     amounts_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule
+from tests._events import transferred
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     add_txn,
@@ -383,8 +384,11 @@ class TestTheTransferRule:
         """
         template = _priced_transfer_template(seed_user)
         xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
-        xfer.status_id = ref_cache.status_id(status)
-        db.session.flush()
+        if status is StatusEnum.DONE:
+            transferred(xfer)
+        else:
+            xfer.status_id = ref_cache.status_id(status)
+            db.session.flush()
         assert _resolve(seed_user, xfer) == _OLD_PRICE
 
 

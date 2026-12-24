@@ -54,7 +54,9 @@ def _make_txn(seed_user, period, *, status):
     The seam operates on any non-transfer transaction, so a one-off expense
     (a rule-less definition's placed row, no entries) is the minimal fixture
     since plan step balance:X-bi-7c.  ``status`` is a
-    :class:`StatusEnum` member resolved to its id.
+    :class:`StatusEnum` member resolved to its id, and laid by hand: a settled
+    row holds no payment and no day, so what the seam writes on it is all it
+    has.
     """
     txn = one_off_row_of(
         period,

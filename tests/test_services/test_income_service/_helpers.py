@@ -6,12 +6,13 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.ref import FilingStatus, RaiseType, Status, TransactionType
+from app.models.ref import FilingStatus, RaiseType, TransactionType
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.transaction_template import TransactionTemplate
 from app.services.pay_calendar import calendar_for
 from app.services import income_service, salary_row_pricing
+from tests._events import paid
 from tests._test_helpers import (
     generate_row_of,
     make_every_period_rule,
@@ -131,7 +132,7 @@ def _make_salary_template(seed_user, profile, *, name="Paycheck", account=None):
 
 def _make_txn(
     seed_user, period, *, template=None, type_name="Income",
-    status_name="Projected", owned_amount=None,
+    received=False, owned_amount=None,
 ):
     """Create a single Transaction in ``period`` for the producer tests.
 
@@ -158,7 +159,7 @@ def _make_txn(
         period: The pay period the row is funded in.
         template: The definition whose row is wanted, or ``None``.
         type_name: The one-off's transaction type.
-        status_name: The status to give the row.
+        received: Whether Received is pressed on the definition's row.
         owned_amount: The figure, as a string.  On a definition's row it is
             what a human re-priced it to (the row then OWNS it); on a one-off
             it is what its own definition is priced at, and is required.
@@ -170,12 +171,12 @@ def _make_txn(
         ValueError: A one-off with no *owned_amount*: its definition is
             priced at something, and this helper will not guess what.
     """
-    status = db.session.query(Status).filter_by(name=status_name).one()
     if template is not None:
         txn = generate_row_of(template, period)
         if owned_amount is not None:
             repriced_by_the_owner(txn, owned_amount)
-        txn.status_id = status.id
+        if received:
+            paid(txn)
         db.session.flush()
         return txn
     if owned_amount is None:
@@ -194,7 +195,6 @@ def _make_txn(
         transaction_type_id=txn_type.id,
         category_id=category.id,
     )
-    txn.status_id = status.id
     db.session.flush()
     return txn
 

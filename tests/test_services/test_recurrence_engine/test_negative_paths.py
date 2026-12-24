@@ -11,6 +11,7 @@ from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
+from tests._events import paid
 from tests._test_helpers import make_cadence_rule, resolved_amount, state_template_price
 
 
@@ -102,7 +103,7 @@ class TestNegativePaths:
 
     def _make_template_with_rule(
         self, seed_user, cadence,
-        amount=Decimal("100.00"), **rule_kwargs,
+        amount=Decimal("100.00"), type_name="Expense", **rule_kwargs,
     ):
         """Create a template whose rule is AUTHORED, not hand-built.
 
@@ -113,16 +114,16 @@ class TestNegativePaths:
         ``placement_id``, ``shift_id`` and ``starts_on`` are ``NOT NULL`` -- so
         the rule is authored through the same door a form goes through.
         """
-        expense_type = (
+        txn_type = (
             db.session.query(TransactionType)
-            .filter_by(name="Expense")
+            .filter_by(name=type_name)
             .one()
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
-            transaction_type_id=expense_type.id,
+            transaction_type_id=txn_type.id,
             name='Test Recurring NP',
         )
         db.session.add(template)
@@ -212,7 +213,7 @@ class TestNegativePaths:
         """
         with app.app_context():
             template = self._make_template_with_rule(
-                seed_user, EVERY_PERIOD
+                seed_user, EVERY_PERIOD, type_name="Income",
             )
 
             # Initial generation.
@@ -225,13 +226,9 @@ class TestNegativePaths:
             assert len(created) == len(seed_periods)
 
             # Mark the 3rd transaction as received.
-            received_status = (
-                db.session.query(Status).filter_by(name="Received").one()
-            )
             target_txn = created[2]
             target_id = target_txn.id
-            target_txn.status_id = received_status.id
-            db.session.flush()
+            paid(target_txn)
 
             # Regenerate -- received transaction must survive.
             recurrence_engine.regenerate_for_template(

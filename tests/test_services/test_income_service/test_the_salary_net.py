@@ -158,7 +158,7 @@ class TestSalaryNetFor:
             wanted = _make_txn(seed_user, periods[5], template=template)
             received = _make_txn(
                 seed_user, periods[6], template=template,
-                status_name="Received",
+                received=True,
             )
             overridden = _make_txn(
                 seed_user, periods[7], template=template, owned_amount="1.00",

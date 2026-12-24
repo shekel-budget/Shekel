@@ -27,6 +27,7 @@ from tests.figures.names import figures_text
 #: Each paid payment into a card that the card counts by the day of its last balance, with that
 #: balance as the card holds it, and the paying account's last balance where the payment's own day
 #: there leaves open whether that one held it: sent by its day, and no bank's line of a day before.
+#: A balance is one the owner typed: a statement's own names its import, and no question is about it.
 _BY_THE_LAST_BALANCE = """
 SELECT x.id, typed.anchor_balance, paying.anchor_balance
 FROM budget.transfers x
@@ -37,14 +38,16 @@ JOIN budget.transaction_entries payment
     ON payment.income_transfer_id = x.id AND payment.covers_settlement
 CROSS JOIN LATERAL (
     SELECT observed_on, anchor_balance FROM budget.account_anchor_history
-    WHERE account_id = card.id ORDER BY observed_on DESC, created_at DESC, id DESC LIMIT 1
+    WHERE account_id = card.id AND statement_import_id IS NULL
+    ORDER BY observed_on DESC, created_at DESC, id DESC LIMIT 1
 ) typed
 LEFT JOIN budget.transaction_entries sent
     ON sent.expense_transfer_id = x.id AND sent.covers_settlement
 LEFT JOIN ref.settled_day_bases known ON known.id = sent.settled_day_basis_id
 LEFT JOIN LATERAL (
     SELECT observed_on, anchor_balance FROM budget.account_anchor_history
-    WHERE account_id = x.from_account_id ORDER BY observed_on DESC, created_at DESC, id DESC LIMIT 1
+    WHERE account_id = x.from_account_id AND statement_import_id IS NULL
+    ORDER BY observed_on DESC, created_at DESC, id DESC LIMIT 1
 ) paying
     ON sent.settled_on <= paying.observed_on
     AND NOT (known.name = 'observed' AND sent.settled_on < paying.observed_on)

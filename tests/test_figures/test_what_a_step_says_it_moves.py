@@ -15,6 +15,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.models.account import AccountAnchorHistory
 from app.services import (
     carry_forward_service,
     cash_anchor_service,
@@ -451,7 +452,8 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
 
     The 2,000.00 comes just after the 300.00, on a page that asked before too.  It is not said of
     a payment sent the day after that balance, nor of one the bank's own line dates before it;
-    the same line on the balance's day leaves it open.
+    the same line on the balance's day leaves it open.  Each account's statement states another
+    balance for the next day, which nobody typed and no question is about.
     """
     read_on = seed_periods_today[3].start_date
     checking = seed_user["account"]
@@ -504,6 +506,14 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
     for account, holds in ((card, "-300.00"), (checking, "2000.00")):
         cash_anchor_service.apply_anchor_true_up(
             account=account, new_balance=Decimal(holds), observed_on=read_on)
+        statement = an_import(seed_user, account)
+        statement.stated_balance = Decimal("1.00")
+        statement.stated_balance_on = read_on + timedelta(days=1)
+        db.session.flush()
+        db.session.add(AccountAnchorHistory(
+            account_id=account.id, anchor_balance=statement.stated_balance,
+            observed_on=statement.stated_balance_on, statement_import_id=statement.id,
+        ))
     db.session.commit()
 
     done, written = _expect(

@@ -28,6 +28,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
+from app.services.own_day_bills import due_on_their_own_day
 from app.services.recurring_definition import read_definition
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
@@ -472,7 +473,8 @@ def _next_payments(readings, balance_ctx):
     The strips' one ask of the amount model (:func:`_payment_strips`): each
     definition's next placement on or after the pass's as-of
     (:func:`~app.services.recurring_view.next_placement`, off the reading the
-    strip's cadence words come from), dated as its row would be, and every
+    strip's cadence words come from, and an unpaid payment still due on a day
+    of its own), dated as its row would be, and every
     one of them priced in ONE ask of
     :func:`~app.services.cash_ledger.definition_cash_by_row`
     (ruling#4162), which loads what it reads first.  A definition placing
@@ -494,9 +496,11 @@ def _next_payments(readings, balance_ctx):
             occurrence, or a derive-mode payment's loan will not resolve.
     """
     next_rows = {}
+    own_days = due_on_their_own_day(readings, balance_ctx)
     for template, reading in readings.items():
         placed = next_placement(
-            template.recurrence_rule, reading, balance_ctx.as_of,
+            template.recurrence_rule, reading, own_days.get(template),
+            balance_ctx.as_of,
         )
         if placed is not None:
             period, next_due = placed

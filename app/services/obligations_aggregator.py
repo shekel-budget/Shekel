@@ -20,7 +20,9 @@ The shared filter applied here, in one place, by every consumer:
      orphaned reference -- no defined cadence to monthly-equivalent).
   2. Skip if anything that stops the definition has already stopped it
      (``recurrence.has_ended``) -- an expired recurring template is no
-     longer a future obligation. This is the filter the audit found
+     longer a future obligation, but for one with a bill still due on a day
+     of its own (:mod:`app.services.own_day_bills`), which commits its money
+     until that day. This is the filter the audit found
      missing from ``compute_committed_monthly``.  **It reads the COMPOSED
      closing since plan step R7d-e**: the bound the owner authored AND the
      stop the destination derives, through the one door
@@ -145,6 +147,7 @@ from app.services.cash_ledger import (
     stated_prices,
     transfer_definition_rule,
 )
+from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
 from app.services.recurrence import RuleReading, cadence_of, has_ended
 from app.services.recurring_definition import read_definition
 from app.utils.money import round_money
@@ -660,6 +663,7 @@ def monthly_or_none(
     template: RecurringTemplate,
     reading: RuleReading,
     price: TodaysPrice,
+    own_day: OwnDayBill | None,
     ctx: BalanceContext,
 ) -> Decimal | None:
     """Return the monthly equivalent of a definition already READ and PRICED, or ``None``.
@@ -704,6 +708,9 @@ def monthly_or_none(
             the composed closing off it and judges it against the walk it
             already holds.
         price: *template* priced on *ctx*'s day (:func:`todays_price`).
+        own_day: *template*'s unpaid bill still due on its own day, or ``None``
+            (:func:`~app.services.own_day_bills.due_on_their_own_day`).  With
+            one it has not ended, whatever its schedule says.
         ctx: The read pass.  Its ``as_of`` is the day the expired filter asks
             about; its ``calendar()`` supplies the cadence the conversion
             needs -- except for a salary profile's definition, converted at
@@ -731,7 +738,7 @@ def monthly_or_none(
         return None
 
     rule = template_rule(template)
-    if has_ended(rule, reading, on=ctx.as_of):
+    if own_day is None and has_ended(rule, reading, on=ctx.as_of):
         return None
 
     # ONE producer, on the value (plan step salary:R15-a): a monthly
@@ -817,11 +824,16 @@ def template_monthly_or_none(
     repeating = [
         template for template in ruled if _repeats_one_figure(template)
     ]
-    for template, price in todays_price(repeating, ctx).items():
-        if not price.commits_nothing:
-            monthly[template] = monthly_or_none(
-                template, read_definition(template, ctx), price, ctx,
-            )
+    prices = {
+        template: price for template, price in todays_price(repeating, ctx).items()
+        if not price.commits_nothing
+    }
+    readings = {template: read_definition(template, ctx) for template in prices}
+    own_days = due_on_their_own_day(readings, ctx)
+    for template, price in prices.items():
+        monthly[template] = monthly_or_none(
+            template, readings[template], price, own_days.get(template), ctx,
+        )
     return monthly
 
 

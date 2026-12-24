@@ -25,8 +25,8 @@ days  growth at 29%
 31    0.024925941
 ====  ===============
 
-The cycle is Jan 5 through Feb 4, 2026, 31 days with both ends in it, but where a
-test states another.
+The cycle is Jan 5 through Feb 4, 2026, a card closing on the 4th, 31 days with
+both ends in it, but where a test states another.
 
 Pure: no database, no app context.
 """
@@ -117,7 +117,7 @@ class TestACyclesInterest:
             [(_JAN_5, "800.00"), (_JAN_30, "0.00")], "16.12", id="paid-late",
         ),
         # 3 days: 800 x 0.002385456 = 1.908365.  Then 28 days of 900 + that:
-        # x 0.022486844 = 20.281073.  Together 22.189438 (ruling#6125's example).
+        # x 0.022486844 = 20.281073.  Together 22.189438.
         pytest.param(
             [(_JAN_5, "800.00"), (_JAN_8, "900.00")], "22.19", id="a-new-purchase",
         ),

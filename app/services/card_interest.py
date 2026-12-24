@@ -58,7 +58,7 @@ def cycle_interest(
 ) -> "Decimal | AprNotStated":
     """Return the interest *cycle* charges at its close, rounded once to cents.
 
-    Worked: ``$300.00`` accruing on all 31 days, Jan 5 through Feb 4, at 29%
+    Worked: ``$300.00`` accruing on all 31 days, Jan 6 through Feb 5, at 29%
     is ``300 x ((1 + 0.29 / 365) ^ 31 - 1) = $7.48``.
 
     The APR is looked up only for a day something accrues on, so a cycle in

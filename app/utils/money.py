@@ -458,9 +458,12 @@ def daily_interest(balance: Decimal, annual_rate: Decimal) -> Decimal:
     ``balance * annual_rate / 365``.  A function of one day rather than a
     member of the convention list :func:`accrued_interest` dispatches on
     (step#1246's Decision): that list's only stored key is the loan's, whose
-    replay prices a whole installment window on one balance, so a loan naming a
-    daily member would be charged for days it did not owe the money.  A caller
-    whose balance changes day by day walks its days and asks this for each.
+    replay prices a whole installment window on the balance left at its end, so a
+    loan naming a daily member would be charged as if a payment inside the window
+    had been made on its first day.  ``$100,000`` at 6% with ``$50,000`` paid
+    halfway through 30 days accrues ``$369.86``, and the replay would charge
+    ``$246.58``.  A caller whose balance changes day by day walks its days and
+    asks this for each.
 
     **It multiplies before it divides.**  ``$912.50`` at 39.80% for one day is
     ``363.175 / 365``, exactly ``0.995``, and rounds to ``$1.00``.  A rate

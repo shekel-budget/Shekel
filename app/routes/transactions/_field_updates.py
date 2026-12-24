@@ -134,6 +134,39 @@ def _re_files_the_row(txn, data) -> bool:
     )
 
 
+def _take_the_item_fields(
+    txn: Transaction, data: dict, *, rejoins: bool,
+) -> dict:
+    """Take a placed row's ITEM fields out of *data*, and return those it states.
+
+    **A category posted as the row already holds it states nothing about the
+    item** (step#5160).  The popover preselects the ROW's category, and a row
+    the owner re-priced keeps its own when the item's is changed from another
+    of its rows (``definition_edit.unruled_live_rows`` skips it).  Paid, Credit
+    or Save on that row then posts the category it was drawn with, and written
+    to the item it put the item and its other rows back to the old one.  The
+    category is the one item field that can differ so: a rename reaches every
+    row, and the two flags are read off the item.
+
+    *rejoins* is the save that prices the row by its item again (act 3 of
+    :func:`_apply_field_updates`).  Act 4 then copies the item's category onto
+    the row, so the item is given the one the row is drawn with, or the row
+    would change category with no word.
+
+    Args:
+        txn: The placed row being edited.
+        data: The PATCH payload; every :data:`_ITEM_FIELDS` key leaves it.
+        rejoins: Whether act 3 restates the item's price from this row.
+
+    Returns:
+        The fields to write to the item, empty when the save states none.
+    """
+    item = {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
+    if not rejoins and item.get("category_id") == txn.category_id:
+        item.pop("category_id", None)
+    return item
+
+
 def _place_the_date(
     txn: Transaction,
     data: dict,
@@ -234,10 +267,10 @@ def _apply_field_updates(
        card counts this row from its date, by the flag the save leaves it
        with (**ruling#2976**).  NEW: for a
        placed row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
-       ``data`` here, so the row loop never writes a definition's field
-       onto the row (nor, until task#3097, did the handler's
-       posting pre-filter see a ``category_id`` the propagation had already
-       reconciled).
+       ``data`` here (:func:`_take_the_item_fields`), so the row loop never
+       writes a definition's field onto the row (nor, until task#3097, did
+       the handler's posting pre-filter see a ``category_id`` the propagation
+       had already reconciled).
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
        ``settled_on`` are BOTH excluded and routed through the status verb
        instead: a bare ``setattr`` would assign the column but skip the
@@ -400,7 +433,7 @@ def _apply_field_updates(
     placed = txn.is_placed
     only_row = placed and definition_delete.is_last_row_of_its_definition(txn)
     item = (
-        {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
+        _take_the_item_fields(txn, data, rejoins=amount_authored and only_row)
         if placed else {}
     )
     moving = (

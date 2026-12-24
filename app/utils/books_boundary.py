@@ -26,6 +26,7 @@ name, so every existing ``cash_ledger.books_hold`` reader is unchanged.
 """
 
 from datetime import date, timedelta
+from typing import NamedTuple
 
 #: One civil day: the books open at the CLOSE of ``opened_on`` (ruling
 #: **R-HG**), so the first day they can hold a movement is the next one.
@@ -137,7 +138,35 @@ def books_hold(opened_on: date, day: date) -> bool:
     return day >= first_movement_day(opened_on)
 
 
-def row_books_day(due_on: date, period_end: date, *, is_envelope: bool) -> date:
+class BooksDay(NamedTuple):
+    """The day of a planned row that the books are compared with, and which day it is.
+
+    :func:`row_books_day`'s answer, carried whole because a sentence quoting the
+    day has to say which it is to be true.  **The two travel together**: one item
+    can be compared on its paycheck's last day in one paycheck and on its due day
+    in the next (its answer for money left over is dated, step#6530), so nothing
+    can say it for the item.
+
+    Attributes:
+        day: The day :func:`books_hold` is asked of.
+        ends_a_paycheck: Whether *day* is the row's paycheck's last day (an
+            envelope, ruling **R-PC89**) rather than its due day (R-PC86).
+    """
+
+    day: date
+    ends_a_paycheck: bool
+
+    def where(self) -> str:
+        """Return the day in a sentence.
+
+        ``due 2026-01-01``, or ``in the paycheck ending 2026-09-23``.
+        """
+        if self.ends_a_paycheck:
+            return f"in the paycheck ending {self.day.isoformat()}"
+        return f"due {self.day.isoformat()}"
+
+
+def row_books_day(due_on: date, period_end: date, *, is_envelope: bool) -> BooksDay:
     """Return the day of a planned row that the books are compared with.
 
     **THE one statement of which day that is** (plan step
@@ -174,10 +203,11 @@ def row_books_day(due_on: date, period_end: date, *, is_envelope: bool) -> date:
     Args:
         due_on: The row's due day -- the cash day the passes write on it.
         period_end: The last day of the paycheck the row lives in.
-        is_envelope: Whether the row's definition is an envelope (a
-            spending budget whose row takes purchases).  A transfer never is.
+        is_envelope: Whether the row takes purchases in that paycheck (its
+            definition's :meth:`~app.utils.leftover.LeftoverSetting.is_envelope_on`).
+            A transfer never does.
 
     Returns:
-        The day :func:`books_hold` is asked of.
+        The :class:`BooksDay`.
     """
-    return period_end if is_envelope else due_on
+    return BooksDay(period_end if is_envelope else due_on, is_envelope)

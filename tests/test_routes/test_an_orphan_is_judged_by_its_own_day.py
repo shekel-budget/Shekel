@@ -41,7 +41,12 @@ from app.services.opening_service import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import definition_edit_refusal
-from tests._test_helpers import make_cadence_rule, state_template_price
+from app.utils.books_boundary import BooksDay
+from tests._test_helpers import (
+    make_cadence_rule,
+    state_template_price,
+    leftover_answer_for,
+)
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
 from tests.test_routes.test_a_revert_below_the_books import _projected, _rendered
 from tests.test_routes.test_archived_rows_bound_the_books import (
@@ -222,7 +227,7 @@ class TestTheEditDoor:
             account, ordered = _envelope_orphan_on_books_opening_on_its_payday(
                 seed_user, seed_periods, day_before=False,
             )
-            ordered[0].template.is_envelope = False
+            ordered[0].template.leftover_answer_id = leftover_answer_for()
             _db.session.flush()
 
             refusal = definition_edit_refusal(
@@ -248,7 +253,7 @@ class TestTheEditDoor:
             _account, ordered = _envelope_orphan_on_books_opening_on_its_payday(
                 seed_user, seed_periods, day_before=True,
             )
-            ordered[0].template.is_envelope = False
+            ordered[0].template.leftover_answer_id = leftover_answer_for()
             _db.session.flush()
 
             assert definition_edit_refusal(
@@ -403,7 +408,9 @@ class TestARuleLessEnvelopeAtTheUnarchive:
                 template, None, calendar_for(seed_user["user"].id),
             )
 
-            assert scope.own_day_inside.get(first.id) == last_day
+            assert scope.own_day_inside.get(first.id) == BooksDay(
+                last_day, ends_a_paycheck=True,
+            )
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -497,6 +504,7 @@ def _first_row_of_a_monthly_first_bill(seed_user, seed_periods, account, starts_
         account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Monthly-first bill",
     )
     _db.session.add(template)

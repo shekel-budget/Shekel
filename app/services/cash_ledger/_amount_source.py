@@ -98,7 +98,7 @@ and from having left Projected, neither of which
 ``ck_transactions_amount_ownership`` can see -- so four live doors could write a
 row the schema admits and this dispatch refuses: a pay-period move alone sets the
 flag (``routes/transactions/mutations.py:251``), carry-forward sets it in a bulk
-``query.update`` no ORM validator sees (``carry_forward_service/_execute.py:157``),
+``query.update`` no ORM validator sees (``carry_forward_service._discrete``),
 and Cancelled (and Credit, a status until step#1034) left Projected WITHOUT entering
 the settled band, so no freeze ever fired.  Production carried 7 Cancelled and 2 Credit
 template-linked rows then and ``routes/grid/_items.py``'s ``load_grid_items`` loads every one

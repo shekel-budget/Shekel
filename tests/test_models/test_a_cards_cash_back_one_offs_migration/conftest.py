@@ -50,10 +50,15 @@ def _books(app, db, seed_user, card):  # pylint: disable=unused-argument
         seed_user, checking,
         _line(seed_user, checking, _CASH_BACK[0], "10.00", 5),
     )
-    return {
+    recorded = {
         "cash_back": (first.id, second.id),
         "payments": (_payment_of(first.id), _payment_of(second.id)),
         "one_offs": (first.template_id, second.template_id),
         "deposit": deposit.id,
         "on_checking": on_checking.id,
     }
+    # Those reads opened a transaction on this session, which is not the case's
+    # own: left open, it holds the definitions' table against the change of
+    # columns ``_helpers._run`` makes around each step.
+    db.session.commit()
+    return recorded

@@ -47,6 +47,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_every_period_rule,
     start_test_pay_list,
+    leftover_answer_for,
 )
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.services import salary_profile_service, status_seam, template_amount_service
@@ -85,6 +86,7 @@ def _salary_profile(seed_user):
         account_id=seed_user["account"].id,
         category_id=next(iter(seed_user["categories"].values())).id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+        leftover_answer_id=leftover_answer_for(),
         name="Paycheck",
     )
     db.session.add(template)

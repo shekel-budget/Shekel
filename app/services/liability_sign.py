@@ -213,7 +213,7 @@ def held_balance(account_type, entered: Decimal) -> Decimal:
     Each door crosses ONCE, at its route, before the service: the services keep
     taking the held balance they always took, so every non-form caller of
     :func:`app.services.account_service.create_account`,
-    :func:`app.services.anchor_service.apply_anchor_true_up` and
+    :func:`app.services.cash_anchor_service.apply_anchor_true_up` and
     :func:`app.services.opening_service.apply_opening_restatement` is unchanged.
 
     Args:

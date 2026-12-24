@@ -42,6 +42,7 @@ from app.services.cash_ledger import (
     own_amounts_by_key,
 )
 from app.services.pay_calendar import FiledRow
+from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import is_cancelled
@@ -217,6 +218,9 @@ def render_full_edit(txn, *, page_refusal):
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
         is_cash_back=item_controls.is_cash_back,
+        # What this envelope's paycheck does with money left over, for the card's
+        # two buttons; ``None`` where it offers none (step#6530).
+        paycheck_answer=paycheck_answer(txn),
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(txn, calendar),
         page_refusal=page_refusal,
@@ -412,7 +416,7 @@ def _item_controls(txn: Transaction) -> _ItemControls:
     definition's (edited on the template form) or, until the family's
     cutover, a legacy row's own, which the popover has never offered.
 
-    *Track individual purchases* and *Make this repeat* are offered for a
+    What happens to money left over and *Make this repeat* are offered for a
     placed row, but not for a row of a card's Cash back item, which is its
     entries and never repeats (step#1038): the PATCH door and the item's edit
     form refuse each.

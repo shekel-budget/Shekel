@@ -685,7 +685,6 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
             stale_templates={},
             stale_categories={},
             placeable_templates={},
-            placed_periods={},
         )
 
         # THE SHARED ROW, because an answered merchant is where a stored
@@ -726,7 +725,6 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
             stale_templates={},
             stale_categories={},
             placeable_templates={},
-            placed_periods={},
         )
 
         row = merchant_summary(

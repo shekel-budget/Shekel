@@ -3,7 +3,9 @@
    Rendered two ways with an identical result:
      * included by templates/list.html for the full page, and
      * returned on its own by templates.set_unit_preference for the live
-       Monthly / Per-paycheck toggle (an HTMX swap into #recurring-body).
+       Monthly / Per-paycheck toggle (an HTMX swap into #recurring-body), and
+       inside _recurring_answer.html by templates.set_leftover_answer, for a
+       press of the words under an expense's name.
 
    Because the toggle re-renders this fragment server-side in the chosen
    unit, every figure here is the ACTIVE unit only: money is formatted once,
@@ -14,6 +16,9 @@
    Context contract (recurring_view.build_view + the route):
      view                -- RecurringView (band + income/expenses/transfers).
      show_per_paycheck   -- which unit is active (bool).
+     payday              -- the current paycheck's first day, whose answer for
+                            money left over is the one shown: an item can say
+                            another from a later one on (step#6530).
 
    A transfer row with pays_a_card set (a payment into a card) keeps its
    Amount and monthly figure, has no share (share_pct is None) and says it is
@@ -22,6 +27,7 @@
    monthly figure, as no one figure of it repeats (task#3700).
 
    Self-contained imports so the standalone render has them too. #}
+{% from "_leftover_macros.html" import leftover_words %}
 {% from "_money_macros.html" import money %}
 {% from "_recurrence_macros.html" import recurrence_cell %}
 
@@ -98,7 +104,8 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
 {% endmacro %}
 
 {# Income and expense sections: category context, transaction-template action
-   URLs, and the envelope / companion badges that only expenses carry. #}
+   URLs, the companion badge, and under an expense's name what happens to its
+   money left over (step#6530). #}
 {% macro txn_section(title, kind, section, show_pp) %}
 <section class="card mb-3" data-recurring-section="{{ kind }}">
   <div class="card-header section-banner section-banner--{{ kind }}">
@@ -127,16 +134,13 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
         <tr {{ row_sort_attrs(row) }}>
           <td>
             {{ t.name }}
-            {% if t.is_envelope %}
-            <span class="flag-chip ms-1" title="Tracks purchases">
-              <i class="bi bi-cart"></i>
-            </span>
-            {% endif %}
             {% if t.companion_visible %}
             <span class="flag-chip ms-1" title="Companion visible">
               <i class="bi bi-eye"></i>
             </span>
             {% endif %}
+            {# Income has no money left over to say anything about. #}
+            {% if not t.is_income %}{{ leftover_words(t, payday) }}{% endif %}
           </td>
           <td>{{ t.category.display_name if t.category else '--' }}</td>
           <td class="text-end font-mono">{{ money(row.amount) }}</td>

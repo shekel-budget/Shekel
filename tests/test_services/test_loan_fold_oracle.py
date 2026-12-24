@@ -68,6 +68,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_tracking_start_event,
     last_covered_day,
+    leftover_answer_for,
 )
 
 # The controlled loan terms, shared with B1's hand-computed suite
@@ -537,6 +538,7 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
                 "category_id": category.id,
                 "pay_period_id": seed_periods_today[0].id,
                 "transaction_type_id": expense.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
             })
             assert resp.status_code == 422

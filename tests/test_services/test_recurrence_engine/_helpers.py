@@ -21,6 +21,7 @@ from tests._test_helpers import (
     eras_of,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
 )
 
 
@@ -322,6 +323,7 @@ class _TestRegenerateForTemplateMembers:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring',
         )
         db.session.add(template)
@@ -345,7 +347,7 @@ class _TestRegenerateForTemplateMembers:
         purchase starts here instead.
         """
         template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
-        template.is_envelope = True
+        template.leftover_answer_id = leftover_answer_for(is_envelope=True)
         db.session.flush()
         return template
 

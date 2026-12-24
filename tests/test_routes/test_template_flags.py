@@ -1,17 +1,21 @@
 """
-Shekel Budget App -- Template Tracking & Visibility Flag Tests
+Shekel Budget App -- What a recurring item says of money left over, and its companion flag
 
-Tests for the is_envelope and companion_visible toggles on transaction
-templates. These flags control which transactions support sub-entries
-(purchase tracking) and which appear in the companion view.
-
-Introduced in Section 9, Commit 6.  Column renamed from
-track_individual_purchases to is_envelope in carry-forward aftermath
-Phase 1 (revision cea9b9e31e88).
+Tests for ``leftover_answer_id`` (step#6530: back to checking, carries over or
+unpaid until paid) and ``companion_visible`` on the recurring form.  The first
+decides which rows take purchases and took the place of a checkbox, "Track
+individual purchases" (``is_envelope``); the second, which rows a companion
+sees.
 """
 
 from decimal import Decimal
+import re
 
+import pytest
+from marshmallow import ValidationError
+
+from app import ref_cache
+from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
@@ -20,7 +24,10 @@ from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
+    is_an_envelope,
 )
+from app.utils.leftover import CHOOSE_WHAT_HAPPENS, ONLY_AN_EXPENSE_HAS_LEFTOVERS
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 
@@ -36,7 +43,8 @@ def _make_template(seed_user, name="Test Template",
         seed_user: The seed_user fixture dict.
         name: Template name.
         txn_type: 'Income' or 'Expense' (ref table name).
-        track: Value for is_envelope.
+        track: Whether its rows take purchases (its leftover money carries
+            over) rather than being a bill.
         companion: Value for companion_visible.
         recurs: Whether to author an every-paycheck rule onto it.  The
             Recurring LIST shows definitions with a rule and only those since
@@ -57,7 +65,7 @@ def _make_template(seed_user, name="Test Template",
         category_id=category.id,
         transaction_type_id=txn_type_obj.id,
         name=name,
-        is_envelope=track,
+        leftover_answer_id=leftover_answer_for(is_envelope=track),
         companion_visible=companion,
     )
     db.session.add(template)
@@ -82,7 +90,9 @@ def _base_form_data(seed_user, txn_type="Expense", **overrides):
     Args:
         seed_user: The seed_user fixture dict.
         txn_type: 'Income' or 'Expense' (ref table name).
-        **overrides: Additional or overridden form fields.
+        **overrides: Additional or overridden form fields.  An expense is
+            unpaid until paid unless one says otherwise; income's form has no
+            control for it, so its payload carries none.
 
     Returns:
         dict: Form data suitable for auth_client.post().
@@ -98,8 +108,25 @@ def _base_form_data(seed_user, txn_type="Expense", **overrides):
         "account_id": seed_user["account"].id,
         **cadence_payload(),
     }
+    if txn_type == "Expense":
+        data["leftover_answer_id"] = leftover_answer_for()
     data.update(overrides)
     return data
+
+
+def _answer_of(template):
+    """Return the :class:`~app.enums.LeftoverAnswerEnum` member *template* stores."""
+    return ref_cache.leftover_answer_member(template.leftover_answer_id)
+
+
+def _choices_drawn(html):
+    """Return ``{answer member: is it checked}`` for the form's radio buttons."""
+    return {
+        ref_cache.leftover_answer_member(
+            int(re.search(r'value="(\d+)"', tag).group(1)),
+        ): " checked" in tag
+        for tag in re.findall(r'<input[^>]*name="leftover_answer_id"[^>]*>', html)
+    }
 
 
 def _update_form_data(seed_user, txn_type="Expense", **overrides):
@@ -108,7 +135,7 @@ def _update_form_data(seed_user, txn_type="Expense", **overrides):
     The update schema is partial and an omitted ``recurrence_unit`` means
     "leave the stored cadence alone" (a present empty one is refused since
     plan step ``balance:X-bi-7b``, R-BAL23).  The update cases here grade the
-    two flags on a definition ``_make_template`` built WITHOUT a rule, so a
+    two settings on a definition ``_make_template`` built WITHOUT a rule, so a
     payload carrying a cadence would author one as a side effect -- the
     make-this-repeat path, which is not what these cases are about.
     """
@@ -122,14 +149,65 @@ def _update_form_data(seed_user, txn_type="Expense", **overrides):
 
 
 class TestCreateTemplateFlags:
-    """Tests for tracking and companion flags during template creation."""
+    """What a new recurring item is stored with."""
+
+    @pytest.mark.parametrize("answer", list(LeftoverAnswerEnum))
+    def test_the_answer_picked_is_the_one_stored(
+        self, app, auth_client, seed_user, answer,
+    ):
+        """Each of the three choices is stored as itself."""
+        with app.app_context():
+            form = _base_form_data(
+                seed_user, name="Picked",
+                leftover_answer_id=ref_cache.leftover_answer_id(answer),
+            )
+            resp = auth_client.post("/templates", data=form, follow_redirects=True)
+            assert resp.status_code == 200
+            assert b"created" in resp.data
+
+            template = db.session.query(TransactionTemplate).filter_by(
+                name="Picked",
+            ).one()
+            assert _answer_of(template) is answer
+
+    def test_an_expense_with_nothing_picked_is_refused(
+        self, app, auth_client, seed_user,
+    ):
+        """No answer is filled in: he chooses each time (ruling#6635, "4B")."""
+        with app.app_context():
+            form = _base_form_data(seed_user, name="Unanswered")
+            del form["leftover_answer_id"]
+
+            resp = auth_client.post("/templates", data=form, follow_redirects=True)
+
+            assert resp.status_code == 200
+            assert CHOOSE_WHAT_HAPPENS.encode() in resp.data
+            assert db.session.query(TransactionTemplate).filter_by(
+                name="Unanswered",
+            ).count() == 0
+
+    def test_income_states_none_and_is_unpaid_until_paid(
+        self, app, auth_client, seed_user,
+    ):
+        """Income's form shows no choice, and it is stored with its one answer."""
+        with app.app_context():
+            form = _base_form_data(seed_user, txn_type="Income", name="Side Gig")
+            assert "leftover_answer_id" not in form
+
+            resp = auth_client.post("/templates", data=form, follow_redirects=True)
+
+            assert b"created" in resp.data
+            template = db.session.query(TransactionTemplate).filter_by(
+                name="Side Gig",
+            ).one()
+            assert _answer_of(template) is LeftoverAnswerEnum.UNPAID_UNTIL_PAID
 
     def test_create_template_with_tracking(self, app, auth_client, seed_user):
-        """POST /templates with is_envelope='on' sets flag to True."""
+        """An expense whose leftover money carries over takes purchases."""
         with app.app_context():
             form = _base_form_data(
                 seed_user, name="Groceries",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 "/templates", data=form, follow_redirects=True,
@@ -140,10 +218,10 @@ class TestCreateTemplateFlags:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Groceries",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
-    def test_create_template_tracking_default_false(self, app, auth_client, seed_user):
-        """POST /templates without track field defaults to False."""
+    def test_a_bill_takes_no_purchases(self, app, auth_client, seed_user):
+        """An expense that is unpaid until paid takes none."""
         with app.app_context():
             form = _base_form_data(seed_user, name="Rent Payment")
             resp = auth_client.post(
@@ -155,7 +233,7 @@ class TestCreateTemplateFlags:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Rent Payment",
             ).one()
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_create_template_with_companion_visible(self, app, auth_client, seed_user):
         """POST /templates with companion_visible='on' sets flag to True."""
@@ -175,11 +253,11 @@ class TestCreateTemplateFlags:
             assert template.companion_visible is True
 
     def test_create_template_with_both_flags(self, app, auth_client, seed_user):
-        """POST /templates with both flags enabled sets both to True."""
+        """An envelope a companion sees is stored as both."""
         with app.app_context():
             form = _base_form_data(
                 seed_user, name="Weekly Groceries",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
                 companion_visible="on",
             )
             resp = auth_client.post(
@@ -190,39 +268,39 @@ class TestCreateTemplateFlags:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Weekly Groceries",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is True
 
     def test_create_expense_tracking_allowed(self, app, auth_client, seed_user):
-        """Purchase tracking on an expense template is the valid case."""
+        """An expense may carry its leftover money over."""
         with app.app_context():
             form = _base_form_data(
                 seed_user, txn_type="Expense", name="Tracked Expense",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 "/templates", data=form, follow_redirects=True,
             )
             assert resp.status_code == 200
-            assert b"Purchase tracking is only available" not in resp.data
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() not in resp.data
 
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Tracked Expense",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
     def test_create_tracking_rejected_on_income(self, app, auth_client, seed_user):
-        """POST /templates rejects tracking on an income template."""
+        """Income posted with an expense's answer is refused, and nothing stored."""
         with app.app_context():
             form = _base_form_data(
                 seed_user, txn_type="Income", name="Bad Income Track",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 "/templates", data=form, follow_redirects=True,
             )
             assert resp.status_code == 200
-            assert b"Purchase tracking is only available for expense templates" in resp.data
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
 
             # Template should not have been created.
             count = db.session.query(TransactionTemplate).filter_by(
@@ -235,16 +313,16 @@ class TestCreateTemplateFlags:
 
 
 class TestUpdateTemplateFlags:
-    """Tests for tracking and companion flags during template update."""
+    """What an edit of a recurring item stores."""
 
     def test_update_toggle_tracking_on(self, app, auth_client, seed_user):
-        """POST /templates/<id> with track='on' enables tracking."""
+        """A bill set to carry over takes purchases from then on."""
         with app.app_context():
             template = _make_template(seed_user, name="Groceries", track=False)
 
             form = _update_form_data(
                 seed_user, name="Groceries",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 f"/templates/{template.id}", data=form,
@@ -254,7 +332,7 @@ class TestUpdateTemplateFlags:
             assert b"updated" in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
     def test_update_toggle_companion_on(self, app, auth_client, seed_user):
         """POST /templates/<id> with companion='on' enables companion visibility."""
@@ -276,19 +354,20 @@ class TestUpdateTemplateFlags:
             assert template.companion_visible is True
 
     def test_update_disable_both_flags(self, app, auth_client, seed_user):
-        """Unchecking both checkboxes correctly sets both flags to False.
+        """An envelope set to unpaid until paid, and hidden from the companion.
 
-        This is the critical unchecking test: verifies that absent checkbox
-        fields (not sent by browser) result in False, not silently ignored.
+        The companion box is the critical unchecking case: a browser sends
+        nothing for an unticked box, and that must store False rather than be
+        ignored.
         """
         with app.app_context():
             template = _make_template(
                 seed_user, name="Both Flags", track=True, companion=True,
             )
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is True
 
-            # Submit form WITHOUT the checkbox fields -- simulates unchecking.
+            # The form's bill answer, and no companion box: unticked.
             form = _update_form_data(seed_user, name="Both Flags")
             resp = auth_client.post(
                 f"/templates/{template.id}", data=form,
@@ -298,15 +377,28 @@ class TestUpdateTemplateFlags:
             assert b"updated" in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
             assert template.companion_visible is False
 
-    def test_update_tracking_stays_true_when_checked(self, app, auth_client, seed_user):
-        """Submitting with checkbox checked preserves True value.
+    def test_an_edit_that_says_nothing_of_it_leaves_it_alone(
+        self, app, auth_client, seed_user,
+    ):
+        """A save that posts no answer keeps the stored one."""
+        with app.app_context():
+            template = _make_template(seed_user, name="Left Alone", track=True)
+            form = _update_form_data(seed_user, name="Left Alone")
+            del form["leftover_answer_id"]
 
-        Ensures the round-trip works: template has True, form sends 'on',
-        template still has True after update.
-        """
+            resp = auth_client.post(
+                f"/templates/{template.id}", data=form, follow_redirects=True,
+            )
+
+            assert b"updated" in resp.data
+            db.session.refresh(template)
+            assert _answer_of(template) is LeftoverAnswerEnum.CARRIES_OVER
+
+    def test_update_tracking_stays_true_when_checked(self, app, auth_client, seed_user):
+        """An untouched save posts the stored answer back, and it stays."""
         with app.app_context():
             template = _make_template(
                 seed_user, name="Stay Tracked", track=True,
@@ -314,7 +406,7 @@ class TestUpdateTemplateFlags:
 
             form = _update_form_data(
                 seed_user, name="Stay Tracked",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 f"/templates/{template.id}", data=form,
@@ -323,20 +415,17 @@ class TestUpdateTemplateFlags:
             assert resp.status_code == 200
 
             db.session.refresh(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
 
 # ── Expense-Only Validation Tests ────────────────────────────────────
 
 
 class TestTrackingExpenseOnlyValidation:
-    """Tests that is_envelope is rejected on income templates."""
+    """Income has one answer, and an expense's is never kept for it or guessed from it."""
 
     def test_update_income_enable_tracking_rejected(self, app, auth_client, seed_user):
-        """Enabling tracking on an existing income template is rejected.
-
-        Template type is income. User checks tracking without changing type.
-        """
+        """Income stays income and is posted an expense's answer: refused."""
         with app.app_context():
             template = _make_template(
                 seed_user, name="Income Template", txn_type="Income",
@@ -344,26 +433,25 @@ class TestTrackingExpenseOnlyValidation:
 
             form = _update_form_data(
                 seed_user, txn_type="Income", name="Income Template",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 f"/templates/{template.id}", data=form,
                 follow_redirects=True,
             )
             assert resp.status_code == 200
-            assert b"Purchase tracking is only available for expense templates" in resp.data
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_update_expense_tracking_change_type_income_rejected(
         self, app, auth_client, seed_user,
     ):
-        """Changing type to income while tracking is checked is rejected.
+        """An envelope turned into income, its answer still posted: refused.
 
-        Template has tracking=True and type=Expense. User changes type to
-        Income but leaves tracking checked. The resulting state (income +
-        tracking) is invalid.
+        The form turns the choices off with the Type, so this is a crafted
+        request's.
         """
         with app.app_context():
             template = _make_template(
@@ -372,18 +460,18 @@ class TestTrackingExpenseOnlyValidation:
 
             form = _update_form_data(
                 seed_user, txn_type="Income", name="Was Expense",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 f"/templates/{template.id}", data=form,
                 follow_redirects=True,
             )
             assert resp.status_code == 200
-            assert b"Purchase tracking is only available for expense templates" in resp.data
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
 
             # Original values should be unchanged.
             db.session.refresh(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             expense_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Expense").one()
@@ -395,32 +483,22 @@ class TestTrackingExpenseOnlyValidation:
     ):
         """Partial update omitting the type is caught by the route fallback.
 
-        deep-quality-hunt #22: when a POST sets ``is_envelope='on'`` but
-        omits ``transaction_type_id``, the schema cross-field validator
-        (``validate_envelope_only_on_expense``) returns early because the
-        type is absent from the payload.  The route-layer fallback
-        ``_is_tracking_on_non_expense`` is then the SOLE enforcer -- it reads
-        the stored type via ``getattr(template, "transaction_type_id")`` and
-        rejects when it is not Expense.
-
-        Every other rejection test submits ``transaction_type_id`` (income),
-        so the schema catches them first and this ``getattr`` branch is never
-        exercised.  Posting against a stored income template with no type in
-        the payload proves the defense-in-depth path actually rejects -- a
-        regression there (dropped check or flipped ``getattr`` default) would
-        otherwise let a partial update silently attach envelope semantics to
-        an income flow, corrupting expense-only carry-forward rollover.
+        deep-quality-hunt #22: a POST that states an answer and no type is one
+        the schema cannot judge (``validate_leftover_answer`` returns early),
+        so ``routes/templates/_validation._leftover_refusal`` is the SOLE
+        enforcer, off the stored type.  Every other rejection test submits the
+        type, so the schema catches them first and this branch is never
+        exercised.
         """
         with app.app_context():
             template = _make_template(
                 seed_user, name="Stored Income", txn_type="Income",
             )
 
-            # Enable tracking but OMIT transaction_type_id so the schema
-            # validator returns early and only the route fallback (against
-            # the stored income type) can reject.
+            # No type, so only the route, reading the stored one, can refuse.
             form = _update_form_data(
-                seed_user, name="Stored Income", is_envelope="on",
+                seed_user, name="Stored Income",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             del form["transaction_type_id"]
 
@@ -429,26 +507,25 @@ class TestTrackingExpenseOnlyValidation:
                 follow_redirects=True,
             )
             assert resp.status_code == 200
-            assert b"Purchase tracking is only available for expense templates" in resp.data
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
             assert b"updated" not in resp.data
 
             # The rejection short-circuits before any field is applied.
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_update_change_type_income_and_disable_tracking_succeeds(
         self, app, auth_client, seed_user,
     ):
-        """Changing type to income AND disabling tracking succeeds.
+        """An envelope turned into income takes income's one answer.
 
-        Resulting state is (income + no tracking), which is valid.
+        What the form posts: the Type turns the choices off, so none is sent.
         """
         with app.app_context():
             template = _make_template(
                 seed_user, name="Type Change", track=True,
             )
 
-            # Don't include is_envelope -- simulates unchecking.
             form = _update_form_data(
                 seed_user, txn_type="Income", name="Type Change",
             )
@@ -458,15 +535,34 @@ class TestTrackingExpenseOnlyValidation:
             )
             assert resp.status_code == 200
             assert b"updated" in resp.data
-            assert b"Purchase tracking is only available" not in resp.data
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() not in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
             income_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Income").one()
             )
             assert template.transaction_type_id == income_type.id
+
+    def test_income_turned_into_an_expense_is_asked_for_an_answer(
+        self, app, auth_client, seed_user,
+    ):
+        """Income's answer was nobody's choice, so it is not kept for the expense."""
+        with app.app_context():
+            template = _make_template(
+                seed_user, name="Now An Expense", txn_type="Income",
+            )
+            form = _update_form_data(seed_user, name="Now An Expense")
+            del form["leftover_answer_id"]
+
+            resp = auth_client.post(
+                f"/templates/{template.id}", data=form, follow_redirects=True,
+            )
+
+            assert CHOOSE_WHAT_HAPPENS.encode() in resp.data
+            db.session.refresh(template)
+            assert template.is_income is True
 
     def test_companion_visible_on_income_allowed(self, app, auth_client, seed_user):
         """companion_visible has no type restriction -- income templates can be visible.
@@ -484,20 +580,20 @@ class TestTrackingExpenseOnlyValidation:
             )
             assert resp.status_code == 200
             assert b"created" in resp.data
-            assert b"Purchase tracking is only available" not in resp.data
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() not in resp.data
 
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Visible Income",
             ).one()
             assert template.companion_visible is True
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_tracking_and_companion_independent(self, app, auth_client, seed_user):
         """track=True with companion=False succeeds -- flags are independent."""
         with app.app_context():
             form = _base_form_data(
                 seed_user, txn_type="Expense", name="Track Only",
-                is_envelope="on",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             resp = auth_client.post(
                 "/templates", data=form, follow_redirects=True,
@@ -508,7 +604,7 @@ class TestTrackingExpenseOnlyValidation:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Track Only",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is False
 
 
@@ -516,38 +612,49 @@ class TestTrackingExpenseOnlyValidation:
 
 
 class TestEditFormFlagDisplay:
-    """Tests that checkboxes reflect the template's current flag state."""
+    """The form opens on what the item is stored with."""
 
-    def test_edit_form_tracking_checkbox_checked(self, app, auth_client, seed_user):
-        """Edit form shows tracking checkbox as checked when flag is True."""
+    @pytest.mark.parametrize("answer", list(LeftoverAnswerEnum))
+    def test_the_edit_form_opens_on_the_stored_answer(
+        self, app, auth_client, seed_user, answer,
+    ):
+        """All three choices are drawn, each with what it does, and one is picked."""
         with app.app_context():
-            template = _make_template(
-                seed_user, name="Tracked", track=True,
-            )
-            resp = auth_client.get(f"/templates/{template.id}/edit")
-            assert resp.status_code == 200
+            template = _make_template(seed_user, name="Stored")
+            template.leftover_answer_id = ref_cache.leftover_answer_id(answer)
+            db.session.commit()
 
-            html = resp.data.decode()
-            # The checkbox input should have the "checked" attribute.
-            assert 'id="is_envelope"' in html
-            assert 'name="is_envelope"' in html
-            # Find the checkbox and verify it has checked.
-            # The template renders: checked if template.is_envelope
-            assert "checked" in html.split('id="is_envelope"')[1].split(">")[0]
+            html = auth_client.get(f"/templates/{template.id}/edit").data.decode()
 
-    def test_edit_form_tracking_checkbox_unchecked(self, app, auth_client, seed_user):
-        """Edit form shows tracking checkbox as unchecked when flag is False."""
+            assert _choices_drawn(html) == {
+                member: member is answer for member in LeftoverAnswerEnum
+            }
+            assert (
+                "You record each purchase. Carry Forward closes it at what you "
+                "spent, and the rest stays in checking."
+            ) in html
+            assert (
+                "You record each purchase. Carry Forward moves what is left into "
+                "the current paycheck. Marking it Paid carries nothing."
+            ) in html
+            assert (
+                "A bill you pay once. If it is still unpaid, Carry Forward moves "
+                "it to the current paycheck."
+            ) in html
+
+    def test_income_opens_with_the_choices_off(self, app, auth_client, seed_user):
+        """They are drawn hidden and disabled, none picked, for a Type changed to Expense."""
         with app.app_context():
-            template = _make_template(
-                seed_user, name="Untracked", track=False,
-            )
-            resp = auth_client.get(f"/templates/{template.id}/edit")
-            assert resp.status_code == 200
+            template = _make_template(seed_user, name="Salary", txn_type="Income")
 
-            html = resp.data.decode()
-            # The checkbox input should NOT have "checked".
-            track_section = html.split('id="is_envelope"')[1].split(">")[0]
-            assert "checked" not in track_section
+            for url in (f"/templates/{template.id}/edit", "/templates/new?type=income"):
+                html = auth_client.get(url).data.decode()
+
+                opening = re.search(r"<fieldset[^>]*data-leftover-setting[^>]*>", html)
+                assert opening is not None
+                assert " disabled" in opening.group(0)
+                assert "d-none" in opening.group(0)
+                assert not any(_choices_drawn(html).values())
 
     def test_edit_form_companion_checkbox_checked(self, app, auth_client, seed_user):
         """Edit form shows companion checkbox as checked when flag is True."""
@@ -575,26 +682,34 @@ class TestEditFormFlagDisplay:
             companion_section = html.split('id="companion_visible"')[1].split(">")[0]
             assert "checked" not in companion_section
 
-    def test_new_form_shows_checkboxes(self, app, auth_client):
-        """The new template form includes both checkbox fields."""
+    def test_a_new_expense_opens_with_nothing_picked(self, app, auth_client):
+        """All three are offered and none is picked, and one is required (ruling#6635)."""
         with app.app_context():
             resp = auth_client.get("/templates/new")
             assert resp.status_code == 200
 
             html = resp.data.decode()
-            assert 'name="is_envelope"' in html
+            assert _choices_drawn(html) == dict.fromkeys(LeftoverAnswerEnum, False)
+            opening = re.search(r"<fieldset[^>]*data-leftover-setting[^>]*>", html)
+            assert " disabled" not in opening.group(0)
+            for tag in re.findall(r'<input[^>]*name="leftover_answer_id"[^>]*>', html):
+                assert " required" in tag
             assert 'name="companion_visible"' in html
-            assert "Tracking &" in html
+            assert "Track individual purchases" not in html
 
 
 # ── Badge Display Tests ──────────────────────────────────────────────
 
 
 class TestListBadges:
-    """Tests for badge indicators on the template list page."""
+    """The eye beside a name a companion may see, and no cart beside any (ruling#6635).
+
+    What an item says of its money left over is in words, graded in
+    ``test_leftover_on_the_recurring_page``.
+    """
 
     def test_badge_track_only(self, app, auth_client, seed_user):
-        """Template with track=True shows tracking badge, not companion badge."""
+        """An envelope no companion sees has no badge at all."""
         with app.app_context():
             _make_template(
                 seed_user, recurs=True, name="Track Badge", track=True, companion=False,
@@ -603,13 +718,12 @@ class TestListBadges:
             assert resp.status_code == 200
 
             html = resp.data.decode()
-            assert "bi bi-cart" in html
-            assert "Tracks purchases" in html
-            # Companion badge should not appear.
+            assert "Track Badge" in html
+            assert "bi-cart" not in html
             assert "bi bi-eye" not in html
 
     def test_badge_companion_only(self, app, auth_client, seed_user):
-        """Template with companion=True shows companion badge, not tracking badge."""
+        """A bill a companion sees has the eye."""
         with app.app_context():
             _make_template(
                 seed_user, recurs=True, name="Companion Badge", track=False, companion=True,
@@ -620,11 +734,10 @@ class TestListBadges:
             html = resp.data.decode()
             assert "bi bi-eye" in html
             assert "Companion visible" in html
-            # Tracking badge should not appear.
-            assert "bi bi-cart" not in html
+            assert "bi-cart" not in html
 
     def test_badge_both(self, app, auth_client, seed_user):
-        """Template with both flags shows both badges."""
+        """An envelope a companion sees has the eye and nothing else."""
         with app.app_context():
             _make_template(
                 seed_user, recurs=True, name="Both Badges", track=True, companion=True,
@@ -633,7 +746,7 @@ class TestListBadges:
             assert resp.status_code == 200
 
             html = resp.data.decode()
-            assert "bi bi-cart" in html
+            assert "bi-cart" not in html
             assert "bi bi-eye" in html
 
     def test_badge_neither(self, app, auth_client, seed_user):
@@ -646,11 +759,11 @@ class TestListBadges:
             assert resp.status_code == 200
 
             html = resp.data.decode()
-            assert "bi bi-cart" not in html
+            assert "bi-cart" not in html
             assert "bi bi-eye" not in html
 
     def test_template_list_shows_badges(self, app, auth_client, seed_user):
-        """Multiple templates with mixed flags show correct badges per template.
+        """Three templates with mixed flags show one badge between them.
 
         Creates three templates: one tracked, one companion-visible, one plain.
         Verifies correct badges appear for each.
@@ -677,241 +790,120 @@ class TestListBadges:
             assert "Tracked Groceries" in html
             assert "Visible Bill" in html
             assert "Plain Rent" in html
-            # At least one tracking and one companion badge.
-            assert "bi bi-cart" in html
-            assert "bi bi-eye" in html
+            # One of the three is companion-visible, so one eye.
+            assert "bi-cart" not in html
+            assert html.count("bi bi-eye") == 1
 
 
 # ── Schema Tests ─────────────────────────────────────────────────────
 
 
-class TestFlagSchemaValidation:
-    """Tests for Marshmallow schema handling of boolean flag fields."""
-
-    def test_schema_accepts_on_value(self):
-        """Boolean field accepts 'on' (HTML checkbox value) as True.
-
-        Uses the cached Expense type ID so the cross-field
-        ``validate_envelope_only_on_expense`` rule passes -- this test
-        verifies the Boolean coercion in isolation, not the cross-field
-        rule (covered separately below).
-        """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
-        expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-        schema = TemplateCreateSchema()
-        data = schema.load({
-            "name": "Test",
-            "amount": "50.00",
-            "category_id": "1",
-            "transaction_type_id": str(expense_id),
-            "account_id": "1",
-            **cadence_payload(),
-            "is_envelope": "on",
-        })
-        assert data["is_envelope"] is True
-
-    def test_schema_missing_field_defaults_false(self):
-        """Boolean field defaults to False when absent from form data."""
-        schema = TemplateCreateSchema()
-        data = schema.load({
-            "name": "Test",
-            "amount": "50.00",
-            "category_id": "1",
-            "transaction_type_id": "1",
-            "account_id": "1",
-            **cadence_payload(),
-        })
-        assert data["is_envelope"] is False
-        assert data["companion_visible"] is False
-
-    def test_schema_rejects_invalid_boolean_string(self):
-        """Boolean field rejects unrecognized string values."""
-        schema = TemplateCreateSchema()
-        errors = schema.validate({
-            "name": "Test",
-            "amount": "50.00",
-            "category_id": "1",
-            "transaction_type_id": "1",
-            "account_id": "1",
-            **cadence_payload(),
-            "is_envelope": "invalid",
-        })
-        assert "is_envelope" in errors
-
-    def test_update_schema_inherits_flag_fields(self):
-        """TemplateUpdateSchema inherits boolean fields from TemplateCreateSchema."""
-        schema = TemplateUpdateSchema()
-        data = schema.load({
-            "is_envelope": "on",
-            "companion_visible": "on",
-        })
-        assert data["is_envelope"] is True
-        assert data["companion_visible"] is True
-
-    def test_update_schema_missing_flags_default_false(self):
-        """TemplateUpdateSchema defaults missing flags to False."""
-        schema = TemplateUpdateSchema()
-        data = schema.load({
-            "name": "Updated Name",
-        })
-        assert data["is_envelope"] is False
-        assert data["companion_visible"] is False
+def _payload(txn_type, **fields):
+    """The smallest create payload of *txn_type* the schema loads, with *fields*."""
+    return {
+        "name": "Test",
+        "amount": "50.00",
+        "category_id": "1",
+        "transaction_type_id": str(ref_cache.txn_type_id(txn_type)),
+        "account_id": "1",
+        **cadence_payload(),
+        **fields,
+    }
 
 
-# ── Cross-Field Schema Validator Tests (Phase 2) ─────────────────────
+class TestTheSchemaReadsBothSettings:
+    """What the two schemas make of the companion box and the answer, alone."""
+
+    def test_the_companion_box(self):
+        """``on`` is True, and a box that sends nothing is False, on both schemas."""
+        answer = {"leftover_answer_id": str(leftover_answer_for())}
+        ticked = TemplateCreateSchema().load(
+            _payload(TxnTypeEnum.EXPENSE, companion_visible="on", **answer),
+        )
+        unticked = TemplateCreateSchema().load(
+            _payload(TxnTypeEnum.EXPENSE, **answer),
+        )
+
+        assert ticked["companion_visible"] is True
+        assert unticked["companion_visible"] is False
+        assert TemplateUpdateSchema().load(
+            {"companion_visible": "on"},
+        )["companion_visible"] is True
+        assert TemplateUpdateSchema().load(
+            {"name": "Updated Name"},
+        )["companion_visible"] is False
+
+    @pytest.mark.parametrize("posted", ("invalid", "007", "999999"))
+    def test_an_answer_no_row_has_is_refused(self, posted):
+        """A word, a second spelling of an id, and an id nothing has."""
+        errors = TemplateCreateSchema().validate(
+            _payload(TxnTypeEnum.EXPENSE, leftover_answer_id=posted),
+        )
+        assert errors == {"leftover_answer_id": ["Not a valid id."]}
 
 
-class TestEnvelopeOnlyOnExpenseSchema:
-    """Direct schema-level tests for ``validate_envelope_only_on_expense``.
+class TestTheAnswerBelongsToItsType:
+    """``validate_leftover_answer`` and ``state_the_answer_of_income``, directly.
 
-    Phase 2 of the carry-forward aftermath plan moved the
-    envelope-on-income rejection into the Marshmallow schema as the
-    input boundary.  These tests exercise the validator directly so
-    regressions surface at the schema layer rather than only via
-    full route round-trips (which are exercised separately in
-    ``TestTrackingExpenseOnlyValidation``).
-
-    The validator's contract: when ``is_envelope`` is True AND
-    ``transaction_type_id`` resolves to the Income type, raise
-    ``ValidationError`` keyed under ``is_envelope``.  In every other
-    case (envelope on expense, no envelope, partial-update payloads
-    that omit one field) the validator must permit the payload.
+    A create decides from its payload alone.  An update may leave either field
+    out, and only its route holds the stored one
+    (:class:`TestTrackingExpenseOnlyValidation`).
     """
 
-    def test_create_schema_rejects_envelope_on_income(self):
-        """Create payload with is_envelope=True and Income type fails."""
-        from marshmallow import ValidationError as _ValidationError  # pylint: disable=import-outside-toplevel
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-        import pytest  # pylint: disable=import-outside-toplevel
+    def test_a_create_refuses_an_expense_with_none(self):
+        """Nothing picked, said under the field the form can point at."""
+        with pytest.raises(ValidationError) as refused:
+            TemplateCreateSchema().load(_payload(TxnTypeEnum.EXPENSE))
+        assert refused.value.messages == {
+            "leftover_answer_id": [CHOOSE_WHAT_HAPPENS],
+        }
 
-        income_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        schema = TemplateCreateSchema()
-        with pytest.raises(_ValidationError) as exc_info:
-            schema.load({
-                "name": "Bad",
-                "amount": "100.00",
-                "category_id": "1",
-                "transaction_type_id": str(income_id),
-                "account_id": "1",
-            **cadence_payload(),
-                "is_envelope": "on",
-            })
+    @pytest.mark.parametrize("answer", (
+        LeftoverAnswerEnum.BACK_TO_CHECKING, LeftoverAnswerEnum.CARRIES_OVER,
+    ))
+    def test_both_schemas_refuse_an_expenses_answer_on_income(self, answer):
+        """Neither pooled answer may be income's."""
+        posted = {"leftover_answer_id": str(ref_cache.leftover_answer_id(answer))}
+        for schema, payload in (
+            (TemplateCreateSchema(), _payload(TxnTypeEnum.INCOME, **posted)),
+            (TemplateUpdateSchema(), {
+                "transaction_type_id": str(ref_cache.txn_type_id(TxnTypeEnum.INCOME)),
+                **posted,
+            }),
+        ):
+            assert schema.validate(payload) == {
+                "leftover_answer_id": [ONLY_AN_EXPENSE_HAS_LEFTOVERS],
+            }
 
-        # The ValidationError attaches the message to is_envelope so the
-        # form can highlight the offending checkbox.
-        assert "is_envelope" in exc_info.value.messages
-        msgs = exc_info.value.messages["is_envelope"]
-        assert any(
-            "expense templates" in m for m in msgs
-        ), f"Expected 'expense templates' in error; got {msgs!r}"
+    @pytest.mark.parametrize("answer", list(LeftoverAnswerEnum))
+    def test_an_expense_may_have_any(self, answer):
+        """The id posted is the id loaded."""
+        answer_id = ref_cache.leftover_answer_id(answer)
+        data = TemplateCreateSchema().load(
+            _payload(TxnTypeEnum.EXPENSE, leftover_answer_id=str(answer_id)),
+        )
+        assert data["leftover_answer_id"] == answer_id
 
-    def test_create_schema_allows_envelope_on_expense(self):
-        """Create payload with is_envelope=True and Expense type passes."""
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
+    def test_income_is_given_its_one_answer(self):
+        """On a create, and on an update that turns an expense into income."""
+        unpaid = ref_cache.leftover_answer_id(LeftoverAnswerEnum.UNPAID_UNTIL_PAID)
+        income = str(ref_cache.txn_type_id(TxnTypeEnum.INCOME))
 
-        expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-        schema = TemplateCreateSchema()
-        data = schema.load({
-            "name": "Groceries",
-            "amount": "200.00",
-            "category_id": "1",
-            "transaction_type_id": str(expense_id),
-            "account_id": "1",
-            **cadence_payload(),
-            "is_envelope": "on",
-        })
-        assert data["is_envelope"] is True
-        assert data["transaction_type_id"] == expense_id
+        assert TemplateCreateSchema().load(
+            _payload(TxnTypeEnum.INCOME),
+        )["leftover_answer_id"] == unpaid
+        assert TemplateUpdateSchema().load(
+            {"transaction_type_id": income},
+        )["leftover_answer_id"] == unpaid
 
-    def test_create_schema_allows_envelope_false_on_income(self):
-        """is_envelope=False is valid on income templates."""
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
+    def test_an_update_may_leave_either_out(self):
+        """No type: the answer stands for the route to judge.  No answer: none is made up."""
+        pooled = leftover_answer_for(is_envelope=True)
+        expense = str(ref_cache.txn_type_id(TxnTypeEnum.EXPENSE))
 
-        income_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        schema = TemplateCreateSchema()
-        # Omit is_envelope -- defaults to False via load_default.
-        data = schema.load({
-            "name": "Salary",
-            "amount": "3000.00",
-            "category_id": "1",
-            "transaction_type_id": str(income_id),
-            "account_id": "1",
-            **cadence_payload(),
-        })
-        assert data["is_envelope"] is False
-
-    def test_update_schema_rejects_flipping_envelope_true_on_income(self):
-        """Update payload changing is_envelope to True on income type fails."""
-        from marshmallow import ValidationError as _ValidationError  # pylint: disable=import-outside-toplevel
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-        import pytest  # pylint: disable=import-outside-toplevel
-
-        income_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        schema = TemplateUpdateSchema()
-        with pytest.raises(_ValidationError) as exc_info:
-            schema.load({
-                "transaction_type_id": str(income_id),
-                "is_envelope": "on",
-            })
-        assert "is_envelope" in exc_info.value.messages
-
-    def test_update_schema_partial_payload_skips_check_when_type_absent(self):
-        """Partial update that omits transaction_type_id is permitted at the schema layer.
-
-        The validator returns early so the route layer can fall back
-        to the existing template's stored ``transaction_type_id`` via
-        the ``_is_tracking_on_non_expense`` helper.  This split keeps
-        the Marshmallow contract simple (decide from payload alone)
-        while preserving end-to-end enforcement.
-        """
-        schema = TemplateUpdateSchema()
-        data = schema.load({"is_envelope": "on"})
-        assert data["is_envelope"] is True
-        # No ValidationError raised -- the route layer is responsible
-        # for the existing-template fallback.
-
-    def test_update_schema_partial_payload_skips_check_when_envelope_absent(self):
-        """Partial update that omits is_envelope is permitted (defaults to False)."""
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
-        income_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        schema = TemplateUpdateSchema()
-        data = schema.load({"transaction_type_id": str(income_id)})
-        # is_envelope deserializes to False via inherited load_default
-        # so the validator's early-return path triggers.
-        assert data["is_envelope"] is False
-        assert data["transaction_type_id"] == income_id
-
-    def test_validate_returns_errors_dict_for_envelope_on_income(self):
-        """schema.validate() returns the same error dict shape as load() raises.
-
-        Routes call ``schema.validate(form)`` first (returns dict) and
-        only call ``schema.load(form)`` after the dict is empty.  The
-        cross-field error must surface in the validate() dict so the
-        route's ``_flash_message_for_errors`` helper finds it.
-        """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
-        income_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        schema = TemplateCreateSchema()
-        errors = schema.validate({
-            "name": "Bad",
-            "amount": "100.00",
-            "category_id": "1",
-            "transaction_type_id": str(income_id),
-            "account_id": "1",
-            **cadence_payload(),
-            "is_envelope": "on",
-        })
-        assert "is_envelope" in errors
-        msgs = errors["is_envelope"]
-        assert isinstance(msgs, list) and msgs, msgs
-        assert any("expense templates" in m for m in msgs), msgs
+        assert TemplateUpdateSchema().load(
+            {"leftover_answer_id": str(pooled)},
+        )["leftover_answer_id"] == pooled
+        assert "leftover_answer_id" not in TemplateUpdateSchema().load(
+            {"transaction_type_id": expense},
+        )

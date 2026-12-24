@@ -360,7 +360,7 @@ class TestTheChooserOffersTheOwnAmount:
         # the blueprint stack, which only this case needs.
         # pylint: disable=import-outside-toplevel
         from app.routes._recurrence_conflict_chooser import build_conflict_choices
-        from app.routes.templates.crud import _TXN_TEMPLATE_KIND
+        from app.routes.templates._edit import TXN_TEMPLATE_KIND
         template = _envelope(db.session, seed_user, "500.00")
         source = _settled(
             db.session, seed_user, template, seed_periods[0],
@@ -371,7 +371,7 @@ class TestTheChooserOffersTheOwnAmount:
         db.session.commit()
 
         [choice] = build_conflict_choices(
-            RecurrenceConflict(overridden=[target.id]), _TXN_TEMPLATE_KIND,
+            RecurrenceConflict(overridden=[target.id]), TXN_TEMPLATE_KIND,
             balance_at.BalanceContext.build(
                 seed_user["user"].id, as_of=_RENDER_DAY,
             ),

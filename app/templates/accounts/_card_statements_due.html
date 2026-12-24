@@ -32,9 +32,7 @@
    above what is left, where it is (task#4189).  A choice with nothing to pay is not
    drawn, and no radio is checked.  The form posts back the figures it drew,
    which the door (card.plan_statement_payment) compares with its own pass and
-   plans from, never from these.  A statement due on a day whose balance is
-   already stated draws a sentence in place of the form: a payment dated that
-   day would be inside that balance (ruling#2963), so none can be planned.
+   plans from, never from these.
 
    Every figure and sentence part is the seam's (balance_at.StatementToFallDue,
    through routes/card/_page.StatementWarning); this only draws them.
@@ -99,7 +97,7 @@
       {% if drop is not none %}
       <p class="mb-1 small" id="card-statement-{{ key }}-true-ups">{{ true_up_drop(drop) }}</p>
       {% endif %}
-      {% if card_plan_from is not none and warning.stated_note is none %}
+      {% if card_plan_from is not none %}
       <form method="POST" class="mt-2"
             action="{{ url_for('card.plan_statement_payment', account_id=account.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -145,8 +143,6 @@
       </form>
       {% elif not account.is_active %}
       <p class="small text-muted mb-0">This card is archived. Restore it to plan a payment to it.</p>
-      {% elif warning.stated_note is not none %}
-      <p class="small text-muted mb-0" id="card-statement-{{ key }}-stated">{{ warning.stated_note }}</p>
       {% endif %}
     </div>
   </div>

@@ -48,7 +48,9 @@ def repeating_date_after_move(
         Its due date after the move; ``None`` when the move leaves its date alone
         (:func:`~app.services.card_today.card_today_of_repeating_row`).
     """
-    card_today = card_today_of_repeating_row(row, account=account)
+    card_today = card_today_of_repeating_row(
+        row, account=account, payday=target.start_date,
+    )
     if card_today is None:
         return None
     return due_date_after_move(
@@ -62,6 +64,7 @@ def repeating_date_after_move(
                 None if row.occurs_on is None
                 else rule_day_of_row(row, target)
             ),
+            was_envelope=isinstance(row, Transaction) and row.tracks_purchases,
         ),
         target,
     )

@@ -73,7 +73,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, TxnTypeEnum
+from app.enums import LeftoverAnswerEnum, SettledDayBasisEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.services import transaction_service
@@ -215,6 +215,10 @@ def mint_uncategorized(
             name=movement.name[:NAME_LIMIT],
             amount=abs(movement.signed_amount),
             category_id=movement.category_id,
+            # One payment and no envelope, whichever way the money moved.
+            leftover_answer_id=ref_cache.leftover_answer_id(
+                LeftoverAnswerEnum.UNPAID_UNTIL_PAID,
+            ),
         ),
         movement.period,
         scenario_id=require_baseline_scenario(scope.owner_id).id,

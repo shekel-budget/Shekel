@@ -16,6 +16,7 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
     open_books_before_the_first_assertion,
+    leftover_answer_for,
 )
 
 
@@ -134,6 +135,7 @@ def _recurrence_setup(app, db, seed_user, seed_periods):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Groceries"].id,
         transaction_type_id=expense_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Recurring Test",
         is_active=True,
     )

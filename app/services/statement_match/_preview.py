@@ -66,6 +66,8 @@ from app.exceptions import ValidationError
 
 from ._cash_back_lines import leftover_refusal, reject_not_a_redemption
 from ._claims import matched_subjects
+from ._offers import MatchDays
+from ._payment_asks import PaymentAsk, drawn_asks
 from ._subjects import CandidateRow
 from ._resolve import resolve_lines, resolve_rows
 from ._scope import ReviewScope
@@ -238,6 +240,9 @@ class HandTotals:
             deposit name one row.  The control is NOT retired with it -- a
             genuine multi-row group has no computed member, so it has no
             candidate either.
+        asks: The payments into a card among the ticked rows whose match waits
+            for an answer (:class:`~._payment_asks.PaymentAsk`, ruling#6760),
+            empty on every panel that states no act.
     """
 
     sides: MatchSides
@@ -245,6 +250,7 @@ class HandTotals:
     consent: "str | None" = None
     refusal: "str | None" = None
     options: "tuple[DifferenceOption, ...]" = ()
+    asks: "tuple[PaymentAsk, ...]" = ()
 
     @property
     def bank(self) -> Decimal:
@@ -418,14 +424,20 @@ def preview_hand_build(
     # arms below is only the CONTROL -- a zero difference is a hidden field,
     # because there is nothing for an owner to consent to, and a non-zero one
     # is the control whose options say what each act would write.
-    if not sides.difference:
+    options = () if not sides.difference else tuple(
+        _options(sides, rows, leftover_refusal(lines, scope)),
+    )
+    # The door's own days, so a question drawn is one the door waits for.
+    asks = drawn_asks(
+        scope, rows, MatchDays.of(lines).posts_on, options, submission.answers,
+    )
+    if not options:
         return HandTotals(
-            sides=sides, remedy=AGREES,
+            sides=sides, remedy=AGREES, asks=asks,
             consent=ReviewedDifference(figure=sides.difference).token,
         )
     return HandTotals(
-        sides=sides, remedy=DIFFERS,
-        options=tuple(_options(sides, rows, leftover_refusal(lines, scope))),
+        sides=sides, remedy=DIFFERS, options=options, asks=asks,
     )
 
 

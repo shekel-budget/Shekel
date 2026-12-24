@@ -20,6 +20,7 @@ from tests._test_helpers import (
     settle_day_columns,
     state_template_price,
     transient_cadence_rule,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MONTHLY, ANNUAL
 
@@ -54,6 +55,7 @@ def _create_expense_template(seed_user, cadence, amount, name="Test Expense",
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
         is_active=is_active,
     )
@@ -496,6 +498,7 @@ class TestEmergencyFundCommittedBaseline:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                leftover_answer_id=leftover_answer_for(),
                 name="No price",
                 recurrence_rule=transient_cadence_rule(
                     seed_user["user"].id, EVERY_PERIOD,

@@ -11,7 +11,12 @@ from app.services.auth_service import hash_password
 from app.services import pay_period_write, status_seam
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, ROW_NO_LONGER_EXISTS_MSG
 
-from tests._test_helpers import one_off_row_of, resolved_amount, rhythm_of
+from tests._test_helpers import (
+    one_off_row_of,
+    resolved_amount,
+    rhythm_of,
+    leftover_answer_for,
+)
 
 
 class TestTransactionNegativePaths:
@@ -120,6 +125,7 @@ class TestTransactionNegativePaths:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
             })
             assert resp.status_code == 422
             resp_json = resp.get_json()
@@ -145,6 +151,7 @@ class TestTransactionNegativePaths:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
             })
             assert resp.status_code == 422
             resp_json = resp.get_json()
@@ -170,6 +177,7 @@ class TestTransactionNegativePaths:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             # Range(min=0) is inclusive by default -- 0.00 is accepted.
@@ -193,6 +201,7 @@ class TestTransactionNegativePaths:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
             })
             assert resp.status_code == 422
             resp_json = resp.get_json()
@@ -234,6 +243,7 @@ class TestTransactionNegativePaths:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert resp.status_code == 404
@@ -437,6 +447,7 @@ class TestTransactionNegativePaths:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert resp.status_code == 201

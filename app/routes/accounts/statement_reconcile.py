@@ -85,6 +85,7 @@ from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._reconcile_query import (
     asked_for_everything,
     asked_to_open,
+    form_echo,
     opened_ask,
     read_match,
     requested_tab,
@@ -110,7 +111,6 @@ from app.services import balance_at, bank_agreement
 from app.services.category_service import list_active_categories
 from app.services.statement_match import (
     REGISTER_LIMIT,
-    FormEcho,
     MatchAsk,
     MatchReach,
     ReviewScope,
@@ -121,6 +121,7 @@ from app.services.statement_match import (
     reconcile_page,
     refused_adds,
     refused_match,
+    refused_matches,
     refused_transfers,
     review_set,
     rules_worth_offering,
@@ -238,12 +239,16 @@ class ReconcilePass:
             the answer draws open again.
         refused_transfers: The TRANSFERs it refused, likewise
             (:func:`~app.services.statement_match.refused_transfers`).
+        refused_matches: Every MATCH it refused, likewise
+            (:func:`~app.services.statement_match.refused_matches`): the answer
+            draws open those that still need to be told something.
     """
 
     batch: object
     offers: tuple
     refused_adds: tuple
     refused_transfers: tuple
+    refused_matches: tuple
 
 
 @dataclass(frozen=True)
@@ -328,16 +333,7 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
         # What this request's form holds for the cards: the open one, and every
         # ADD and TRANSFER the pass refused, which comes back as its owner left
         # it.
-        echo=FormEcho(
-            opened=opened,
-            refused_adds=(
-                () if answer.outcome is None else answer.outcome.refused_adds
-            ),
-            refused_transfers=(
-                () if answer.outcome is None
-                else answer.outcome.refused_transfers
-            ),
-        ),
+        echo=form_echo(answer.outcome, opened),
     )
     return {
         "account": account,
@@ -562,6 +558,7 @@ def apply_statement_reconcile(account_id):
             batch=outcome,
             refused_adds=refused_adds(batch, outcome),
             refused_transfers=refused_transfers(batch, outcome),
+            refused_matches=refused_matches(batch, outcome),
             # **From what the door APPLIED, which is the whole of
             # ``bank_import:R-IB``.**  ``AppliedItem.line_ids`` is documented
             # as a correlation key for exactly this: saying WHICH submitted

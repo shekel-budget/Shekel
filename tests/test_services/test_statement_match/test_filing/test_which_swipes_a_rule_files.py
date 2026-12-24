@@ -21,7 +21,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
-from tests._test_helpers import last_covered_day, resolved_amount
+from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchases_in, _story
 
@@ -118,7 +118,7 @@ class TestARuleFilesANewSwipeByItself:
                 .filter(Transaction.name == "Amazon")
                 .one()
             )
-            assert minted.tracks_purchases is True and minted.template.is_envelope is True
+            assert minted.tracks_purchases is True and is_an_envelope(minted.template) is True
             # Nothing budgeted it, so it budgets nothing and records only its
             # own purchases (``_container._NO_BUDGET``) -- priced by its
             # rule-less DEFINITION's one version since leaf 7b-3 of

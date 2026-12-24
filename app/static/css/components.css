@@ -501,6 +501,70 @@
 }
 
 /* =============================================
+   MONEY LEFT OVER (step#6530)
+   The recurring form's three answers, each a whole row to press
+   (_leftover_macros.html).
+   ============================================= */
+.leftover-choice {
+  display: flex;
+  gap: 0.65rem;
+  padding: 0.7rem 0.85rem;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--shekel-border-subtle);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.leftover-choice:hover {
+  border-color: var(--shekel-accent);
+}
+
+.leftover-choice:has(input:checked) {
+  border-color: var(--shekel-accent);
+  background: color-mix(in srgb, var(--shekel-accent) 10%, var(--shekel-surface));
+}
+
+.leftover-choice .form-check-input {
+  flex: none;
+  margin-top: 0.2rem;
+}
+
+.leftover-choice__name {
+  display: block;
+  font-weight: 600;
+}
+
+.leftover-choice__says {
+  display: block;
+  color: var(--shekel-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* One paycheck's own answer, on its envelope's card: two buttons of one width,
+   tall enough to press with a thumb. */
+.leftover-seg {
+  display: flex;
+  width: 100%;
+}
+
+.leftover-seg .btn {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.35rem;
+  --bs-btn-active-bg: var(--shekel-accent);
+  --bs-btn-active-border-color: var(--shekel-accent);
+}
+
+@media (max-width: 767.98px) {
+  .leftover-seg .btn {
+    min-height: 44px;
+  }
+}
+
+/* =============================================
    TOKEN TABLE HEAD (shared data-table column headers)
    Quiet uppercase column labels over a strong hairline -- the
    retirement accounts table's grammar (its audit V3: never Bootstrap's

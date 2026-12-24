@@ -26,7 +26,6 @@ from app.services.ledger_lines import (
     accounts_hold_lines,
     category_key,
     linked_key,
-    transit_key,
     worked_out_lines,
 )
 from app.services.ledger_report_service import (
@@ -200,27 +199,22 @@ class TestEachStatementStopsAtItsReadersDay:
 class TestWhereEachItemsOtherHalfGoes:
     """An item's counter is its movement's: recorded or not, one rule books it."""
 
-    def test_a_payment_into_the_card_waits_in_transit(self, seed_user, seed_periods, card):
-        """$200.00 dated Jan 5, no side marked: the Visa has it, checking has not paid it.
+    def test_a_payment_into_the_card_is_in_no_statement_until_it_is_paid(
+        self, seed_user, seed_periods, card,
+    ):
+        """$200.00 dated Jan 5, no side marked: neither account's books have it.
 
-        The Visa owes 800 - 200 = $600.00.  Checking's side stays planned, so it
-        still holds $1,000.00, and the $200.00 the card counted is in transit:
-        assets 1,000 - 200 = 800 against 600 owed and 1,000 - 800 = $200.00 of equity.
-        The Jan 10 true-up agrees, and it is what holds the payment to its date.
+        The Visa owes the $800.00 and checking holds $1,000.00: 1,000 - 800 = $200.00 of
+        equity.  The $600.00 typed Jan 10 does not put it in (ruling#6503).  It was in the
+        Visa's books and in transit from checking, $600.00 owed and -$200.00 in transit.
         """
-        extra = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         _true_up(card, "600.00", _JAN_10)
 
-        assert [line for line in _lines(seed_user) if line.entry_date == _JAN_5] == [
-            LedgerLine(linked_key(card), extra.pay_period_id, _JAN_5, Decimal("200.00")),
-            LedgerLine(transit_key(), extra.pay_period_id, _JAN_5, Decimal("-200.00")),
-        ]
+        assert [line for line in _lines(seed_user) if line.entry_date == _JAN_5] == []
         assert _sheet(seed_user, _JAN_9) == {
-            "assets": {
-                "Checking": Decimal("1000.00"),
-                "Transfers in transit": Decimal("-200.00"),
-            },
-            "liabilities": {"Visa": Decimal("600.00")},
+            "assets": {"Checking": Decimal("1000.00")},
+            "liabilities": {"Visa": Decimal("800.00")},
             "equity": {
                 "Checking -- Opening": Decimal("1000.00"),
                 "Retained Earnings": Decimal("-800.00"),

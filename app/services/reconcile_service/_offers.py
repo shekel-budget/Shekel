@@ -593,10 +593,8 @@ class OutstandingGroup:
 
         **A purchase's ``ENVELOPE`` tag says it was filed in one WHEN IT WAS
         WRITTEN** (``entry_service.create_entry`` checks ``tracks_purchases``),
-        and a template's ``is_envelope`` is editable afterwards (the panel's own
-        ``settle_row`` macro says so).  A de-enveloped parent still holding
-        purchases therefore sections as an ENVELOPE here and as a ``BILL`` the
-        moment its own close becomes offerable -- a mis-section, no wrong figure.
+        and its parent is still one: no save makes a paycheck holding purchases
+        stop taking them (``leftover_setting_service``, step#6530).
 
         **The settle's tag wins over the purchases**, and the case is real: an
         envelope with outstanding purchases AND an overdue close is one block,
@@ -675,6 +673,25 @@ class OutstandingGroup:
         return sum(
             (purchase.amount for purchase in self.purchases), Decimal("0.00"),
         )
+
+
+@dataclass(frozen=True)
+class NotInIt:
+    """An unpaid payment into a card its owner said is not in the balance typed.
+
+    The card's list leaves it out and says so (**ruling#6697**): offered, a tick would
+    mark it Paid and put it in the balance he has just said does not hold it.  The next
+    balance asks about it again.
+
+    Attributes:
+        amount: What marking it Paid would record.
+        paid_from: The name of the account it is still to leave.
+        dated: The day it is planned for, as the question named it.
+    """
+
+    amount: Decimal
+    paid_from: str
+    dated: date
 
 
 @dataclass(frozen=True)

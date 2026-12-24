@@ -60,6 +60,7 @@ from app.services import (
     outstanding_difference as service,
 )
 from app.utils.auth_helpers import require_owner
+from app.utils.money import ZERO
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,10 @@ class _StatedFigures:
         opening: What the books opened with.
         on_top: The purchases the books leave out, as an amount the card owes:
             positive for purchases (``0.00`` off a card, where none is shown).
+        paid_in: The payments into a card the books leave out, made after the balance;
+            an amount paid, positive in both signs.
+        paid_out: The payments out of the account the books leave out, which its bank
+            had not taken by the balance; an amount paid, the same way.
         amount: The outstanding difference, recorded minus books in the page's
             sign: on a card, positive when the owner says more is owed than
             the records account for.
@@ -87,6 +92,8 @@ class _StatedFigures:
     books: liability_sign.WordedBalance
     opening: liability_sign.WordedBalance
     on_top: Decimal
+    paid_in: Decimal
+    paid_out: Decimal
     amount: Decimal
 
 
@@ -97,8 +104,8 @@ def _stated(
 
     Each balance through :func:`app.services.liability_sign.worded_balance` and
     each difference through :func:`~app.services.liability_sign.page_figure`,
-    the one flip.  ``paid_since`` is not here: it is an amount paid to the card,
-    positive in both signs, and the card prints it as it comes.
+    the one flip.  ``paid_since`` crosses nothing: it is an amount paid, and which way
+    it went says which sentence the card prints.
 
     Args:
         account: The account the difference is about.
@@ -115,6 +122,8 @@ def _stated(
             account_type, difference.opening_equity,
         ),
         on_top=liability_sign.page_figure(account_type, difference.on_top),
+        paid_in=max(difference.paid_since, ZERO),
+        paid_out=max(-difference.paid_since, ZERO),
         amount=liability_sign.page_figure(account_type, difference.amount),
     )
 

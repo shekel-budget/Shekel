@@ -2,8 +2,8 @@
 
 The base schema (CSRF-stripping ``unknown = EXCLUDE`` policy), the
 shared range validators, the percent-to-fraction ``@pre_load`` helper
-(E-28 / HIGH-06), the :class:`RowId` field and the :class:`_RefEnumField` base
-it carries, and the cross-schema envelope-on-income rule.  Every domain module
+(E-28 / HIGH-06), and the :class:`RowId` field and the :class:`_RefEnumField`
+base it carries.  Every domain module
 in this package imports its base and helpers from here so the
 percent-conversion, monetary-range and submitted-id rules have a single home.
 
@@ -28,7 +28,6 @@ from marshmallow import (
     EXCLUDE,
 )
 
-from app import ref_cache
 from app.services.salary_raises import RAISE_YEAR_MAX, RAISE_YEAR_MIN
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.rendered_figure import as_rendered_field
@@ -560,7 +559,7 @@ class PopupAct(Enum):
 #: rides no undo a page sends; one crafted beside it is left out like the rest.
 _PAYMENT_FIELDS = frozenset({
     "settled_amount", "tender_account_id", "settled_on",
-    "settled_on_from", "settled_on_to", "balance_answer", "status_id",
+    "settled_on_from", "settled_on_to", "balance_answer", "balance_sent_on", "status_id",
 })
 
 
@@ -628,50 +627,14 @@ def reject_undo_without_its_version(data):
         )
 
 
-def _reject_envelope_on_income(data, message):
-    """Raise ValidationError when ``is_envelope`` is set on an income payload.
-
-    Shared cross-field rule for the template and transaction create
-    schemas (DRY -- one implementation of the check).  Envelope /
-    purchase-tracking semantics only apply to expenses: an income flow
-    has no per-period budget to track individual purchases against, and
-    the carry-forward ``settle-and-roll`` branch that envelope tracking
-    feeds is expense-only.
-
-    Runs only when both ``is_envelope`` and ``transaction_type_id`` are
-    present in the deserialized payload.  Partial updates that omit the
-    type skip the schema check and rely on a route-layer fallback
-    against the stored type.
-
-    Args:
-        data: The deserialized schema payload.
-        message: The error message to raise.  Passed in so each caller
-            can phrase it for its own entity (template vs ad-hoc
-            transaction) without forking the check logic.
-
-    Raises:
-        ValidationError: If ``is_envelope`` is True and
-            ``transaction_type_id`` resolves to the Income type.  The
-            error is attached to the ``is_envelope`` field for
-            consistency with the other cross-field validators here.
-    """
-
-    if not data.get("is_envelope"):
-        return
-    txn_type_id = data.get("transaction_type_id")
-    if txn_type_id is None:
-        return
-    if ref_cache.transaction_type_is_income(txn_type_id):
-        raise ValidationError(message, field_name="is_envelope")
-
-
 def reject_figure_without_its_rendered_companion(data, field):
     """Refuse a money figure that does not say what the form had RENDERED.
 
     Ruling **R-JR** (developer, 2026-09-03, second sitting), shared by the
     transaction and transfer update schemas so the two doors cannot come to
     disagree about what a well-formed money payload is.  The bill popup's day
-    beside Credit is held to it too (step#5160): a day is posted whether or not
+    beside Credit is held to it too (step#5160), and so is one paycheck's own
+    answer for money left over (step#6530): each is posted whether or not
     anybody touched it, exactly as a figure is.
 
     **A figure alone is not a statement about authorship.**  An HTML form posts
@@ -699,8 +662,9 @@ def reject_figure_without_its_rendered_companion(data, field):
     Args:
         data: The deserialized schema payload.
         field: The field's name (``"amount"``, ``"estimated_amount"``,
-            ``"credit_on"``).  The companion's name is derived from it,
-            so a caller cannot pair the wrong two keys.
+            ``"credit_on"``, ``"paycheck_leftover_answer_id"``).  The
+            companion's name is derived from it, so a caller cannot pair the
+            wrong two keys.
 
     Raises:
         ValidationError: When *field* is present and its companion is not.  The

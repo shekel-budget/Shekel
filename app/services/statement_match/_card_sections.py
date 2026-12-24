@@ -60,6 +60,7 @@ def to_explain_sections(
     review: "ReviewSet",
     echo: FormEcho = FormEcho(),
     came_back: "Mapping[int, CameBackTransfer]" = _NONE_CAME_BACK,
+    asking: "frozenset[int]" = frozenset(),
 ) -> "tuple[CardSection, ...]":
     """Return the inbox, grouped by what suggested each card's verb.
 
@@ -88,13 +89,19 @@ def to_explain_sections(
             line (:func:`~._transfer.transfers_came_back`, task#5524).  The
             page asks them, since what they ask reads the database and no
             card builder does.
+        asking: The lines whose suggested match waits for an answer about a
+            payment into a card (:func:`~._payment_asks.proposals_that_ask`,
+            ruling#6760), which the page asks for the same reason.
 
     Returns:
         One :class:`CardSection` per :class:`Section` that has a card, in the
         enum's order.  An empty section is ABSENT rather than rendered empty.
     """
     cards = (
-        [proposal_card(review, one) for one in review.proposals]
+        [
+            proposal_card(review, one, one.lines[0].line_id in asking)
+            for one in review.proposals
+        ]
         + [
             creatable_card(
                 review, one, echo.refused_for(PurchaseCreation, one),

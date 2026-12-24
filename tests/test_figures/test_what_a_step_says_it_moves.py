@@ -10,6 +10,7 @@ import sys
 
 import pytest
 
+from tests._cards import add_card
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 from tools.ci.exit_status import NOTHING_MEASURED
@@ -72,3 +73,68 @@ def test_a_module_that_cannot_answer_ends_the_run_and_writes_nothing(db, tmp_pat
     assert done.returncode == NOTHING_MEASURED, done.stderr
     assert why in done.stderr
     assert not written.exists()
+
+
+def _offer(name, amount, kind, is_income):
+    """The figures of one settle offer that say its amount and which way it goes."""
+    return {
+        f"{name}/settle/amount": amount, f"{name}/settle/kind": kind,
+        f"{name}/settle/is_income": str(is_income),
+    }
+
+
+def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
+    """The same four offers on checking and on a card, by step#4572's module.
+
+    An 800.00 bill and a 60.00 envelope go out, a 250.00 transfer and a 15.00 row come in.
+    Checking pays 800 + 60 = 860.00 in 2 payments and takes in 250 + 15 = 265.00 in 2 deposits.
+    The card is charged the 860.00, paid the 250.00 and refunded the 15.00.  Savings' empty list
+    says no total, and what was bought on the card stays as it is.
+    """
+    card = add_card(seed_user).id
+    db.session.commit()
+    offers = {
+        name: value for account in (world.checking, card) for name, value in {
+            **_offer(f"outstanding/{account}/row-1", "800.00", "BILL", False),
+            **_offer(f"outstanding/{account}/row-2", "60.00", "ENVELOPE", False),
+            **_offer(f"outstanding/{account}/transfer-3-on-{account}", "250.00", "TRANSFER", True),
+            **_offer(f"outstanding/{account}/row-4", "15.00", "DEPOSIT", True),
+        }.items()
+    }
+    kept = {
+        **offers, "balance/1/x": "610.00",
+        **{f"outstanding/{account}/purchase_count": "1" for account in (card, world.savings)},
+        f"outstanding/{card}/row-2/bought/2026-12-01": "60.00",
+    }
+    by_direction = {
+        f"outstanding/{account}/{total}": value
+        for account, values in (
+            (world.checking, ("2", "860.00", "2", "265.00")),
+            (card, ("2", "860.00", "2", "265.00")),
+            (world.savings, ("0", "0.00", "0", "0.00")),
+        )
+        for total, value in zip(
+            ("payment_count", "payment_total", "deposit_count", "deposit_total"), values,
+        )
+    }
+    module = REPO_ROOT / "tests" / "figures" / "moves" / "a_card_names_its_charges.py"
+
+    done, written = _expect(
+        db, tmp_path, module.read_text(encoding="utf-8"), {**kept, **by_direction},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        **kept,
+        **{
+            f"outstanding/{account}/settles/{noun}/{part}": value
+            for account, noun, count, total in (
+                (world.checking, "PAYMENT", "2", "860.00"),
+                (world.checking, "DEPOSIT", "2", "265.00"),
+                (card, "CHARGE", "2", "860.00"),
+                (card, "PAYMENT", "1", "250.00"),
+                (card, "REFUND", "1", "15.00"),
+            )
+            for part, value in (("count", count), ("total", total))
+        },
+    }

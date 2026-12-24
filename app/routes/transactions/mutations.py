@@ -40,6 +40,7 @@ from app.services.match_press import Press
 from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
+from app.utils.balance_predicates import is_cancelled
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._field_updates import (
     _apply_field_updates,
@@ -100,8 +101,9 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     row across the grid, so it triggers a full ``gridRefresh`` instead of the
     in-place ``balanceChanged`` swap -- and so does a placed row's rename or
     re-category since plan step ``balance:X-bi-7b``, which moves it to
-    another grid row (ruling **R-BAL34**), and an undo, which can
-    re-price a card's payment or a later paycheck's envelope, another cell.
+    another grid row (ruling **R-BAL34**), and an undo, a cancel or an undone
+    cancel, each of which can re-price a card's payment or a later paycheck's
+    envelope, another cell.
 
     **The popup's Credit lands here too** (step#5160): its boxes are saved as a
     Save's are and ``transaction_service.mark_as_credit`` then puts the row on
@@ -140,8 +142,9 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
 
     Returns:
         A Flask response tuple: the updated cell + ``gridRefresh`` (on a
-        period move, a re-filed row, a row put on a card or an undone one)
-        or ``balanceChanged`` on success, a 409 conflict
+        period move, a re-filed row, a row put on a card, an undone one, or
+        one that starts or stops being cancelled) or ``balanceChanged`` on
+        success, a 409 conflict
         cell on a concurrent commit, or a 400 on a rejected status
         change, a locked-field edit of a finalised row (#26), the income
         purchase-tracking guard, an amount the settle would discard, or a bad
@@ -287,14 +290,21 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     # off one, re-prices the card's payment: `$800.00` of groceries taken off the
     # Visa left that cell reading `$800` under a payment of `$0` (measured
     # 2026-12-23, step#5160); and an undone envelope takes back what it carried
-    # into a later paycheck.  Asked BEFORE any write, as ``period_changed`` is:
-    # each reads what the row was.
+    # into a later paycheck.  So does a row that starts or stops being
+    # cancelled, by the Status box or by Undo cancel (step#6583): it leaves or
+    # joins the forecast a card's worked-out payment is priced from, which is
+    # why the Cancel button's own door reloads.  Asked BEFORE any write, as
+    # ``period_changed`` is: each reads what the row was.
     reloads = (
         period_changed
         or _re_files_the_row(txn, data)
         or asked.undoes
         or asked.credit is not None
         or (unlocks and status_seam.settled_on_a_card(txn))
+        or (
+            is_cancelled(txn)
+            != (new_status_id == ref_cache.status_id(StatusEnum.CANCELLED))
+        )
     )
 
     # **The three excepts cover the WHOLE tail, commit included, and they were

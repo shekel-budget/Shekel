@@ -1,5 +1,8 @@
 """step#6583, ruling#6686: a cancelled item's card has one Undo cancel button, its plan as text.
 
+And ruling#6685, on the planned card it is cancelled from: the button says what
+it cancels, and the one that closes the card says Close.
+
 A bill, a deposit, an envelope and a transfer each cancelled by its own Cancel
 door, its card read and then pressed as a browser presses it
 (:func:`tests._form_controls.press`), so a box the card does not draw is a box
@@ -144,6 +147,54 @@ class TestTheCard:
         assert (item.status_id, item.notes) == (
             status_id_of(StatusEnum.CANCELLED), "Moved to June",
         )
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+class TestThePlannedCard:
+    """Its two buttons, which both said Cancel."""
+
+    def test_one_says_what_it_cancels_and_the_other_says_close(
+        self, auth_client, seed_user, seed_periods_today, kind,
+    ):
+        """Cancelling asks no question first: Undo cancel takes it back."""
+        item = _planned(kind, seed_user, seed_periods_today)
+
+        buttons = {
+            " ".join(said(inside).split()): tag for tag, inside in re.findall(
+                r"<button([^>]*)>(.*?)</button>", page_of(auth_client, item), re.S,
+            )
+        }
+
+        cancels = buttons[f"Cancel this {_KINDS[kind][0]}"]
+        assert f'hx-post="{doors_of(item)[1]}/cancel"' in cancels
+        assert "hx-confirm" not in cancels
+        assert "aria-label" not in cancels, "a screen reader reads the words drawn"
+        assert 'data-action="close-popover"' in buttons["Close"]
+        assert "Cancel" not in buttons
+
+
+@pytest.mark.parametrize("kind", ["bill", "transfer"])
+class TestTheRestOfTheGrid:
+    """A card's worked-out payment is priced from what is planned, so its cell moves too."""
+
+    def test_a_save_that_cancels_or_undoes_it_reloads_the_grid(
+        self, auth_client, seed_user, seed_periods_today, kind,
+    ):
+        """By the Status box and by Undo cancel, as the Cancel button's door does; a note does not."""
+        item = _planned(kind, seed_user, seed_periods_today)
+        cancelled = str(status_id_of(StatusEnum.CANCELLED))
+
+        by_the_box = _send(
+            auth_client, press(page_of(auth_client, item), "Save", status_id=cancelled),
+        )
+        assert fresh(item).status_id == status_id_of(StatusEnum.CANCELLED)
+        noted = _send(auth_client, press(page_of(auth_client, item), "Save", notes="June"))
+        undone = _send(auth_client, press(page_of(auth_client, item), _UNDO))
+        assert fresh(item).status_id == status_id_of(StatusEnum.PROJECTED)
+
+        assert [answer.headers["HX-Trigger"] for answer in (by_the_box, noted, undone)] == [
+            "gridRefresh", "balanceChanged", "gridRefresh",
+        ]
 
 
 @pytest.mark.parametrize("kind", ["bill", "transfer"])

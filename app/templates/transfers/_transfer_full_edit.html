@@ -243,21 +243,22 @@
       {% endif %}
     </div>
 
-    {# Save / Cancel buttons #}
+    {# Save / Close buttons #}
     <div class="d-flex gap-1 mb-2">
       <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
         <i class="bi bi-check"></i> Save
       </button>
       <button type="button" class="btn btn-sm btn-outline-secondary"
               data-action="close-popover">
-        <i class="bi bi-x"></i> Cancel
+        <i class="bi bi-x"></i> Close
       </button>
     </div>
   </form>
 
   {# Quick status actions.  Paid saves the boxes, then settles the transfer.
      It stands AFTER Save, so Enter in a box, which presses the first submit of
-     the form in the page, still means Save. #}
+     the form in the page, still means Save.  Cancel says what it cancels and
+     asks nothing first, as the bill card's does (ruling#6685). #}
   <div class="d-flex gap-1 flex-wrap">
     <button type="submit" form="{{ form_id }}" name="act" value="paid"
             class="btn btn-xs btn-success flex-grow-1"
@@ -268,9 +269,8 @@
             hx-post="{{ url_for('transfers.cancel_transfer', xfer_id=xfer.id) }}"
             hx-target="#{{ target_id }}" hx-swap="innerHTML"
             {% if leg_account_id %}hx-vals='{"leg_account_id": "{{ leg_account_id }}"}'{% endif %}
-            hx-disabled-elt="this"
-            aria-label="Cancel transfer">
-      <i class="bi bi-x-octagon"></i> Cancel
+            hx-disabled-elt="this">
+      <i class="bi bi-x-octagon"></i> Cancel this transfer
     </button>
   </div>
   {% endif %}

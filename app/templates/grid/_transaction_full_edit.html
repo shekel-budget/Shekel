@@ -162,12 +162,14 @@
     </button>
     {% endif %}
 
+    {#- It says what it cancels, so it is not read as closing the card, whose
+        own button says Close; it asks nothing first, since Undo cancel takes
+        it back (ruling#6685). -#}
     <button type="button" class="btn btn-xs btn-outline-danger flex-grow-1"
             hx-post="{{ url_for('transactions.cancel_transaction', txn_id=txn.id) }}"
             hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            aria-label="Cancel transaction">
-      <i class="bi bi-x-octagon"></i> Cancel
+            hx-disabled-elt="this">
+      <i class="bi bi-x-octagon"></i> Cancel this {{ noun }}
     </button>
 
     {% if txn.is_income %}
@@ -466,7 +468,7 @@
       {% include "grid/_transaction_item_fields.html" %}
     </div>
 
-    {# Save / Cancel buttons -- wrapped in .popover-action-footer so the
+    {# Save / Close buttons -- wrapped in .popover-action-footer so the
        primary form-submit actions stay pinned above the iOS on-screen
        keyboard on mobile.  The sticky rule lives inside the < 768 px
        @media block in grid.css; desktop is unaffected. #}
@@ -477,7 +479,7 @@
         </button>
         <button type="button" class="btn btn-sm btn-outline-secondary"
                 data-action="close-popover">
-          <i class="bi bi-x"></i> Cancel
+          <i class="bi bi-x"></i> Close
         </button>
       </div>
     </div>

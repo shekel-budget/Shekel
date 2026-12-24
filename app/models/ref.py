@@ -265,7 +265,13 @@ class LeftoverAnswer(db.Model):
     """
 
     __tablename__ = "leftover_answers"
-    __table_args__ = {"schema": "ref"}
+    __table_args__ = (
+        # Unique by construction (``id`` is the key): what
+        # ``fk_paycheck_leftover_choices_pooled_answer`` targets, so a paycheck's
+        # own choice can only be a pooled answer.
+        db.UniqueConstraint("id", "is_pooled", name="uq_leftover_answers_id_pooled"),
+        {"schema": "ref"},
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(20), unique=True, nullable=False)

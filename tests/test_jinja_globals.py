@@ -153,8 +153,10 @@ def test_register_ref_id_globals_is_idempotent(app):
         # 41 since step#6377 drew every dropdown A to Z: ``FILING_STATUS_SINGLE``,
         # ``RAISE_TYPE_MERIT``, ``LINE_KIND_TAXABLE_EARNING`` and
         # ``PLACEMENT_CONTAINING_DATE`` name the line a new form opens on, which
-        # was whichever line came first.
-        assert len(registered_keys) == 41, (
+        # was whichever line came first.  42 since step#6530 added
+        # ``LEFTOVER_CARRIES_OVER``: ``_leftover_macros.html`` reads it to say, on an
+        # envelope's card, that marking it Paid carries nothing.
+        assert len(registered_keys) == 42, (
             "the ID-derived globals changed count -- update this number "
             "deliberately, and check the template that reads the new or "
             "removed constant"

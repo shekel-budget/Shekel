@@ -633,7 +633,8 @@ def reject_figure_without_its_rendered_companion(data, field):
     Ruling **R-JR** (developer, 2026-09-03, second sitting), shared by the
     transaction and transfer update schemas so the two doors cannot come to
     disagree about what a well-formed money payload is.  The bill popup's day
-    beside Credit is held to it too (step#5160): a day is posted whether or not
+    beside Credit is held to it too (step#5160), and so is one paycheck's own
+    answer for money left over (step#6530): each is posted whether or not
     anybody touched it, exactly as a figure is.
 
     **A figure alone is not a statement about authorship.**  An HTML form posts
@@ -661,8 +662,9 @@ def reject_figure_without_its_rendered_companion(data, field):
     Args:
         data: The deserialized schema payload.
         field: The field's name (``"amount"``, ``"estimated_amount"``,
-            ``"credit_on"``).  The companion's name is derived from it,
-            so a caller cannot pair the wrong two keys.
+            ``"credit_on"``, ``"paycheck_leftover_answer_id"``).  The
+            companion's name is derived from it, so a caller cannot pair the
+            wrong two keys.
 
     Raises:
         ValidationError: When *field* is present and its companion is not.  The

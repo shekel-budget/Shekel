@@ -541,6 +541,29 @@
   line-height: 1.4;
 }
 
+/* One paycheck's own answer, on its envelope's card: two buttons of one width,
+   tall enough to press with a thumb. */
+.leftover-seg {
+  display: flex;
+  width: 100%;
+}
+
+.leftover-seg .btn {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.35rem;
+  --bs-btn-active-bg: var(--shekel-accent);
+  --bs-btn-active-border-color: var(--shekel-accent);
+}
+
+@media (max-width: 767.98px) {
+  .leftover-seg .btn {
+    min-height: 44px;
+  }
+}
+
 /* =============================================
    TOKEN TABLE HEAD (shared data-table column headers)
    Quiet uppercase column labels over a strong hairline -- the

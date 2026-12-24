@@ -33,7 +33,7 @@ does not commit.
 
 from app import ref_cache
 from app.models.transaction import Transaction
-from app.schemas.validation import LEFTOVER_ANSWER_KEY
+from app.schemas.validation import LEFTOVER_ANSWER_KEY, PAYCHECK_ANSWER_KEY
 from app.services import (
     definition_delete,
     definition_edit,
@@ -56,7 +56,9 @@ from app.services.leftover_setting_service import (
     save_answer,
 )
 from app.services.pay_calendar import DerivedPeriod
+from app.services.paycheck_leftover_service import choose_for_the_paycheck
 from app.services.repeating_row_move import repeating_date_after_move
+from app.utils.rendered_figure import as_rendered_field
 
 from app.routes.transactions._helpers import _error_transaction_response
 
@@ -205,6 +207,44 @@ def _take_the_answer(
         type_id=txn.template.transaction_type_id,
         payday=txn.payday if target_period is None else target_period.start_date,
     )
+
+
+def _take_the_choice(data: dict) -> int | None:
+    """Take what the save chose for this paycheck alone out of *data*.
+
+    Act 0 of :func:`_apply_field_updates` (step#6530).  **The answer the card was
+    drawn with is no choice**: one of its two buttons is always pressed and every
+    save posts it, so a card drawn before the item's setting changed would hold
+    this paycheck to the old one over a change of its notes (a Decision on
+    step#6530, the Estimated box's rule).
+
+    Args:
+        data: The PATCH payload; the answer and its companion leave it.
+
+    Returns:
+        The answer picked, or ``None`` where the buttons were left alone.
+    """
+    answer_id = data.pop(PAYCHECK_ANSWER_KEY, None)
+    drawn = data.pop(as_rendered_field(PAYCHECK_ANSWER_KEY), None)
+    return None if answer_id == drawn else answer_id
+
+
+def _write_the_rows_fields(txn: Transaction, data: dict, *, placed: bool) -> None:
+    """Assign what is left of *data* onto the row's own columns.
+
+    Act 1 of :func:`_apply_field_updates`, whose docstring says why the status
+    and its day are the verb's to write, and a placed row's date act 2's.
+
+    Args:
+        txn: The Transaction being edited.  Mutated, not flushed.
+        data: The PATCH payload, everything act 0 takes out already gone.
+        placed: Whether a rule-less definition placed the row, read before any
+            write.
+    """
+    for field, value in data.items():
+        if field in _SEAM_OWNED_FIELDS or (placed and field == "due_date"):
+            continue
+        setattr(txn, field, value)
 
 
 def _place_the_date(
@@ -382,8 +422,8 @@ def _apply_field_updates(
     """Write the submitted fields onto *txn*, refusing what may not be written.
 
     The FIELD half of :func:`_apply_regular_update`, extracted so the handler
-    keeps one exit per concern rather than growing a branch per rule.  EIGHT
-    acts, numbered 0 to 7, and the order is load-bearing.  **This enumeration
+    keeps one exit per concern rather than growing a branch per rule.  NINE
+    acts, numbered 0 to 8, and the order is load-bearing.  **This enumeration
     once said "three" and listed three while the body performed four** (found
     by X-au-j's adversarial review, in the one helper whose whole discipline
     is that its order matters), so every act is numbered below; leaf 7b-2 of
@@ -405,7 +445,9 @@ def _apply_field_updates(
        the handler's posting pre-filter see a ``category_id`` the propagation
        had already reconciled).  Its answer for money left over is taken out
        beside them (:func:`_take_the_answer`, step#6530), and whether a move
-       takes an envelope holding purchases is read here, before it.
+       takes an envelope holding purchases is read here, before it.  What the
+       save chose for this paycheck alone is taken out too, on any row
+       (:func:`_take_the_choice`).
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
        ``settled_on`` are BOTH excluded and routed through the status verb
        instead: a bare ``setattr`` would assign the column but skip the
@@ -523,6 +565,11 @@ def _apply_field_updates(
        a LAZY relationship and therefore autoflushes**, which is why this
        whole helper is called from inside the caller's exception net rather
        than above it.
+    8. **NEW -- the owner's choice for this paycheck's money left over**
+       (:func:`~app.services.paycheck_leftover_service.choose_for_the_paycheck`,
+       step#6530).  Last, because it asks what the row is in the paycheck the
+       save leaves it in, and its question flushes: the row's flag (act 6) must
+       be written by then.  It raises where that paycheck offers no choice.
 
     **The refusal is ruling R-FF's**, the same sentence the reconcile panel
     already obeys ("a tick is correctable exactly when the settle verb takes its
@@ -572,6 +619,7 @@ def _apply_field_updates(
         written.
     """
     # Act 0.
+    chosen = _take_the_choice(data)
     recurs = txn.recurs
     placed = txn.is_placed
     only_row = placed and definition_delete.is_last_row_of_its_definition(txn)
@@ -589,10 +637,7 @@ def _apply_field_updates(
         _re_date_a_repeating_row(txn, data, target_period)
 
     # Act 1.
-    for field, value in data.items():
-        if field in _SEAM_OWNED_FIELDS or (placed and field == "due_date"):
-            continue
-        setattr(txn, field, value)
+    _write_the_rows_fields(txn, data, placed=placed)
 
     # Act 2.
     refused = (
@@ -632,4 +677,9 @@ def _apply_field_updates(
         txn.is_override = True
 
     # Act 7.
-    return _refuse_what_the_purchases_answer(txn, data)
+    refused = _refuse_what_the_purchases_answer(txn, data)
+
+    # Act 8.
+    if refused is None and chosen is not None:
+        choose_for_the_paycheck(txn, chosen)
+    return refused

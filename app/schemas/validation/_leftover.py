@@ -19,6 +19,10 @@ LEFTOVER_ANSWER_KEY = "leftover_answer_id"
 #: id of the paycheck the answer starts from.
 LEFTOVER_START_KEY = "leftover_start_period_id"
 
+#: The key an envelope's card posts ONE paycheck's own answer under.  Beside it goes
+#: the answer the card was drawn with (:func:`~app.utils.rendered_figure.as_rendered_field`).
+PAYCHECK_ANSWER_KEY = "paycheck_leftover_answer_id"
+
 
 class LeftoverAnswerField(RowId):
     """A submitted ``ref.leftover_answers`` id, refused when no answer has it.
@@ -46,6 +50,35 @@ class LeftoverAnswerField(RowId):
         """
         row_id = super()._deserialize(value, attr, data, **kwargs)
         if ref_cache.leftover_answer_member(row_id) is None:
+            raise self.make_error("invalid", input=value)
+        return row_id
+
+
+class PaycheckAnswerField(LeftoverAnswerField):
+    """An answer one paycheck may give for itself: back to checking, or carries over.
+
+    A bill that will not be paid is Cancelled, never a choice about money left over
+    (step#6530's Decision), so "Unpaid until paid" is refused.  The card offers the
+    other two alone, so what is refused is a crafted request.
+    """
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        """Return the id *value* names, a pooled answer's.
+
+        Args:
+            value: The submitted value.
+            attr: The field name being loaded (marshmallow's contract).
+            data: The whole payload being loaded (marshmallow's contract).
+            **kwargs: Forwarded to :class:`LeftoverAnswerField`.
+
+        Returns:
+            The id as an ``int``.
+
+        Raises:
+            ValidationError: *value* names no answer, or not one of the two.
+        """
+        row_id = super()._deserialize(value, attr, data, **kwargs)
+        if not ref_cache.leftover_answer_is_pooled(row_id):
             raise self.make_error("invalid", input=value)
         return row_id
 
@@ -98,6 +131,7 @@ class LeftoverAnswerFieldsMixin:
 __all__ = [
     "LEFTOVER_ANSWER_KEY",
     "LEFTOVER_START_KEY",
+    "PAYCHECK_ANSWER_KEY",
     "LeftoverAnswerField",
     "LeftoverAnswerFieldsMixin",
 ]

@@ -18,13 +18,13 @@
     });
   }
 
-  // The line under a dropdown says what the picked answer does.
+  // The line under a dropdown, or under one paycheck's two buttons, says what
+  // the picked answer does.
   function syncWords(form) {
-    form.querySelectorAll("[data-leftover-setting] select").forEach(function(select) {
-      var says = select.closest("[data-leftover-setting]")
-        .querySelector("[data-leftover-says]");
-      var picked = select.selectedOptions[0];
-      if (says && picked) says.textContent = picked.dataset.says;
+    form.querySelectorAll("[data-leftover-says]").forEach(function(says) {
+      var picked = says.closest("[data-leftover-setting]")
+        .querySelector("option:checked, input:checked");
+      if (picked) says.textContent = picked.dataset.says;
     });
   }
 

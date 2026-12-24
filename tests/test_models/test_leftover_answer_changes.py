@@ -28,6 +28,10 @@ _MIGRATION = load_migration_module(
     "c8e3a5f1b702_a_changed_answer_for_money_left_over_is_dated.py",
 )
 
+#: The one after it, whose table stands on the superkey this one adds: a real
+#: downgrade steps back through it first.
+_LATER = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
+
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _UNPAID = LeftoverAnswerEnum.UNPAID_UNTIL_PAID
 
@@ -144,10 +148,12 @@ class TestTheMigration:
             first = template.leftover_answer_id
             assert _names_there(db) == (True, True, True)
 
+            run_migration_callable(_LATER.downgrade, db.session)
             run_migration_callable(_MIGRATION.downgrade, db.session)
             assert _names_there(db) == (False, False, False)
 
             run_migration_callable(_MIGRATION.upgrade, db.session)
+            run_migration_callable(_LATER.upgrade, db.session)
             assert _names_there(db) == (True, True, True)
             db.session.expire_all()
             assert template.leftover_answer_id == first

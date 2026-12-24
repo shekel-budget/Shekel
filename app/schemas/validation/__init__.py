@@ -71,6 +71,7 @@ from app.schemas.validation._helpers import (
 from app.schemas.validation._leftover import (
     LEFTOVER_ANSWER_KEY,
     LEFTOVER_START_KEY,
+    PAYCHECK_ANSWER_KEY,
 )
 from app.schemas.validation._recurrence import (
     RECURRENCE_NEEDS_A_START,
@@ -208,6 +209,7 @@ __all__ = [
     "EFFECTIVE_DATE_MIN",
     "LEFTOVER_ANSWER_KEY",
     "LEFTOVER_START_KEY",
+    "PAYCHECK_ANSWER_KEY",
     "RECURRENCE_NEEDS_A_START",
     "RECURRENCE_STARTS_ON_KEY",
     "RECURRENCE_SUBMISSION_KEY",

@@ -20,8 +20,10 @@ from app.schemas.validation._helpers import (
     reject_undo_without_its_version,
 )
 from app.schemas.validation._leftover import (
+    PAYCHECK_ANSWER_KEY,
     LeftoverAnswerField,
     LeftoverAnswerFieldsMixin,
+    PaycheckAnswerField,
 )
 
 
@@ -113,6 +115,14 @@ class TransactionUpdateSchema(BaseSchema):
         """
         reject_figure_without_its_rendered_companion(data, "credit_on")
 
+    @validates_schema
+    def reject_an_answer_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a paycheck's own answer with no rendered companion, by the same rule.
+
+        Alone it cannot be told from the button the card drew pressed (step#6530).
+        """
+        reject_figure_without_its_rendered_companion(data, PAYCHECK_ANSWER_KEY)
+
     # WHAT MOVED, and the ONLY thing this door may do with one is hand it to a
     # SETTLE arriving in the same request (plan step X-au-c3).  A figure without
     # a settling status is refused by
@@ -198,6 +208,12 @@ class TransactionUpdateSchema(BaseSchema):
     credit_on = fields.Date()
     credit_on_as_rendered = fields.Date()
     credit_card_account_id = RowId()
+    # What ONE paycheck does with this envelope's money left over (step#6530),
+    # and the answer the card was drawn with: one of the two buttons is always
+    # pressed, so an answer alone says only that they were drawn.
+    paycheck_leftover_answer_id = PaycheckAnswerField()
+    paycheck_leftover_answer_id_as_rendered = PaycheckAnswerField()
+
     version_id = RowId(validate=validate.Range(min=1))
 
 

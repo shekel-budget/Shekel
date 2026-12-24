@@ -84,6 +84,11 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
         "TXN_TYPE_INCOME": TxnTypeEnum.INCOME,
         "TXN_TYPE_EXPENSE": TxnTypeEnum.EXPENSE,
     }),
+    # The one answer for money left over a card says more of: marking its
+    # envelope Paid carries nothing (step#6530).
+    (ref_cache.leftover_answer_id, {
+        "LEFTOVER_CARRIES_OVER": LeftoverAnswerEnum.CARRIES_OVER,
+    }),
     # Account type IDs -- all types registered so templates can use
     # integer comparisons instead of string-based name checks.
     (ref_cache.acct_type_id, {
@@ -235,6 +240,13 @@ _LEFTOVER_SAYS: dict[Enum, str] = {
     ),
 }
 
+#: What an envelope of each answer does, after "It normally" on the card of a
+#: paycheck the owner set differently.  A bill's card has no such choice.
+_LEFTOVER_NORMALLY: dict[Enum, str] = {
+    LeftoverAnswerEnum.BACK_TO_CHECKING: "goes back to checking",
+    LeftoverAnswerEnum.CARRIES_OVER: "carries over",
+}
+
 #: The Bootstrap icon drawn beside an answer's name, never without it.
 _LEFTOVER_ICONS: dict[Enum, str] = {
     LeftoverAnswerEnum.BACK_TO_CHECKING: "bi-arrow-return-left",
@@ -251,12 +263,15 @@ class LeftoverChoice(NamedTuple):
         name: What the choice is called.
         says: What it does, in the owner's words.
         icon: The Bootstrap icon class that goes with its name.
+        normally: What an envelope that gives it does, as a verb; ``None`` for
+            the bill's answer, which no single paycheck can choose.
     """
 
     id: int
     name: str
     says: str
     icon: str
+    normally: str | None
 
 
 def register_ref_id_globals(app: Flask) -> None:
@@ -302,7 +317,7 @@ def register_ref_id_globals(app: Flask) -> None:
     globals_map["LEFTOVER_CHOICES"] = tuple(
         LeftoverChoice(
             ref_cache.leftover_answer_id(member), member.value, says,
-            _LEFTOVER_ICONS[member],
+            _LEFTOVER_ICONS[member], _LEFTOVER_NORMALLY.get(member),
         )
         for member, says in _LEFTOVER_SAYS.items()
     )

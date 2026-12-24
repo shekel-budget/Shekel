@@ -8,7 +8,9 @@ actual amounts plus a status workflow.
 
 from datetime import date
 
+from sqlalchemy import and_
 from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy.orm import foreign
 
 from app.extensions import db
 from app import ref_cache
@@ -23,6 +25,7 @@ from app.models.mixins import (
     TimestampMixin,
 )
 from app.models.pay_period import PayPeriod
+from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import days_paid_before_due
 
@@ -584,6 +587,22 @@ class Transaction(
         "Transaction", foreign_keys=[rolled_into_id],
         back_populates="rolled_into", passive_deletes="all",
     )
+    # The choice STORED for this row's item in this row's paycheck, or ``None``
+    # (step#6530); ``leftover_choice_in_force`` says whether it counts.  Joined on
+    # the three facts the choice is keyed by, not on this row: two rows of one item
+    # in one paycheck read the one choice.  Read-only, so no write of a row touches
+    # it: ``paycheck_leftover_service`` is its one writer.
+    leftover_choice = db.relationship(
+        PaycheckLeftoverChoice,
+        primaryjoin=lambda: and_(
+            Transaction.template_id
+            == foreign(PaycheckLeftoverChoice.transaction_template_id),
+            Transaction.scenario_id == foreign(PaycheckLeftoverChoice.scenario_id),
+            Transaction.pay_period_id
+            == foreign(PaycheckLeftoverChoice.pay_period_id),
+        ),
+        uselist=False, viewonly=True,
+    )
     # **A ROW'S DELETE NEVER TAKES ITS MOVEMENTS, at this layer or the
     # database's** (plan step ``credit_card:CC-5-4a-4``, rulings **R-CC54**
     # and **R-CC64**).  A payment or a purchase is money that moved, and a
@@ -815,6 +834,30 @@ class Transaction(
             # load of its own, is not asked.
             return setting.first
         return setting.answer_on(self.payday)
+
+    @property
+    def leftover_outcome_id(self) -> int:
+        """What happens to THIS paycheck's money left over, the owner's choice first.
+
+        :attr:`leftover_answer_id` unless the owner chose otherwise for this
+        paycheck (:attr:`leftover_choice_in_force`).
+        """
+        choice = self.leftover_choice_in_force
+        return self.leftover_answer_id if choice is None else choice.leftover_answer_id
+
+    @property
+    def leftover_choice_in_force(self) -> PaycheckLeftoverChoice | None:
+        """The owner's choice for this paycheck's money left over, where one counts.
+
+        :attr:`leftover_choice` while the row is an envelope of an item that
+        repeats, which is where its card shows the choice (step#6530).  Set to
+        "Unpaid until paid" the paycheck is a bill's, and an item that repeats no
+        more has its own answer edited on the card instead: in both, a choice made
+        before is kept and not read, so nothing follows an answer no screen shows.
+        """
+        if not self.recurs or not self.tracks_purchases:
+            return None
+        return self.leftover_choice
 
     @property
     def payday(self) -> date:

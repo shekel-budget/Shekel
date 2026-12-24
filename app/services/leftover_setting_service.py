@@ -31,6 +31,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.leftover_answer_change import LeftoverAnswerChange
 from app.models.pay_period import PayPeriod
+from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import status_seam
@@ -91,6 +92,11 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
     before the item's other fields**: the questions flush whatever is staged, and
     a field staged earlier would be a second step of the counter.
 
+    **An item becoming income loses its choices for single paychecks** with its
+    changes: income has no money left over, and the database would refuse the type.
+    Any other answer keeps them (ruling#6635, "1A": "A paycheck you set differently
+    by hand keeps your choice").
+
     Args:
         definition: The stored item.
         save: The answer, its type, and the paycheck it starts from.
@@ -103,6 +109,10 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
     after = setting_after(definition, save)
     _refuse_hiding_purchases(definition, before, after, save)
     with db.session.no_autoflush:
+        if ref_cache.transaction_type_is_income(save.type_id):
+            db.session.query(PaycheckLeftoverChoice).filter(
+                PaycheckLeftoverChoice.transaction_template_id == definition.id,
+            ).delete(synchronize_session="fetch")
         if after.changes != before.changes:
             _store_changes(definition, after)
             definition.bump_for_its_rows()

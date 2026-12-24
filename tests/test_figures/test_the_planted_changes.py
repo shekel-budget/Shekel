@@ -47,7 +47,7 @@ from tests.test_services.test_statement_match._builders import a_scope, a_submis
 _DAY = timedelta(days=1)
 _CONTROLS = REPO_ROOT / "tests" / "figures" / "controls"
 #: The families a purchase's bank day moves, ``past`` apart.
-_BY_ITS_DAY = ("balance", "line", "sheet", "bank")
+_BY_ITS_DAY = ("balance", "cash", "line", "sheet", "bank")
 
 
 @dataclass(frozen=True)
@@ -187,6 +187,7 @@ def test_a_purchase_the_bank_took_a_day_later(plant_and_read, read_near, shop, f
     books = f"line/linked-Asset-{account}", f"line/category-Expense-{shop.category}"
     moves = {
         f"balance/{account}/{day}": ("995.00", "1000.00"),
+        f"cash/{account}/each-day/{day}": ("995.00", "1000.00"),
         f"{books[0]}/{day}/{shop.payday}": ("-5.00", None),
         f"{books[0]}/{later}/{shop.payday}": (None, "-5.00"),
         f"{books[1]}/{day}/{shop.payday}": ("5.00", None),
@@ -258,6 +259,34 @@ def _an_envelope(db, seed_user, period, category, account=None):
         db.session, seed_user, amount="150.00", name=f"{category} from {period.start_date}",
         category_key=category, is_envelope=True, account=account,
     ), period)
+
+
+class TestABalanceTyped:
+    """A dollar above what is recorded today, for an account whose growth is worked out."""
+
+    def test_its_recorded_money_is_a_dollar_higher_from_today(self, plant_and_read, world, earner):
+        """560.00 becomes 561.00, and the 585.00 it holds from the transfer's day 586.00.
+
+        Every day's close moves so, and what is held at the end of each paycheck and month.
+        Checking and savings, read first, earn nothing and are left.
+        """
+        planted = plant_and_read("typed_balance", "balance", "cash", beside=_read_today())
+        moves = {}
+        for day in days_in_range(display_today(), world.last_day + 366 * _DAY):
+            moved = ("585.00", "586.00") if day >= earner.moves_on else ("560.00", "561.00")
+            moves[f"cash/{earner.account}/each-day/{day}"] = moved
+            if day + _DAY in {*world.paydays, world.last_day + _DAY}:
+                moves[f"cash/{earner.account}/paycheck-end/{day}"] = moved
+            if (day + _DAY).day == 1:
+                moves[f"cash/{earner.account}/month-end/{day}"] = moved
+        assert planted.moves == moves
+        assert planted.after == planted.must
+
+    @pytest.mark.usefixtures("world")
+    def test_where_no_account_earns_none_is_typed(self, plant_and_read):
+        """Each balance is the recorded money alone, so a change could not show which was read."""
+        planted = plant_and_read("typed_balance", "balance", "cash", beside=_read_today())
+        assert planted.must is None
 
 
 class TestACard:
@@ -358,16 +387,11 @@ class TestACard:
         {_TERMS_FROM: "500.00"}, {None: "500.00"},
         {None: "400.00", _TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
     ], ids=["terms from a day", "starting terms", "changed since", "to change later"])
-    def test_a_limit_a_dollar_more(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, plant_and_read, charged, db, seed_user, limits,
-    ):
+    def test_a_limit_a_dollar_more(self, plant_and_read, charged, db, seed_user, limits):
         """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left.
 
         The 500.00 is the limit in force, whether its terms say the day they began or are the
         ones the card started with, which say none.
-
-        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` -- one is the case
-        and four the fixtures it is made of.
         """
         for begin, limit in limits.items():
             set_terms(charged.id, seed_user["user"].id, begin, {

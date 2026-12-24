@@ -14,8 +14,8 @@ questions of ``counts/``, how many records there are of each shape later steps r
 change of tables: an account, a plan (a row of ``budget.transactions`` or
 ``budget.transfers``), anything else the owner set up (a template, a goal, a job, a pay stub, a
 category, a category group by his own words), a civil day, a payday and a fixed word
-(:func:`.names.figure_name`).  Never a movement's id, which such a change renumbers.  A name on one side only is a
-difference, so a reader that loses a day or an account shows it.
+(:func:`.names.figure_name`).  Never a movement's id, which such a change renumbers.  A name on
+one side only is a difference, so a reader that loses a day or an account shows it.
 
 **A value is exact.**  An amount is written with every digit it has and no other, so two texts
 are equal exactly where two amounts are (:func:`.names.figure_text`).
@@ -27,6 +27,8 @@ otherwise read as equal.  Nothing here catches an error to record it as a value.
 **The families**, one module each, listed once in :data:`.families.FAMILIES`:
 
 * ``balance``: every account's balance on every civil day (:mod:`.balances`);
+* ``cash``: the same without interest or growth, at each grain a screen shows it
+  (:mod:`.cash`);
 * ``paycheck``: every figure of the grid's totals, by account and payday (:mod:`.paychecks`);
 * ``cell``: what every cell of the grid says, by plan (:mod:`.grid_cells`);
 * ``line``: every line of the worked-out ledger (:mod:`.lines`);

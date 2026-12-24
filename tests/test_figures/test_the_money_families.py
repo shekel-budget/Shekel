@@ -5,7 +5,7 @@ worked by hand from :class:`tests.test_figures._world.World` or
 :class:`tests.test_figures._records.Records`.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -42,6 +42,40 @@ def _paycheck_called(payday):
     last = payday + 13 * _DAY
     opens = f"{payday:%b %d}" if payday.year == last.year else f"{payday:%b %d, %Y}"
     return f"{opens} - {last:%b %d, %Y}"
+
+
+class TestRecordedMoney:
+    """``cash/<account>/<grain>/<day>``."""
+
+    def test_the_accounts_and_days_that_are_read(self, read, world, earner):
+        """The three the grid can show, no archived account and no loan: every day ``balance`` is
+        read on, the last of each of the ten paychecks, and the last of each month."""
+        days = days_in_range(world.loan_opened - _DAY, world.last_day + 366 * _DAY)
+        assert set(read("cash")) == {
+            f"{account}/{grain}"
+            for account in (world.checking, world.savings, earner.account)
+            for grain in (
+                *(f"each-day/{day}" for day in days),
+                *(f"paycheck-end/{payday + 13 * _DAY}" for payday in world.paydays),
+                *(f"month-end/{day}" for day in days if (day + _DAY).day == 1),
+            )
+        }
+
+    def test_an_account_that_earns_is_read_without_what_it_earns(self, read, world, earner):
+        """600.00; less the 40.00 paid out; and the 25.00 planned in: 560.00, then 585.00.
+
+        At each grain, on each day it has from the one the 600.00 was typed.  With its interest it
+        holds more by the last day.
+        """
+        held = _under(read("cash"), earner.account)
+        typed_on, last = world.paydays[2], world.last_day + 366 * _DAY
+        for name, amount in held.items():
+            day = date.fromisoformat(name.partition("/")[2])
+            if day >= typed_on:
+                assert (name, amount) == (name, (
+                    "600.00" if day < earner.paid_on
+                    else "560.00" if day < earner.moves_on else "585.00"))
+        assert Decimal(read("balance")[f"{earner.account}/{last}"]) > Decimal("585.00")
 
 
 class TestLedgerLines:

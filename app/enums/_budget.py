@@ -251,9 +251,11 @@ class InterestAccrualConventionEnum(enum.Enum):
 
     **One member, and that is a ruling** (developer, ruling#3354): a member joins
     with the first thing that uses it, so no loan can name a convention the app
-    cannot honour.  ``daily_actual_365`` arrives with the card's finance charge
-    (``credit_card:CC-3i``) or a loan's daily accrual (step#3355), and the
-    savings account's compounding rules join at step#3356 (ruling#3348).  Values
+    cannot honour.  A card's interest is no member (step#1246's Decision): a
+    card stores no convention, and the loan replay would price a daily member
+    wrongly, so its rule is :func:`app.utils.money.daily_interest`, which a
+    loan's daily accrual (step#3355) asks too.  The savings account's
+    compounding rules join at step#3356 (ruling#3348).  Values
     match ``ref.interest_accrual_conventions.name``; resolved through
     ``ref_cache`` and compared as members or ids, never by name.
     """

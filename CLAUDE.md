@@ -45,8 +45,10 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
    case, is decided the same way, and any text he reads is in clear plain language (R-BAL207). A
    coordinator or planner session never decides design (R-BAL335). Each decision is recorded on its
-   card by `quill decide` (the problem, the options, the choice, why) before the work that rests on
-   it, and the card's adversarial review grades it. Only four kinds of question reach Josh
+   card by `quill decide`, one choice a run, before the work that rests on it: the choice in one
+   plain sentence, since Josh reads each week's decisions on the board and may reopen one; each
+   ruling of his it departs from, or that it departs from none; and the problem, the options, the
+   choice and why. The card's adversarial review grades it. Only four kinds of question reach Josh
    (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money means, and
    where his real balances or payments would come out differently than they do today; (2) a change
    to a screen he uses today; (3) risk and cost: release timing, production data and config, a
@@ -86,8 +88,21 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
 
 Several sessions work this repo at once, each in its own worktree (`~/projects/shekel-*`), and none
 coordinates the others. Begin implementation work with `/charter`, decide a design choice or ask one
-of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/handoff`.
+of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a stop is due.
 
+- **Josh starts each session with one word, `lane`** (ruling#5775), typed in a terminal of its own:
+  it picks the work as `quill next` answers it, by the sessions open on this machine, claims a new
+  step, and starts the session in the card's worktree. A session works in the folder it was started
+  in and never moves to another worktree: that folder is how `lane` knows its card is at work.
+- **A session carries its work to its end** (ruling#6542): a card until it has landed in `dev`, a
+  release or a planner's run through its skill's last step. Claude Code compacts a full session by
+  itself, and a compaction is not a stop; nor is a filling context, or a piece's end, which is its
+  commit with its task's file, a push, and the start of the next. What no record holds (a decision,
+  a trap, a thing made outside git) goes into the work's record as it is learned, since a compaction
+  keeps a summary alone. A session that needs Josh's answer (rule 8) asks and waits for it where it
+  is. It hands off before its work's end only when every task left waits on another card, when one
+  problem still fails after repeated fixes, or on his word. Where its skill says STOP, it stops
+  there and says why.
 - **The tracker says what to do next.** All live work is cards in the plan server, Shekel's tracker
   on this machine, read and written only through its client, the installed `quill` (Commands), and
   the next step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's
@@ -95,9 +110,10 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
 - **The tracker's own code is another repository**, `~/projects/shekel-tracker`. These rules govern
   work on it too, and its `CLAUDE.md`, read before a card that changes it is built, says what is
   different there: what needs Josh's word, its gate, and how its code lands.
-- **A card is built on its branch `card/N`**, which `quill claim` makes from `dev` with the done
-  file as its first commit, so merging the branch ships the card and reverting the merge reopens it.
-  The card's tasks, in order, are its plan, and each commit belongs to the task in progress.
+- **A card is built on its branch `card/N`**, which its claim makes with the done file as its first
+  commit, so merging the branch ships the card and reverting the merge reopens it. A claim starts
+  from the work an earlier, released claim of the card left, else from `dev`. The card's tasks, in
+  order, are its plan, and each commit belongs to the task in progress.
 - **Each session lands its own work.** It opens its card's pull request into `dev` (`quill pr`) and
   queues it (`gh pr merge N --merge`); the queue lands it once CI passes on the exact merge commit.
   `dev` and `main` take a change no other way: a direct push, or `gh pr merge --admin`, is refused
@@ -107,11 +123,15 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   the developer's word: it merges a cut of `dev` into `main` by a pull request. Any pull request
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull
   request from `main` into `dev` through `dev`'s queue.
-- **The plan is sorted by a session of its own**, `/planner`: each open step into the goal it serves
-  or the Backlog, with its reason. A session filing a step names its goal as it sees it, and the
-  planner judges it again.
-- **A stop leaves its note on the task the next session starts** (`/handoff`), and that session's
-  whole prompt is `Resume task#T`.
+- **The plan is sorted by a session of its own**, `/planner`, which one `lane` start is once a step
+  has gone unsorted a week: each open step into the goal it serves or the Backlog, with its reason.
+  A session filing a step names its goal as it sees it, and the planner judges it again.
+- **A step only Josh can do for a card's work to count** (a figure he enters, a button he presses on
+  production) is recorded by `quill by-hand` before the card lands, never in a memory or a note: the
+  board shows it under Needs you, from the release that frees it for one that waits, until his Done
+  or a session's `quill by-hand-done` names the record that shows it.
+- **A stop leaves its note on the task the next session starts** (`/handoff`), and `lane` starts
+  that session with `Resume task#T`.
 - **A card's id names its kind**: `step#N`, `finding#N`, `ruling#N`, `question#N` or `task#N`, one
   numbering across them all, in comments, commit subjects, pull request text and cards alike. An id
   naming the wrong kind is refused. `plan#N`, how a card was named until 2026-12-21, is read for
@@ -166,21 +186,22 @@ flask db upgrade
 
 # The tracker, through the installed quill, the plan server's client (--help lists every
 # command, and each command's --help its flags)
-quill next                 # the next step to build
-quill claim step#N         # claim card N: branch card/N, checked out
+quill next                 # what the next session does, and why
+quill claim step#N         # claim card N by hand: branch card/N, checked out
 quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
 quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
 quill unsorted             # the open steps /planner has yet to sort
-quill decide step#N --body-file B         # a decision, on the card it was made for (rule 8)
+quill decide step#N --says S --departs ruling#R --body-file B    # a decision (rule 8), on the
+                           # card it was made for; --departs-none for one against no ruling
+quill by-hand step#N --says S --body-file B  # a step Josh does by hand, --after-release if it waits
 quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/goals.md
 quill start task#T         # begin task T
 quill task-file task#T     # task T's file, committed with its last piece
 quill pr step#N --title T --body-file B   # N's pull request into dev
 
-# A new lane, from a checkout's root in a new terminal: a worktree ~/projects/shekel-NAME at
-# origin/dev with its own venv, and a session in it whose first act claims step#N
-.venv/bin/python -m tools.quill.lane NAME [step#N]
+# Josh's, in a terminal of its own, from any folder: his next session, never run by a session
+lane                       # or `lane credit-card`, a goal's work alone; `lane step#N`, that card
 ```
 
 ## Architecture

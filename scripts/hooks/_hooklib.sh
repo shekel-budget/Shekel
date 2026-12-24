@@ -94,7 +94,7 @@ _hooklib_dir="${BASH_SOURCE[0]%/*}"
 # (2026-09-04).
 #
 # **The gates' toolchain is the main checkout's, whatever a worktree holds.** A
-# worktree may hold a venv of its own (`tools.quill.lane` builds each new lane's,
+# worktree may hold a venv of its own (`lane` builds it as each session starts,
 # and scripts/test.sh replaces an older lane's link; ruling#2828), a link to
 # the main checkout's, or nothing, as .gitignore ignores .venv and a worktree
 # never acquires one by checkout. So the one venv every session is sure to find

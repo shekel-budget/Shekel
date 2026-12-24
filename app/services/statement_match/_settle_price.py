@@ -46,10 +46,7 @@ def settle_prices(
       ``transaction_service.settle_amounts_by_key_or_none``, signed for the
       item's account by
       :func:`~app.services.cash_ledger.cash_leg_of`, which asks a row or a leg
-      its direction and contributing gate.  A retained STATED record (a
-      reverted row's kept figure, ruling **R-BAL61**, or a transfer's) is
-      honoured there, so a kept movement's candidate is priced at what its
-      re-settle books and not at a stale column.
+      its direction and contributing gate.
 
     **It prices a still-planned item only** (plan step ``credit_card:CC-5-4a-1``,
     ruling **R-CC43**).  Through ``CC-5-3`` the row price carried a settled
@@ -61,9 +58,7 @@ def settle_prices(
     ``_candidates._transaction_candidates`` scopes on ``Projected``, a leg's
     loader on its transfer being Projected
     (``transfer_legs.offerable_transfer_legs``), and the re-price declines an
-    item that has since settled.  A reverted row's kept movement re-settles
-    through the row's door, so ``settlement_prices``' un-dated arm asks
-    this too.
+    item that has since settled.
 
     **The settle composition cannot REFUSE an item this module's scope
     admits** (``ValidationError``), and that is why there is no guard against

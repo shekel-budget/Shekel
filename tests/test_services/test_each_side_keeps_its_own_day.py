@@ -287,82 +287,13 @@ class TestAFigureCorrection:
             assert _records(xfer)[0].reconciled_by_id == anchor.id
 
 
-class TestASettleOverADriftedSide:
-    """Ledger row BAL-578: a settle over a settled parent dates a drifted side on ITS day.
+class TestASettleOverASettledTransfer:
+    """A settle pressed again over money already recorded moves no day.
 
-    The day stated for that side, not the owner's today -- until plan step
-    ``balance:X-bi-6-4d-2``, when the drift became unstorable (the band rule)
-    and the repair went with it; the first case says what still holds.
+    A side of a paid transfer that had lost its day was repaired here (ledger
+    row BAL-578) until the database refused the state: at commit from plan step
+    ``balance:X-bi-6-4d-2``, and in any write since step#6229.
     """
-
-    def test_a_drifted_side_is_refused_and_a_settle_in_its_save_keeps_the_others_day(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """A drifted side is refused at commit; a settle inside the save keeps the other's day.
-
-        The drift is the RETAINED shape (the Savings side reverted alone, its
-        record kept and un-dated), planted behind the seam's back because no
-        door writes it.  Until plan step ``balance:X-bi-6-4c-3`` the settle
-        kept only its status over an already-settled parent, so the stated day
-        was dropped and the repair dated the side on today.
-
-        **The drift is refused at COMMIT since plan step
-        ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 2): the side's
-        day is its RECORD's, off the transfer, and a settled transfer holding
-        an un-dated record breaks the band rule.  So the drift is planted and
-        its commit refused, then planted again and the settle run inside the
-        save, which is all the state can ever exist in.  The transfer still
-        says Paid (the shadow's status was asserted until then, class 1) and
-        the Checking side keeps its own day.  DROPPED: the Savings side on
-        ``an_observed_day(savings_day)``.  The repair that honoured a day
-        stated for a drifted side (ledger row BAL-578) went at that step with
-        the state, and inside the save the side borrows the Checking side's
-        day instead (measured).  The plant also wrote the Savings shadow's
-        status and day, which no reader read (class 3), until plan step
-        ``balance:X-bi-6-4d-2`` made a transfer one row (ruling
-        **R-BAL258**); the record is the whole plant now.
-        """
-        with app.app_context():
-            xfer = _transfer(seed_user, seed_periods_today[3])
-            owner = seed_user["user"].id
-            checking_day = display_today() - timedelta(days=6)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(checking_day),
-                ),),
-            )
-            db.session.commit()
-
-            def _drift():
-                """Plant the drift, staged: the Savings side's record un-dated."""
-                record_settle_day(
-                    transfer_side_record(db.session, xfer.id, xfer.to_account_id),
-                    None,
-                )
-                db.session.flush()
-
-            _drift()
-            with refused_by_database_rule(
-                "is settled but its sides hold 1 dated and 1 un-dated",
-            ) as caught:
-                db.session.commit()
-            db.session.rollback()
-            assert f"transfer {xfer.id} " in str(caught.value)
-
-            _drift()
-            savings_day = display_today() - timedelta(days=2)
-
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.to_account_id, an_observed_day(savings_day),
-                ),),
-            )
-
-            assert xfer.status.is_settled
-            assert _days(xfer)[0] == an_observed_day(checking_day)
-            db.session.rollback()
 
     def test_an_in_band_side_ignores_a_stated_day(
         self, app, seed_user, seed_periods_today,

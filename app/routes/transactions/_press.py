@@ -1,4 +1,4 @@
-"""What a transaction door's press declares, and how its refusal is answered.
+"""How a transaction door answers a press the service refused.
 
 **Split out of :mod:`.mutations` at plan step ``credit_card:CC-5-4a-5``**,
 whose popover wiring pushed that module past ``max-module-lines`` -- the
@@ -9,17 +9,14 @@ here is spelled here -- the transaction popover's redraw
 (:func:`~app.routes.transactions.forms.redraw_full_edit`) and the designed
 error fragment of the cell the press targeted
 (:func:`~app.routes.transactions._helpers._error_transaction_response`) --
-and Mark Paid's declaration, the one door a companion presses
-(:func:`_mark_paid_shown`), the sentence a popup press on a deleted row
-is refused with (:func:`_popup_press_on_a_gone_row`), and what the popup's
-Credit asks for (:func:`take_credit`).
+the sentence a popup press on a deleted row is refused with
+(:func:`_popup_press_on_a_gone_row`), and what the popup's Credit and Undo ask
+for (:func:`read_asked`).
 """
 
 from datetime import date
 from functools import partial
 from typing import NamedTuple
-
-from flask_login import current_user
 
 from app.exceptions import NotFoundError
 from app.routes._popup_act import pressed_a_payment
@@ -27,7 +24,6 @@ from app.routes._refused_press import answer_refused_press
 from app.routes._shown_lines import Posted
 from app.schemas.validation import PopupAct
 from app.services import status_seam
-from app.services.match_press import MARK_PAID, OwnerOnly, Silent
 from app.routes.transactions._helpers import (
     _deleted_row_change_refusal,
     _error_transaction_response,
@@ -68,9 +64,10 @@ def _popup_press_on_a_gone_row(gone):
     """Return the sentence a popup's press on a hidden row is refused with.
 
     *"Each button names what it tried to do"* (ruling **R-CC105**), and since
-    step#5160 the popup's Save, Paid and Credit are one door: Paid's sentence is
-    Mark Paid's own, and Credit's too, being a payment on the card; Save's is
-    :func:`._helpers._deleted_row_change_refusal`.
+    step#5160 the popup's Save, Paid, Credit and Undo are one door: Paid's
+    sentence is Mark Paid's own, and Credit's too, being a payment on the card;
+    Save's is :func:`._helpers._deleted_row_change_refusal`, and Undo's too,
+    which records no payment.
 
     Args:
         gone: The :class:`~app.utils.hidden_row.HiddenRow`.
@@ -81,37 +78,6 @@ def _popup_press_on_a_gone_row(gone):
     if pressed_a_payment():
         return status_seam.deleted_row_payment_refusal(gone)
     return _deleted_row_change_refusal(gone)
-
-
-def _mark_paid_shown(txn) -> Silent | OwnerOnly:
-    """Return what a Mark Paid press declares about the bank lines it frees.
-
-    Two one-clicks reach the door, and no page names a line beside either.  The
-    OWNER's -- the grid's cell and its phone card -- withdraws silently (ruling
-    **R-CC56**); a COMPANION's (ruling **R-CC11**: a companion settles the
-    owner's row) may free no line at all, refused with its own sentence when it
-    would (ruling **R-CC130**, developer 2026-10-04, "Companion refuses").  Who
-    pressed is the request's, so it is read here; what a press that frees a
-    line it may not means is the removal act's
-    (:class:`~app.services.match_press.OwnerOnly`).  The popover's Paid, which
-    names its lines, is the PATCH door's since step#5160.
-
-    Args:
-        txn: The row pressed, on a request the door has already admitted.
-
-    Returns:
-        :data:`~app.services.match_press.MARK_PAID`, or the companion's
-        :class:`~app.services.match_press.OwnerOnly`.
-    """
-    if txn.user_id == current_user.id:
-        return MARK_PAID
-    act = "received" if txn.is_income else "paid"
-    return OwnerOnly(
-        refusal=(
-            f"{txn.name} is matched to a line on the bank statement, so "
-            f"only the account owner can mark it {act}."
-        ),
-    )
 
 
 class CreditPress(NamedTuple):
@@ -126,6 +92,35 @@ class CreditPress(NamedTuple):
 
     card_account_id: int | None
     day: date | None
+
+
+class Asked(NamedTuple):
+    """What a popup's button asks for beside saving its boxes, for the save to do.
+
+    Paid and Received are not here: each is a status, and the payload names it
+    (:func:`app.routes._popup_act.take_act`).
+
+    Attributes:
+        undoes: Whether it is a paid row's Undo payment, Undo deposit or Reopen.
+        credit: What Credit asks for, or ``None`` for any other button.
+    """
+
+    undoes: bool
+    credit: CreditPress | None
+
+
+def read_asked(data: dict, act: PopupAct | None) -> Asked:
+    """Return what the pressed button asks the save for, taking its boxes out of *data*.
+
+    Args:
+        data: The schema-loaded payload, the act already taken out
+            (:func:`app.routes._popup_act.take_act`).  Changed in place.
+        act: The act the button named, or ``None`` for Save.
+
+    Returns:
+        The :class:`Asked`, both of whose answers are "no" for Save and Paid.
+    """
+    return Asked(undoes=act is PopupAct.UNDO, credit=take_credit(data, act))
 
 
 def take_credit(data: dict, act: PopupAct | None) -> CreditPress | None:

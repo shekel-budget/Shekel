@@ -98,7 +98,16 @@
 
       <div class="mb-3">
         <label for="category_id" class="form-label">Category</label>
-        <select id="category_id" name="category_id" class="form-select" required>
+        {# An item with NO category yet (one made from a bank line) shows that,
+           and may be saved so: with no option of its own selected, a browser
+           posts the first category as if it were the item's, and a rename
+           would file it, and its paid rows, there (step#6229).  The empty
+           value is the schema's "leave alone". #}
+        {% set unfiled = template and template.category_id is none %}
+        <select id="category_id" name="category_id" class="form-select"{{ '' if unfiled else ' required' }}>
+          {% if unfiled %}
+          <option value="" selected>(no category yet)</option>
+          {% endif %}
           {% for cat in categories %}
           <option value="{{ cat.id }}" {{ 'selected' if template and template.category_id == cat.id else '' }}>
             {{ cat.display_name }}{% if not cat.is_active %} (archived){% endif %}

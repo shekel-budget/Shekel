@@ -200,7 +200,6 @@ def test_a_blank_cell_draws_no_due_caption(
                     txn=leg,
                     budgets={key: shown},
                     settled={key: None},
-                    retained={key: None},
                     due_captions={key: due},
                     redemption_notes={key: None},
                     credit_opens_popover={key: None},
@@ -215,7 +214,7 @@ def test_only_a_projected_card_payoff_showing_zero_draws_blank(
 ):
     """Each clause of ``draws_blank``, one case apart from the payoff on either side.
 
-    A tick that would book $75.00 has that to show; a $75.00 figure is shown;
+    A $75.00 figure is shown;
     an extra payment into the card, Projected and shown at $0.00 here, is not
     the card's worked-out one; a $0.00 bill prints its zero (finding N-344).
     Paid is graded by the test above.
@@ -244,16 +243,14 @@ def test_only_a_projected_card_payoff_showing_zero_draws_blank(
         assert bill.status_id == projected
 
         assert {
-            "the payoff on checking": draws_blank(payoff, _ZERO, None),
-            "the payoff on the card": draws_blank(leg_of(now, card.id), _ZERO, None),
-            "a tick would book $75.00": draws_blank(payoff, _ZERO, Decimal("75.00")),
-            "showing $75.00": draws_blank(payoff, Decimal("75.00"), None),
-            "an extra payment": draws_blank(leg_of(extra, checking), _ZERO, None),
-            "a $0.00 bill": draws_blank(bill, _ZERO, None),
+            "the payoff on checking": draws_blank(payoff, _ZERO),
+            "the payoff on the card": draws_blank(leg_of(now, card.id), _ZERO),
+            "showing $75.00": draws_blank(payoff, Decimal("75.00")),
+            "an extra payment": draws_blank(leg_of(extra, checking), _ZERO),
+            "a $0.00 bill": draws_blank(bill, _ZERO),
         } == {
             "the payoff on checking": True,
             "the payoff on the card": True,
-            "a tick would book $75.00": False,
             "showing $75.00": False,
             "an extra payment": False,
             "a $0.00 bill": False,

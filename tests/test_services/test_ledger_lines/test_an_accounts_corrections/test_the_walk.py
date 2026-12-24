@@ -224,15 +224,16 @@ class TestTheAccountWalk:
 
         **task#2525**: the walk reads the RECORDS, where it read the
         account's STORED postings.  This is the state that told the two apart
-        -- a covering movement (plan step **X-bi-3a**) whose day is nulled
-        after it settled, money never seen to move.  The
+        -- a purchase whose day is taken back, money the bank was never seen
+        to take (a bill's payment always has one, step#6229; this case nulled
+        one's until then).  The
         postings walk REFUSED it by name (``_purchase_source_days``, deleted
         with the task); the records value a dayless movement at nothing -- it
         is in flight, ruling **R-BAL77** -- so no correction is built on it.
         It was named ``..._whatever_is_posted`` and checked the stored leg
         was still there until step#2914 deleted the store.
 
-        Hand-computed, Savings opened at $500.00 with a $200.00 expense settled
+        Hand-computed, Savings opened at $500.00 with a $200.00 purchase posted
         on the 2024 bootstrap period's first day, before the origination
         assertion:
 
@@ -242,19 +243,27 @@ class TestTheAccountWalk:
         with app.app_context():
             account = _make_account(seed_user, "500.00")
             scenario_id = seed_user["scenario"].id
-            txn = _settle_expense(
-                seed_user, account, "200.00",
-                seed_user["bootstrap_period"].start_date,
+            posted_on = seed_user["bootstrap_period"].start_date
+            envelope = create_envelope_txn(
+                seed_user, _db.session, seed_user["bootstrap_period"],
+                "Repairs", Decimal("300.00"),
             )
+            purchase = TransactionEntry(
+                **figure_source_columns(), **settle_day_columns(posted_on),
+                transaction_id=envelope.id, account_id=account.id,
+                owner_id=envelope.user_id, user_id=envelope.user_id,
+                amount=Decimal("200.00"), description="Hardware store",
+                purchased_on=posted_on,
+            )
+            _db.session.add(purchase)
             _db.session.commit()
-            movement, = txn.covering_movements
             dated = records_corrections(account.id, scenario_id)
             assert dated[1].ledger_before == Decimal("300.00"), (
                 "CONTROL: dated, the movement is inside the assertion"
             )
 
             _db.session.query(TransactionEntry).filter(
-                TransactionEntry.id == movement.id,
+                TransactionEntry.id == purchase.id,
             ).update(
                 {"settled_on": None, "settled_day_basis_id": None},
                 synchronize_session=False,

@@ -12,7 +12,7 @@
 
    This is a thin wrapper around the ``render_one_card`` macro so the
    route and the page share one card producer.  All required context
-   (``rk``, ``txn``, ``entry_sums``, the three amount maps,
+   (``rk``, ``txn``, ``entry_sums``, the two amount maps,
    ``redemption_notes``, ``can_edit``, ``id_prefix``, ``entry_lists``,
    ``today``) is supplied by the route.
    ``error`` (optional) is a rejection message: the card re-renders
@@ -24,5 +24,5 @@
    transaction sits in is not something its card renders.
 #}
 {% from "grid/_grid_row_macros.html" import render_one_card %}
-{{ render_one_card(rk, txn, entry_sums, budgets, settled, retained, redemption_notes, can_edit, id_prefix, entry_lists, today,
+{{ render_one_card(rk, txn, entry_sums, budgets, settled, redemption_notes, can_edit, id_prefix, entry_lists, today,
                    error=error if error is defined else none) }}

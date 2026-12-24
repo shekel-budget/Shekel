@@ -77,18 +77,14 @@ def _dated() -> ColumnElement[bool]:
 def _in_flight() -> ColumnElement[bool]:
     """Return the IN-FLIGHT tier's narrowing: a purchase the bank has not been seen to take.
 
-    Un-dated, and not a row's own covering movement: one kept un-dated across
-    a revert (ruling **R-BAL61**) is a retained RECORD and not a purchase on
-    its way out, the ``purchases`` reading of ruling **R-BAL68**
-    (:func:`~._events.in_flight_movements`).
+    Un-dated, which only a purchase can be: a row's own covering movement
+    always states a day (``ck_transaction_entries_payment_record_is_dated``,
+    step#6229).  :func:`~._events.in_flight_movements` reads it.
 
     Returns:
         The clause over ``TransactionEntry``.
     """
-    return and_(
-        TransactionEntry.settled_on.is_(None),
-        TransactionEntry.covers_settlement.is_(False),
-    )
+    return TransactionEntry.settled_on.is_(None)
 
 
 def on_the_owners_word(entry: TransactionEntry, parent: PlanItem) -> bool:

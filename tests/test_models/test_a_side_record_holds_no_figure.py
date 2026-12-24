@@ -20,6 +20,7 @@ from sqlalchemy import exc, text
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.side_band_infrastructure import BAND_ARM, apply_side_band_infrastructure
 from tests._test_helpers import (
@@ -27,6 +28,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_savings_account,
     create_settled_transfer,
+    leave_a_kept_payment,
     load_migration_module,
     run_migration_callable,
     typed,
@@ -74,11 +76,9 @@ def _settled(seed_user, seed_periods, amount):
     return xfer.id
 
 
-def _revert(transfer_id, user_id):
-    """Revert a transfer to Projected through the one transfer writer."""
-    transfer_service.update_transfer(
-        transfer_id, user_id, status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+def _set_back_keeping_its_records(transfer_id):
+    """Store a transfer as a revert left it before step#6229, its records kept."""
+    leave_a_kept_payment(db.session.get(Transfer, transfer_id))
     db.session.commit()
 
 
@@ -102,7 +102,7 @@ class TestTheUpgradeEmptiesEachSideRecord:
         with app.app_context():
             settled = _settled(seed_user, seed_periods, "120.00")
             kept = _settled(seed_user, seed_periods, "75.00")
-            _revert(kept, seed_user["user"].id)
+            _set_back_keeping_its_records(kept)
             assert _records(settled) == [(None, None), (None, None)]
 
             run_migration_callable(_MIGRATION.downgrade, db.session)
@@ -215,7 +215,7 @@ class TestTheDowngradeRefuses:
         """
         with app.app_context():
             xfer_id = _settled(seed_user, seed_periods, "60.00")
-            _revert(xfer_id, seed_user["user"].id)
+            _set_back_keeping_its_records(xfer_id)
             apply_side_band_infrastructure(
                 lambda sql: db.session.execute(text(sql)), arms=(BAND_ARM,),
             )

@@ -39,7 +39,7 @@ from app.services.balance_at import (
 )
 from app.services.settle_day import SettleDay
 from app.services.transfer_service import SideDay
-from tests._test_helpers import create_account_via_service
+from tests._test_helpers import create_account_via_service, typed
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -237,10 +237,13 @@ class TestALaterChangeKeepsIt:
         )
         assert row.after_balance_id == balance
 
-    def test_a_revert_and_paid_again(self, client, seed_user, card, payoff):
-        """$790.00 typed, back to Projected, Paid again: still $790.00, still $10.00 owed.
+    def test_undone_and_paid_again(self, client, seed_user, card, payoff):
+        """$790.00 typed, back to Projected, Paid again: the $800.00 asked, nothing owed.
 
         In between the payoff is worked out again: $800.00 asked, $800.00 owed.
+        The $790.00 went with the undo (step#6229, ruling#2030), so Paid books
+        what the payoff asks: 800 - 800 = $0.00, and checking 1,000 - 800 =
+        $200.00.  Until then it booked $790.00 again and left $10.00 owed.
         """
         row, balance = _marked(client, card, payoff)
         _saved(client, row, settled_amount="790.00")
@@ -251,9 +254,7 @@ class TestALaterChangeKeepsIt:
         assert _reads(row, _JAN_17) == Decimal("800.00")
 
         _paid(client, row)
-        assert _ends_at(seed_user, card, payoff) == (
-            Decimal("200.00"), Decimal("10.00"), Decimal("10.00"),
-        )
+        assert _ends_at(seed_user, card, payoff) == _CLEARED
         assert row.after_balance_id == balance
 
     def test_reverted_and_typed_over_the_plan_reads_it_too(
@@ -318,25 +319,39 @@ class TestALaterChangeKeepsIt:
             )
         assert _sides(row)[card.id][0] == _JAN_17
 
+    @pytest.mark.parametrize("figure, left", [
+        ("300.00", (Decimal("200.00"), Decimal("500.00"), Decimal("500.00"))),
+        (None, (Decimal("500.00"), _ZERO, _ZERO)),
+    ])
     def test_set_back_and_paid_again_after_a_later_balance(
-        self, client, seed_user, card, payoff,
+        self, client, seed_user, card, payoff, figure, left,
     ):
-        """Paid $300.00, $500.00 typed Jan 24, set back and Paid again Jan 27: $500.00 owed.
+        """Paid $300.00, $500.00 typed Jan 24, set back and Paid again Jan 27.
 
-        The $500.00 already held the $300.00.  Checking: 1,000 - 300 - 500 = $200.00 on Jan
-        30.  The control, measured at 1acc8d187: $200.00 owed, and checking $500.00.
+        The $300.00 typed again: the $500.00 already held it, so $500.00 is owed
+        and checking ends 1,000 - 300 - 500 = $200.00 on Jan 30.  (The control,
+        measured at 1acc8d187: $200.00 owed, and checking $500.00.)
+
+        Nothing typed: the $300.00 went with the undo (step#6229, ruling#2030),
+        so Paid books the $500.00 the payoff asks on Jan 27, sent after the
+        balance it was worked out from (ruling#4906).  500 - 500 = $0.00 owed,
+        and checking ends 1,000 - 500 = $500.00.  Until then Paid booked the
+        $300.00 again with nothing typed.
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, settled_amount="300.00")
         with _held_at(_JAN_24):
             _true_up(card, "500.00", _JAN_24)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
-        _paid_on(_JAN_27, row)
-
+        assert _reads(row, _JAN_27) == Decimal("500.00")
         with _held_at(_JAN_27):
-            assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == (
-                Decimal("200.00"), Decimal("500.00"), Decimal("500.00"),
+            transfer_service.settle_transfer(
+                row.id, row.user_id,
+                submitted=None if figure is None else typed(Decimal(figure)),
             )
+            db.session.commit()
+            db.session.refresh(row)
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == left
 
     @pytest.mark.parametrize("days", [(_JAN_16, _JAN_17), (_JAN_19, _JAN_19)])
     def test_a_bank_line_on_checking(self, client, seed_user, card, payoff, days):

@@ -36,7 +36,7 @@ from app.services import (
     status_seam,
     transaction_service,
 )
-from app.services.match_press import OwnerOnly, Press, Silent
+from app.services.match_press import Press
 from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
@@ -50,16 +50,14 @@ from app.routes.transactions._gates import (
     _place_a_day_changed_beside_credit,
     _reject_generated_due_date_edit,
     _reject_remaking_cash_back,
-    _reject_undo_off_a_card,
     _resolve_status_change,
     _stale_form_conflict,
 )
 from app.routes.transactions._press import (
-    CreditPress,
-    _mark_paid_shown,
+    Asked,
     _popup_press_on_a_gone_row,
     _refused,
-    take_credit,
+    read_asked,
 )
 from app.routes._authored_figure import figure_was_authored
 from app.routes._popup_act import take_act
@@ -88,9 +86,7 @@ from app.utils.error_fragments import flatten_schema_errors
 logger = logging.getLogger(__name__)
 
 
-def _apply_regular_update(
-    txn, data, *, target_period, posted, credit: CreditPress | None,
-):
+def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     """Apply a PATCH update to a transaction (the inline edit save).
 
     Runs the six pre-mutation gates, writes the submitted fields
@@ -104,17 +100,20 @@ def _apply_regular_update(
     row across the grid, so it triggers a full ``gridRefresh`` instead of the
     in-place ``balanceChanged`` swap -- and so does a placed row's rename or
     re-category since plan step ``balance:X-bi-7b``, which moves it to
-    another grid row (ruling **R-BAL34**), and a save that takes the row off a
-    card, which re-prices the card's payment, another cell (step#5160).
+    another grid row (ruling **R-BAL34**), and an undo, which can
+    re-price a card's payment or a later paycheck's envelope, another cell.
 
     **The popup's Credit lands here too** (step#5160): its boxes are saved as a
     Save's are and ``transaction_service.mark_as_credit`` then puts the row on
     the card, where a Save applies the Status box.  One press and one commit, so
     a refusal of either saves nothing.  The boxes go first, so the figure is the
     one typed: ``$64.12`` over ``$50.00`` puts ``$64.12`` on the card.  It
-    answers ``gridRefresh``, as Credit's own door does.  **Its Undo CC is the
-    save whose Status is Projected** (:func:`~app.routes._popup_act.take_act`):
-    nothing here tells the button from the box.
+    answers ``gridRefresh``, as Credit's own door does.
+
+    **And the paid page's Undo** (step#6229), the other way round:
+    ``transaction_service.undo_payment`` runs first, so the boxes are written to
+    a row that is planned again.  What was typed over the payment never reaches
+    this handler (``schemas.validation``): the payment goes whole.
 
     **This handler does not know what a status change means, and that is plan
     step X-ap.**  It used to call the status SEAM -- the mechanics primitive --
@@ -136,12 +135,12 @@ def _apply_regular_update(
         posted: What the card said about the bank lines this save frees
             (``routes._shown_lines.read_posted``), for the status verb's
             removal act and for answering its refusal (ruling **R-CC128**).
-        credit: What the popup's Credit asks for, or ``None`` for any other
-            press (:func:`~app.routes.transactions._press.take_credit`).
+        asked: What the popup's Credit or Undo asks for beside the boxes
+            (:func:`~app.routes.transactions._press.read_asked`).
 
     Returns:
         A Flask response tuple: the updated cell + ``gridRefresh`` (on a
-        period move, a re-filed row, or a row put on a card or taken off one)
+        period move, a re-filed row, a row put on a card or an undone one)
         or ``balanceChanged`` on success, a 409 conflict
         cell on a concurrent commit, or a 400 on a rejected status
         change, a locked-field edit of a finalised row (#26), the income
@@ -159,21 +158,24 @@ def _apply_regular_update(
     #
     # Gate 1, ``_resolve_status_change``: the state-machine check of the posted
     # status, before any column moves.
-    # Gate 2, the finalised-row edit lock (#26): a Paid/Received/
-    # Cancelled row's money/period/category/due-date fields cannot be
-    # rewritten unless this same request reverts it to Projected (a row on
-    # the card, drawn Credit, is stored Paid).
-    # Gate 3, purchase tracking is expense-only.
-    # (A CC payback's typed figure was refused between gates 3 and 4 until
+    # Gate 2: a generated row's due date is its definition's, and since
+    # plan step X-au-e it is also what prices the row (balance:X-au-e).  Ahead
+    # of the lock, because it is true whatever the row's status: a paid one
+    # told to undo its payment first would be refused again after it
+    # (step#6229).
+    # Gate 3, the finalised-row edit lock (#26): a Paid/Received/
+    # Cancelled row's money/period/due-date fields, and a Cancelled one's
+    # category, cannot be rewritten unless this same request reverts it to
+    # Projected (a row on the card, drawn Credit, is stored Paid).
+    # Gate 4, purchase tracking is expense-only.
+    # (A CC payback's typed figure was refused after gate 4 until
     # step#1034's task#5693 deleted the paybacks, ruling#5552.)
     # The refusal this request answers with: the gates' here, the fields' below.
     refusal = (
         _resolve_status_change(txn, data)
+        or _reject_generated_due_date_edit(txn, data)
         or _finalised_edit_response(txn, data)
         or _reject_tracking_on_income(txn, data)
-        # Gate 4: a generated row's due date is its definition's, and since
-        # plan step X-au-e it is also what prices the row (balance:X-au-e).
-        or _reject_generated_due_date_edit(txn, data)
         # Gate 5: a card's Cash back row is its redemptions (step#1038).
         or _reject_remaking_cash_back(txn, data)
         # Gate 6: a day changed beside Credit is the payment's (step#5160).
@@ -217,9 +219,9 @@ def _apply_regular_update(
     # transition, exactly as the transfer side's day correction is
     # (:func:`transfer_service._status.apply_status_to_all_three`).
     # ``settle_day_for_status`` drops a day submitted alongside a revert out of
-    # the settled band (ruling **R-EG**), so the documented unlock path (set
-    # Status to Projected to edit the amounts) is not broken by the form
-    # re-submitting the day the row already carried.
+    # the settled band (ruling **R-EG**), so a page drawn before step#6229, whose
+    # Status box undid a payment, is not refused for re-submitting the day the
+    # row already carried.
     #
     # **This route does NOT decide what applying a status MEANS** --
     # ``transaction_service.apply_requested_status`` does.  Calling the seam
@@ -251,7 +253,7 @@ def _apply_regular_update(
 
     # **UNLOCK, EDIT, LOCK** (plan step ``balance:X-bi-7c``, ruling **R-BAL58**,
     # developer 2026-09-16).  A finalised row's item fields are locked
-    # (``state_machine.finalised_edit_rejection``; the popover disables them)
+    # (``state_machine.edit_is_locked``; the popover disables them)
     # and a placed row's definition propagation rewrites Projected rows only.
     # A request that LIFTS the lock -- reverts the row to a mutable status
     # (``state_machine.lock_lifts``, the gate's own clause for the "revert and
@@ -281,15 +283,17 @@ def _apply_regular_update(
     # reloaded (``gridRefresh``, app.js), because the answer swaps one cell.  A
     # period move, and a placed row renamed or re-categorised, whose name and
     # category are its definition's (plan step balance:X-bi-7b, ruling
-    # R-BAL34), draw the row somewhere else.  A row put on a card, or taken off
-    # one by Undo CC or by Status set back to Projected, re-prices the card's
-    # payment: `$800.00` of groceries taken off the Visa left that cell reading
-    # `$800` under a payment of `$0` (measured 2026-12-23, step#5160).  Asked
-    # BEFORE any write, as ``period_changed`` is: each reads what the row was.
+    # R-BAL34), draw the row somewhere else.  A row put on a card, or undone
+    # off one, re-prices the card's payment: `$800.00` of groceries taken off the
+    # Visa left that cell reading `$800` under a payment of `$0` (measured
+    # 2026-12-23, step#5160); and an undone envelope takes back what it carried
+    # into a later paycheck.  Asked BEFORE any write, as ``period_changed`` is:
+    # each reads what the row was.
     reloads = (
         period_changed
         or _re_files_the_row(txn, data)
-        or credit is not None
+        or asked.undoes
+        or asked.credit is not None
         or (unlocks and status_seam.settled_on_a_card(txn))
     )
 
@@ -305,7 +309,9 @@ def _apply_regular_update(
     try:
         # ONE press for the save (R-CC135); a field refusal abandons it.
         with Press(posted.shown) as one_save:
-            if unlocks:
+            if asked.undoes:
+                transaction_service.undo_payment(txn, press=one_save)
+            elif unlocks:
                 _apply_status(txn, data, new_status_id, one_save)
             # Write the submitted fields, flag a template row as overridden, and
             # refuse an amount the settle would discard -- three acts whose ORDER is
@@ -332,12 +338,12 @@ def _apply_regular_update(
             if refusal is not None:
                 one_save.abandon()
                 return refusal
-            if credit is not None:
+            if asked.credit is not None:
                 transaction_service.mark_as_credit(
-                    txn, card_account_id=credit.card_account_id,
-                    day=credit.day, press=one_save,
+                    txn, card_account_id=asked.credit.card_account_id,
+                    day=asked.credit.day,
                 )
-            elif not unlocks:
+            elif not (asked.undoes or unlocks):
                 _apply_status(txn, data, new_status_id, one_save)
         db.session.commit()
     except (NotFoundError, ValidationError) as exc:
@@ -361,9 +367,9 @@ def _apply_regular_update(
     # An in-place edit only needs the balance rows recomputed; one that
     # changes another cell reloads the page (``reloads``, above).
     # The returned cell still swaps first, which is harmless before reload.
-    # The Actual box restates what a carried envelope cost and the Status box
-    # undoes its carry, so the rows its budget had rolled into are redrawn with
-    # it (plan step balance:X-ax).
+    # A corrected amount restates what a carried envelope cost, and a save that
+    # sets it back undoes its carry, so the rows its budget had rolled into are
+    # redrawn with it (plan step balance:X-ax).
     return (
         render_transaction_cell(txn) + render_carried_into_cells(carried_into),
         200,
@@ -455,9 +461,9 @@ def update_transaction(txn, _target):
     act and that picks the status (:func:`~app.routes._popup_act.take_act`).
     **So is its Credit**, which saves the boxes and then puts the row on the
     card, on the day and the card of the two boxes beside it
-    (:func:`~app.routes.transactions._press.take_credit`).  **And so is its Undo
-    CC**: the row goes back to Projected and off the card, and the boxes are
-    then saved, as a Save with Status set back to Projected does.
+    (:func:`~app.routes.transactions._press.take_credit`).  **So is a paid
+    row's Undo payment, Undo deposit and Reopen** (step#6229): the payment goes,
+    with whatever was typed over it, and the item's own boxes are saved.
 
     Optimistic locking (commit C-18 / F-010) operates in two layers:
 
@@ -531,7 +537,7 @@ def update_transaction(txn, _target):
     act = take_act(
         data, settled_status_id=transaction_service.settled_status_id(txn),
     )
-    credit = take_credit(data, act)
+    asked = read_asked(data, act)
 
     # Route-boundary FK ownership (commit C-29 / F-029).  Reject
     # cross-user ``pay_period_id`` / ``category_id`` before the
@@ -550,14 +556,13 @@ def update_transaction(txn, _target):
     # form having submitted a version (clients that omit it fall
     # through to the SQLAlchemy-tier check at flush time).  ONE pin per
     # home the card edits -- the row's, and a placed row's definition's --
-    # decided by :func:`_stale_form_conflict`.  Then Undo CC on a row that is
-    # not on a card, which would un-pay it.
-    refusal = _stale_form_conflict(txn, data) or _reject_undo_off_a_card(txn, act)
-    if refusal is not None:
-        return refusal
+    # decided by :func:`_stale_form_conflict`.
+    conflict = _stale_form_conflict(txn, data)
+    if conflict is not None:
+        return conflict
 
     return _apply_regular_update(
-        txn, data, target_period=target_period, posted=posted, credit=credit,
+        txn, data, target_period=target_period, posted=posted, asked=asked,
     )
 
 
@@ -581,7 +586,7 @@ def delete_transaction(txn_id):
 
     Responds with ``gridRefresh`` rather than ``balanceChanged`` because the
     row LEAVES the grid, which an in-place cell swap cannot express -- the same
-    reason ``cancel_transaction`` keeps it.  The body is
+    reason ``cancel_transaction`` and the paid page's Undo keep it.  The body is
     empty: there is no cell left to render.
 
     Refusals (``deletion_refusal``) come back as the designed error fragment
@@ -635,7 +640,7 @@ def delete_transaction(txn_id):
     return "", 200, {"HX-Trigger": "gridRefresh"}
 
 
-def _mark_done_regular(txn, submitted, shown: Silent | OwnerOnly, target):
+def _mark_done_regular(txn, submitted, target):
     """Settle a transaction.
 
     **The rule this used to hold is now a SERVICE verb** --
@@ -671,8 +676,6 @@ def _mark_done_regular(txn, submitted, shown: Silent | OwnerOnly, target):
             settle then RECORDS what it resolved on the ``derived`` basis.  The
             verb ignores it for an envelope-tracked row with entries, whose
             entries ARE the record of what it cost.
-        shown: What the press declares about the bank lines the settle frees
-            (:func:`~app.routes.transactions._press._mark_paid_shown`).
         target: The :class:`~app.routes._mobile_card.RenderTarget` describing the response
             surface (mobile card vs desktop cell).
 
@@ -684,20 +687,16 @@ def _mark_done_regular(txn, submitted, shown: Silent | OwnerOnly, target):
     # Read before the settle: a refusal's rollback expires the row.
     txn_id = txn.id
     try:
-        # NO account is named, so the verb's seam books on its default (ruling
-        # **R-CC42**): the kept record's account, else the row's own.  Naming
-        # another is the popover's "Paid from", at the PATCH door.
-        with Press(shown) as one_save:
-            transaction_service.settle_transaction(
-                txn, submitted=submitted, press=one_save,
-            )
+        # NO account is named, so the verb's seam books on its default, the
+        # row's own (``status_seam.tender_account_id_of``).  Naming another is
+        # the popover's "Paid from", at the PATCH door.
+        transaction_service.settle_transaction(txn, submitted=submitted)
         db.session.commit()
     except ValidationError as exc:
         # A domain refusal -- the envelope branch's preconditions, the illegal
         # transition a stale surface can still reach (a Mark Paid tap on a card
-        # another device just cancelled; grid audit D2, F-047 / F-161), a
-        # companion's press that would free a line (ruling **R-CC130**) -- is
-        # the 400 fragment showing current state plus the reason.
+        # another device just cancelled; grid audit D2, F-047 / F-161) -- is the
+        # 400 fragment showing current state plus the reason.
         return _error_transaction_response(txn_id, str(exc), target)
     except StaleDataError:
         logger.info(
@@ -784,7 +783,7 @@ def mark_done(txn, target):
     # spellings of one rule that agreed by reading.  It is now
     # ``transaction_service.settled_status_id``, inside the verb.
 
-    return _mark_done_regular(txn, submitted, _mark_paid_shown(txn), target)
+    return _mark_done_regular(txn, submitted, target)
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/cancel", methods=["POST"])

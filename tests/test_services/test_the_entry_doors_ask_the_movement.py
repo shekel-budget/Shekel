@@ -284,7 +284,7 @@ class TestTheAdviceIsTheParentsOwn:
             ), message
             assert (
                 'change it on the transfer itself, through its "Money moved '
-                f'on" day for {seed_user["account"].name} and its Actual'
+                f'on" day for {seed_user["account"].name} and its "Amount moved"'
             ) in message
             assert "purchases" not in message
             assert "settle day" not in message
@@ -292,7 +292,11 @@ class TestTheAdviceIsTheParentsOwn:
     def test_a_rows_payment_keeps_the_rows_advice(
         self, app, seed_user, seed_periods,
     ):
-        """A Paid $148.32 Electric bill: the row's settle day and its purchases."""
+        """A Paid $148.32 Electric bill: its day, amount and account, on the row's own page.
+
+        It named the settle day and "closing the row from its own purchases"
+        until task#6501, which made all three correctable in place (step#6229).
+        """
         with app.app_context():
             _, movement = _a_settled_bill(seed_user, seed_periods[0])
 
@@ -304,6 +308,8 @@ class TestTheAdviceIsTheParentsOwn:
                 "This is the payment record of Electric, written when that "
                 "row was marked paid."
             ), message
-            assert "edit the row's settle day" in message
-            assert "closing the row from its own purchases" in message
+            assert message.endswith(
+                "It is not a purchase: change its day, its amount or its account on "
+                "the row itself, which shows them while it is marked paid."
+            ), message
             assert "Money moved on" not in message

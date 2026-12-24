@@ -229,18 +229,6 @@ class TestBesideASaveThatLeavesItUnpaid:
         assert recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
         assert db.session.get(Transaction, bill.id).notes == "by phone"
 
-    def test_a_paid_bills_own_day_beside_a_revert_is_still_dropped(self, auth_client, bill):
-        """Ruling R-EG: Status set back to Projected, its own day retyped: set back, no word."""
-        press(bills_popup(auth_client, bill), "Paid").send(auth_client)
-
-        response = press(
-            bills_popup(auth_client, bill), "Save",
-            settled_on=_days_ago(2).isoformat(), **_with_status(StatusEnum.PROJECTED),
-        ).send(auth_client)
-
-        assert response.status_code == 200
-        assert recorded(bill.id)[0] == _id(StatusEnum.PROJECTED)
-
 
 class TestWhoReadsTheTwoBoxes:
     """Every press posts the day and the card, and what is left for the rest of the save."""
@@ -251,7 +239,7 @@ class TestWhoReadsTheTwoBoxes:
         "credit_on": _DRAWN, "credit_on_as_rendered": _DRAWN, "credit_card_account_id": 3,
     }
 
-    @pytest.mark.parametrize("act", [None, PopupAct.PAID, PopupAct.UNDO_CREDIT])
+    @pytest.mark.parametrize("act", [None, PopupAct.PAID])
     def test_another_button_drops_an_untouched_day_and_the_card(self, act):
         """Any other: neither box is left to be read, and Status and "Paid from" are."""
         data = dict(self._POSTED)

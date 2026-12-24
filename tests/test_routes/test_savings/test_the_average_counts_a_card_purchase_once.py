@@ -163,15 +163,13 @@ def test_money_back_alone_is_no_spending(world):
 def test_a_payment_undone_is_not_counted(world):
     """A Savings bill paid from checking, then set back to Projected: $130.00, then $0.00.
 
-    The undone payment is kept as a record, with no day, still naming checking
-    (ruling R-BAL61).  It moved nothing.
+    The undo took the payment away (step#6229), so nothing moved.
     """
     row = world.bill("Vet", "120.00", account=world.savings)
     world.paid(row, world.checking)
     assert _average(world) == Decimal("130.00")
 
     world.undo(row)
-    assert [entry.account_id for entry in row.entries] == [world.checking.id]
 
     assert _average(world) == Decimal("0.00")
 

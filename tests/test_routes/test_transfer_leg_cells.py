@@ -193,15 +193,13 @@ class TestTheGridDrawsALegOffItsParent:
         assert "st-done" in cell
         assert 'class="paybtn"' not in cell
 
-    def test_a_reverted_leg_draws_what_a_re_settle_would_book(
+    def test_an_undone_leg_draws_its_plan_alone(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Settle with a typed figure, revert: the cell says what marking paid records.
+        """Paid at a typed $187.50, undone: the $200.00 plan, and no other figure.
 
-        The retained figure is the transfer's, kept across the revert beside
-        each side's kept, un-dated record (``retained_amounts_by_key``, the
-        leg valued by its transfer through ``status_seam.honoured_correction``),
-        the one map a plain row's cell reads too (ruling#1983).
+        The $187.50 went with both sides' payments (step#6229); until then the
+        cell said "marking paid records $187.50".
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -223,7 +221,9 @@ class TestTheGridDrawsALegOffItsParent:
             cell = _cell(html, leg_dom_id(xfer.id, checking_id))
 
         assert "-- Projected" in cell
-        assert "marking paid records $187.50" in cell
+        assert "$200.00" in cell
+        assert "marking paid records" not in cell
+        assert "187.50" not in cell
         assert 'class="paybtn"' in cell
 
 
@@ -550,10 +550,10 @@ class TestTheTransfersPageCellShowsTheRecord:
         assert "$188" in cell and "$200" in cell
         assert '"{:,.0f}".format' not in cell
 
-    def test_a_reverted_transfer_says_what_a_re_settle_would_book(
+    def test_an_undone_transfer_says_its_plan_alone(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Set back to Projected, the cell names the figure a Paid would record."""
+        """Paid at a typed $187.50, undone (step#6229): the $200.00 plan, Projected."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -570,7 +570,8 @@ class TestTheTransfersPageCellShowsTheRecord:
             )
             assert revert.status_code == 200
             cell = auth_client.get(f"/transfers/cell/{xfer.id}").get_data(as_text=True)
-        assert "$200.00 -- marking paid records $187.50 (Projected)" in cell
+        assert "$200.00 (Projected)" in cell
+        assert "187.50" not in cell
 
     def test_the_conflict_cell_of_a_deleted_transfer_still_renders(
         self, app, auth_client, seed_user, seed_periods_today,

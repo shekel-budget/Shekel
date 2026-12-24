@@ -1,0 +1,159 @@
+{% from "_money_macros.html" import carried_in_lines, money %}
+{% from "_paid_item_macros.html" import matched_to, plan_facts, row_undo_question, undo_control %}
+{% from "_withdrawal_macros.html" import shown_line_ids %}
+{# The body of a PAID row's action card (step#6229, the panel of
+   ruling#6495), included by ``grid/_transaction_full_edit.html`` in place of
+   the planned row's body, and reading that card's context.
+
+   **The payment opens ready to correct, with one button above it that takes it
+   back.**  Its amount, account and day are OBSERVED FACTS: what the bank did,
+   corrected here when the statement disagrees (developer ruling, 2026-08-17;
+   ruling#6496 for the account).  The plan's amount, due date and paycheck are
+   the owner's decisions, which a payment must not rewrite, so they are text
+   and say how they are changed.  There is no Status box: Undo or Reopen, then
+   Cancel, is how a paid row is cancelled.
+
+   Three of the context's names are this file's alone: ``undo``
+   (``routes._paid_panel.RowUndo``), ``left_in_credit``
+   (``transaction_service.payment_leaves_in_credit``) and ``carried_on``
+   (``cash_ledger.carried_on``). #}
+{#- The later paycheck a carried envelope's leftover comes out of (ruling#4901).
+    Only where the money still sits in the row it rolled into, the one case the
+    undo goes through: once that row is paid the undo is refused, and
+    `carried_on` names a later one. -#}
+{% set undone_carry = carried_on if carried_on and carried_on.target.id == txn.rolled_into_id else none %}
+{{ undo_control(
+     undo,
+     row_undo_question(txn, undo, budgets[txn.id], undone_carry, left_in_credit, payment_withdraws),
+     url_for('transactions.update_transaction', txn_id=txn.id),
+     "txn-cell-" ~ txn.id, form_id) }}
+
+<form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
+      id="{{ form_id }}"
+      hx-target="#txn-cell-{{ txn.id }}"
+      hx-swap="innerHTML"
+      hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
+
+  {# Optimistic-locking pins, as the planned card's: the row's, and a placed
+     row's DEFINITION's, whose name, category and flags are edited here. #}
+  <input type="hidden" name="version_id" value="{{ txn.version_id }}">
+  {#- **What this card NAMED** (plan step credit_card:CC-5-4a-5, rulings
+      R-CC81 / R-CC127): the lines the caption under the boxes and the Undo's
+      question both print, one read of what the payment's leaving frees.  Empty
+      for a payment no line is matched to. -#}
+  <input type="hidden" name="shown_lines" value="{{ shown_line_ids(payment_withdraws) }}">
+  {% if txn.is_placed %}
+  <input type="hidden" name="template_version_id" value="{{ txn.template.version_id }}">
+  {% endif %}
+
+  {# **What moved, and through which account.**  Drawn only where the settle
+     verb would honour them (``correctable``): an envelope closed from its
+     purchases records their sum, and each names its own account.
+
+     The amount is prefilled from what the row RECORDS, so an untouched Save
+     posts the same figure back and writes nothing
+     (``status_seam.correction_record``'s echo rule); a different one is a
+     person's correction.  ``min`` / ``max`` mirror the schema's
+     ``_NON_NEGATIVE_MONETARY``.
+
+     The account is drawn only when there is a choice (ruling R-CC34),
+     preselected from what the row records (``tender_account_id``), an echo the
+     door drops; a different pick moves the payment. #}
+  {% if correctable %}
+  <div class="row g-1 mb-2">
+    <div class="col">
+      <label class="form-label mb-0 small" for="settled-amount-{{ txn.id }}">
+        {{ 'Amount received' if txn.is_income else 'Amount paid' }}
+      </label>
+      <input type="number" step="0.01" inputmode="decimal"
+             name="settled_amount" id="settled-amount-{{ txn.id }}"
+             value="{{ settled[txn.id] }}"
+             min="0" max="10000000"
+             class="form-control form-control-sm"
+             title="What your bank actually {{ 'received' if txn.is_income else 'took' }}. Correct it if your statement shows a different amount. Clearing the box changes nothing.">
+    </div>
+    {%- if tender_picker %}
+    <div class="col">
+      <label class="form-label mb-0 small" for="tender-{{ txn.id }}">
+        {{ 'Received into' if txn.is_income else 'Paid from' }}
+      </label>
+      <select name="tender_account_id" id="tender-{{ txn.id }}"
+              class="form-select form-select-sm"
+              title="The account this money moved through -- your checking account, or a credit card. Change it if it moved through a different one.">
+        {% for acct in tender_accounts|sort(attribute='name') %}
+        <option value="{{ acct.id }}"{% if acct.id == tender_account_id %} selected{% endif %}>{{ acct.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {%- endif %}
+  </div>
+  {% endif %}
+
+  {# **The day it moved** (ruling R-ED), which files its money on the grid:
+     changing it moves the money to the new day.  A row that holds no payment
+     moved none, so its day is the day it was closed.  An empty submit means
+     "leave the day alone": the schema field is not ``allow_none``.  ``max`` is
+     the owner's today (ruling R-EJ) and ``min`` the schedule's floor (ruling
+     R-EL), the bounds the seam refuses by. #}
+  <div class="mb-2">
+    <label class="form-label mb-0 small" for="settled-on-{{ txn.id }}">
+      {{ 'Money moved on' if undo.payment else 'Closed on' }}
+    </label>
+    <input type="date" name="settled_on" id="settled-on-{{ txn.id }}"
+           value="{{ txn.settled_on.isoformat() if txn.settled_on is not none else '' }}"
+           min="{{ settle_day_min.isoformat() }}"
+           max="{{ today.isoformat() }}"
+           class="form-control form-control-sm"
+           title="{{ ('The day your bank actually ' ~ ('received' if txn.is_income else 'took') ~ ' this. Correct it if your statement shows a different day.') if undo.payment else 'The day this was closed. Correct it if that was another day.' }} Clearing it changes nothing.">
+  </div>
+
+  {#- A $0.00 is not offered on a row put on a card from another account, where
+      the seam refuses it (task#5095). -#}
+  {% if payment_withdraws and payment_withdraws.names_a_line %}
+  {{ matched_to(payment_withdraws, "matched-to-" ~ txn.id,
+                account=tender_picker, zero=correctable and not put_on_the_card) }}
+  {% endif %}
+  {#- What the card keeps if the payment leaves it, by another "Paid from"
+      pick; the Undo's question says it for the undo (task#3095,
+      ruling#3955). -#}
+  {% if left_in_credit %}
+  <div class="form-text mb-2" id="left-in-credit-{{ txn.id }}">
+    Without this payment {{ left_in_credit.card.name }} is {{ money(left_in_credit.figure) }} in credit.
+  </div>
+  {% endif %}
+
+  <button class="btn btn-sm btn-link p-0 mb-2 txn-card-more-toggle"
+          type="button" data-bs-toggle="collapse"
+          data-bs-target="#txn-card-more-{{ txn.id }}"
+          aria-expanded="false"
+          aria-controls="txn-card-more-{{ txn.id }}">
+    More options <i class="bi bi-chevron-down"></i>
+  </button>
+  <div class="collapse" id="txn-card-more-{{ txn.id }}">
+    {% include "grid/_transaction_item_fields.html" %}
+    <div class="mb-2">
+      <label class="form-label mb-0 small" for="txn-notes-{{ txn.id }}">Notes</label>
+      <input type="text" name="notes" id="txn-notes-{{ txn.id }}"
+             value="{{ txn.notes or '' }}"
+             class="form-control form-control-sm"
+             placeholder="Notes">
+    </div>
+    {#- The row's OWN budget, with what was carried in said under it, as the
+        planned card's Estimated box says it (ruling#3978). -#}
+    {{ plan_facts(undo, own_budgets[txn.id], txn.due_date, period.label,
+                  due_is_its_repeats=txn.recurs and not date_left_by_a_move,
+                  carried=carried_in_lines(carried_in[txn.id])) }}
+  </div>
+
+  <div class="popover-action-footer">
+    <div class="d-flex gap-1 mb-2">
+      <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
+        <i class="bi bi-check"></i> Save
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary"
+              data-action="close-popover">
+        <i class="bi bi-x"></i> Close
+      </button>
+    </div>
+  </div>
+</form>

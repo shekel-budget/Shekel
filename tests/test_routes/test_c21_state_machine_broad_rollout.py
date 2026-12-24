@@ -3,7 +3,7 @@ Shekel Budget App -- C-21 Follow-up: Broad State Machine Rollout
 
 Verifies that ``verify_transition`` is wired into every state-changing
 endpoint that previously bypassed it: mark_done, cancel_transaction,
-and Undo CC, the popup's since step#5160.  Cancelled rows can no longer slip into
+and undo_payment (unmark_credit until task#6502).  Cancelled rows can no longer slip into
 Paid/Received via these endpoints; identity transitions still succeed
 so HTMX double-clicks remain idempotent.  The old Credit rows' cases (a
 Credit row refused Paid and Cancelled, and its Undo CC deleting its CC
@@ -22,9 +22,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import Status, TransactionType
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import account_service, status_seam
-from tests._events import events_of
 from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
@@ -186,47 +186,36 @@ class TestCancelTransactionStateMachine:
 
 
 # ══════════════════════════════════════════════════════════════════════
-# Undo CC: PATCH /transactions/<id> with act=undo_credit
+# Undo: PATCH /transactions/<id> with act=undo
 # ══════════════════════════════════════════════════════════════════════
 
 
-class TestUndoCcStateMachine:
-    """Undo CC previously rewrote ``status_id`` to Projected
-    on any caller-supplied row -- including a Paid row that had no
-    payback to clean up.  The follow-up added a bespoke "must be in
-    Credit status" guard, which since step#1034 is Undo CC's refusal of a
-    row not on a card (``routes.transactions._gates``).
+class TestUndoPaymentStateMachine:
+    """``unmark_credit`` once rewrote ``status_id`` to Projected on any
+    caller-supplied row, and its follow-up guard refused a row not on a card.
+    The Undo button took its place at task#6502 and refuses a row that is not
+    paid (``status_seam.reject_an_undo_of_nothing``): a cancelled one above
+    all, whose legal move to Projected would bring a plan back."""
 
-    The popup draws the button on a row on a card alone, so each of these is posted by
-    hand, without the version a popup pins."""
-
-    @pytest.mark.parametrize("status", ["Paid", "Cancelled", "Projected"])
-    def test_a_row_not_on_a_card_is_refused_in_words(
-        self, app, auth_client, seed_user, seed_periods_today, status,
+    @pytest.mark.parametrize("status_name", ["Projected", "Cancelled"])
+    def test_a_row_not_paid_is_rejected_with_friendly_message(
+        self, app, auth_client, seed_user, seed_periods_today, status_name,
     ):
-        """The message names the status the row is in, and the row stays in it.
-
-        Paid is the one that would lose something: Projected is a status every Paid row
-        takes, so without the guard the press un-pays a bill paid from checking.
-        """
+        """400 naming the row and its status, which stays as it was."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            if status != "Projected":
-                _walk_to(txn, status)
+            _walk_to(txn, status_name)
 
-            resp = auth_client.patch(
-                f"/transactions/{txn.id}", data={"act": "undo_credit", "notes": "typed"},
-            )
+            resp = auth_client.patch(f"/transactions/{txn.id}", data={
+                "act": "undo", "version_id": str(txn.version_id), "shown_lines": "",
+            })
+
             assert resp.status_code == 400
-            body = resp.data.decode()
-            assert f"Cannot unmark credit on a &#39;{status}&#39; transaction" in body
-            assert "Only Credit" in body
-            db.session.refresh(txn)
-            assert txn.status.name == status
-            assert txn.notes is None
-            assert [moved.side.account_id for moved in events_of(txn)] == (
-                [seed_user["account"].id] if status == "Paid" else []
-            )
+            assert (
+                f"Test Expense is {status_name.lower()}, so there is no payment to undo."
+            ) in resp.data.decode()
+            db.session.expire_all()
+            assert db.session.get(Transaction, txn.id).status.name == status_name
 
 # ══════════════════════════════════════════════════════════════════════
 # Transfer legs: route exception handling
@@ -462,7 +451,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
                     "amount": Decimal("999.00"),
                     "status_id": unheld_status_id(db.session),
                 },
-                amount_authored=True,
+                amount_authored=True, undoes=False,
             )
             assert result is not None and result[1] == 400
             # The except branch must have rolled back the staged transfer

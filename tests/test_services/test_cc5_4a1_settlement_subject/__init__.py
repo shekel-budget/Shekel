@@ -6,11 +6,9 @@ A settled row's money is its covering movement (ruling **R-BAL80**), on
 whichever account the money moved through -- the card, for a checking bill
 paid FROM the card (``CC-5-3``) -- so the movement is what a statement shows,
 what the screen offers (a SETTLEMENT, on the row's terms) and what an accepted
-act records; a Projected row is offered as itself, and its kept payment (a
-reverted row's, ruling **R-CC42**) where the row is not -- and since ruling
-**R-CC137** (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2a) a Projected row
-whose kept payment is on another account is withheld on its own screen and
-named there instead.  Ruling **R-CC46**
+act records; a Projected row is offered as itself, and holds no payment
+(step#6229: until then a reverted row kept one, offered where the row was
+not).  Ruling **R-CC46**
 (the same day): a payment re-pointed onto another account leaves the acts
 naming it, withdrawn and disclosed as a delete's are.
 

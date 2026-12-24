@@ -13,8 +13,6 @@ Every act flushes and none commits.  A test ABOUT a door calls that door itself.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
@@ -22,7 +20,7 @@ from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import transaction_service, transfer_service
+from app.services import transaction_service
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import governing_anchor
@@ -40,6 +38,7 @@ from tests._test_helpers import (
     an_entered_day,
     figure_source_columns,
     press_paid_on_transfer,
+    press_undo,
     settle_day_columns,
     typed,
 )
@@ -139,23 +138,20 @@ def transferred(
     return _closed_as_asked(transfer, on, amount)
 
 
-def reopened(plan: Transaction | Transfer) -> Event | None:
-    """Set a paid plan back to open.
+def reopened(plan: Transaction | Transfer) -> None:
+    """Press Undo, or Reopen, on a paid plan: its payment goes and it is open again.
+
+    Nothing of the payment is kept (step#6229), so there is no event to hand back.  An
+    envelope's purchases stay.
 
     Args:
-        plan: The paid bill, paycheck, envelope or transfer.
+        plan: The paid bill, paycheck, envelope or transfer.  A bank line its payment is
+            matched to is free again.
 
-    Returns:
-        What is kept of its payment, which today is all of it but its days; ``None`` where
-        it had none.
+    Raises:
+        ValidationError: The door refuses it, a plan that is not paid among them.
     """
-    assert _is_paid(plan), f"{plan} is not paid, so there is nothing to set back"
-    projected = ref_cache.status_id(StatusEnum.PROJECTED)
-    if isinstance(plan, Transfer):
-        transfer_service.update_transfer(plan.id, plan.user_id, status_id=projected)
-    else:
-        transaction_service.apply_requested_status(plan, projected)
-    return _what_closed(plan)
+    press_undo(plan)
 
 
 def matched(line: BankStatementLine, *what: Event | Transaction | Transfer) -> Match:
@@ -269,7 +265,7 @@ def planted(  # pylint: disable=too-many-arguments
 
 
 def _what_closed(plan: Transaction | Transfer) -> Event | None:
-    """The payment that closed *plan*, or the transfer it was; ``None`` where none is kept."""
+    """The payment that closed *plan*, or the transfer it was; ``None`` where there is none."""
     closing = [one for one in events_of(plan) if one.kind is not Kind.PURCHASE]
     assert len(closing) <= 1, f"expected at most one payment on {plan}, found {closing}"
     return closing[0] if closing else None

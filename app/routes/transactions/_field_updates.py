@@ -139,14 +139,14 @@ def _take_the_item_fields(
 ) -> dict:
     """Take a placed row's ITEM fields out of *data*, and return those it states.
 
-    **A category posted as the row already holds it states nothing about the
-    item** (step#5160).  The popover preselects the ROW's category, and a row
-    the owner re-priced keeps its own when the item's is changed from another
-    of its rows (``definition_edit.unruled_live_rows`` skips it).  Paid, Credit
-    or Save on that row then posts the category it was drawn with, and written
-    to the item it put the item and its other rows back to the old one.  The
-    category is the one item field that can differ so: a rename reaches every
-    row, and the two flags are read off the item.
+    Act 0 of :func:`_apply_field_updates`.  **A category posted as the row
+    already holds it states nothing about the item** (step#5160, step#6229).
+    The popover preselects the ROW's category, and a row filed before its item
+    was re-filed can hold another than the item's.  Paid, Credit or Save on that
+    row then posts the category it was drawn with, and written to the item it
+    put the item and its other rows back to the old one.  The category is the
+    one item field that can differ so: a rename reaches every row, and the two
+    flags are read off the item.
 
     *rejoins* is the save that prices the row by its item again (act 3 of
     :func:`_apply_field_updates`).  Act 4 then copies the item's category onto
@@ -154,7 +154,7 @@ def _take_the_item_fields(
     would change category with no word.
 
     Args:
-        txn: The placed row being edited.
+        txn: The placed row being edited, before any write.
         data: The PATCH payload; every :data:`_ITEM_FIELDS` key leaves it.
         rejoins: Whether act 3 restates the item's price from this row.
 
@@ -316,16 +316,19 @@ def _apply_field_updates(
        brought into line, the row's own category and TEMPLATE ownership
        included (their postings were reconciled with them until
        task#3097).  The flags need no
-       propagation: the row reads them off its definition.  A row the
-       interim detached (``is_override``) and NOT re-priced in this request
-       is skipped by that propagation, as any overridden row is (its category
-       waits for its next typed figure, or the cutover).  **Here, BEFORE the
+       propagation: the row reads them off its definition.  **A changed
+       category files EVERY row of the definition**, paid, cancelled and
+       overridden ones too (step#6229), as a changed name reaches them.
+       Changed is asked of THIS row (act 0 drops the one it already has):
+       a paid row filed before the item was re-filed shows its own old
+       category, and a save of its notes posts that back, which would have
+       put the whole item under it.  **Here, BEFORE the
        status arm, because the flags govern the settle**: a save that unticks
        *Track individual purchases* beside Status = Paid settles the row on
        its own figure (act 6's own sentence), which needs the definition's
        flag written first.  A PATCH that REVERTS a finalised placed row and
        re-categorises it in one request -- the "revert and correct" edit
-       ``state_machine.finalised_edit_rejection`` admits; the card disables
+       ``state_machine.edit_is_locked`` admits; the card disabled
        the select on a locked row, any HTTP client posts the pair -- met the
        other side of that order until plan step ``balance:X-bi-7c``: the
        propagation ran while the row was still locked and skipped it, so
@@ -480,7 +483,9 @@ def _apply_field_updates(
     # Act 4.
     if item:
         definition_edit.apply_fields(txn.template, item)
-        definition_edit.propagate_to_unruled_rows(txn.template)
+        definition_edit.propagate_to_unruled_rows(
+            txn.template, refiled="category_id" in item,
+        )
 
     # Act 5.
     if amount_authored and not only_row:

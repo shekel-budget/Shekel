@@ -10,8 +10,8 @@ and all that is said of the money that moved for them.
 **The failing controls**, measured at 3bf27b283 by the card's adversarial review:
 
 * a transfer filed under an archived category lost it, the popup's list leaving it out;
-* a bill re-priced on its own, whose item was then filed elsewhere from another of its
-  rows, put the item and that row back where they were;
+* a bill re-priced on its own, whose item was then filed elsewhere, put the item and its
+  other rows back where they were;
 * a loan payment due before its loan began was refused as a move.
 """
 
@@ -38,6 +38,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
 )
+from tests.test_routes._repeats_on_page import form_as_posted
 
 
 #: This paycheck in ``seed_periods_today``, and the next.
@@ -127,27 +128,26 @@ def _repeating(owner, periods, name):
     return generate_row_of(item, periods[_NOW])
 
 
-def _two_rows(owner, periods, name):
-    """This paycheck's row and the next's, of one item that does not repeat."""
+def _filed_elsewhere(client, owner, periods, name):
+    """A row priced ``$60.00`` on its own, left under Groceries when its item went to Rent.
+
+    By the popup's Save and then the repeating bill's own form, before its repeat ended:
+    a regeneration leaves a row the owner re-priced as it was, and files the others.  On
+    an item that does not repeat a new category reaches every row (step#6229), so a repeat
+    is what leaves one behind.
+    """
     item = make_expense_template(
         db.session, owner, amount="50.00", name=name, category_key="Groceries",
     )
-    rows = generate_row_of(item, periods[_NOW]), generate_row_of(item, periods[_NEXT])
+    ours, other = (generate_row_of(item, periods[at]) for at in (_NOW, _NEXT))
+    db.session.commit()
+    _save(client, ours, estimated_amount="60.00")
+    form = f"/templates/{item.id}"
+    client.post(form, data=form_as_posted(
+        client, f"{form}/edit", form, category_id=str(owner["categories"]["Rent"].id),
+    ))
     item.recurrence_rule = None
     db.session.commit()
-    return rows
-
-
-def _filed_elsewhere(client, owner, periods, name):
-    """A row priced ``$60.00`` on its own, whose item was then filed under Rent elsewhere.
-
-    Both by the popup's Save: the ``$60.00`` on this paycheck's row, which keeps its
-    Groceries, and Rent on the next paycheck's, which moves the item.
-    """
-    ours, other = _two_rows(owner, periods, name)
-    _save(client, ours, estimated_amount="60.00")
-    _save(client, other, category_id=str(owner["categories"]["Rent"].id))
-    db.session.expire_all()
     assert (ours.category_id, ours.template.category_id, other.category_id) == (
         owner["categories"]["Groceries"].id,
         owner["categories"]["Rent"].id, owner["categories"]["Rent"].id,
@@ -210,10 +210,10 @@ class TestOnABill:
         assert pair[0].category_id == seed_user["categories"]["Groceries"].id
 
     @pytest.mark.parametrize("says, door", _BILL_PRESSES)
-    def test_a_bill_whose_item_was_filed_elsewhere_from_another_row(
+    def test_a_bill_whose_item_was_filed_elsewhere(
         self, auth_client, seed_user, seed_periods_today, says, door,
     ):
-        """The item and its other row stay under Rent, and this row under Groceries."""
+        """The item and its other rows stay under Rent, and this row under Groceries."""
         pair = [
             _filed_elsewhere(auth_client, seed_user, seed_periods_today, name)
             for name in ("Water", "Sewer")
@@ -232,17 +232,17 @@ class TestAnUntouchedCategoryBesideATypedAmount:
     ):
         """``$70.00`` typed on the one row left: the row and its item are both Groceries.
 
-        The other row is deleted, so the amount is the item's own price again and the row
+        The other rows are deleted, so the amount is the item's own price again and the row
         follows its item.  Left at Rent, the item would have moved the row there with no word.
         """
         groceries = seed_user["categories"]["Groceries"].id
         ours = _filed_elsewhere(auth_client, seed_user, seed_periods_today, "Water")
-        other = (
-            db.session.query(Transaction)
-            .filter(Transaction.template_id == ours.template_id, Transaction.id != ours.id)
-            .one()
-        )
-        assert auth_client.delete(f"/transactions/{other.id}").status_code == 200
+        others = db.session.query(Transaction.id).filter(
+            Transaction.template_id == ours.template_id, Transaction.id != ours.id,
+        ).all()
+        assert others
+        for other_id, in others:
+            assert auth_client.delete(f"/transactions/{other_id}").status_code == 200
 
         _save(auth_client, ours, estimated_amount="70.00")
 

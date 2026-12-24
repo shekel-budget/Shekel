@@ -4,7 +4,6 @@ row's worth read at whatever status the walk leaves it in.
 
 from decimal import Decimal
 
-from app.enums import MovementFigureSourceEnum
 from tests._test_helpers import resolved_amount
 
 from app.extensions import db
@@ -205,24 +204,11 @@ class TestStateMachineViolations:
 
         Income that RECORDED ``$2,800.00`` is reverted to projected via PATCH.
 
-        **The revert releases the ASSERTION and KEEPS what moved** (plan step
-        X-au-c3, developer 2026-08-17).  ``settled_on`` and the clearing link
-        say "this money moved on this day and that statement showed it", and a
-        revert withdraws exactly that; the covering movement says what the
-        bank took and who said so, which the revert does not un-know.  The row is worth its PLAN again because the STATUS decides
-        which figure governs (``row_valuation.settled_figure``), not because the
-        record was destroyed.
-
-        That is still the danger this adversarial case names, and it is
-        unchanged in dollars: the reverted row re-projects at ``$3,000.00``,
-        ``$200.00`` above what was really received.  What changed is that
-        settling it again RESTORES the ``$2,800.00`` instead of re-deriving over
-        it, so the round trip the full-edit popover instructs ("set Status to
-        Projected to edit the amounts") no longer destroys a figure the user read
-        off their statement.  A draft of this step released all three columns
-        together under a CHECK pairing the day with the basis; that welded two
-        facts with different lifetimes into one, which is finding **N-241**'s
-        shape rebuilt one level up.
+        **The undo takes the payment away** (step#6229, ruling#2030): its day,
+        its clearing link and the figure it recorded.  The row is worth its
+        PLAN again.  That is still the danger this adversarial case names: the
+        undone row re-projects at ``$3,000.00``, ``$200.00`` above what was
+        really received.
         """
         with app.app_context():
             txn = _make_transaction(
@@ -249,16 +235,14 @@ class TestStateMachineViolations:
 
             db.session.refresh(txn)
             assert txn.status.name == "Projected"
-            # The ASSERTION went with the revert: no day, no clearing link.
+            # The assertion went with the undo: no day, no clearing link.
             assert txn.settled_on is None
             assert txn.reconciled_by_id is None
-            # WHAT MOVED stayed, and it is still flagged as the human's figure.
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("2800.00"), MovementFigureSourceEnum.TYPED,
-            )
-            # The row is nonetheless worth its PLAN again -- $200.00 above what
-            # was really received, which is the danger this case names. The
-            # STATUS is what decides that, not the absence of the record.
+            # And so did what moved.
+            assert txn.entries == []
+            assert status_seam.recorded_settlement(txn) is None
+            # The row is worth its PLAN again: 3,000 - 2,800 = $200.00 above
+            # what was really received, which is the danger this case names.
             assert settled_figure(txn) is None
             assert _worth(txn) == Decimal("3000.00")
 

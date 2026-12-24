@@ -35,7 +35,7 @@ from app.models.account import AccountAnchorHistory
 from app.services import anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.settle_day import SettleDay
-from tests._cards import tick_the_purchases, undo_cc
+from tests._cards import tick_the_purchases
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     create_account_of_type,
@@ -109,7 +109,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
         Checking is put on the card that day by a Credit press and ticked on
         that balance (ruling ruling#5061), so the
         assertion absorbs it: the card's lines are the -500.00 opening, the
-        -120.00 payment and a +120.00 true-up.  Undo CC takes the payment off
+        -120.00 payment and a +120.00 true-up.  Undo payment takes it off
         the card, and Paid from Checking that day books it there, so the
         card's records hold no payment, its true-up returns to 0.00, and
         Checking carries the payment on top of its 2024 opening:
@@ -151,7 +151,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00"), "CONTROL: Checking holds no payment yet"
 
-            undo_cc(row)
+            transaction_service.undo_payment(row)
             _db.session.commit()
             transaction_service.settle_transaction(
                 row,

@@ -231,12 +231,12 @@ def cash_balance_without_movement(
 
     :func:`cash_balance_at` with one input more (task#3095,
     ruling#3955): the same fold, over the account's walk less the movement
-    (:func:`~._cash_fold_what_if.fold_without_movement`).  Undo CC's credit line
-    asks it of the card a row's payment is on: what the card holds once the
-    press has moved the payment off it.  It writes nothing, and stores no
-    what-if on *ctx*: the pass keeps *account*'s real fold, which this
-    reads the walk of, so every other reading of *account* on the pass is
-    the account as it is.
+    (:func:`~._cash_fold_what_if.fold_without_movement`).  A paid bill's
+    left-in-credit line asks it of the card the bill's payment is on: what the
+    card holds once the payment is undone or moved to another account.  It
+    writes nothing, and stores no what-if on *ctx*: the pass keeps *account*'s
+    real fold, which this reads the walk of, so every other reading of
+    *account* on the pass is the account as it is.
 
     Args:
         account: The account the movement is on.  Its kind is NOT consulted.

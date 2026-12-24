@@ -4,9 +4,9 @@ Shekel Budget App -- The reconcile panel and carry-forward walk TRANSFERS (leaf 
 Plan step ``balance:X-bi-6-4c-2`` moved three readers off a transfer's SHADOW
 rows: the reconcile panel offers the transfer's LEG on the statement's account
 (``transfer_legs.offerable_transfer_legs``), carry-forward walks the source
-period's transfers, and the recurrence engine's records predicate asks
-``transfer_legs.transfers_holding_records``.  These tests pin what that leaf
-changed and what it declared:
+period's transfers, and the recurrence engine's records predicate asked the
+transfer itself, until step#6229 left an unpaid transfer no payment to ask
+about.  These tests pin what that leaf changed and what it declared:
 
 * a leg is keyed by ``(transfer id, account id)`` (ruling **R-BAL87**) and
   ticked under its own form fields (ruling **R-BAL145**), so a transfer whose

@@ -1,27 +1,24 @@
 """
-Shekel Budget App -- test helper: a payment matched to its bank line, then set back to Projected.
+Shekel Budget App -- test helper: a matched payment a Projected row still holds.
 
 A row Paid on checking and matched to its bank line, then set back to
-Projected, keeps its payment un-dated and the match naming it (ruling
-R-BAL61).  A Credit press then puts that payment on the card, which takes it
-out of the match (ruling R-CC46), so the press must name the line first
-(ruling R-CC127), the popover names it beside Credit (task#3056),
-and the C key and the palette open the popover there rather than press
-(ruling#3112, task#3114).  The one spelling of that state for the three
-suites that grade it.
+Projected, kept its payment un-dated and the match naming it (ruling
+R-BAL61) until step#6229, whose undo removes the payment and whose migration
+removes each one a database still held.  The database refuses such a row now,
+so only ``tests/test_models`` plants one, to grade that migration.
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
 
-from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.services import transaction_service
 from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects
 from tests._cards import add_card
+from tests._test_helpers import leave_a_kept_payment
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # line, a scope and an accepted act as the app does (``test_statement_reconcile``'s).
@@ -36,11 +33,11 @@ from tests.test_services.test_statement_match._builders import (
 
 
 def matched_and_reverted(seed_user, *, card=True):
-    """$120 Hotel Paid on checking, matched to its HOTEL -$120.00 line, set back to Projected.
+    """$120 Hotel Paid on checking, matched to its HOTEL -$120.00 line, its payment then kept.
 
     Paid the day after the seeded paycheck opens, the bank line posted that
-    day, the match accepted on checking's screen, then Status set back to
-    Projected through the popover's door: the row keeps its $120.00 payment
+    day, the match accepted on checking's screen, then left as a revert left
+    it (``leave_a_kept_payment``): the row is Projected, its $120.00 payment
     un-dated on checking, and the match still names it.  Committed.
 
     Args:
@@ -66,9 +63,7 @@ def matched_and_reverted(seed_user, *, card=True):
     scope = a_scope(seed_user)
     accept_match(a_submission(scope, lines=[line], transactions=[txn]), scope)
     db.session.commit()
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
+    leave_a_kept_payment(txn)
     db.session.commit()
     assert matched_subjects(seed_user["account"].id).lines == {line.id}, (
         "precondition: matched on checking"

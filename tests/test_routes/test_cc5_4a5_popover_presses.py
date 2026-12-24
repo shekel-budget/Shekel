@@ -16,70 +16,35 @@ and what the door does with it: the press goes ahead when its page named
 exactly what it frees; a page out of date (a match undone in another tab, or
 made after the card was drawn) is answered with the card redrawn and nothing
 written, and the redrawn card's own press goes ahead; a request carrying no
-field is the owner's silent Mark Paid (ruling **R-CC56**) or, at every other
-door, a press that named nothing.  Ruling **R-CC129** (developer 2026-10-04,
-"Warn in both places") names the one Save typing a $0.00 estimate beside Paid
-under the Estimated box; ruling **R-CC130** ("Companion refuses") refuses a
-companion's Mark Paid that would free a line.  The row delete's dialog is
-graded in ``test_cc5_4a5_delete_dialog``.
+field is a press that named nothing.  The row delete's dialog is graded in
+``test_cc5_4a5_delete_dialog``, and Status set back to Projected in
+``test_an_undo_names_the_line_it_frees``.  **Paid and Received name nothing**
+(step#6229): an unpaid item holds no payment, so neither frees a line, and the
+captions graded here until then (rulings **R-CC56**'s second, **R-CC129** and
+**R-CC130**) went with the kept payment they named.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import re
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import (
-    transaction_service,
-    transfer_legs,
-    transfer_service,
-)
-from app.services.settle_day import SettleDay
-from app.services.statement_match import (
-    accept_match,
-    matched_subjects,
-    release_match,
-)
-from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
-from tests._cards import payoffs_around_a_charge, undo_cc
-from tests._form_controls import press
-from tests._test_helpers import (
-    create_account_of_type,
-    side_records_by_key,
-    typed,
-)
-from tests.test_routes._statement_forms import ReconcileFormReader
+from app.services.statement_match import release_match
+from tests._test_helpers import side_records_by_key
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
-    _day,
     _form_fields,
-    _frees,
     _hotel,
-    _matched,
     _matched_transfer,
     _popover,
-    _reverted_envelope,
-    _settle,
     _transfer_popover,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
 )
 
 
@@ -159,459 +124,6 @@ def _committed():
     db.session.expire_all()
 
 
-def _zero_estimate_reverted_bill(seed_user, auth_client):
-    """A Paid $120.00 Hotel whose payment is matched, reverted, its estimate set to $0.00.
-
-    The estimate is changed through the card's own Save, as the owner would:
-    reverting keeps the payment un-dated (R-BAL61) and its match standing, and
-    a Paid that books the $0.00 estimate takes that payment off the books.
-    """
-    txn, line = _hotel(seed_user)
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.commit()
-    fields = _form_fields(_popover(auth_client, txn.id))
-    fields["estimated_amount"] = "0.00"
-    response = auth_client.patch(f"/transactions/{txn.id}", data=fields)
-    assert response.status_code == 200
-    db.session.expire_all()
-    return db.session.get(Transaction, txn.id), line
-
-
-def _reverted(txn):
-    """Set *txn* back to Projected, as the card's Status dropdown would; commit."""
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.commit()
-
-
-def _mark_paid_form(html, txn_id):
-    """What a phone card's Mark Paid form submits, control by control."""
-    start = html.index(f'hx-post="/transactions/{txn_id}/mark-done"')
-    start = html.rindex("<form", 0, start)
-    reader = ReconcileFormReader()
-    reader.feed(html[start:html.index("</form>", start)])
-    return dict(reader.fields)
-
-
-class TestThePopoversPaidPostsWhatItsCaptionNamed:
-    """Paid / Received on the card: a submit of its form, whose hidden field names the lines."""
-
-    def test_purchases_replacing_the_payment_post_its_line_and_withdraw(
-        self, app, auth_client, seed_user,
-    ):
-        """A reverted envelope's purchases replace its matched payment: Paid posts that line.
-
-        The caption beside Paid names the 9/24 HOTEL line, the button sends its
-        id, and the press withdraws the act -- what it named, nothing else.
-        """
-        with app.app_context():
-            txn, line = _reverted_envelope(seed_user, with_purchase=True)
-            paid = press(_popover(auth_client, txn.id), "Paid")
-            assert paid.posted["shown_lines"] == [str(line.id)]
-
-            assert paid.send(auth_client).status_code == 200
-            _committed()
-            assert db.session.query(StatementMatch).count() == 0
-            assert not _claimed(seed_user, line)
-
-    def test_a_paid_that_records_zero_is_captioned_and_withdraws(
-        self, app, auth_client, seed_user,
-    ):
-        """The $0.00 arm of Paid's caption (plan step CC-5-4a-5's extension)."""
-        with app.app_context():
-            txn, line = _zero_estimate_reverted_bill(seed_user, auth_client)
-            html = _popover(auth_client, txn.id)
-            assert (
-                f"Marking this paid records $0.00 and {_frees(seed_user)}"
-                in html
-            )
-            paid = press(html, "Paid")
-            assert paid.posted["shown_lines"] == [str(line.id)]
-
-            assert paid.send(auth_client).status_code == 200
-            _committed()
-            assert db.session.query(StatementMatch).count() == 0
-            assert not _claimed(seed_user, line)
-            settled = db.session.get(Transaction, txn.id)
-            assert settled.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert settled.covering_movements == [], "a $0.00 record moves nothing"
-
-    def test_a_received_that_records_zero_is_captioned_and_withdraws(
-        self, app, auth_client, seed_user,
-    ):
-        """The income twin of the $0.00 arm: 'Marking this received records $0.00'."""
-        with app.app_context():
-            txn = a_transaction(
-                seed_user, name="Refund", amount="120.00", income=True,
-                template=False,
-            )
-            db.session.commit()
-            _settle(seed_user, txn)
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="120.00",
-                posted_on=_day(seed_user), description="REFUND",
-            )
-            db.session.commit()
-            scope = a_scope(seed_user)
-            accept_match(
-                a_submission(scope, lines=[line], transactions=[txn]), scope,
-            )
-            db.session.commit()
-            _reverted(txn)
-            fields = _form_fields(_popover(auth_client, txn.id))
-            fields["estimated_amount"] = "0.00"
-            assert auth_client.patch(
-                f"/transactions/{txn.id}", data=fields,
-            ).status_code == 200
-            db.session.expire_all()
-            html = _popover(auth_client, txn.id)
-            assert (
-                "Marking this received records $0.00 and withdraws 1 accepted "
-                "match" in html
-            )
-            received = press(html, "Received")
-            assert received.posted["shown_lines"] == [str(line.id)]
-
-            assert received.send(auth_client).status_code == 200
-            _committed()
-            assert line.id not in matched_subjects(seed_user["account"].id).lines
-            settled = db.session.get(Transaction, txn.id)
-            assert settled.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-            assert settled.covering_movements == []
-
-    def test_a_stale_paid_is_redrawn_and_the_second_press_goes_ahead(
-        self, app, auth_client, seed_user,
-    ):
-        """Drawn while matched; the match undone in another tab; Paid pressed."""
-        with app.app_context():
-            txn, line = _reverted_envelope(seed_user, with_purchase=True)
-            stale = press(_popover(auth_client, txn.id), "Paid")
-            assert stale.posted["shown_lines"] == [str(line.id)]
-            _undo_elsewhere(seed_user, line)
-
-            response = stale.send(auth_client)
-
-            html = _redrawn(response, f"txn-full-edit-{txn.id}")
-            assert "purchases-withdraws-" not in html, "nothing is matched now"
-            _committed()
-            row = db.session.get(Transaction, txn.id)
-            assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert len(row.covering_movements) == 1, "the kept payment stays"
-
-            assert press(html, "Paid").send(auth_client).status_code == 200
-            _committed()
-            row = db.session.get(Transaction, txn.id)
-            assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert row.covering_movements == [], "the purchases are the record"
-
-    def test_the_grid_one_click_posts_nothing_and_withdraws_silently(
-        self, app, auth_client, seed_user, caplog,
-    ):
-        """The cell's checkmark sends no field: ruling R-CC56's silent door."""
-        with app.app_context():
-            txn, line = _reverted_envelope(seed_user, with_purchase=True)
-
-            with caplog.at_level(logging.INFO):
-                response = auth_client.post(
-                    f"/transactions/{txn.id}/mark-done",
-                )
-
-            assert response.status_code == 200
-            _committed()
-            assert not _claimed(seed_user, line)
-            (record,) = [
-                record for record in caplog.records
-                if getattr(record, "event", None)
-                == EVT_STATEMENT_MATCH_WITHDRAWN
-            ]
-            assert record.silent_by == "R-CC56"
-
-    def test_the_tender_caption_alone_names_what_paid_frees(
-        self, app, auth_client, seed_user,
-    ):
-        """'Paid from' another account re-points a kept payment holding a typed figure.
-
-        Review finding M2 (MF): on this row the "Paid from" caption is the
-        card's ONLY caption -- the typed $120.00 outranks the $125.00
-        estimate, so neither Paid's $0.00 arm nor the Estimated box's
-        (ruling R-CC129) applies -- and Paid must still post its line.  The
-        other account was a card until task#3232, which made it
-        Savings: "Paid from" lists no card since ruling#3227.
-        """
-        with app.app_context():
-            savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Rainy Day",
-                anchor_balance=Decimal("500.00"),
-            )
-            txn = a_transaction(seed_user, name="Hotel", amount="125.00")
-            db.session.commit()
-            transaction_service.settle_transaction(
-                txn, submitted=typed(Decimal("120.00")),
-                settle_day=SettleDay(
-                    day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-                ),
-            )
-            db.session.commit()
-            line = _matched(seed_user, txn)
-            _reverted(txn)
-            html = _popover(auth_client, txn.id)
-            assert f'id="tender-withdraws-{txn.id}"' in html
-            assert f'id="estimate-withdraws-{txn.id}"' not in html
-            assert f'id="purchases-withdraws-{txn.id}"' not in html
-            paid = press(html, "Paid", tender_account_id=str(savings.id))
-            assert paid.posted["shown_lines"] == [str(line.id)]
-
-            assert paid.send(auth_client).status_code == 200
-            _committed()
-            assert not _claimed(seed_user, line)
-            (movement,) = db.session.get(Transaction, txn.id).covering_movements
-            assert movement.account_id == savings.id
-            assert movement.amount == Decimal("120.00")
-
-
-class TestACompanionsMarkPaidMayFreeNoLine:
-    """Ruling R-CC130 (developer 2026-10-04, "Companion refuses")."""
-
-    def test_a_companions_press_is_refused_and_the_owners_same_press_goes_ahead(
-        self, app, companion_client, auth_client, seed_user, caplog,
-    ):
-        """The companion page's Mark Paid on Hotel is refused; the owner's same press withdraws.
-
-        Refused with nothing changed; the owner's withdraws silently (R-CC56).
-
-        Both requests post exactly what the companion page's card renders --
-        one phone-card partial, shared with the owner's phone grid -- each from
-        its own signed-in client.
-        """
-        with app.app_context():
-            txn, line = _reverted_envelope(
-                seed_user, with_purchase=True, companion_visible=True,
-            )
-            page = companion_client.get(
-                f"/companion/period/{txn.pay_period_id}",
-            )
-            assert page.status_code == 200
-            fields = _mark_paid_form(page.get_data(as_text=True), txn.id)
-            assert "shown_lines" not in fields, "no companion surface names a line"
-
-            refused = companion_client.post(
-                f"/transactions/{txn.id}/mark-done", data=fields,
-            )
-
-            assert refused.status_code == 400
-            assert refused.headers["Shekel-Designed-Fragment"] == "1"
-            assert (
-                "Hotel is matched to a line on the bank statement, so only "
-                "the account owner can mark it paid."
-                in refused.get_data(as_text=True)
-            )
-            _committed()
-            row = db.session.get(Transaction, txn.id)
-            assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert len(row.covering_movements) == 1, "the kept payment stays"
-            assert _claimed(seed_user, line)
-
-            with caplog.at_level(logging.INFO):
-                owners = auth_client.post(
-                    f"/transactions/{txn.id}/mark-done", data=fields,
-                )
-
-            assert owners.status_code == 200
-            _committed()
-            assert not _claimed(seed_user, line)
-            (record,) = [
-                record for record in caplog.records
-                if getattr(record, "event", None)
-                == EVT_STATEMENT_MATCH_WITHDRAWN
-            ]
-            assert record.silent_by == "R-CC56"
-
-    def test_a_companions_crafted_lines_are_not_read(
-        self, app, companion_client, seed_user,
-    ):
-        """A companion posting the right line id is still refused.
-
-        The owner's statement is never the companion's to name.
-
-        The card's own controls plus a crafted ``shown_lines`` naming the very
-        line the press frees -- what the popover's Paid posted here until
-        step#5160.  The door reads no line from anybody.
-        """
-        with app.app_context():
-            txn, line = _reverted_envelope(
-                seed_user, with_purchase=True, companion_visible=True,
-            )
-            page = companion_client.get(
-                f"/companion/period/{txn.pay_period_id}",
-            )
-            fields = _mark_paid_form(page.get_data(as_text=True), txn.id)
-
-            refused = companion_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={**fields, "shown_lines": str(line.id)},
-            )
-
-            assert refused.status_code == 400
-            assert "only the account owner can mark it paid" in (
-                refused.get_data(as_text=True)
-            )
-            _committed()
-            assert _claimed(seed_user, line)
-
-    def test_a_companions_press_that_frees_nothing_goes_ahead(
-        self, app, companion_client, seed_user,
-    ):
-        """The refusal is for a match only: an unmatched reverted envelope is marked paid."""
-        with app.app_context():
-            txn, line = _reverted_envelope(
-                seed_user, with_purchase=True, companion_visible=True,
-            )
-            _undo_elsewhere(seed_user, line)
-            page = companion_client.get(
-                f"/companion/period/{txn.pay_period_id}",
-            )
-
-            response = companion_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data=_mark_paid_form(page.get_data(as_text=True), txn.id),
-            )
-
-            assert response.status_code == 200
-            _committed()
-            row = db.session.get(Transaction, txn.id)
-            assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-
-
-class TestTheEstimateCaption:
-    """Ruling R-CC129 (developer 2026-10-04, "Warn in both places")."""
-
-    def test_one_save_typing_zero_beside_paid_is_named_and_goes_ahead(
-        self, app, auth_client, seed_user,
-    ):
-        """Review finding H2's dead end: Estimated 0.00 AND Status Paid in ONE Save.
-
-        The Paid caption reads the STORED $120.00, so until R-CC129 the card
-        named nothing and the act refused the Save as out of date at every try.
-        """
-        with app.app_context():
-            txn, line = _hotel(seed_user)
-            _reverted(txn)
-            html = _popover(auth_client, txn.id)
-            assert f"Saving this as Paid at $0.00 {_frees(seed_user)}" in html
-            assert f'id="purchases-withdraws-{txn.id}"' not in html, (
-                "the stored estimate is $120.00, so Paid alone frees nothing"
-            )
-            fields = _form_fields(html)
-            assert fields["shown_lines"] == str(line.id)
-            fields["estimated_amount"] = "0.00"
-            fields["status_id"] = str(ref_cache.status_id(StatusEnum.DONE))
-
-            response = auth_client.patch(f"/transactions/{txn.id}", data=fields)
-
-            assert response.status_code == 200
-            _committed()
-            row = db.session.get(Transaction, txn.id)
-            assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert row.covering_movements == [], "a $0.00 record moves nothing"
-            assert not _claimed(seed_user, line)
-
-    def test_no_caption_on_a_settled_row(self, app, auth_client, seed_user):
-        """A settled Hotel's $0.00 is the Actual box's caption (R-CC56), not the Estimated box's.
-
-        The second review's L2: dropping the Projected half of the predicate
-        survived every test.
-        """
-        with app.app_context():
-            settled, _line = _hotel(seed_user)
-
-            html = _popover(auth_client, settled.id)
-
-            assert f'id="zero-withdraws-{settled.id}"' in html
-            assert f'id="estimate-withdraws-{settled.id}"' not in html
-
-    def test_no_caption_on_a_row_that_settles_from_its_purchases(
-        self, app, auth_client, seed_user,
-    ):
-        """A reverted envelope holding purchases settles FROM them, which Paid's caption names.
-
-        The second review's L2: dropping the purchases half of the predicate
-        survived every test.
-        """
-        with app.app_context():
-            envelope, _line = _reverted_envelope(seed_user, with_purchase=True)
-
-            html = _popover(auth_client, envelope.id)
-
-            assert f'id="purchases-withdraws-{envelope.id}"' in html
-            assert f'id="estimate-withdraws-{envelope.id}"' not in html
-
-    def test_an_income_row_says_received(self, app, auth_client, seed_user):
-        """A reverted matched paycheck's caption names Received, as its button does."""
-        with app.app_context():
-            txn = a_transaction(
-                seed_user, name="Refund", amount="120.00", income=True,
-                template=False,
-            )
-            db.session.commit()
-            _settle(seed_user, txn)
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="120.00",
-                posted_on=_day(seed_user), description="REFUND",
-            )
-            db.session.commit()
-            scope = a_scope(seed_user)
-            accept_match(
-                a_submission(scope, lines=[line], transactions=[txn]), scope,
-            )
-            db.session.commit()
-            _reverted(txn)
-
-            html = _popover(auth_client, txn.id)
-
-            assert (
-                "Saving this as Received at $0.00 withdraws 1 accepted match"
-                in html
-            )
-
-    def test_saves_that_free_nothing_on_that_card_go_ahead(
-        self, app, auth_client, seed_user,
-    ):
-        """The card names the line on every Save; a Save that frees none is not refused for it.
-
-        A notes-only Save, then Paid at the $120.00 estimate (which re-dates
-        the kept payment): neither takes a movement off, so neither is graded
-        against the line, and the match stands.
-        """
-        with app.app_context():
-            txn, line = _hotel(seed_user)
-            _reverted(txn)
-            fields = _form_fields(_popover(auth_client, txn.id))
-            assert fields["shown_lines"] == str(line.id)
-            fields["notes"] = "checked the folio"
-
-            assert auth_client.patch(
-                f"/transactions/{txn.id}", data=fields,
-            ).status_code == 200
-            _committed()
-            assert db.session.get(Transaction, txn.id).notes == "checked the folio"
-            assert _claimed(seed_user, line)
-
-            paid = press(_popover(auth_client, txn.id), "Paid")
-            assert paid.posted["shown_lines"] == [str(line.id)]
-
-            assert paid.send(auth_client).status_code == 200
-            _committed()
-            row = db.session.get(Transaction, txn.id)
-            assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert [m.amount for m in row.covering_movements] == [
-                Decimal("120.00"),
-            ]
-            assert _claimed(seed_user, line)
-
-
 class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
     """The card's Save: the form's hidden ``shown_lines``."""
 
@@ -629,7 +141,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
             response = auth_client.patch(f"/transactions/{txn.id}", data=fields)
 
             html = _redrawn(response, f"txn-full-edit-{txn.id}")
-            assert "zero-withdraws-" not in html, "nothing is matched now"
+            assert "matched-to-" not in html, "nothing is matched now"
             _committed()
             row = db.session.get(Transaction, txn.id)
             assert [m.amount for m in row.covering_movements] == [
@@ -669,7 +181,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
 
 
 class TestTheTransferPopover:
-    """The transfer card: its Save's and its Paid's ``shown_lines``; and the cell's one click."""
+    """The transfer card: its Save's ``shown_lines``."""
 
     def test_a_stale_transfer_zero_save_is_redrawn_and_the_second_press_goes_ahead(
         self, app, auth_client, seed_user,
@@ -712,75 +224,6 @@ class TestTheTransferPopover:
             assert side_records_by_key(db.session.get(Transfer, xfer_id)) == {}, (
                 "a $0.00 record moves nothing on either leg"
             )
-
-    def test_the_transfer_paid_posts_its_cards_empty_field(
-        self, app, auth_client, seed_user,
-    ):
-        """No arm prices a transfer at $0.00, so its Paid names nothing, and says so."""
-        with app.app_context():
-            xfer, _lines = _matched_transfer(seed_user, legs=())
-            transfer_service_revert(seed_user, xfer.id)
-            paid = press(_transfer_popover(auth_client, xfer.id), "Paid")
-            assert paid.posted["shown_lines"] == [""]
-
-            assert paid.send(auth_client).status_code == 200
-            _committed()
-            assert db.session.get(Transfer, xfer.id).status_id == (
-                ref_cache.status_id(StatusEnum.DONE)
-            )
-
-    def test_the_cells_one_click_withdraws_silently(
-        self, app, auth_client, seed_user, seed_periods_today, caplog,
-    ):
-        """R-CC56 on a transfer's leg: a card payment that has come to $0.00.
-
-        The next paycheck's payment of the Visa asks the $75.00 Restaurant put on it.
-        Paid, matched to the bank's -$75.00 and set back to Projected, it keeps its
-        payment and the match.  Undo CC on Restaurant leaves the Visa owing nothing, so
-        the payment asks $0.00 and Paid takes the kept $75.00 off the books: the tick
-        posts no line, goes ahead, frees the line and logs the ruling that lets it.
-        """
-        with app.app_context():
-            _card, rows = payoffs_around_a_charge(
-                auth_client, seed_user, seed_periods_today,
-            )
-            xfer = rows[1]
-            transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-            )
-            db.session.commit()
-            assert xfer.settled_figure == Decimal("75.00")
-            line = a_bank_line(
-                seed_user, an_import(seed_user, seed_user["account"]), amount="-75.00",
-                posted_on=transfer_legs.transfer_side_leg(
-                    xfer, is_income=False,
-                ).record.settled_on,
-                description="VISA PAYMENT",
-            )
-            db.session.commit()
-            scope = a_scope(seed_user, seed_user["account"])
-            accept_match(a_submission(scope, lines=[line], transfers=[xfer]), scope)
-            db.session.commit()
-            transfer_service_revert(seed_user, xfer.id)
-            undo_cc(db.session.query(Transaction).filter_by(name="Restaurant").one())
-            db.session.commit()
-            assert _claimed(seed_user, line), "a revert keeps the payment and its match"
-
-            with caplog.at_level(logging.INFO):
-                response = auth_client.post(f"/transfers/instance/{xfer.id}/mark-done")
-
-            assert response.status_code == 200
-            _committed()
-            paid = db.session.get(Transfer, xfer.id)
-            assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert side_records_by_key(paid) == {}, "$0.00 moves nothing on either side"
-            assert not _claimed(seed_user, line)
-            (record,) = [
-                record for record in caplog.records
-                if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN
-            ]
-            assert record.silent_by == "R-CC56"
 
 
 class TestARefusedPressWithNoCardToDraw:
@@ -845,15 +288,6 @@ class TestARefusedPressWithNoCardToDraw:
             assert response.status_code == 200
             _committed()
             assert side_records_by_key(db.session.get(Transfer, xfer_id)) == {}
-
-
-def transfer_service_revert(seed_user, xfer_id):
-    """Set a transfer back to Projected, as the card's Status dropdown would."""
-    transfer_service.update_transfer(
-        xfer_id, seed_user["user"].id,
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.commit()
 
 
 class TestTheTransferInstanceDeleteRefusesRatherThanFailing:

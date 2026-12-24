@@ -610,11 +610,8 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     **The reservation is over the row's PURCHASES, never its whole family**
     (plan step ``balance:X-bi-3e-2``, ruling **R-BAL68**).  A settled row's
     covering movement -- the payment row the status seam writes for the
-    record -- sits in ``entries`` too, and since that step a revert KEEPS it
-    un-dated under a Projected row; read as a purchase it would spend the
-    budget with a close the owner withdrew: a `$100.00` envelope reverted
-    after a typed `$120.00` close would reserve nothing, where a reverted
-    row is worth its PLAN (developer, 2026-08-17).  :attr:`~app.models.
+    record -- sits in ``entries`` too, and is not something bought from the
+    envelope.  An unpaid row holds none (step#6229).  :attr:`~app.models.
     transaction.Transaction.purchases` is the entries less that mark, so the
     reduction below sees what a person recorded and nothing the seam did;
     the in-flight tier leaves the mark out by the same reading.

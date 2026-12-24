@@ -16,6 +16,7 @@ tests/_records_oracle.py
 tests/_test_helpers/__init__.py
 tests/_test_helpers/_amount_bases_and_stubs.py
 tests/_test_helpers/_anchors.py
+tests/_test_helpers/_migrations.py: steps the schema down through a migration of the payments' rule
 tests/_test_helpers/_rows.py
 tests/_test_helpers/_salary_and_entries.py
 tests/_test_helpers/_settle_days_and_sides.py
@@ -30,6 +31,7 @@ tests/figures/counts/bank_evidence.sql
 tests/figures/counts/day_pressed.sql
 tests/figures/counts/days_typed.sql
 tests/figures/counts/shapes.sql
+tests/figures/moves/a_paid_page_opens_on_its_payment.py: reads the tables of the version before step#6229, which a run compares, and none after it
 tests/figures/outstanding.py: reads the app's list of outstanding purchases, which carry a purchased_on
 tests/figures/plant.py
 tests/manual/measure_cutover_against_bank.py: reads the balance walk's own facts, which carry a settled_on
@@ -62,6 +64,7 @@ tests/test_models/test_a_cards_cash_back_one_offs_migration/_helpers.py
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_downgrade.py
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_upgrade.py
 tests/test_models/test_a_cards_spending_is_budgeted_on_checking_migration.py
+tests/test_models/test_a_payment_stands_only_under_a_paid_item.py: tests the constraints and the migration that hold a payment to a paid item
 tests/test_models/test_a_record_an_act_was_handed_says_so_migration.py
 tests/test_models/test_a_record_of_a_made_transfer_keeps_its_definitions_revision_migration.py
 tests/test_models/test_a_rows_purchases_list_in_one_order.py
@@ -148,12 +151,9 @@ tests/test_routes/test_cc5_4a5_delete_dialog.py
 tests/test_routes/test_cc5_4a5_popover_presses.py
 tests/test_routes/test_cc5_4a5b_purchase_and_credit_doors.py
 tests/test_routes/test_cc5_4a5c2_statement_screen.py
-tests/test_routes/test_cc5_4a5c2c1_shared_match_panel.py
-tests/test_routes/test_cc5_4a5c2c2_carry_forward_confirm.py
 tests/test_routes/test_cc5_4a5c_reconcile_panel.py
 tests/test_routes/test_companion_routes/test_card_rendering.py
 tests/test_routes/test_companion_routes/test_entries_and_mark_done.py
-tests/test_routes/test_credit_press_frees_no_line_unnamed.py
 tests/test_routes/test_dashboard/test_the_pulse_region.py
 tests/test_routes/test_dashboard_entries.py
 tests/test_routes/test_designed_error_fragments.py
@@ -182,8 +182,6 @@ tests/test_routes/test_optimistic_locking_c18/test_the_version_column.py
 tests/test_routes/test_paid_on_a_bill_on_the_card.py
 tests/test_routes/test_paid_on_a_due_date_payment.py
 tests/test_routes/test_pay_periods.py
-tests/test_routes/test_reconcile_settlements_route.py
-tests/test_routes/test_savings/test_the_average_counts_a_card_purchase_once.py
 tests/test_routes/test_savings/test_the_emergency_fund.py
 tests/test_routes/test_settings_companion.py
 tests/test_routes/test_statement_agreement.py
@@ -203,7 +201,6 @@ tests/test_routes/test_statement_reconcile/test_where_a_difference_goes.py
 tests/test_routes/test_statements/test_the_days_lines.py
 tests/test_routes/test_statements/test_the_delete_post.py
 tests/test_routes/test_statements/test_the_page_and_the_import.py
-tests/test_routes/test_the_calendar_counts_where_the_money_moved.py
 tests/test_routes/test_the_cards_list_shows_payments_marked_paid.py
 tests/test_routes/test_the_carried_into_cells.py
 tests/test_routes/test_the_cc_tick_moves_a_recorded_purchase.py
@@ -219,11 +216,9 @@ tests/test_routes/test_transfers/test_a_worked_out_payment_at_each_door.py
 tests/test_routes/test_transfers/test_actual_box.py
 tests/test_routes/test_transfers/test_ad_hoc.py
 tests/test_routes/test_transfers/test_instance.py
-tests/test_routes/test_transfers/test_one_time.py
-tests/test_routes/test_undo_cc_on_the_card.py
+tests/test_routes/test_undo_payment_on_the_card.py
 tests/test_scripts/test_integrity_check/test_the_consistency_checks.py
 tests/test_scripts/test_schema_parity.py
-tests/test_services/test_a_card_payment_with_nothing_to_pay_is_not_listed.py
 tests/test_services/test_a_card_purchase_waits_for_its_tick.py
 tests/test_services/test_a_credit_row_waits_for_its_tick.py
 tests/test_services/test_a_refund_received_into_the_card.py
@@ -286,9 +281,9 @@ tests/test_services/test_cc5_4a5c2b_one_check_per_save.py
 tests/test_services/test_cc5_4a5c2b_reopened_lump.py
 tests/test_services/test_companion_service.py
 tests/test_services/test_covering_movement/_helpers.py
-tests/test_services/test_covering_movement/test_a_kept_movement_is_not_a_purchase.py
 tests/test_services/test_covering_movement/test_a_paycheck_and_a_transfer.py
 tests/test_services/test_covering_movement/test_a_rows_settle_and_revert.py
+tests/test_services/test_covering_movement/test_an_undone_close_reads_as_never_paid.py
 tests/test_services/test_covering_movement/test_who_wrote_the_figure.py
 tests/test_services/test_credit_puts_the_row_on_the_card.py
 tests/test_services/test_credit_workflow.py
@@ -326,10 +321,8 @@ tests/test_services/test_opening_restatement/_helpers.py
 tests/test_services/test_opening_restatement/test_the_two_tiers.py
 tests/test_services/test_opening_restatement/test_the_writer.py
 tests/test_services/test_owner_cash_records.py
-tests/test_services/test_paid_from_cannot_move_a_row_off_the_card.py
 tests/test_services/test_paid_on_a_bill_on_the_card.py
 tests/test_services/test_pay_period_admin.py
-tests/test_services/test_pay_period_remove_earlier/test_what_a_paycheck_may_hold.py
 tests/test_services/test_pay_period_reset/test_the_reset.py
 tests/test_services/test_pay_period_write/test_a_coverage_withdrawal.py
 tests/test_services/test_plan_item_loader.py
@@ -338,7 +331,6 @@ tests/test_services/test_reconcile_service/test_the_outstanding_set.py
 tests/test_services/test_reconcile_service/test_the_panel.py
 tests/test_services/test_reconcile_service/test_the_transaction_arm.py
 tests/test_services/test_reconcile_service/test_the_transfer_arm.py
-tests/test_services/test_reconcile_settlements.py
 tests/test_services/test_reconcile_transfer_legs.py
 tests/test_services/test_recurrence_engine/test_occurrence.py
 tests/test_services/test_recurrence_engine/test_regenerate_conflicts.py
@@ -434,21 +426,20 @@ tests/test_services/test_transaction_service/_helpers.py
 tests/test_services/test_transaction_service/test_settle_from_entries.py
 tests/test_services/test_transaction_service/test_the_settle_verb.py
 tests/test_services/test_transaction_service/test_the_status_door.py
-tests/test_services/test_transaction_service/test_what_a_revert_retains.py
+tests/test_services/test_transaction_service/test_what_an_undo_takes_away.py
 tests/test_services/test_transfer_legs/test_a_sides_record_is_read_off_its_transfer.py
 tests/test_services/test_transfer_legs/test_no_path_reads_a_sides_record_alone.py
 tests/test_services/test_transfer_legs/test_the_grids_legs.py
 tests/test_services/test_transfer_legs/test_the_plan_half.py
 tests/test_services/test_transfer_legs/test_the_settled_half.py
 tests/test_services/test_transfer_posting_lifecycle.py
-tests/test_services/test_transfer_recurrence/test_maintain.py
 tests/test_services/test_transfer_service/test_the_delete_door.py
 tests/test_services/test_transfer_service/test_the_due_date_and_settle_day.py
 tests/test_services/test_transfer_service/test_the_edit_door.py
 tests/test_services/test_transfer_service/test_the_figure_correction.py
 tests/test_services/test_transfer_service/test_the_settled_figure.py
 tests/test_services/test_transfer_side_days.py
-tests/test_services/test_undo_cc_says_what_the_card_keeps.py
-tests/test_services/test_undo_cc_takes_the_row_off_the_card.py
+tests/test_services/test_undo_payment_says_what_the_card_keeps.py
+tests/test_services/test_undo_payment_takes_the_row_off_the_card.py
 tests/test_services/test_user_write_lock.py
 tests/test_utils/test_archive_helpers.py

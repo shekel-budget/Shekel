@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.models.ref import Status
 from app.services import transfer_service
 from app.utils.dates import display_today
@@ -345,43 +345,26 @@ class TestUpdateTransfer:
 
             assert _reread(xfer.id).category_id is None
 
-    def test_a_REVERT_is_what_clears_a_settled_transfers_figure(
+    def test_an_undo_is_what_clears_a_settled_transfers_figure(
         self, app, db, transfer_data,
     ):
-        """A revert takes back the ASSERTION and leaves what moved on the pair.
+        """Paid at a typed ``$100.00`` and undone: both records and the one figure go.
 
-        **This asserted the opposite until the developer's 2026-08-17 ruling.**
-        A draft of plan step X-au-c3 released the figure and the basis with the
-        day, under a CHECK that paired them; that welded two facts with
-        different lifetimes into one, so withdrawing "this moved on this day"
-        also destroyed "this is what the bank took".  The full-edit popover
-        TELLS the user to revert in order to edit, so the app's own instruction
-        deleted a figure they had read off a statement.
-
-        The TRANSFER keeps it, the figure's one home since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
-        **R-BAL366**), where both sides' payment records kept an equal copy
-        until then (Transfer Invariant 3 over the record as well as over the
-        amount), and neither side is worth it while unsettled -- a side's
-        figure asks the TRANSFER's status, so it answers ``None`` for a
-        reverted side whatever the transfer still stores.  Each side is its
-        RECORD, hung off the transfer, since plan step
-        ``balance:X-bi-6-4d-2``; the shadows held it until then (ruling
-        R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
+        step#6229's first Decision, under ruling#2030: the payment is stored
+        only while the transfer is paid.  It returns the draft of plan step
+        X-au-c3 the developer's 2026-08-17 ruling had reversed, when the
+        full-edit popover told the user to revert in order to edit and a
+        revert that cleared the figure lost what they had read off a statement.
         """
         with app.app_context():
             td = transfer_data
             xfer = _create_basic_transfer(td)
-            done_id = ref_cache.status_id(StatusEnum.DONE)
-            projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-            typed_id = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.TYPED,
-            )
             sides = (xfer.from_account_id, xfer.to_account_id)
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id,
-                status_id=done_id, figure=typed(Decimal("100")),
+                status_id=ref_cache.status_id(StatusEnum.DONE),
+                figure=typed(Decimal("100")),
             )
             for account_id in sides:
                 assert transfer_side_figure(
@@ -389,24 +372,14 @@ class TestUpdateTransfer:
                 ) == Decimal("100")
 
             transfer_service.update_transfer(
-                xfer.id, td["user"].id, status_id=projected_id,
+                xfer.id, td["user"].id,
+                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
 
             db.session.expire_all()
             for account_id in sides:
-                record = transfer_side_record(db.session, xfer.id, account_id)
-                # The ASSERTION is withdrawn ...
-                assert record.settled_on is None
-                assert record.reconciled_by_id is None
-                # ... and WHAT MOVED is kept, for BOTH sides, once, on the
-                # transfer they share.
-                assert (xfer.settled_figure, xfer.settled_figure_source_id) == (
-                    Decimal("100"), typed_id,
-                )
-                # Kept, but not counted: the status is what decides.
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) is None
+                assert transfer_side_record(db.session, xfer.id, account_id) is None
+            assert (xfer.settled_figure, xfer.settled_figure_source_id) == (None, None)
 
     def test_settle_day_defaults_to_today_when_omitted(
         self, app, db, transfer_data

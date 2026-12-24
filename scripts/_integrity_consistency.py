@@ -210,16 +210,16 @@ def check_data_consistency(session):
     # Since plan step ``balance:X-bi-4a`` the cash fold and the posting
     # writer read a settled row's money as its MOVEMENTS and nothing of the
     # row (ruling **R-BAL80**), and the settled stream admits a movement by
-    # ITS OWN ``settled_on``.  So two states are money the balance silently
-    # omits: a row in the settled band with NO settle day, and a covering
-    # movement that exists but carries NO ``settled_on`` under a settled row
-    # -- the fold's real input, which the row's own day does not stand in
-    # for.  The first is the state the cash walk REFUSED loudly through
-    # ``X-bi-3e`` (``balance_predicates.settled_day`` raised on a dateless
-    # settled row the fold read) and can no longer meet.  Neither is a
-    # door's: the seam writes the status, the day and the movement in one
-    # act and dates the movement on the row's day, and the cutover migration
+    # ITS OWN ``settled_on``.  So a row in the settled band with NO settle
+    # day is money the balance may silently omit: the state the cash walk
+    # REFUSED loudly through ``X-bi-3e`` (``balance_predicates.settled_day``
+    # raised on a dateless settled row the fold read) and can no longer meet.
+    # It is no door's: the seam writes the status, the day and the movement in
+    # one act and dates the movement on the row's day, and the cutover migration
     # ``ad573b07bede`` refused a dateless row and covered every other.  (A
+    # second arm named a covering movement with no day of its own, until
+    # step#6229 made one unstorable:
+    # ``ck_transaction_entries_payment_record_is_dated``.  A
     # third arm -- a stored non-zero figure with no covering movement --
     # graded the row's own ``settled_amount`` against the movement through
     # plan step ``balance:X-bi-4b-1``; the column went at ``X-bi-4b-2``,
@@ -256,29 +256,17 @@ def check_data_consistency(session):
     # ``balance:X-bi-6-5``.
     results.append(run_check(session, CheckSpec(
         "DC-11", "consistency", "critical",
-        "Settled rows the fold cannot see: no settle day, or a covering "
-        "movement with no day",
+        "Settled rows with no settle day",
         """
         SELECT t.id AS transaction_id,
                t.account_id, s.name AS status, t.settled_on,
                (SELECT COUNT(*) FROM budget.transaction_entries e
                  WHERE e.transaction_id = t.id AND e.covers_settlement)
-                 AS covering_movements,
-               (SELECT COUNT(*) FROM budget.transaction_entries e
-                 WHERE e.transaction_id = t.id AND e.covers_settlement
-                   AND e.settled_on IS NULL)
-                 AS undated_covering_movements
+                 AS covering_movements
         FROM budget.transactions t
         JOIN ref.statuses s ON s.id = t.status_id
         WHERE s.is_settled AND NOT t.is_deleted
-          AND (
-            t.settled_on IS NULL
-            OR EXISTS (
-              SELECT 1 FROM budget.transaction_entries e
-              WHERE e.transaction_id = t.id AND e.covers_settlement
-                AND e.settled_on IS NULL
-            )
-          )
+          AND t.settled_on IS NULL
         ORDER BY t.id
         """,
     )))

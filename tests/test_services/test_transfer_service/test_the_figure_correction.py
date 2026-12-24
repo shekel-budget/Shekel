@@ -26,8 +26,9 @@ class TestTheFigureCorrectionDoorOnAPair:
     the two halves of one assertion had different rights: a transfer's settle
     DAY was correctable in place (ruling **R-ED**) while its FIGURE was refused
     outright, so restating what the bank moved meant reverting the transfer --
-    and a revert RETAINS the recorded figure, so the re-settle re-booked the old
-    number over the re-planned one (developer ruling, 2026-08-17).
+    and a revert RETAINED the recorded figure until step#6229, so the re-settle
+    re-booked the old number over the re-planned one (developer ruling,
+    2026-08-17).
 
     The route DROPS a figure that arrives with an unsettling status (ruling
     **R-EG**, graded at the route tier); what these grade is the SERVICE, where

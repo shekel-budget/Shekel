@@ -64,7 +64,6 @@ from app.services import (
     transfer_service,
 )
 from app.services.balance_at import BalanceContext
-from app.utils import archive_helpers
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
 
@@ -85,7 +84,7 @@ UNARCHIVE_NEEDS_ITS_ACCOUNTS = (
 
 def archive_transfer_definition(
     template: TransferTemplate, ctx: StaleConflictContext,
-) -> tuple[int, archive_helpers.HeldMovements] | Response:
+) -> int | Response:
     """Archive *template*: stop generation, retire its projected rows, promote the next.
 
     The one spelling of a transfer definition's archive (plan step R7d-g-2
@@ -96,20 +95,15 @@ def archive_transfer_definition(
        version-pinned ``UPDATE`` lands here, with any write the door made
        before calling (an account's own ``is_active``), before the service's
        soft-deletes flush and before anything reads the active set.
-    2. Every projected, non-deleted transfer of the template that HOLDS
-       NOTHING is soft-deleted THROUGH the transfer service, which every
-       write of a transfer goes through (``CLAUDE.md``, Architecture).  Its
+    2. Every projected, non-deleted transfer of the template is
+       soft-deleted THROUGH the transfer service, which every write of a
+       transfer goes through (``CLAUDE.md``, Architecture).  Its
        two shadow transactions went with it (a three-level cascade: template
        archival -> transfer soft-delete -> shadow soft-delete) until plan
-       step ``balance:X-bi-6-4d-2`` deleted the shadows.  **A transfer
-       either of whose legs holds a payment is kept** (plan step
-       ``credit_card:CC-5-4a-4``, rulings **R-CC63**, **R-CC65**): a
-       Projected leg holds one only as a reverted settle's kept payment, which
-       may still be matched to the bank's line, and a row holding a movement
-       is history the archive leaves as it is
-       (``archive_helpers.transfer_holds_nothing``).  Routed through the
-       centralized ``is_projected_clause`` (D6-09 / MED-02) parameterised on
-       ``Transfer`` so the rule "what does a Projected filter look like in
+       step ``balance:X-bi-6-4d-2`` deleted the shadows.  None holds a
+       payment to keep it: only a settled transfer does (step#6229).  Routed
+       through the centralized ``is_projected_clause`` (D6-09 / MED-02)
+       parameterised on ``Transfer`` so the rule "what does a Projected filter look like in
        SQL" is shared with the Transaction filter sites.
     3. The loan this template pays into, if it is one, has its standing
        payment re-derived (ruling **R-R85**): with this template out of the
@@ -128,26 +122,22 @@ def archive_transfer_definition(
             ``redirect``.
 
     Returns:
-        ``(retired, kept)`` -- the number of projected transfers retired and
-        the :class:`~app.utils.archive_helpers.HeldMovements` of the
-        projected ones kept, committed -- or a refusal :class:`Response` (the
-        stale race, or the promotion's refusal) the caller returns verbatim,
-        the session rolled back.
+        The number of projected transfers retired, committed -- or a refusal
+        :class:`Response` (the stale race, or the promotion's refusal) the
+        caller returns verbatim, the session rolled back.
     """
     template.is_active = False
     stale = flush_or_handle_stale(ctx)
     if stale is not None:
         return stale
 
-    projected = (
-        Transfer.transfer_template_id == template.id,
-        is_projected_clause(Transfer),
-        Transfer.is_deleted.is_(False),
-    )
-    kept = archive_helpers.transfers_holding_movements(*projected)
     transfers_to_delete = (
         db.session.query(Transfer)
-        .filter(*projected, archive_helpers.transfer_holds_nothing())
+        .filter(
+            Transfer.transfer_template_id == template.id,
+            is_projected_clause(Transfer),
+            Transfer.is_deleted.is_(False),
+        )
         .all()
     )
     for xfer in transfers_to_delete:
@@ -161,7 +151,7 @@ def archive_transfer_definition(
     conflict = commit_or_handle_stale(ctx)
     if conflict is not None:
         return conflict
-    return len(transfers_to_delete), kept
+    return len(transfers_to_delete)
 
 
 def _archived_endpoint_refusal(
@@ -296,6 +286,7 @@ def unarchive_transfer_definition(
                 had_recurrence_rule=True,
                 # A transfer names two accounts; no account question is asked.
                 account_id=None,
+                category_id=template.category_id,
                 # An unarchive edits nothing: what it fills was there already.
                 comes_on=None,
             ),
@@ -328,8 +319,8 @@ def remove_transfer_definition(
     which every write of a transfer goes through (``CLAUDE.md``,
     Architecture); the delete CASCADE-deleted their shadow transactions too
     until plan step ``balance:X-bi-6-4d-2`` deleted the shadows.  None of them
-    holds a payment: the caller archived on that (plan step
-    ``credit_card:CC-5-4a-4``), so the service's removal act takes nothing.
+    holds a payment, being unsettled (step#6229), so the service's removal act
+    takes nothing.
     ``transfer_service.delete_transfer`` flushes but does not commit, so all
     deletions are atomic within a single DB transaction.
 
@@ -347,7 +338,7 @@ def remove_transfer_definition(
 
     Args:
         template: The owner-checked :class:`TransferTemplate`, with no
-            settled history and no transfer holding a payment.
+            settled history.
         ctx: The door's stale-race context; a refusal redirects to its
             ``redirect``.
 
@@ -397,7 +388,7 @@ def destroy_transfer_definition(
 
     Args:
         template: The owner-checked :class:`TransferTemplate`, with no
-            settled history and no transfer holding a payment.
+            settled history.
         ctx: The door's stale-race context; a refusal redirects to its
             ``redirect``.
 

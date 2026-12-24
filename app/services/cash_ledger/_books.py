@@ -168,9 +168,9 @@ def reject_movement_before_books_open(
             scoped to the acting user by the caller.
         day: The civil day the movement's cash moved.
         remedy: What the act's own door offers beside restating the opening, a
-            sentence said last: a Credit press's, on a card
-            (``transaction_service._credit._past_the_opening``).  Empty where the
-            door has none.
+            sentence said last: a payment's, on a card
+            (``transaction_service._card_day.past_the_opening``).  Empty where
+            the door has none.
 
     Raises:
         ValidationError: When *day* is on or before the day the account's

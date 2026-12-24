@@ -58,7 +58,6 @@ _BANK_ONLY = NotHeld(
     "the day stored is the bank's, and no day it happened is kept beside it: "
     "ask the side's bank_day"
 )
-_NO_DAY = NotHeld("it was set back to open and holds no day")
 
 _TRANSFERS = Transfer.__table__.c
 
@@ -91,7 +90,7 @@ def _stored(*where) -> list[Row]:
 
 
 def _bank_day(row: Row) -> BankDay | None:
-    """The day *row* stores and how it is known, or ``None`` where it stores none.
+    """The day *row* stores and how it is known, or ``None`` for a purchase that stores none.
 
     A payment's one day is stored twice (ruling R-BAL39), and no reading says so, so a
     defect that moved one copy alone is caught here.
@@ -115,9 +114,7 @@ def _of_one_plan(row: Row) -> Event:
     """The purchase or the payment *row* stores."""
     held, happened_on = _bank_day(row), row.purchased_on
     if row.covers_settlement:
-        if held is None:
-            happened_on = _NO_DAY
-        elif held.known is HowKnown.OWNER:
+        if held.known is HowKnown.OWNER:
             held, happened_on = _PAID_ON, held.day
         else:
             happened_on = _BANK_ONLY
@@ -151,13 +148,10 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
         .where(_TRANSFERS.id == transfer_id)
     ).one()
     sides = tuple(Side(row.account_id, row.reconciled_by_id, _bank_day(row)) for row in rows)
-    left = sides[0].held_bank_day
-    if left is None:
-        happened_on = _NO_DAY
-    elif all(side.held_bank_day.known is HowKnown.WORKED_OUT for side in sides):
+    if all(side.held_bank_day.known is HowKnown.WORKED_OUT for side in sides):
         # The day the money left, and not a day the two share: a card counts a payment
         # sent late from its due date (ruling#4906).
-        happened_on = left.day
+        happened_on = sides[0].held_bank_day.day
     else:
         happened_on = _BANK_ONLY
     return Event(

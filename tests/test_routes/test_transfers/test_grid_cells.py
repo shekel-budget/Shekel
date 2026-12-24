@@ -160,7 +160,7 @@ class TestGridCells:
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """The transfer inline quick-edit disables the amount input on a
-        finalised transfer and shows the revert hint (#26)."""
+        finalised transfer and says where it is corrected or undone (#26)."""
         with app.app_context():
             savings = _create_savings_account(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today, savings)
@@ -170,15 +170,18 @@ class TestGridCells:
             assert resp.status_code == 200
             html = resp.data.decode()
             assert field_is_disabled(html, "amount")
-            assert "Finalised" in html
+            assert "to correct or undo it" in html
             assert "autofocus" not in html
 
     def test_full_edit_locks_money_fields_on_finalised_transfer(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """The transfer full-edit disables amount / period / category /
-        due-date on a finalised transfer and shows the revert notice, while
-        the Status dropdown and Notes stay editable (#26)."""
+        """A paid transfer's page draws no box for the amount, period or due date.
+
+        They are text (#26; step#6229), and Undo payment is how they are
+        opened; there is no Status box (ruling#6495).  The Category and Notes
+        stay editable.
+        """
         with app.app_context():
             savings = _create_savings_account(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today, savings)
@@ -187,12 +190,10 @@ class TestGridCells:
             resp = auth_client.get(f"/transfers/{xfer.id}/full-edit")
             assert resp.status_code == 200
             html = resp.data.decode()
-            assert "This transfer is finalised" in html
-            assert field_is_disabled(html, "amount")
-            assert field_is_disabled(html, "pay_period_id")
-            assert field_is_disabled(html, "category_id")
-            assert field_is_disabled(html, "due_date")
-            assert not field_is_disabled(html, "status_id")
+            assert "To change these, undo the payment first." in html
+            for planned in ("amount", "pay_period_id", "due_date", "status_id"):
+                assert f'name="{planned}"' not in html, planned
+            assert not field_is_disabled(html, "category_id")
             assert not field_is_disabled(html, "notes")
 
     def test_full_edit_editable_on_projected_transfer(

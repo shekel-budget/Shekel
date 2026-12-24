@@ -183,12 +183,11 @@ def is_identity_move(row: Transaction | Transfer, new_status_id: int) -> bool:
     (the row's ``settled_basis_id`` then, the movement's ``figure_source_id``
     now; finding **N-241**).
 
-    **That measurement is now closed twice over, and what this UNIQUELY protects
-    is narrower than it was.**  ``Settlement.from_settle`` honours a RETAINED
-    ``corrected`` record, so a replayed MANUAL settle would re-book the same
-    figure on the same basis even without this.  What still needs it is the
-    ENVELOPE replay: ``transaction_service.settle_from_entries`` refuses an
-    immutable row by precondition, so a double-clicked Mark Paid on an
+    **A settle reads nothing an earlier one recorded** (step#6229), so without
+    this a replayed settle would re-price the row from its plan and lose the
+    correction whole.  An ENVELOPE replay needs it too:
+    ``transaction_service.settle_from_entries`` refuses an immutable row by
+    precondition, so a double-clicked Mark Paid on an
     already-Paid envelope would answer 400 where the user has done nothing wrong
     and nothing needs doing.  That is the case
     ``TestAReplayedSettleIsANoOp.test_a_replayed_close_on_an_ENVELOPE_is_a_no_op_not_a_400``
@@ -344,9 +343,8 @@ def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bo
     brings back a plan -- never a ``$0.00`` close, "the bank took nothing",
     which a loan reads as a missed installment and charges its interest.  A
     settled item that held nothing IS a ``$0.00`` close and keeps its
-    status; an unsettled one keeps its status whatever came off -- a
-    Projected item is a plan already, and a Cancelled one stays Cancelled
-    even when kept payment records came off it.  Polymorphic over both
+    status; an unsettled one holds no payment to take off (step#6229) and keeps
+    its status too, a Projected item being a plan already.  Polymorphic over both
     status-bearing models for the reason :func:`enters_settled_band` states:
     the transfer delete asks it
     (``transfer_service._status.return_to_plan``), and the row delete is owed

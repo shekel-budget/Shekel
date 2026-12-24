@@ -72,6 +72,7 @@ from ._migrations import (
     constraint_name_from,
     load_migration_module,
     step_down_through_the_old_credit_drop,
+    step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )
@@ -128,6 +129,9 @@ from ._settle_days_and_sides import (
     side_records_by_key,
     transfer_side_figure,
     transfer_side_settle_day,
+    press_undo,
+    undo_payment,
+    leave_a_kept_payment,
     purchases_of,
 )
 from ._rows import (

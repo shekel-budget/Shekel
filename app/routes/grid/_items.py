@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Grid route package: what the page DRAWS, and its prices.
 
-The grid's window and the three per-cell amount maps over it, moved whole
+The grid's window and the two per-cell amount maps over it, moved whole
 out of :mod:`~app.routes.grid.page` at plan step ``balance:X-bi-6-1`` (ruling
 **R-BAL87**), the leaf that widened the window from one shape to two: the
 cash-flow set's OWN plan rows, and one
@@ -15,8 +15,7 @@ Two producers and one value type: :func:`load_grid_items` answers "what
 does this render draw" -- one list of plan items, rows then transfer sides,
 from the one loader every reader of the set's plan items calls since
 **step#2130** -- and :func:`build_amount_maps` answers "what does each
-item's cell say its amount IS, what its money DID, and what a tick WOULD
-book" -- each map holding both shapes under
+item's cell say its amount IS and what its money DID" -- each map holding both shapes under
 :func:`~app.services.transfer_legs.cell_key`.  Only
 :func:`~app.routes.grid.page.index` calls them; the partials read the balance
 seam, not the window.
@@ -37,7 +36,6 @@ from app.services.cash_ledger import (
     amounts_by_key,
     settled_amounts_by_key,
 )
-from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem
 
 
@@ -91,7 +89,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     (task#4569, ruling#4121 and ruling#4123): a row's ``template``,
     joined (the row keys read its name and whether it recurs,
     ``grid_view_service.build_row_keys``, and its rule rides the template's
-    own joined load), and its ``entries`` (the settled and retained maps read
+    own joined load), and its ``entries`` (the settled map reads
     a row's record, the entry sums its purchases, the phone card's purchase
     list every one of them).  A transfer's reads are its
     own columns and its ``lazy="joined"`` endpoints, status and category, so
@@ -129,7 +127,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
 
 
 class GridAmountMaps(NamedTuple):
-    """The three per-cell amount maps a grid page publishes.
+    """The two per-cell amount maps a grid page publishes.
 
     Each holds every row by ``id`` and every leg by its ``cell_key`` (leaf
     ``X-bi-6-1``): one map per question, two shapes per map, and the
@@ -138,23 +136,20 @@ class GridAmountMaps(NamedTuple):
     Attributes:
         budgets: What each item's amount IS (its plan).
         settled: What each item's money DID, ``None`` until it has.
-        retained: What a tick WOULD book where that differs from both.
     """
 
     budgets: dict
     settled: dict
-    retained: dict
 
 
 def build_amount_maps(items: list[PlanItem], basis) -> GridAmountMaps:
-    """Build the three amount maps over the rows AND the legs.
+    """Build the two amount maps over the rows AND the legs.
 
     Each map is ONE call over every item, keyed by the side and valued by
     its parent (**ruling#1983**), so a leg's cell and a row's read one
     context key each and both legs of one transfer read one figure.  The
     keys cannot collide (an ``int`` and a tuple), which is what lets one
-    dict hold both.  ``retained`` merged a row producer's answer with its
-    leg twin's until task#1987 folded the two.
+    dict hold both.
 
     Args:
         items: The page's plan items, :func:`load_grid_items`'s list.
@@ -166,5 +161,4 @@ def build_amount_maps(items: list[PlanItem], basis) -> GridAmountMaps:
     return GridAmountMaps(
         budgets=amounts_by_key(items, basis),
         settled=settled_amounts_by_key(items),
-        retained=retained_amounts_by_key(items),
     )

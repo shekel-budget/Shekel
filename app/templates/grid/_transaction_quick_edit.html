@@ -12,8 +12,8 @@
    Finalised rows (is_immutable: Paid / Received / Cancelled)
    lock the amount: the input is disabled (so it neither
    accepts a value nor submits one, matching the route guard #26) and a
-   hint directs the user to the full-edit popover, where the Status
-   dropdown reverts the row to Projected so it can be edited.
+   hint directs the user to the full-edit popover, which corrects or undoes a
+   paid row and sets a Cancelled one back to Projected.
 #}
 {% set locked = txn.status and txn.status.is_immutable %}
 <form class="txn-quick-edit d-flex flex-wrap align-items-center gap-1"
@@ -52,8 +52,10 @@
   {% endif %}
   {% if locked %}
   <small class="text-muted fs-mini w-100">
-    <i class="bi bi-lock-fill"></i> Finalised -- open
-    <i class="bi bi-three-dots"></i> to revert &amp; edit
+    <i class="bi bi-lock-fill"></i>
+    {% if txn.status.is_settled %}Open <i class="bi bi-three-dots"></i> to correct or undo it
+    {%- else %}Cancelled: open <i class="bi bi-three-dots"></i> to set it back to Projected
+    {%- endif %}
   </small>
   {% endif %}
 </form>

@@ -34,8 +34,6 @@ from ._helpers import (
     _PERIOD,
     _CLOSED_ON,
     _loan,
-    _SETTLED_UNDATED,
-    _stage_an_undated_loan_side,
 )
 
 
@@ -86,13 +84,10 @@ class TestTheSettledHalfComplementsThePlanHalf:
         * Projected, nothing moved                    -> planned;
         * Paid with its movements                     -> settled;
         * a $0.00 close (Paid, no movement)           -> settled;
-        * Paid, then reverted to Projected through the
-          door, its records kept un-dated             -> planned;
+        * Paid, then undone through the door, its
+          records gone                                -> planned;
         * Cancelled                                   -> neither;
-        * Cancelled over its kept un-dated records    -> neither (excluded);
-        * Paid, its loan side's record staged
-          un-dated                                    -> refused at commit
-          (rolled back: Paid and dated, settled).
+        * Paid, undone, then Cancelled                -> neither (excluded).
 
         **A soft-deleted transfer is in NEITHER half, by design**, whatever
         its status: each half filters ``Transfer.is_deleted``.  It is no
@@ -112,29 +107,22 @@ class TestTheSettledHalfComplementsThePlanHalf:
         its own figure because ``uq_transfers_adhoc_dedupe`` refuses two
         identical ad-hoc transfers in one period.
 
-        **The reverted member is the boundary of "its money moved"** (ruling
-        **R-BAL140**): the revert KEEPS its records and releases their days
-        (ruling **R-BAL61**), so records EXIST and none is DATED; the plan
-        emits a leg for it because its transfer is Projected (the status
-        alone since plan step ``balance:X-bi-6-5``'s third leaf; ruling
-        **R-BAL79** also asked for a side with no dated movement until
-        then), and the settled half, the plan half's complement, does not
-        hold it.
-        It is a NEW member at plan step ``balance:X-bi-6-4d-2``: no member
-        stood in that state before.
+        **The undone member** is planned because its transfer is Projected
+        (the status alone since plan step ``balance:X-bi-6-5``'s third leaf),
+        and the settled half, the plan half's complement, does not hold it.
+        Its two records went with the undo (step#6229); they stayed, un-dated,
+        until then, the boundary of "its money moved" (ruling **R-BAL140**).
 
         **Since plan step ``balance:X-bi-6-4d-2``** each side's record hangs
         off the transfer (ruling **R-BAL88**) and no reader reads a twin
-        (ruling **R-BAL167**).  Two plants are REFUSED at commit (class 2)
+        (ruling **R-BAL167**).  One plant is REFUSED at commit (class 2)
         and asserted so: Cancelling the Cancelled-over-records member over
         its two DATED records (the status-band rule; it was "Cancelled over a
-        dated movement", and its storable neighbour -- Paid, reverted and
-        Cancelled through the door, its records kept un-dated -- is what
-        stands, excluded as before); and un-dating the last member's loan
-        side under its Paid parent (the band again; rolled back, Paid and
-        dated, settled as it was -- the walk's refusal of it was graded
-        beside this file until plan step ``balance:X-bi-6-5``'s third leaf
-        deleted that refusal).
+        dated movement", and its storable neighbour -- Paid, undone and
+        Cancelled through the door -- is what
+        stands, excluded as before).  A last member, Paid with its loan side's
+        record un-dated, went at step#6229, which made that record unstorable
+        (``test_a_payment_stands_only_under_a_paid_item.py``).
 
         **Four members left at plan step ``balance:X-bi-6-4d-2``**, where a
         transfer became one row (ruling **R-BAL258**).  Three planted the
@@ -192,11 +180,9 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
             db.session.commit()
             assert [
-                transfer_side_record(
-                    db.session, reverted.id, account.id,
-                ).settled_on
+                transfer_side_record(db.session, reverted.id, account.id)
                 for account in (checking, loan)
-            ] == [None, None], "the member: Projected over its two kept records"
+            ] == [None, None], "the member: Projected, its two records gone"
             cancelled = projected("1006.00")
             db.session.get(Transfer, cancelled.id).status_id = (
                 ref_cache.status_id(StatusEnum.CANCELLED)
@@ -222,20 +208,9 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 )
             db.session.commit()
             assert [
-                transfer_side_record(
-                    db.session, cancelled_moved.id, account.id,
-                ).settled_on
+                transfer_side_record(db.session, cancelled_moved.id, account.id)
                 for account in (checking, loan)
-            ] == [None, None], "the plant: Cancelled over its two kept records"
-            paid_loan_side_undated = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
-                amount=Decimal("1009.00"), settled_on=_CLOSED_ON, due_date=_DUE,
-            )
-            db.session.commit()
-            _stage_an_undated_loan_side(paid_loan_side_undated, loan)
-            with refused_by_database_rule(_SETTLED_UNDATED):
-                db.session.commit()
-            db.session.rollback()
+            ] == [None, None], "the member: Cancelled, its two records gone"
 
             halves = loan_loaders.income_legs(
                 loan.id, seed_user["scenario"].id,
@@ -243,9 +218,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             settled = sorted(leg.transfer.id for leg in halves.settled)
             planned = sorted(leg.transfer.id for leg in halves.projected)
 
-            assert settled == sorted([
-                paid.id, zero.id, paid_loan_side_undated.id,
-            ])
+            assert settled == sorted([paid.id, zero.id])
             assert planned == sorted([plain.id, reverted.id])
             assert cancelled.id not in settled + planned
             assert cancelled_moved.id not in settled + planned

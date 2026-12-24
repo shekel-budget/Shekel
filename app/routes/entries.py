@@ -37,7 +37,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_cash_back_item import holds_cash_back
 from app.services.movement_account import owner_accounts, purchase_choices
-from app.services.match_press import OwnerOnly, Press, Shown, Silent
+from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import (
@@ -319,7 +319,7 @@ def _refused_entry_response(
 
 def _entry_shown(
     txn: Transaction, data: dict[str, Any], *, refusal: str,
-) -> Shown | Silent:
+) -> Shown:
     """Return what an X or an edit declares about the bank lines it frees.
 
     Plan step ``credit_card:CC-5-4a-5``.  The OWNER's list names what each
@@ -330,11 +330,9 @@ def _entry_shown(
     line and never could (rulings **R-CC130** / **R-CC132**, developer
     2026-10-04, "Refuse, shown first"), so its press may free none, refused
     with *refusal* where it would.  Who pressed is the request's, so it is
-    read here, as Mark Paid's door reads it
-    (``routes.transactions._press._mark_paid_shown``).  **A companion's posted
-    field is dropped, not read**: no companion surface renders it, so a request
-    carrying one is crafted, and the owner's statement is never the companion's
-    to name.
+    read here; a companion's posted field is dropped, not read: no companion
+    surface renders it, so a request carrying one is crafted, and the owner's
+    statement is never the companion's to name.
 
     Args:
         txn: The purchase's row, on a request the door has already admitted.
@@ -678,7 +676,7 @@ def create_entry(txn_id):
 
 def _execute_entry_update(
     entry_id: int, txn: Transaction, data: dict[str, Any], host: str,
-    shown: Shown | Silent,
+    shown: Shown,
 ) -> ResponseReturnValue:
     """Run the entry update + commit, translating service outcomes to HTTP.
 
@@ -838,7 +836,7 @@ def delete_entry(txn_id, entry_id):
 
 
 def _execute_entry_delete(
-    entry_id: int, txn: Transaction, host: str, shown: Shown | Silent,
+    entry_id: int, txn: Transaction, host: str, shown: Shown,
 ) -> ResponseReturnValue:
     """Run the entry delete + commit, translating service outcomes to HTTP.
 

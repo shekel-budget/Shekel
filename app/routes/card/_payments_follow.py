@@ -25,7 +25,7 @@ writer of a definition's rows: a row answering what is still a due date is left
 alone, one answering what no longer is retires, and each new date gets a row.  So a
 moved payment is a new row on the new date rather than an old row re-dated
 (ruling **recurrence:R-R49**: a row is never re-pointed at another occurrence),
-and a row holding the owner's notes or a kept payment record is retained where
+and a row holding the owner's notes is retained where
 it is and reported, as at every other door that regenerates.
 
 **Asked of the rows this change moved, and of no others.**  The pass reports

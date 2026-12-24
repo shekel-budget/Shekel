@@ -10,10 +10,7 @@ that reaches it:
 
 * the withdrawal EVENT is logged at the save's close, so a save refused after
   a call withdrew logs nothing its rollback undid;
-* a press a door forgot to open, or reuses, is refused loudly;
-* a reconcile-panel tick whose caption named a line its save never frees
-  refuses the save (ledger row **BAL-597**): the per-call comparison ran only
-  inside the match step, which that tick never reached.
+* a press a door forgot to open, or reuses, is refused loudly.
 
 And what it KEEPS from that comparison: a call freeing a line the page did
 not name is still refused before it withdraws, so no later step's refusal
@@ -22,23 +19,14 @@ masks the redraw.
 
 from __future__ import annotations
 
-import re
 
 import pytest
 
 from app.exceptions import PageOutOfDate
 from app.extensions import db
 from app.models.statement_match import StatementMatch
-from app.models.transaction import Transaction
-from app.services import entry_service, match_press
+from app.services import match_press
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
-from tests.test_routes.test_cc5_4a5c_reconcile_panel import (
-    _kept_payment_envelope,
-    _panel,
-    _payload,
-    _post,
-    _true_up,
-)
 from tests.test_services.test_cc5_4a5_shown_lines import (
     _Events,
     _matched_hotel,
@@ -176,44 +164,3 @@ class TestAPressIsOpenedOnceAroundOneSave:
             assert db.session.get(StatementMatch, match_id) is not None
             db.session.rollback()
             assert db.session.get(StatementMatch, match_id) is not None
-
-
-def test_a_panel_tick_whose_save_frees_nothing_it_named_is_refused(
-    app, auth_client, seed_user, seed_periods_today,
-):
-    """BAL-597: the caption named the kept payment's line; another tab took the purchase away.
-
-    The panel is drawn while Groceries holds a purchase, so its tick is
-    captioned "Closing it from its purchases withdraws 1 accepted match" and
-    posts that line.  Another tab deletes the purchase; the tick now settles
-    the row from its figure, keeping its payment on its own account, and
-    reaches no match step.  The per-call comparison never ran and the row
-    booked with the match standing; the save's close compares what the page
-    named with what the save freed -- nothing -- and refuses it.
-    """
-    with app.app_context():
-        checking_id = seed_user["account"].id
-        envelope, _line, match_id = _kept_payment_envelope(
-            seed_user, seed_periods_today[0],
-        )
-        envelope_id = envelope.id
-        _true_up(auth_client, checking_id)
-        body = _panel(auth_client, checking_id)
-        assert "Closing it from its purchases withdraws 1 accepted match" in body
-
-        db.session.expire_all()
-        (purchase,) = db.session.get(Transaction, envelope_id).purchases
-        entry_service.delete_entry(purchase.id, seed_user["user"].id)
-        db.session.commit()
-
-        response = _post(auth_client, checking_id, _payload(
-            body, {("transaction_ids", str(envelope_id))},
-        ))
-
-        assert re.search(r"Nothing was saved", response.data.decode())
-        db.session.expire_all()
-        row = db.session.get(Transaction, envelope_id)
-        assert not row.status.is_settled
-        (kept,) = row.covering_movements
-        assert kept.settled_on is None
-        assert db.session.get(StatementMatch, match_id) is not None

@@ -41,7 +41,6 @@ from app.services.cash_flow_set import (
 from app.services.grid_view_service import draws_blank, pays_nothing
 from app.services.pay_calendar import PeriodWindow
 from app.services.status_seam import card_paid_on
-from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
 
 
@@ -147,12 +146,9 @@ def _with_something_to_pay(
     Returns:
         The items a day draws, in their order.
     """
-    retained = retained_amounts_by_key(items)
     return [
         item for item in items
-        if not draws_blank(
-            item, figures[cell_key(item)].whole, retained[cell_key(item)],
-        )
+        if not draws_blank(item, figures[cell_key(item)].whole)
     ]
 
 

@@ -18,7 +18,9 @@ leaf:
 * the rows die with their account (CASCADE on both keys);
 * the migration round-trips on this test's own clone: down drops the table
   and its audit trigger, up restores both.  The dating revision
-  ``0703995c8536`` is graded in ``test_card_terms_dated_migration.py``.
+  ``0703995c8536`` is graded in ``test_card_terms_dated_migration.py``, and
+  ``4c7e19d2a5f8``, which stores the days from the close to the due date in
+  place of the closing day, in ``test_card_close_counted_back_migration.py``.
 """
 
 from datetime import date
@@ -40,15 +42,18 @@ from app.models.credit_card_params import CreditCardParams
 from tests._test_helpers import create_account_of_type, load_migration_module
 
 _MIGRATION = load_migration_module("97f92340fffc_the_cards_terms.py")
-#: The revision after it on this table, which a round trip of the one above
-#: must re-apply before the model can write a row again.
+#: The two revisions after it on this table, which a round trip of the one above
+#: must re-apply, in this order, before the model can write a row again.
 _DATED = load_migration_module("0703995c8536_a_cards_terms_are_dated.py")
+_COUNTED_BACK = load_migration_module(
+    "4c7e19d2a5f8_a_cards_close_is_counted_back_from_its_due_date.py",
+)
 
 #: An in-domain row, the base every refusal case perturbs one column of.
 _VALID_TERMS = {
     "effective_date": date(2026, 1, 1),
-    "statement_close_day": 20,
     "payment_due_day": 15,
+    "days_from_close_to_due": 25,
     "min_payment_percent": Decimal("0.0200"),
     "min_payment_floor": Decimal("25.00"),
     "cashback_rate": Decimal("0.0150"),
@@ -58,10 +63,10 @@ _VALID_TERMS = {
 
 #: One out-of-domain value per CHECK, keyed by the constraint each must name.
 _REFUSED = [
-    ("statement_close_day", 0, "ck_credit_card_params_statement_close_day"),
-    ("statement_close_day", 32, "ck_credit_card_params_statement_close_day"),
     ("payment_due_day", 0, "ck_credit_card_params_payment_due_day"),
     ("payment_due_day", 32, "ck_credit_card_params_payment_due_day"),
+    ("days_from_close_to_due", 0, "ck_credit_card_params_days_from_close_to_due"),
+    ("days_from_close_to_due", 29, "ck_credit_card_params_days_from_close_to_due"),
     ("min_payment_percent", Decimal("1.0001"),
      "ck_credit_card_params_min_payment_percent"),
     ("min_payment_percent", Decimal("-0.0001"),
@@ -141,7 +146,8 @@ class TestTheDomainIsTheDatabases:
     def test_the_bound_of_each_domain_is_admitted(self, app, seed_user):
         """Each domain's bounds are stored: the date window's, day 1 and 31, 0% and 100%.
 
-        Jan 1, 2000 and Dec 31, 2100, a zero floor and a one-cent limit too.
+        1 and 28 days, Jan 1, 2000 and Dec 31, 2100, a zero floor and a one-cent
+        limit too.
 
         The refusal cases below probe one step OUTSIDE each domain; without
         this, a CHECK written one step too tight (``<= 30``, ``< 1``) would
@@ -153,7 +159,7 @@ class TestTheDomainIsTheDatabases:
             high = _card(seed_user, name="High")
             db.session.add(_terms_for(
                 low, effective_date=date(2000, 1, 1),
-                statement_close_day=1, payment_due_day=1,
+                payment_due_day=1, days_from_close_to_due=1,
                 min_payment_percent=Decimal("0"), cashback_rate=Decimal("0"),
                 min_payment_floor=Decimal("0.00"),
                 auto_redeem_threshold=Decimal("0.01"),
@@ -161,7 +167,7 @@ class TestTheDomainIsTheDatabases:
             ))
             db.session.add(_terms_for(
                 high, effective_date=date(2100, 12, 31),
-                statement_close_day=31, payment_due_day=31,
+                payment_due_day=31, days_from_close_to_due=28,
                 min_payment_percent=Decimal("1"), cashback_rate=Decimal("1"),
             ))
             db.session.commit()
@@ -173,11 +179,11 @@ class TestTheDomainIsTheDatabases:
             ).one()
             assert stored_low.effective_date == date(2000, 1, 1)
             assert stored_high.effective_date == date(2100, 12, 31)
-            assert (stored_low.statement_close_day, stored_low.payment_due_day) == (1, 1)
+            assert (stored_low.payment_due_day, stored_low.days_from_close_to_due) == (1, 1)
             assert stored_low.min_payment_percent == stored_low.cashback_rate == Decimal("0")
             assert stored_low.min_payment_floor == Decimal("0")
             assert stored_low.auto_redeem_threshold == stored_low.credit_limit == Decimal("0.01")
-            assert (stored_high.statement_close_day, stored_high.payment_due_day) == (31, 31)
+            assert (stored_high.payment_due_day, stored_high.days_from_close_to_due) == (31, 28)
             assert stored_high.min_payment_percent == stored_high.cashback_rate == Decimal("1")
 
     def test_the_cashback_default_is_zero_on_the_orm_tier(self, app, seed_user):
@@ -206,9 +212,9 @@ class TestTheDomainIsTheDatabases:
             account = _card(seed_user)
             db.session.execute(sqlalchemy.text(
                 "INSERT INTO budget.credit_card_params "
-                "(effective_date, statement_close_day, payment_due_day, "
+                "(effective_date, payment_due_day, days_from_close_to_due, "
                 " min_payment_percent, min_payment_floor, account_id, user_id) "
-                "VALUES ('2026-01-01', 20, 15, 0.02, 25.00, :account_id, :user_id)"
+                "VALUES ('2026-01-01', 15, 25, 0.02, 25.00, :account_id, :user_id)"
             ), {"account_id": account.id, "user_id": account.user_id})
             stored = db.session.execute(sqlalchemy.text(
                 "SELECT cashback_rate FROM budget.credit_card_params "
@@ -267,8 +273,9 @@ class TestTheDomainIsTheDatabases:
     def test_the_model_and_the_migration_state_the_same_checks(self, app):
         """Every CHECK's SQL on the model equals the migrations', by name.
 
-        The table's CHECKs come from two revisions: the seven of the one that
-        creates it, and the date window the dating revision adds.
+        The table's CHECKs come from three revisions: the seven of the one that
+        creates it, the date window the dating revision adds, and the days from
+        the close to the due date, which take the closing day's place.
 
         Compared on the model's own rendering of each constraint the test
         database was created WITH, not on prose; and compared as a MAPPING so
@@ -281,9 +288,14 @@ class TestTheDomainIsTheDatabases:
                 if isinstance(c, sqlalchemy.CheckConstraint)
             }
             # pylint: disable=protected-access
+            created = dict(_MIGRATION._CHECKS)
+            assert created.pop(_COUNTED_BACK._CLOSE_DAY_CHECK) == (
+                _COUNTED_BACK._CLOSE_DAY_CHECK_SQL
+            )
             assert model_checks == {
-                **_MIGRATION._CHECKS,
+                **created,
                 _DATED._DATE_WINDOW: _DATED._DATE_WINDOW_SQL,
+                _COUNTED_BACK._DAYS_CHECK: _COUNTED_BACK._DAYS_CHECK_SQL,
             }
 
 
@@ -302,7 +314,22 @@ class TestOneVersionPerDayAndOwned:
             account = _card(seed_user)
             db.session.add(_terms_for(account))
             db.session.commit()
-            db.session.add(_terms_for(account, statement_close_day=5))
+            db.session.add(_terms_for(account, payment_due_day=5))
+            with pytest.raises(IntegrityError) as excinfo:
+                db.session.flush()
+            db.session.rollback()
+            assert "uq_credit_card_params_account_effective_date" in str(
+                excinfo.value,
+            )
+
+    def test_a_second_version_with_no_date_is_refused(self, app, seed_user):
+        """A card has one set of starting terms: NULLS NOT DISTINCT (ruling#6358)."""
+        with app.app_context():
+            account = _card(seed_user)
+            db.session.add(_terms_for(account, effective_date=None))
+            db.session.add(_terms_for(account))
+            db.session.commit()
+            db.session.add(_terms_for(account, effective_date=None))
             with pytest.raises(IntegrityError) as excinfo:
                 db.session.flush()
             db.session.rollback()
@@ -320,14 +347,14 @@ class TestOneVersionPerDayAndOwned:
             account = _card(seed_user)
             db.session.add(_terms_for(account))
             db.session.add(_terms_for(
-                account, effective_date=date(2026, 3, 1), statement_close_day=5,
+                account, effective_date=date(2026, 3, 1), payment_due_day=5,
             ))
             db.session.commit()
             stored = db.session.query(CreditCardParams).filter_by(
                 account_id=account.id,
             ).order_by(CreditCardParams.effective_date).all()
-            assert [(r.effective_date, r.statement_close_day) for r in stored] == [
-                (date(2026, 1, 1), 20), (date(2026, 3, 1), 5),
+            assert [(r.effective_date, r.payment_due_day) for r in stored] == [
+                (date(2026, 1, 1), 15), (date(2026, 3, 1), 5),
             ]
 
     def test_a_row_naming_another_owner_is_unstorable(
@@ -400,8 +427,9 @@ class TestTheMigrationRoundTrips:
         """Down: table and trigger gone.  Up: both back, and a row is storable.
 
         The table this revision's upgrade creates is the PRE-dating shape, so
-        the dating revision (``0703995c8536``) is applied after it before the
-        model writes a row: the head shape is the one the model maps.
+        the two revisions after it on this table (``0703995c8536``, then
+        ``4c7e19d2a5f8``) are applied before the model writes a row: the head
+        shape is the one the model maps.
         """
         with app.app_context():
             assert _table_exists() is True
@@ -418,6 +446,7 @@ class TestTheMigrationRoundTrips:
             assert _trigger_exists() is True
 
             _run(_DATED.upgrade)
+            _run(_COUNTED_BACK.upgrade)
             db.session.commit()
 
             account = _card(seed_user)

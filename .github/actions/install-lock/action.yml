@@ -37,9 +37,9 @@
 # uv's cache here is a directory of the job's own under ``RUNNER_TEMP``,
 # which the runner empties as each job starts and ends, and every package
 # the install reads is a download checked against the lock's hash.  The
-# app image's build, .github/actions/build-image (both image builds' one
+# app image's build, scripts/build_app_image.sh (both image builds' one
 # recipe), reads no layer cache.  No check is built to refuse a cache coming
-# back: the exact-shape tests of this action and of the build action refuse
+# back: the exact-shape tests of this action and of the image build refuse
 # some forms in passing.  Review holds that line.
 
 name: Install the lock

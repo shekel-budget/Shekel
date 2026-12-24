@@ -633,7 +633,7 @@ def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
 
     The rule read its worked-out payments, and a recorded credit, at its
     paycheck's clamp until task#4588, and its other planned credits at
-    their own dates: $800 bought Jan 3, close 5 due 27, the minimum on each due
+    their own dates: $800 bought Jan 3, closed Jan 5, due Jan 27, the minimum on each due
     date, and $200 into the card dated Jan 3 in the Jan 16 paycheck.
     Unmarked, the Jan 5 statement held $600.00 and Jan 27's row asked $25.00;
     marked as moved Jan 6, it counted from Jan 6, after the close, and they

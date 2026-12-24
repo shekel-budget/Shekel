@@ -62,38 +62,39 @@ _MAR_19 = date(2026, 3, 19)
 _APR_6 = date(2026, 4, 6)
 
 
-def _terms_change(card, on, close_day, due_day):
+def _terms_change(card, on, due_day, days):
     """The card's terms change on *on* to 5% with a $10.00 floor, flushed."""
     set_terms(card.id, card.user_id, on, {
-        **_terms(close_day, due_day),
+        **_terms(due_day, days),
         "min_payment_percent": Decimal("0.0500"),
         "min_payment_floor": Decimal("10.00"),
     })
     db.session.flush()
 
 
-def _a_transitional_cycle(seed_user, seed_periods, *, due_day=27):
-    """Close 5 and *due_day*, then close 20 due 15 from Jan 10; $800 Jan 3, $200 Jan 12.
+def _a_transitional_cycle(seed_user, seed_periods, *, due_day=27, days=22):
+    """Jan 5 closes by the terms given, Jan 20 by new ones from Jan 10; $800 Jan 3, $200 Jan 12.
 
+    The new terms are due the 15th, 26 days, and Feb 15 less 26 is Jan 20.
     So the Jan 5 statement is $800 and the Jan 20 statement is $1,000.  Both
     purchases are planned, which a pass held at Jan 1 reads on their own days.
     """
-    card = _card(seed_user, due_day=due_day)
-    _terms_change(card, date(2026, 1, 10), 20, 15)
+    card = _card(seed_user, due_day=due_day, days=days)
+    _terms_change(card, date(2026, 1, 10), 15, 26)
     _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
     _spend(seed_user, card, seed_periods[0], "200.00", date(2026, 1, 12))
     return card
 
 
 def _due_dates_out_of_order(seed_user, seed_periods):
-    """Close 20 due 19, then close 5 due 6 from Mar 1; $800 Feb 10, $200 Feb 25.
+    """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1; $800 Feb 10, $200 Feb 25.
 
     The Feb 20 statement is $800, due Mar 19.  The Mar 5 statement is $1,000 and
     holds it, due Mar 6.  Rows on Mar 6, Mar 19 and Apr 6 pay it.  Both purchases are
     recorded as moved, so a pass held after them reads them on their own days too.
     """
-    card = _card(seed_user, close_day=20, due_day=19)
-    _terms_change(card, date(2026, 3, 1), 5, 6)
+    card = _card(seed_user, due_day=19, days=27)
+    _terms_change(card, date(2026, 3, 1), 6, 1)
     _spent(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 10))
     _spent(seed_user, card, seed_periods[3], "200.00", date(2026, 2, 25))
     return _scheduled(seed_user, card)
@@ -138,7 +139,7 @@ class TestADueDateRowPaysItsOwnStatement:
         $100.00, where the terms of the day before read 2% of 2,000 = $40.00.
         """
         card = _card(seed_user)
-        _terms_change(card, date(2026, 1, 5), 5, 27)
+        _terms_change(card, date(2026, 1, 5), 27, 22)
         _spend(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
 
@@ -241,20 +242,22 @@ class TestADueDateRowPaysItsOwnStatement:
     def test_two_statements_due_on_one_day_are_paid_by_one_row(
         self, seed_user, seed_periods,
     ):
-        """Close 28 due 29: Feb 28 and Mar 28 both fall due Mar 29, one row of $1,000.
+        """Due the 19th, 27 days then 14 from Mar 1: Mar 19 is one row of $1,000.
 
-        $800 Feb 10 is on both, $200 Mar 10 on Mar 28's.  One payment answers both
+        Feb 20 (Mar 19 less 27) and Mar 5 (Mar 19 less 14) both fall due then.
+        $800 Feb 10 is on both, $200 Feb 25 on Mar 5's.  One payment answers both
         (:meth:`~app.services.card_statement.DueDateSchedule.on_or_after`), so it
-        pays the later.  The control: the same walk reads Mar 29 as $800, and the
-        $200 is paid Apr 29, a month late.
+        pays the later.  The control: the same walk reads Mar 19 as $800, and the
+        $200 is paid Apr 19, a month late.
         """
-        card = _card(seed_user, close_day=28, due_day=29)
+        card = _card(seed_user, due_day=19, days=27)
+        _terms_change(card, date(2026, 3, 1), 19, 14)
         _spend(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 10))
-        _spend(seed_user, card, seed_periods[4], "200.00", date(2026, 3, 10))
+        _spend(seed_user, card, seed_periods[3], "200.00", date(2026, 2, 25))
         template = _scheduled(seed_user, card)
 
-        assert _price(template, date(2026, 3, 29)) == Decimal("1000.00")
-        assert _price(template, date(2026, 4, 29)) == _ZERO
+        assert _price(template, _MAR_19) == Decimal("1000.00")
+        assert _price(template, date(2026, 4, 19)) == _ZERO
 
     def test_a_row_moved_a_day_early_still_pays_that_statement(
         self, seed_user, seed_periods,
@@ -274,13 +277,13 @@ class TestADueDateRowPaysItsOwnStatement:
         assert _price(template, _FEB_15) == Decimal("200.00")
 
     def test_an_each_payday_row_keeps_the_last_close(self, seed_user, seed_periods):
-        """Close 5 due 31, then close 20 due 15 from Jan 10: its date is only a paycheck's.
+        """Due the 31st, 26 days, then the 15th from Jan 10: its date is only a paycheck's.
 
         Jan 16 pays Jan 5's $800.  Jan 30 pays Jan 20's 1,000 - 800 = $200, though
         Jan 5 is not due until Jan 31.  Asked which falls due next, Jan 30 would read
         Jan 5, 800 - 800 = $0.00, and the $200 would wait for Feb 13.
         """
-        card = _a_transitional_cycle(seed_user, seed_periods, due_day=31)
+        card = _a_transitional_cycle(seed_user, seed_periods, due_day=31, days=26)
         template = _works_out(seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE)
 
         assert _price(template, _JAN_16) == Decimal("800.00")
@@ -288,7 +291,7 @@ class TestADueDateRowPaysItsOwnStatement:
 
     def test_a_due_date_row_on_those_terms_pays_its_own(self, seed_user, seed_periods):
         """The same terms on due dates: Jan 31 pays Jan 5's $800, Feb 15 the $200."""
-        card = _a_transitional_cycle(seed_user, seed_periods, due_day=31)
+        card = _a_transitional_cycle(seed_user, seed_periods, due_day=31, days=26)
         template = _scheduled(seed_user, card)
 
         assert _price(template, date(2026, 1, 31)) == Decimal("800.00")

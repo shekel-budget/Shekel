@@ -13,14 +13,17 @@ line this prints must be byte-identical on the base tree and the branch.
 standard 3): it calls only names present on both trees, and the one producer
 whose signature the step changes -- the installment price, which took a
 ``_LoanCashBasis`` and escrow lines and takes the loan's ``LoanCalendar`` --
-is reached through :func:`_price`, which dispatches on what the tree HAS.  The
-card statement's three functions, which take the card's dated terms SERIES
-since step#2331 (ruling#2333), are reached the same way, through
-:func:`_card_due_date`, :func:`_card_cycle` and :func:`_card_statements`: on a
-one-version series every answer is the bare day's, so the digests stand.  So is
+is reached through :func:`_price`, which dispatches on what the tree HAS.  So is
 the month walk, which takes a coordinate's day since plan step recurrence:R8-c
 and a bare day before it (:func:`_walk_months`).  The first line names the side;
 diff from line 2.
+
+**The card statement's three digests are gone** (step#6149).  They asked for
+the close on each nominal day of the month, and a card's close is counted back
+from its due date now, so no tree since can be asked that and no digest of it
+can be compared.  Its dates are held to a day-by-day walk of the rule's own
+definition in ``tests/test_services/test_card_statement.py`` and
+``test_card_statement_due_dates.py``.
 
 **Two halves, because each is blind where the other looks.**
 
@@ -72,7 +75,6 @@ from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
 from app.services import (
     balance_at,
-    card_statement,
     installment_calendar,
     loan_loaders,
     rate_period_engine,
@@ -177,51 +179,12 @@ def _price(origination, payment_day, periods, lines, due, period_start, extra):
     )
 
 
-#: Whether this tree's card statement takes the card's dated terms series
-#: (step#2331) rather than a bare close or due day.
-_CARD_TAKES_SERIES = (
-    list(inspect.signature(card_statement.cycle_containing).parameters)[0]
-    == "versions"
-)
-
-
-def _card_series(close_day, due_day):
-    """A one-version terms series, which every day before and after reads."""
-    return [SimpleNamespace(
-        effective_date=CALENDAR_DATE_MIN, statement_close_day=close_day,
-        payment_due_day=due_day,
-    )]
-
-
 def _walk_months(start, nominal, step):
     """``_months.walk_months`` on whichever signature this tree has."""
     if "nominal_day" in inspect.signature(_months.walk_months).parameters:
         return _months.walk_months(start, nominal, step)
     day_of_month = getattr(recurrence, "DayOfMonth")
     return _months.walk_months(start, day_of_month(nominal).date_in, step)
-
-
-def _card_due_date(closes, due_day):
-    """``card_statement.due_date_for`` on whichever signature this tree has."""
-    if _CARD_TAKES_SERIES:
-        return card_statement.due_date_for(_card_series(due_day, due_day), closes)
-    return card_statement.due_date_for(closes, due_day)
-
-
-def _card_cycle(close_day, day):
-    """``card_statement.cycle_containing`` on whichever signature this tree has."""
-    if _CARD_TAKES_SERIES:
-        return card_statement.cycle_containing(_card_series(close_day, close_day), day)
-    return card_statement.cycle_containing(close_day, day)
-
-
-def _card_statements(close_day, first, last):
-    """``card_statement.statement_sequence`` on whichever signature this tree has."""
-    if _CARD_TAKES_SERIES:
-        return card_statement.statement_sequence(
-            _card_series(close_day, close_day), first, last,
-        )
-    return card_statement.statement_sequence(close_day, first, last)
 
 
 def _escrow_line(*versions):
@@ -241,9 +204,8 @@ def _escrow_line(*versions):
 def pure_day_by_nominal_day():
     """Every day x every nominal day: the one-day-and-one-day-of-month answers."""
     digests = {name: _Digest(name) for name in (
-        "monthly_due_date", "due_in_following_month", "card.due_date_for",
-        "card.cycle_containing", "grid.monthly_steps_to", "grid.monthly_payday",
-        "installment_of", "installment_paid_by",
+        "monthly_due_date", "due_in_following_month", "grid.monthly_steps_to",
+        "grid.monthly_payday", "installment_of", "installment_paid_by",
     )}
     for nominal in NOMINAL_DAYS:
         anchor = clamped_day(month_ordinal(date(2026, 3, 1)), nominal)
@@ -253,9 +215,6 @@ def pure_day_by_nominal_day():
                 installment_calendar.monthly_due_date(day, nominal))
             digests["due_in_following_month"].add(
                 installment_calendar.due_in_following_month(day, nominal))
-            digests["card.due_date_for"].add(_card_due_date(day, nominal))
-            window = _card_cycle(nominal, day)
-            digests["card.cycle_containing"].add((window.opens, window.closes))
             steps = _grid.cadence_steps_to(anchor, cadence, day)
             digests["grid.monthly_steps_to"].add(steps)
             digests["grid.monthly_payday"].add((
@@ -279,9 +238,8 @@ def pure_day_by_nominal_day():
 
 
 def pure_sequences():
-    """The enumerations: the installment calendar, the statements, the walk."""
+    """The enumerations: the installment calendar and the walk."""
     installments = _Digest("installment_dates")
-    statements = _Digest("card.statement_sequence")
     for ordinal in MONTHS[:-62]:
         for nominal in NOMINAL_DAYS:
             origination = clamped_day(ordinal, (ordinal * 5 + nominal) % 31 + 1)
@@ -292,21 +250,13 @@ def pure_sequences():
             ):
                 installments.add(installment_calendar.installment_dates(
                     origination, nominal, through))
-    for day in DAYS[::7]:
-        for nominal in NOMINAL_DAYS:
-            for span in (-1, 0, 29, 31, 400):
-                statements.add([
-                    (window.opens, window.closes)
-                    for window in _card_statements(
-                        nominal, day, day + timedelta(days=span))
-                ])
     walk = _Digest("recurrence.walk_months")
     for start in MONTHS[::7]:
         for nominal in NOMINAL_DAYS:
             for step in (1, 2, 3, 6, 12, 24, 120):
                 dates = list(_walk_months(start, nominal, step))
                 walk.add((len(dates), dates[:30], dates[-3:]))
-    for digest in (installments, statements, walk):
+    for digest in (installments, walk):
         print(digest.line())
 
 

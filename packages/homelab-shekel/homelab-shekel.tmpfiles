@@ -9,7 +9,10 @@
 # while it cannot write the folder.  Its dumps folder holds the dumps a deploy
 # takes (BACKUP_DIR), readable by the group shekel-dumps alone
 # (homelab-shekel.sysusers, ruling#5487); a deploy never makes it, so it is
-# never readable by every account.  No age: nothing here is ever cleaned up by
-# age.
-d /var/lib/shekel       0755 root root         -
-d /var/lib/shekel/dumps 0750 root shekel-dumps -
+# never readable by every account.  Its builds folder is root's record of the
+# images it built from main, and their archives (forge/app-image/builds.py),
+# which any account may read: they hold public code and no secret.  No age:
+# nothing here is ever cleaned up by age.
+d /var/lib/shekel        0755 root root         -
+d /var/lib/shekel/dumps  0750 root shekel-dumps -
+d /var/lib/shekel/builds 0755 root root         -

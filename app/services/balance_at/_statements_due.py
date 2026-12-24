@@ -222,15 +222,14 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
     would add a level to every reader and group nothing any reads as a unit.
 
     Attributes:
-        closes: Its close date: the first day not in its cycle.
+        closes: Its close date: the last day of its cycle.
         due_on: The due date it is asked for, on or after the pass's day: its
             own, but under a change of terms that cuts a cycle, a later due
             date of an earlier statement whose balance it holds, so one
             statement can be listed under two dates (the module docstring of
             :mod:`._card_payment`).
-        balance: What it holds, owed at the end of the day before
-            :attr:`closes`, money dated by then counted as held; negative for
-            a card in credit.
+        balance: What it holds, owed at the end of :attr:`closes`, money
+            dated by then counted as held; negative for a card in credit.
         minimum: Its minimum payment, worked out from :attr:`balance` by the
             terms in force at its close, as the minimum amount reads it.
         paid_with: The payments and the credits by :attr:`due_on`, and the

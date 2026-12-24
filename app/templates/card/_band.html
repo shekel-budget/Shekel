@@ -130,11 +130,11 @@
   <div class="pulse-chart">
     <canvas id="card-day-path-canvas" data-chart='{{ chart_json }}'
             role="img"
-            aria-label="What {{ account.name }} owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, the last day the {{ latest.closes.strftime('%b %-d') }} statement covers, to the {{ path_end.strftime('%b %-d') }} due date"></canvas>
+            aria-label="What {{ account.name }} owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, when its latest statement closed, to the {{ path_end.strftime('%b %-d') }} due date"></canvas>
   </div>
   <div class="acctd-chart-cap">
-    What the card owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, the last day
-    the {{ latest.closes.strftime('%b %-d') }} statement covers, to the {{ path_end.strftime('%b %-d') }} due date.
+    What the card owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, when its
+    latest statement closed, to the {{ path_end.strftime('%b %-d') }} due date.
     Solid up to today, dashed ahead.
   </div>
   {% else %}

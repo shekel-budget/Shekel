@@ -136,7 +136,9 @@ class TestTheSettledParentRuleIsTheArithmetic:
 
         Its cost cannot fall by the purchase, whose own movement would
         otherwise be counted beside the covering movement that already
-        carries the whole close (ruling **R-BAL80**).
+        carries the whole close (ruling **R-BAL80**).  No door puts a purchase
+        beside a payment, so the builders write the pair, to see that the delete
+        door refuses it as the add door does.
 
         **A fourth case stood beside this one until plan step balance:X-am**:
         an ARCHIVED parent, refused whatever its basis and carrying its own

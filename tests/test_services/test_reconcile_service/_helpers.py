@@ -2,13 +2,13 @@
 ``tests/test_services/test_reconcile_service.py``, moved verbatim by ``tools/split``.
 """
 
-from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import cash_ledger, reconcile_service
@@ -20,6 +20,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     make_expense_template,
     make_income_template,
+    reassert_balance_on,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -57,33 +58,38 @@ def _make_entry(transaction, user, amount="50.00", description="Kroger",
 _OBSERVED_ON = date(2026, 1, 10)
 
 
+#: 17:00 UTC is midday in the app's own time zone, so the day typed is the day meant.
+_NOON_EASTERN = time(17)
+
+
 def _statement(account_id, observed_on=_OBSERVED_ON):
-    """Return the STATEMENT these tests reconcile against, for *account_id*.
+    """Type *account_id*'s balance again for *observed_on*, and return that statement.
 
     Plan step **X-f3a-1** (ruling **R-FL**) made every door here take the
     governing ASSERTION rather than a bare civil day, because a tick now records
     WHICH statement showed the money and production carries three days on which
     one account holds more than one assertion.
 
-    **The id is the account's REAL assertion and the day is the test's.**  The
-    id has to be real: ``fk_transactions_reconciled_by`` and
-    ``fk_transaction_entries_reconciled_by`` refuse a link to a statement that
-    does not exist, which is exactly what those composite keys are for.  The day
-    does not, and these tests are why it is separable -- they grade the SET
-    OPERATION (which rows a bound admits), so the day is an input to the filter
-    rather than a fact about the seeded account, as this module's own scope note
-    says.
+    A day already typed is not typed twice, so a case that asks what is offered
+    and then ticks it reads one statement.  Until step#6465 this lent the seeded
+    balance the test's day, and a tick then took its day from a balance typed
+    for another one, which no door does.
 
     Args:
-        account_id: The account whose governing assertion to borrow.
-        observed_on: The civil day to present it for.
+        account_id: The account whose balance is typed.
+        observed_on: The civil day it is typed for, on or after its last one.
 
     Returns:
         The :class:`~app.services.cash_ledger.AnchorPoint` to reconcile against.
     """
-    return replace(
-        cash_ledger.governing_anchor(account_id), observed_on=observed_on,
-    )
+    if cash_ledger.governing_anchor(account_id).observed_on != observed_on:
+        reassert_balance_on(
+            db.session, db.session.get(Account, account_id),
+            datetime.combine(observed_on, _NOON_EASTERN, tzinfo=timezone.utc),
+        )
+    statement = cash_ledger.governing_anchor(account_id)
+    assert statement.observed_on == observed_on
+    return statement
 
 
 def _reconciled(seed_user, account_id=None, observed_on=_OBSERVED_ON,
@@ -100,7 +106,7 @@ def _reconciled(seed_user, account_id=None, observed_on=_OBSERVED_ON,
     Args:
         seed_user: The seeded owner bundle.
         account_id: The account to reconcile; the seed user's own when omitted.
-        observed_on: The civil day to present the assertion for.
+        observed_on: The civil day the balance is typed for.
         owner_id: Whose CALENDAR to date the rows against; the seed user's when
             omitted.  Named separately from *account_id* precisely so the
             ownership cases can cross the two.

@@ -512,7 +512,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             txn = self._make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [("50.00", past, False, None)],
             )
-            # Purchase-tracking off, entries already recorded.
+            # Put there past the doors: a save that would make a bill of a paycheck
+            # holding purchases is refused (step#6530).
             txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             self._true_up(auth_client, seed_user["account"].id, "4537.66")

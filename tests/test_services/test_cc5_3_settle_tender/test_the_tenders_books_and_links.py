@@ -4,7 +4,6 @@ account.
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -16,7 +15,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import (
-    cash_ledger,
     pay_calendar,
     reconcile_service,
     statement_match,
@@ -27,7 +25,9 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.settle_day import SettleDay
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
+from tests._events import event_of, in_balance, shown
 from tests._test_helpers import typed
+from tests.test_services.test_reconcile_service._helpers import _statement
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # line and a bill as the statement-match suites do.
 # pylint: disable-next=shekel-private-module-import
@@ -36,6 +36,7 @@ from tests.test_services.test_statement_match._builders import (
     a_scope,
     a_submission,
     a_transaction,
+    an_assertion,
     an_import,
 )
 
@@ -178,13 +179,9 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     """
     savings = add_savings(seed_user)
     txn = _hotel_bill(seed_user, seed_periods[0])
-    settle_transaction(
-        txn, settle_day=SettleDay(
-            day=seed_periods[0].start_date, basis=SettledDayBasisEnum.ENTERED,
-        ),
-    )
-    anchor_id = _latest_anchor(txn.account_id).id
-    status_seam.record_clearing(txn, anchor_id)
+    balance = an_assertion(seed_user, observed_on=seed_periods[0].start_date)
+    anchor_id = balance.id
+    in_balance(balance, txn)
     db.session.commit()
     for record in (
         transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
@@ -235,7 +232,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
     def test_a_basis_rise_on_a_linked_row_does_not_copy_its_link_onto_a_movement_elsewhere(
         self, app, seed_user, seed_periods,
     ):
-        """The mirror's EQUAL-days arm: the bank confirms the day.
+        """The mirror's EQUAL-days arm: Savings' bank confirms the day.
 
         The row's basis rises to ``observed`` and its link STANDS (the day did
         not move); the payment on Savings rises with it and takes NO link --
@@ -251,12 +248,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             observed = ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
             assert _movement(txn).settled_day_basis_id != observed
 
-            transaction_service.apply_requested_status(
-                txn, txn.status_id,
-                settle_day=SettleDay(
-                    day=txn.settled_on, basis=SettledDayBasisEnum.OBSERVED,
-                ),
-            )
+            shown(event_of(txn), Decimal("-50.00"), txn.settled_on)
             db.session.commit()
 
             assert txn.reconciled_by_id == anchor_id
@@ -280,6 +272,8 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
             movement = _movement(txn)
+            # Written here because no list ticks it: a paid bill is offered on a card's
+            # list alone.  The new tables hold it, a payment in a balance (step#6237).
             movement.reconciled_by_id = _latest_anchor(checking.id).id
             db.session.commit()
             assert _movement(txn).reconciled_by_id is not None
@@ -375,7 +369,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         panel left it out and the tick moved nothing (ruling **R-CC126**).
         """
         with app.app_context():
-            savings = add_savings(seed_user)
+            savings = add_savings(seed_user, observed_on=seed_periods[0].start_date)
             txn = _hotel_bill(seed_user, seed_periods[0], account=savings)
             settle_transaction(txn, tender_account_id=seed_user["account"].id)
             db.session.commit()
@@ -384,7 +378,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             observed_on = seed_periods[0].start_date + timedelta(days=3)
             statement = reconcile_service.Statement(
                 pay_calendar.calendar_for(seed_user["user"].id), savings.id,
-                replace(cash_ledger.governing_anchor(savings.id), observed_on=observed_on),
+                _statement(savings.id, observed_on),
             )
             settled = reconcile_service.record_reconciliation(
                 reconcile_service.ReconcileSubmission(

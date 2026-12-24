@@ -14,7 +14,7 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     status_enum=None, is_income=False,
     due_date=None, category_key=None, is_deleted=False,
     settled_amount=None, account=None, scenario=None,
-    settled_on=_UNSET_SETTLED_ON,
+    settled_on=_UNSET_SETTLED_ON, is_envelope=False,
 ):
     """Create a projected (default) transaction on the seed user's account.
 
@@ -25,7 +25,8 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     and status.  Flushes; the caller commits.
 
     **A row built in a SETTLED status gets a settle day here, and the default
-    is the pay period's ``start_date``** (plan step X-f1).  It is deliberately
+    is the pay period's ``start_date``** (plan step X-f1), or today in a period
+    still to come (:func:`default_settle_day`).  It is deliberately
     the period start and not today: this builder never set ``paid_at``, so
     every settled row it produced used to reach the readers as
     ``to_display_civil_date(None, period.start_date)`` -- the period start --
@@ -76,9 +77,11 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         scenario: The :class:`~app.models.scenario.Scenario` the row lives in;
             defaults to the seed user's baseline.  Pass a non-baseline scenario
             to exercise multi-scenario isolation.
+        is_envelope: Whether the plan is an envelope, the only plan that takes
+            purchases: pass ``True`` for a row a purchase goes under.
         settled_on: The civil day the row's money moved.  Omit it for the
-            default described above (``period.start_date`` for a settled
-            status, ``None`` for any other).  Pass a day to place the cash
+            default described above (:func:`default_settle_day`; ``None``
+            for a status that is not settled).  Pass a day to place the cash
             somewhere specific -- the shape a fixture needs when it grades WHICH
             day a balance steps on.  Passing ``None`` explicitly builds the
             broken settled-with-no-day row on purpose, which is what a negative
@@ -118,7 +121,7 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         period, name=name, amount=amount,
         user_id=period.user_id, account_id=account.id,
         scenario_id=scenario.id, transaction_type_id=type_id,
-        category_id=cat_id, due_date=due_date,
+        category_id=cat_id, due_date=due_date, is_envelope=is_envelope,
     )
     bare_state = dict(
         status_id=status_id,

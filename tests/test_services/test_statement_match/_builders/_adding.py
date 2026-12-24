@@ -102,7 +102,7 @@ def add_income(seed_user, creation, *, account=None):
     )
 
 
-def redeemed_by_hand(seed_user, card, amount, *, on, posted=None):
+def redeemed_by_hand(seed_user, card, amount, *, on):
     """Record a redemption the owner made on *card*, as the Redeem door writes it; committed.
 
     The door's own refusals (a day the opening holds, a day to come) are not
@@ -112,9 +112,8 @@ def redeemed_by_hand(seed_user, card, amount, *, on, posted=None):
         seed_user: The seeded user bundle.
         card: The card it is on.
         amount: What the card paid out, as a string.
-        on: The day the owner made it.
-        posted: The :class:`~app.services.settle_day.SettleDay` a statement
-            showed it on, or ``None`` until one has.
+        on: The day the owner made it.  One the bank has shown too is given its
+            line afterwards, by :func:`tests._events.shown`.
 
     Returns:
         The redemption: the entry under the card's Cash back item.
@@ -127,7 +126,7 @@ def redeemed_by_hand(seed_user, card, amount, *, on, posted=None):
                 amount=Decimal(amount), source=MovementFigureSourceEnum.TYPED,
             ),
             description=REDEEMED_BY_HAND,
-            posted=posted,
+            posted=None,
         ),
         scenario_id=seed_user["scenario"].id,
     )

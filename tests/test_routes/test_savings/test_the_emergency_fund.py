@@ -179,7 +179,7 @@ class TestEmergencyFundCommittedBaseline:
             expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
             category_id = seed_user["categories"]["Rent"].id
 
-            for period in seed_periods[1:7]:
+            for period in seed_periods[0:6]:
                 txn = one_off_row_of(
                     period,
                     name="Small Expense",

@@ -13,10 +13,12 @@ from app.models.transaction import Transaction
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import statement_match
 
+from tests._events import in_balance
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
     a_transaction,
+    an_assertion,
     an_import,
 )
 
@@ -257,22 +259,12 @@ class TestTheClearingLinkIsNotWritten:
         that the accept door goes THROUGH them rather than writing the column,
         which is what makes the two facts unable to disagree.
         """
-        from app.models.account import AccountAnchorHistory  # local: this test
-
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
-        anchor = (
-            db.session.query(AccountAnchorHistory)
-            .filter_by(account_id=seed_user["account"].id)
-            .first()
-        )
-        assert anchor is not None, "create_account writes the opening assertion"
-        txn = a_transaction(
-            seed_user, amount="180.00",
-            status=StatusEnum.DONE, settled_on=bank_day + timedelta(days=2),
-        )
-        txn.reconciled_by_id = anchor.id
-        db.session.flush()
+        balance = an_assertion(seed_user, observed_on=bank_day + timedelta(days=2))
+        txn = a_transaction(seed_user, amount="180.00")
+        in_balance(balance, txn)
+        assert txn.reconciled_by_id == balance.id
         line = a_bank_line(seed_user, statement, posted_on=bank_day)
 
         _submit(seed_user, lines=[line], transactions=[txn])

@@ -20,6 +20,7 @@ from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
+from app.models.user import User
 from app.services import transaction_service
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
@@ -46,7 +47,11 @@ from tests._test_helpers import (
 # Pylint: ``shekel-private-module-import`` -- the one spelling of what the match page posts
 # back for the rows it offers (``tests/_matched_payment.py`` imports it so too).
 # pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_submission
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_submission,
+    an_import,
+)
 
 from ._read import event, events_of, match_on
 from ._values import Event, Kind, Match
@@ -152,17 +157,23 @@ def reopened(plan: Transaction | Transfer) -> None:
         ValidationError: The door refuses it, a plan that is not paid among them.
     """
     press_undo(plan)
+    db.session.flush()
 
 
-def matched(line: BankStatementLine, *what: Event | Transaction | Transfer) -> Match:
+def matched(
+    line: BankStatementLine, *what: Event | Transaction | Transfer,
+    difference: Decimal | None = None,
+) -> Match:
     """Say that a bank line is *what*, together.
 
     Each takes the line's day as the bank's.  An open plan is paid by it.
 
     Args:
-        line: The bank line, for exactly what they come to.
+        line: The bank line, for exactly what they come to but for *difference*.
         what: Each thing it is: an event, or a plan by itself where that is what the page
             offers.
+        difference: What the line says less what *what* comes to, signed as the line is,
+            where the owner agreed to one: one thing alone takes the bank's amount.
 
     Returns:
         The match.
@@ -176,10 +187,42 @@ def matched(line: BankStatementLine, *what: Event | Transaction | Transfer) -> M
             transactions=[row for row in rows if isinstance(row, Transaction)],
             entries=[row for row in rows if isinstance(row, TransactionEntry)],
             transfers=[row for row in rows if isinstance(row, Transfer)],
+            residual=difference,
         ),
         scope,
     )
     return match_on(line.id)
+
+
+def shown(
+    what: Event | Transaction | Transfer, amount: Decimal, on: date, *,
+    account: Account | None = None, difference: Decimal | None = None,
+) -> Match:
+    """The bank showed *what*: a line for it on a statement of its own, matched to it.
+
+    A line a test already has is :func:`matched`'s.
+
+    Args:
+        what: As :func:`matched`'s.
+        amount: What the line says, signed: positive INTO the account.
+        on: The day the bank posted it.
+        account: Whose statement it is on.  A purchase's or a payment's own by default, and
+            the account an open bill is planned on; a transfer has two, so it is said.
+        difference: As :func:`matched`'s.
+
+    Returns:
+        The match.
+    """
+    if account is None:
+        assert not isinstance(what, Transfer), f"say which account's bank showed {what}"
+        account = db.session.get(
+            Account, what.side.account_id if isinstance(what, Event) else what.account_id,
+        )
+    owner = {"user": db.session.get(User, account.user_id), "account": account}
+    line = a_bank_line(
+        owner, an_import(owner), amount=amount, posted_on=on, description="THE BANK'S WORDS",
+    )
+    return matched(line, what, difference=difference)
 
 
 def in_balance(

@@ -63,7 +63,7 @@ def _plan_in(seed_user, period, savings):
     """
     expense = add_txn(
         _db.session, seed_user, period, "Groceries", _ESTIMATE,
-        category_key="Groceries",
+        category_key="Groceries", is_envelope=True,
     )
     add_entry(_db.session, seed_user, expense, _PURCHASE, date(2026, 1, 2))
     add_txn(

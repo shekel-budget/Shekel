@@ -34,6 +34,7 @@ belongs only in tests that deliberately exercise that failure.
 """
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -358,7 +359,9 @@ def list_active_accounts(user_id: int) -> list[Account]:
     """Return a user's active accounts, for the account pickers.
 
     Shared by the form routes that offer every active account (the
-    transaction-template, transfer-template and savings-goal forms) and the
+    transaction-template, transfer-template and savings-goal forms), the
+    loan and investment pages' transfer prompts
+    (:mod:`app.services.transfer_sources`) and the
     Reconcile page's transfer pane.  Archived accounts
     (``is_active = False``) are excluded because they are not selectable
     targets for new rows.  In no order: each picker sorts the names it draws
@@ -376,6 +379,37 @@ def list_active_accounts(user_id: int) -> list[Account]:
         .filter_by(user_id=user_id, is_active=True)
         .all()
     )
+
+
+def with_its_own(accounts: Iterable[Account], own: Account) -> list[Account]:
+    """Return *accounts*, and *own* after them when it is not among them.
+
+    What an EDIT form's account box lists: what a new record could pick, and
+    the edited record's own account, offered only to keep.  A ``<select>``
+    whose stored value is missing submits its FIRST option, so a box without
+    it moves the record to whichever account sorts first on a Save that
+    touched nothing.  The account leaves the list when it is archived, and a
+    transfer's source also when its type has since become one no transfer may
+    leave.
+
+    One producer for the recurring forms' account boxes: the bill's
+    (``templates.edit_template``, task#2931) and both of the transfer's
+    (``transfers._form_accounts.accounts_for_an_edit``, step#5006).  The
+    category box's twin is
+    :func:`~app.services.category_service.list_categories_for_edit`.
+
+    Args:
+        accounts: The accounts the box offers a new record.
+        own: The account the edited record names in that box.
+
+    Returns:
+        A new list: *accounts* in the order given, then *own* when it is not
+        among them.
+    """
+    listed = list(accounts)
+    if own not in listed:
+        listed.append(own)
+    return listed
 
 
 def active_accounts_query(

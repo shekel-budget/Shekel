@@ -44,8 +44,9 @@ docstring holds the supersession argument and this one holds the rules.
    version and a typed figure corrects the version the row's date reads,
    so the series never grows past one.
 
-4. **Whose price it is.**  A definition has one series for each rhythm it has had
-   (step#5216's task#6205): a change of how often it repeats opens the next
+4. **Whose price it is.**  A definition has one series for each schedule it has had, and
+   one for before its first (step#5216's task#6205 and task#6441): a schedule added, or a
+   change of how often it repeats, opens the next
    (:func:`open_next_series`), and an amount changed in the same save is the new
    schedule's alone (:func:`state_an_edits_amount`).  A row reads the series it
    names, so rent of $1,200.00 still due from the monthly schedule stays
@@ -514,13 +515,13 @@ def open_series(template, amount: Decimal) -> None:
 def open_next_series(template) -> int:
     """Start *template*'s next price series, a copy of the current one, and return its number.
 
-    **What a change of how often a definition repeats does to its prices**
-    (:func:`app.services.new_rhythm.end_the_old_line`, its one caller; step#5216's
-    task#6205).  A price belongs to one schedule, so the old schedule's unpaid bills go
-    on reading the series they name and the new schedule's rows read this one.  Until
-    the new schedule states an amount of its own the two say the same, dated changes
-    included: $1,200.00 rising to $1,300.00 from June rises in both.  From then on each
-    is free to differ, so the copy is no second home for one fact.
+    **What a schedule that begins does to its definition's prices**, one added or one
+    repeating at another rhythm (:func:`app.services.line_start.begin_the_line`, its one
+    caller; step#5216's task#6205 and task#6441).  A price belongs to one schedule, so the
+    unpaid bills there were go on reading the series they name and the new schedule's rows
+    read this one.  Until the new schedule states an amount of its own the two say the
+    same, dated changes included: $1,200.00 rising to $1,300.00 from June rises in both.
+    From then on each is free to differ, so the copy is no second home for one fact.
 
     Each copy keeps the time its original was RECORDED (``created_at``), which
     :func:`_is_corrected_from` reads: a first price typed months ago is not one typed
@@ -529,7 +530,7 @@ def open_next_series(template) -> int:
     It bumps no counter: every price a form was shown still stands.
 
     Args:
-        template: The transaction or transfer template, its rhythm being rewritten.
+        template: The transaction or transfer template, its rule written.
 
     Returns:
         The number its rows take from now on (:func:`current_series`).  One whose amount
@@ -551,6 +552,7 @@ def open_next_series(template) -> int:
 
 def state_an_edits_amount(
     template, amount: Decimal, effective_on: date, *, series_before: int,
+    adds_a_schedule: bool,
 ) -> date | None:
     """State the amount an edit form posts, and return the day it starts.
 
@@ -558,11 +560,11 @@ def state_an_edits_amount(
     today's price and is posted with every save, so an amount the definition already
     costs on *effective_on* states nothing.
 
-    **Beside a change of how often it repeats, the amount is the new schedule's**
-    (step#5216's task#6205): :func:`open_next_series` has opened a series for it, which
-    no old bill reads.  Rent of $1,200.00 due Dec 15 and unpaid, made $600.00 every
-    paycheck on Dec 10, still owes $1,200.00 on Dec 15 and $600.00 from Jan 9.  In that
-    series:
+    **Beside a change of how often it repeats, or a schedule added, the amount is the new
+    schedule's** (step#5216's task#6205 and task#6441): :func:`open_next_series` has
+    opened a series for it, which no old bill reads.  Rent of $1,200.00 due Dec 15 and
+    unpaid, made $600.00 every paycheck on Dec 10, still owes $1,200.00 on Dec 15 and
+    $600.00 from Jan 9.  In that series:
 
     * the amount starts on *effective_on* where that is after today, as typed; else on
       the earlier of today and the new schedule's first date, which can be the payday
@@ -570,11 +572,18 @@ def state_an_edits_amount(
     * every change the old schedule had stated for later is dropped: a rise to $1,300.00 a
       month from June is not a rise to $1,300.00 a paycheck.
 
+    **A first price typed today and put right beside a schedule added is put right in both
+    series** (:func:`_is_corrected_from`, step#5313): it was typed wrong, so the rows from
+    before the schedule read the amount too.  A one-time $162.25 typed today, due yesterday
+    and made to repeat at $200.00, is $200.00 throughout.  Not beside a change of how often
+    it repeats, where the old amount was the old schedule's.
+
     Args:
         template: The transaction or transfer template being edited, its rule rewritten.
         amount: The amount posted.
         effective_on: The form's "Amount effective from", or today where it was blank.
         series_before: The definition's :func:`current_series` before the edit.
+        adds_a_schedule: Whether the edit gives a schedule to a definition that had none.
 
     Returns:
         The first day *amount* is in effect, or ``None`` where it changes nothing.
@@ -593,6 +602,14 @@ def state_an_edits_amount(
         starts = effective_on if effective_on > today else min(
             today, template.recurrence_rule.starts_on,
         )
+        standing = _version_in_effect(template, effective_on, series_before)
+        if (
+            adds_a_schedule and standing.effective_date is None
+            and _is_corrected_from(standing, effective_on)
+        ):
+            standing.amount = amount
+            _keep_only_changes(template, series_before)
+            starts = effective_on
         for version in amount_versions(template):
             if version.effective_date is not None and version.effective_date > starts:
                 template.amount_versions.remove(version)

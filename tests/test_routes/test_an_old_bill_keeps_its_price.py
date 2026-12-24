@@ -227,7 +227,8 @@ class TestWhichPriceABillTheLineTakesInReads:
     ):
         """Dec 15's $1,200.00, left when $600.00 a paycheck began, is taken into a third schedule.
 
-        Its schedule is cleared and a monthly one added from Dec 15, which opens no prices.
+        Its schedule is cleared and a monthly one added from Dec 15, a copy of whose prices
+        it opens (task#6441).
         Due before today it is the first schedule's bill at $1,200.00; due today it is the
         new schedule's, at the $600.00 in effect since Dec 10; and a price typed from Dec 14
         reaches it.  A bill alone: a transfer's page deletes what is unpaid with the schedule.
@@ -267,6 +268,7 @@ class TestWhichPriceABillTheLineTakesInReads:
         """Two live rows due Feb 1 leave the line together, each on the old schedule's prices.
 
         Until a new line takes one in (task#6406).  March's row is put on Feb 1 by hand here.
+        The new schedule's prices open as its line begins, not here (task#6441).
         """
         rent = _made(seed_user, "bill", MONTHLY, _DEC_1, "1200.00")
         _row_of(rent, _MAR_1).occurs_on = _FEB_1
@@ -275,7 +277,7 @@ class TestWhichPriceABillTheLineTakesInReads:
         end_the_old_line(rent, 3)
         db.session.commit()
 
-        assert template_amount_service.current_series(rent) == 2
+        assert template_amount_service.current_series(rent) == 1
         assert sorted(
             (row.place_in_line is not None, row.series_number)
             for row in _rows(rent).values() if row.occurs_on == _FEB_1

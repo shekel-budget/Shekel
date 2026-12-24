@@ -32,6 +32,12 @@ scenario, in this order:
 **The dates are walked as if the schedule had no end**, so an end set later finds the row that
 was there.
 
+**A line that begins has prices of its own**
+(:func:`~app.services.template_amount_service.open_next_series`, task#6205 and task#6441), a
+copy of the ones before it until an amount is stated.  So an amount set beside the schedule is
+the new schedule's, and a row it has nothing for keeps the price it had: a $100.00 transfer due
+Apr 3, stopped and then made $250.00 a month on the 25th, still costs $100.00 on Apr 3.
+
 **The edit page's list asks the same question before the save** (:func:`once_it_begins`), so it
 shows the row each date will have.
 
@@ -58,7 +64,7 @@ from app.services.balance_at import BalanceContext
 from app.services.line_places import DefinitionLine
 from app.services.recurrence import ResolvedRecurrence, occurrences, recurrence_spec
 from app.services.recurring_definition import UnsavedDefinition
-from app.services.template_amount_service import current_series
+from app.services.template_amount_service import current_series, open_next_series
 
 
 class _TakenRow(NamedTuple):
@@ -229,12 +235,12 @@ def begin_the_line(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext, *,
     pays_into: int | None, today: date, left: frozenset[int] = frozenset(),
 ) -> frozenset[int]:
-    """Give each date of *template*'s new line the row that answers it, and return those rows.
+    """Open *template*'s next prices, and give each date of its new line the row that answers it.
 
     Called beside the write of the rule that begins the line, and on no other save.  The place
     is what a later date typed carries with it, so a paid or a deleted row takes one too.
 
-    **A row already due keeps its old schedule's price** (task#6205, **ruling#4960**: an old
+    **A row already due keeps the price it had** (task#6205, **ruling#4960**: an old
     bill costs what it did), and one due today or later reads the new schedule's: rent made
     $2,400.00 every two months on Dec 10 has Jan 1's at the new amount, whatever day it
     starts.  It is judged on the day the row is due before the save, which is when it became
@@ -254,6 +260,7 @@ def begin_the_line(
     Returns:
         The ids of the rows taken in, in every scenario.
     """
+    series_number = open_next_series(template)
     rule = template.recurrence_rule
     resolved = ctx.resolved_for(
         recurrence_spec(rule), UnsavedDefinition(to_account_id=pays_into),
@@ -262,7 +269,6 @@ def begin_the_line(
         return frozenset()
     rows = _rows_a_line_could_take(template, rule.starts_at_place)
     taken = _answering(template, rows, _places_by_date(resolved, ctx, rows), left)
-    series_number = current_series(template)
     for row, place in taken:
         _take_in(
             row, place, row.series_number if row.due_date < today else series_number,
@@ -271,24 +277,27 @@ def begin_the_line(
 
 
 def price_those_taken_from(
-    template: TransactionTemplate | TransferTemplate, amount_from: date,
+    template: TransactionTemplate | TransferTemplate, typed_from: date,
 ) -> None:
-    """Price the old bills a line just took in by the amount its save starts on *amount_from*.
+    """Price the old bills a line just took in by the amount its save states from *typed_from*.
 
-    :func:`begin_the_line` left each bill already due on its old schedule's price, and the
-    amount stated in the same save can reach back to one: its owner typed a day gone by, or
-    the new schedule's first date is the payday just gone.
+    :func:`begin_the_line` left each bill already due on the price it had, and its owner can
+    state the new amount from a day gone by that reaches one.  **Only their own day does**
+    (task#6441): the new schedule's prices can start sooner than today, on a first date just
+    gone, and an old bill there still costs what it did (**ruling#4960**).  A $500.00 transfer
+    due Dec 5, made monthly from that day at $300.00 on Dec 10, is $500.00.
 
     Args:
         template: The definition, whose line this save began, so every row of its current
             repeat was taken in by it.  Its rows are written through the ORM.
-        amount_from: The first day the amount is in effect.
+        typed_from: The form's "Amount effective from", or today where it was left blank,
+            which reaches no bill already due.
     """
     series_number = current_series(template)
     begins = template.recurrence_rule.rhythm_starts_at_place
     for row in _rows_a_line_could_take(template, begins):
         if (
-            row.place_in_line is not None and row.due_date >= amount_from
+            row.place_in_line is not None and row.due_date >= typed_from
             and row.series_number != series_number
         ):
             _take_in(row, row.place_in_line, series_number)

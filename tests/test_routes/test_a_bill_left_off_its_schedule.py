@@ -242,8 +242,8 @@ class TestOneThatHoldsRecords:
         assert _NEVER_ASKED not in listed.text
         assert "2 upcoming instances were left in place" in page
         assert (
-            "applies, unless you typed one or they keep the price from how often this "
-            "repeated before."
+            "applies, unless you typed one or they keep the price they had before this "
+            "schedule began."
         ) in page
         assert {_FEB_1, _MAR_1} < set(_live_dates(rent))
         assert _reads(_row_of(rent, _FEB_1), _DEC_10) == Decimal("1250.00")
@@ -259,7 +259,7 @@ class TestOneThatHoldsRecords:
         landed = _saved(auth_client, rent, amount="600.00", **_every_paycheck())
 
         assert LEFT_IN_PLACE in landed
-        assert "or it keeps the price from how often this repeated before." in landed
+        assert "or it keeps the price it had before this schedule began." in landed
         assert _reads(_row_of(rent, _FEB_1), _DEC_10) == Decimal("1250.00")
 
 

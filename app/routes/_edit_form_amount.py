@@ -210,15 +210,17 @@ def state_the_typed_amount(
 ) -> TakesEffect:
     """State the Amount box as the definition's price, and return when the save takes effect.
 
-    Asked once the rule is written: an amount changed beside how often it repeats is the
-    new schedule's (``template_amount_service.state_an_edits_amount``).  And before the
+    Asked once the rule is written: an amount changed beside a schedule added, or beside how
+    often it repeats, is the new schedule's
+    (``template_amount_service.state_an_edits_amount``).  And before the
     edit's other fields are, where writing them can flush: the amount stated afterwards
     would be a second dirty write, and the optimistic-lock counter would move twice for
     one edit.
 
-    **Where the save began a schedule's line, a bill already due that the amount reaches back
-    to costs it** (:func:`~app.services.line_start.price_those_taken_from`).  Never on another
-    save: an old bill taken in by an earlier one keeps the price it was left with.
+    **Where the save began a schedule's line, a bill already due costs the new amount if the
+    day typed for it reaches back that far**
+    (:func:`~app.services.line_start.price_those_taken_from`).  Never on another save: an old
+    bill taken in by an earlier one keeps the price it was left with.
 
     Args:
         template: The owner-checked template being edited, its rule rewritten.
@@ -236,19 +238,20 @@ def state_the_typed_amount(
         template_amount_service.state_an_edits_amount(
             template, data["amount"], effective_from,
             series_before=before.series_number,
+            adds_a_schedule=not before.had_recurrence_rule,
         )
     )
-    begins_a_line = template.recurs and (
-        not before.had_recurrence_rule
-        or template_amount_service.current_series(template) != before.series_number
+    begins_a_line = (
+        template_amount_service.current_series(template) != before.series_number
     )
     if begins_a_line and amount_from is not None:
-        price_those_taken_from(template, amount_from)
+        price_those_taken_from(template, effective_from)
     return TakesEffect(on=effective_from, amount_from=amount_from)
 
 
 #: Why a later entry of the amount history went, by whether the save changed how often it
-#: repeats.  ``name``, ``price`` and ``since`` are the definition's and the entry's.
+#: repeats or gave it a schedule.  ``name``, ``price`` and ``since`` are the definition's and
+#: the entry's.
 _ALREADY_THAT_PRICE = (
     "'{name}' no longer lists {price} from {since}, because it is already {price} by "
     "then. If you change the earlier amount and still want this one, enter it again."
@@ -256,6 +259,10 @@ _ALREADY_THAT_PRICE = (
 _WAS_THE_OLD_SCHEDULES = (
     "'{name}' no longer lists {price} from {since}, because that was the amount for how "
     "often it repeated before. If the new amount changes then too, enter it again."
+)
+_WAS_SET_BEFORE_THE_SCHEDULE = (
+    "'{name}' no longer lists {price} from {since}, because you set that amount before you "
+    "added this schedule. If the new amount changes then too, enter it again."
 )
 
 
@@ -279,8 +286,9 @@ def say_which_later_entry_went(
     when the save began, so the one after a dropped entry still states a change.
 
     **An amount stated beside a change of how often it repeats drops them all**
-    (step#5216's task#6205): $1,300.00 a month from June says nothing of what a paycheck
-    costs in June.  Each is named, for its own reason.
+    (step#5216's task#6205), and so does one stated beside a schedule added (task#6441):
+    $1,300.00 a month from June says nothing of what a paycheck costs in June.  Each is
+    named, for its own reason.
 
     Args:
         template: The definition, its edit committed.
@@ -291,11 +299,12 @@ def say_which_later_entry_went(
     """
     if takes_effect.amount_from is None:
         return
-    words = (
-        _ALREADY_THAT_PRICE
-        if template_amount_service.current_series(template) == before.series_number
-        else _WAS_THE_OLD_SCHEDULES
-    )
+    if template_amount_service.current_series(template) == before.series_number:
+        words = _ALREADY_THAT_PRICE
+    elif before.had_recurrence_rule:
+        words = _WAS_THE_OLD_SCHEDULES
+    else:
+        words = _WAS_SET_BEFORE_THE_SCHEDULE
     kept = {day for day, _ in template_amount_service.series_image(template)}
     for day, amount in before.series:
         if day is not None and day > takes_effect.amount_from and day not in kept:

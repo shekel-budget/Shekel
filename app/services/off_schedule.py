@@ -2,16 +2,17 @@
 Shekel Budget App -- The unpaid ones a save leaves due though the schedule has none that day
 
 A change of how often a definition repeats, or an end set sooner, takes some of its unpaid
-rows off its schedule (step#5216, its task#6204).  The maintain pass removes one nobody
+rows off its schedule (step#5216, its task#6204), and a schedule given to a definition that
+had none can have nothing for some (task#6441).  The maintain pass removes one nobody
 touched.  It keeps one its owner changed by hand, one holding their records (a note, a
 purchase, money carried in) and one left over from an ended paycheck (**ruling#4960**), and
 each then stays due beside the new schedule's dates.
 
 Two readers ask about them before a save is made:
 
-* **the edit doors**, for the ones changed by hand the schedule still names
-  (:func:`by_hand_on_schedule`).  The save asks about those of them it takes off, so one
-  kept off the schedule by an earlier save is not asked about again;
+* **the edit doors**, for the ones changed by hand the schedule already has nothing for
+  (:func:`by_hand_off_schedule`).  The save asks about every other one it has nothing for,
+  so one kept off the schedule by an earlier save is not asked about again;
 * **the edit page's list** (:mod:`app.services.coming_dates`), for every one that stays
   (:func:`staying_off_schedule`), so it is seen due before the save.
 
@@ -47,7 +48,7 @@ class StayingRow(NamedTuple):
         day: The day it is due.
         pay_period_id: The paycheck it sits in.
         is_asked_about: Whether the save asks if it is to be kept: its owner changed it by
-            hand, it is on the schedule until this save, and nothing else keeps it.
+            hand, no earlier save left it off the schedule, and nothing else keeps it.
     """
 
     day: date
@@ -88,31 +89,39 @@ def _unpaid_rows(
     ]
 
 
-def by_hand_on_schedule(
+def by_hand_off_schedule(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> frozenset[int]:
-    """Return which unpaid rows changed by hand *template*'s schedule names as it stands.
+    """Return which unpaid rows changed by hand *template*'s schedule already has nothing for.
+
+    An earlier save asked about each of them, or named it in a notice, so the next save asks
+    about none of them again.
+
+    **With no schedule there is none to be off** (task#6441), so a schedule added asks about
+    every row changed by hand it has nothing for.  One kept before the schedule was stopped is
+    asked about once more: "Keep" is beside what a schedule has due, and that one is gone.
 
     Args:
         template: The definition, owner-checked by the caller, before any write.
         ctx: The caller's read pass.
 
     Returns:
-        Their ids.  None for a definition that does not repeat, and for one whose stored
-        repeat the application cannot read: its dates cannot be worked out until its owner
-        chooses another.
+        Their ids.  Of one whose stored repeat the application cannot read, those with no
+        place: its dates cannot be worked out until its owner chooses another.
     """
     rule = template.recurrence_rule
-    if rule is None or stored_cadence(rule) is None:
+    if rule is None:
         return frozenset()
     by_hand = [row for row in _unpaid_rows(template, ctx) if row.is_override]
     if not by_hand:
         return frozenset()
-    resolved = resolved_definition(template, ctx)
+    resolved = (
+        None if stored_cadence(rule) is None else resolved_definition(template, ctx)
+    )
     if resolved is None:
-        return frozenset()
+        return frozenset(row.id for row in by_hand if row.place_in_line is None)
     return frozenset(
-        row.id for row in by_hand if schedule_names(resolved, ctx.calendar(), row)
+        row.id for row in by_hand if not schedule_names(resolved, ctx.calendar(), row)
     )
 
 
@@ -148,15 +157,15 @@ def staying_off_schedule(
     with_records = owner_records_among(template, off)
     schedule = GenerationSchedule.for_pass(ctx)
     left_over = {row.id for row in off if schedule.is_left_over(row, line.today)}
-    named_now = by_hand_on_schedule(template, ctx)
+    not_asked = by_hand_off_schedule(template, ctx) | with_records | left_over
     return tuple(
         StayingRow(
             row.occurs_on, row.pay_period_id,
-            is_asked_about=row.id in named_now - with_records - left_over,
+            is_asked_about=row.id not in not_asked,
         )
         for row in off
         if row.is_override or row.id in with_records | left_over
     )
 
 
-__all__ = ["StayingRow", "by_hand_on_schedule", "staying_off_schedule"]
+__all__ = ["StayingRow", "by_hand_off_schedule", "staying_off_schedule"]

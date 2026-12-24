@@ -98,9 +98,9 @@ class PreEditTemplateState:
             (``_edit_form_amount.say_which_later_entry_went``).
         series_number: Which of its price series that was
             (:func:`~app.services.template_amount_service.current_series`).  Another one
-            afterwards says the save changed how often it repeats (step#5216's
-            task#6205), which the amount's write door asks: the amount is then the new
-            schedule's.
+            afterwards says the save began a schedule, by adding one or changing how
+            often it repeats (step#5216's task#6205 and task#6441), which the amount's
+            write door asks: the amount is then the new schedule's.
         had_recurrence_rule: Whether the template named a recurrence rule
             before the edit.  Distinguishes "the user just cleared the
             recurrence" -- which MUST re-drive the generated instances -- from
@@ -118,10 +118,11 @@ class PreEditTemplateState:
             (:func:`~app.services.recurring_definition.rows_an_edit_adds`).  Taken
             here because the save overwrites the stored start and the occurrences
             it is read against.
-        by_hand_on_schedule: The ids of the unpaid rows changed by hand its schedule named
-            before the edit (:func:`~app.services.off_schedule.by_hand_on_schedule`).  The
-            save asks about those of them it takes off the schedule (task#6204), so one an
-            earlier save's "Keep" left off it is not asked about again.
+        by_hand_off_schedule: The ids of the unpaid rows changed by hand its schedule had
+            nothing for before the edit
+            (:func:`~app.services.off_schedule.by_hand_off_schedule`).  The save asks about
+            the others it has nothing for (task#6204), so one an earlier save's "Keep" left
+            off the schedule is not asked about again.
     """
 
     series: tuple[tuple[date | None, Decimal], ...]
@@ -129,7 +130,7 @@ class PreEditTemplateState:
     had_recurrence_rule: bool
     account_id: int | None
     comes_on: RowsComeOn
-    by_hand_on_schedule: frozenset[int]
+    by_hand_off_schedule: frozenset[int]
 
 
 class _EditPass(NamedTuple):
@@ -212,8 +213,9 @@ class _EditPass(NamedTuple):
 
         **The one statement of it, read by the page and by its Apply**, so an answer
         reaches a row the page asked and no other: those whose price is a question
-        (:meth:`repriced`), and those the save takes off the schedule (task#6204,
-        **ruling#5684**), whichever way their owner changed them.
+        (:meth:`repriced`), and those the saved schedule has nothing for that no earlier
+        save left off it (task#6204, **ruling#5684**), whichever way their owner changed
+        them.
 
         **A deleted row the schedule no longer names is not one** (task#6204): the pass
         would remove it if it were brought back, so either answer leaves it gone.
@@ -228,7 +230,7 @@ class _EditPass(NamedTuple):
             Their ids.
         """
         asked = self.repriced(template, model, held) | (
-            before.by_hand_on_schedule & held.goes_if_followed
+            held.goes_if_followed - before.by_hand_off_schedule
         )
         return asked - {
             row.id for row in self._held_rows(model, held)
@@ -466,8 +468,8 @@ def regenerate_or_conflict_chooser(
     .SaveQuestions`): a keep-vs-use AMOUNT question of each conflicted row that
     has an amount of its own, or is deleted, when the PRICE changed
     (:meth:`_EditPass.repriced`); a keep-or-remove question of each row changed
-    by hand the edit takes off the SCHEDULE, by repeating at another rhythm or
-    ending sooner (task#6204, **ruling#5684**); and, when a bill's ACCOUNT moved
+    by hand the SCHEDULE saved has nothing for, one added, repeating at another rhythm or
+    ending sooner (task#6204, task#6441, **ruling#5684**); and, when a bill's ACCOUNT moved
     (**ruling#3230**, :func:`~app.routes._recurrence_account_question.account_question`),
     a move-vs-keep question of each live row changed by hand that the move
     would leave behind:

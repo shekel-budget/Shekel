@@ -27,11 +27,9 @@ The new line then takes in the one that answers each of its dates
 (:func:`~app.services.line_start.begin_the_line`).  The maintain pass retires one left out,
 and holds back one changed by hand, which stays where its owner left it.
 
-**The new rhythm has prices of its own from then on**
-(:func:`~app.services.template_amount_service.open_next_series`): $1,200.00 a month is not
-$1,200.00 a paycheck.  A copy of the old one's until an amount is stated, so an amount
-changed in the same save is the new rhythm's, and every row the old one left due keeps its
-price.
+**The new rhythm has prices of its own from then on**, as every line that begins has
+(:func:`~app.services.line_start.begin_the_line`): $1,200.00 a month is not $1,200.00 a
+paycheck, and every row the old one left due keeps its price.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): a line, a spec and the caller's
 read pass in, plain values out; no Flask symbol.  :func:`end_the_old_line` alone writes.
@@ -47,7 +45,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services import template_amount_service, transfer_service
+from app.services import transfer_service
 from app.services.line_places import DefinitionLine, LinePlace, reading_on
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
@@ -419,7 +417,7 @@ class NewRhythm:
 def end_the_old_line(
     template: TransactionTemplate | TransferTemplate, from_place: int,
 ) -> frozenset[int]:
-    """Take *template*'s rows at *from_place* and after out of its line, and open its next prices.
+    """Take *template*'s rows at *from_place* and after out of its line.
 
     The act of writing a new rhythm, beside the rule's own: the new dates hold those
     places from now on, and :func:`~app.services.line_start.begin_the_line`, called next,
@@ -435,7 +433,6 @@ def end_the_old_line(
     Returns:
         The ids of the rows that left, in every scenario.
     """
-    template_amount_service.open_next_series(template)
     if isinstance(template, TransferTemplate):
         return transfer_service.take_the_places_away(template, from_place=from_place)
     leaving = db.session.query(Transaction).filter(

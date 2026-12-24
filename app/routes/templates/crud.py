@@ -39,7 +39,7 @@ from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back_item import is_a_cash_back_item
 from app.services.generation_schedule import GenerationSchedule
-from app.services.off_schedule import by_hand_on_schedule
+from app.services.off_schedule import by_hand_off_schedule
 from app.utils.balance_predicates import is_projected_clause
 from app.routes.templates._instances import propagate_to_non_repeating_rows
 from app.routes.templates._validation import validate_template_form
@@ -473,8 +473,8 @@ def update_template(template_id):
             submission.rows_come_on(template.recurrence_rule, display_today()),
             submission.typed_place,
         ),
-        # The save asks about those of these it takes off the schedule (task#6204).
-        by_hand_on_schedule=by_hand_on_schedule(template, pass_ctx),
+        # The save asks about none of these again (task#6204).
+        by_hand_off_schedule=by_hand_off_schedule(template, pass_ctx),
     )
 
     # What the stranded-row refusal below reads of the definition as it

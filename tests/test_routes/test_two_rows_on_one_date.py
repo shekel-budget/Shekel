@@ -505,7 +505,8 @@ def test_a_stopped_transfer_given_a_schedule_again(auth_client, seed_user, payda
     """Two on Apr 3 changed by hand, stopped, then $250.00 a month from Apr 3: both stay due.
 
     Stopping keeps each, since its owner changed it.  The older, typed as $120.00, is
-    April's; the moved one stays beside it at the $100.00 its schedule cost.
+    April's; the save asks about the moved one, which nothing on the new schedule is for
+    (task#6441).  Kept, it stays beside April's at the $100.00 its schedule cost.
     """
     paying = _made(seed_user, "transfer", EVERY_PERIOD, _JAN_9, "100.00")
     for day in (_JAN_9, date(2026, 1, 23), date(2026, 2, 6), date(2026, 2, 20)):
@@ -517,7 +518,10 @@ def test_a_stopped_transfer_given_a_schedule_again(auth_client, seed_user, payda
         (other.id, None), (moved.id, None),
     ]
 
-    _saved(auth_client, paying, **_repeats(_EVERY_MONTH), starts_on="2026-04-03")
+    _answered(
+        auth_client, paying, {f"conflict_decision_{moved.id}": "keep"},
+        **_repeats(_EVERY_MONTH), starts_on="2026-04-03",
+    )
 
     assert [
         (row.id, row.place_in_line) for row in _live(paying) if row.occurs_on == _APR_3

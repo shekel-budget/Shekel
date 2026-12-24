@@ -256,19 +256,19 @@ class TestWhereItStaysShut:
     def test_a_cancelled_one_offs_is_locked_and_says_the_way_back(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The box is off, and a save naming it is refused with what opens it."""
+        """Its card has no such box (ruling#6686), and a save naming it is told what opens it."""
         row = _pharmacy(seed_user, seed_periods_today[_NOW], paid=False)
         transaction_service.apply_requested_status(row, _status(StatusEnum.CANCELLED))
         db.session.commit()
         groceries = row.category_id
-        assert field_is_disabled(_card(auth_client, row), "category_id")
+        assert 'name="category_id"' not in _card(auth_client, row)
 
         response = _submit(auth_client, row, category_id=str(_rent(seed_user)))
 
         assert response.status_code == 400
         assert (
-            "Pharmacy is cancelled, so its category is locked. To change it, set it "
-            "back to Projected first."
+            "Pharmacy is cancelled, so its category is locked. To change it, undo "
+            "the cancel first."
         ) in response.get_data(as_text=True)
         assert _filed(row) == ([groceries], groceries)
 

@@ -41,10 +41,12 @@ Architecture (per CLAUDE.md "Architecture" and
     task#5809).  Status / category / income-vs-expense
     filtering otherwise; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
-  * Cancelled-status filtering is routed through
-    :func:`app.utils.balance_predicates.is_cancelled` so the Python
-    producer and the Jinja templates' Cancelled-status guards share
-    one cached-ID definition (E-15 / MED-02).
+  * **A cancelled item keeps its cell and its row** (ruling#6683,
+    ruling#6684): it counts for nothing, and its cell, or its card on a
+    phone, is where its owner opens it to undo the cancel.  A surface that opens no card
+    leaves cancelled items out of what it hands here
+    (``routes/grid/page._build_plan_view``,
+    ``companion_service.get_visible_transactions``).
 """
 
 from collections import namedtuple
@@ -394,12 +396,7 @@ def build_row_keys(
     row_keys: list[RowKey] = []
 
     for txn in transactions:
-        # Skip deleted and cancelled transactions.  Routed through
-        # the centralized ``is_cancelled`` predicate (D6-09 /
-        # MED-02) so the Python row-key collector and the Jinja
-        # ``!= STATUS_CANCELLED`` row guards in ``grid.html`` /
-        # ``_mobile_grid.html`` share one definition of the rule.
-        if txn.is_deleted or is_cancelled(txn):
+        if txn.is_deleted:
             continue
 
         # Filter by income/expense.
@@ -470,6 +467,9 @@ def _match_row_in_period(
     2026-09-12 production restore (``from_scratch_architecture.md`` 10.4,
     trace 5: one-off 2584 Mother's Day against template 24, one-off 2581
     Homeschool Curriculum against template 21).
+
+    **A live item comes before a cancelled one**, because a key pressed on
+    the cell, and the command palette, take the cell's first item.
     """
     matched: list[GridItem] = []
     for txn in txn_by_period.get(period.period_id, []):
@@ -479,7 +479,7 @@ def _match_row_in_period(
             continue
         if not is_income_section and not txn.is_expense:
             continue
-        if txn.is_deleted or is_cancelled(txn):
+        if txn.is_deleted:
             continue
         if rk.template_id is not None:
             if txn.template_id != rk.template_id:
@@ -487,6 +487,8 @@ def _match_row_in_period(
         elif txn.recurs or txn.name != rk.txn_name:
             continue
         matched.append(txn)
+    # A stable sort: each half keeps the order it was loaded in.
+    matched.sort(key=is_cancelled)
     return matched
 
 
@@ -515,11 +517,7 @@ def build_matched_by_row_period(
        income/expense at ``build_row_keys`` time, but this redundant
        per-txn guard preserves the Jinja predicate verbatim.
     3. ``not txn.is_deleted``.
-    4. ``not is_cancelled(txn)`` -- routed through the centralized
-       ``is_cancelled`` helper so the Python producer and the Jinja
-       templates' Cancelled-status guard share the same cached-ID
-       source per E-15 / MED-02.
-    5. A row key carrying a ``template_id`` (a recurring definition's
+    4. A row key carrying a ``template_id`` (a recurring definition's
        row) matches by template id; a name row matches by name among the
        rows that do not recur (ruling **R-BAL34**; see
        :func:`_match_row_in_period`).
@@ -547,8 +545,9 @@ def build_matched_by_row_period(
         ``dict[(category_id, template_id, txn_name, period_id),
         list[GridItem]]``.  Keys are 4-tuples uniquely identifying
         the (row, period) cell; values are non-empty lists of items in
-        insertion order.  Cells with no matched items are omitted (the
-        macro callers default to ``[]`` via ``dict.get``).
+        insertion order, the live ones before the cancelled.  Cells with
+        no matched items are omitted (the macro callers default to ``[]``
+        via ``dict.get``).
     """
     # Group items by pay_period_id once so the inner predicate
     # only iterates the period-relevant subset.  Mirrors the

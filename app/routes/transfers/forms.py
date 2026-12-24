@@ -15,6 +15,7 @@ from app.services import (
     category_service,
     match_withdrawal,
     pay_period_service,
+    planned_rows_books,
     transfer_legs,
     transfer_service,
 )
@@ -22,6 +23,7 @@ from app.services.card_today import date_left_by_a_move
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.state_machine import allowed_transitions
 from app.utils.auth_helpers import require_owner
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.routes._paid_panel import transfer_undo
 from app.routes._period_options import period_move_options
@@ -177,7 +179,13 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         # What a paid transfer's popover says of undoing it (step#6229), and
         # ``None`` for one that is not paid, whose body is the planned one.
         undo=transfer_undo(xfer),
-        # Its own paycheck, named on a paid one's context line.
+        # Why a cancelled one may not be planned again, or ``None``: the
+        # transaction card's rule (ruling#6686).
+        set_back_refusal=(
+            planned_rows_books.revert_refusal(xfer)
+            if is_cancelled(xfer) else None
+        ),
+        # Its own paycheck, named on a paid or a cancelled one's context line.
         period=calendar.require_period(FiledRow.for_row(xfer)),
         xfer=xfer, statuses=statuses, categories=categories, periods=periods,
         # What picking each paycheck does to a card's payoff row, which a move

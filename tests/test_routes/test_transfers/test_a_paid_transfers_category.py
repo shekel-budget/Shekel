@@ -196,13 +196,13 @@ class TestAPaidTransfer:
     def test_a_cancelled_transfers_is_locked(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The box is off, and a save naming it is refused with what opens it."""
+        """Its card has no such box (ruling#6686), and a save naming it is told what opens it."""
         savings = _create_savings_account(seed_user)
         xfer = _one_time(auth_client, seed_user, savings, seed_periods_today[_NOW])
         groceries = xfer.category_id
         _set_status(xfer, StatusEnum.CANCELLED)
         page = auth_client.get(f"/transfers/{xfer.id}/full-edit").get_data(as_text=True)
-        assert field_is_disabled(page, "category_id")
+        assert 'name="category_id"' not in page
 
         response = auth_client.patch(f"/transfers/instance/{xfer.id}", data={
             "category_id": str(_rent(seed_user)),
@@ -210,7 +210,7 @@ class TestAPaidTransfer:
 
         assert response.status_code == 400
         assert (
-            "To Savings is cancelled, so its category is locked. To change it, set it "
-            "back to Projected first."
+            "To Savings is cancelled, so its category is locked. To change it, undo "
+            "the cancel first."
         ) in response.get_data(as_text=True)
         assert _filed(xfer) == (groceries, groceries)

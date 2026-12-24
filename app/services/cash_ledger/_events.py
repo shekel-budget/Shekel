@@ -8,7 +8,7 @@ that stream.  Two kinds of fact enter it, and nothing else:
   balance at its assertion instant.  The first row is the account's OPENING (the
   origination row ``account_service.create_account`` appends); every later row is
   a TRUE-UP.
-* an **ACTUAL** -- a DATED MOVEMENT of a balance-contributing plan row: the
+* an **ACTUAL** -- a DATED MOVEMENT, whatever became of its plan: the
   record that cash really moved, one ``budget.transaction_entries`` row on
   the account its money moved through (ruling **R-BAL75**).  A purchase the
   bank has been seen to take, the covering movement the status seam writes
@@ -22,7 +22,7 @@ that stream.  Two kinds of fact enter it, and nothing else:
   half of Transfer Invariant 5 as restated at plan step X-bi-6a (ruling
   R-BAL13) -- read with its transfer and side
   (:func:`app.services.transfer_legs.recorded_transfer_legs`, leaf
-  ``X-bi-6-4a``), so its budget column, direction and contributing gate are
+  ``X-bi-6-4a``), so its budget column and direction are
   the TRANSFER's, and so is its figure: a side's record holds none, and the
   transfer stores it once (plan step ``balance:X-bi-6-4d-2``,
   :attr:`~app.models.transfer.Transfer.settled_figure`, read by
@@ -298,7 +298,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     side records (a ``$0.00`` close holds none and enters as nothing), each
     on its own account and in its own direction, and since leaf
     ``X-bi-6-4a`` (ruling **R-BAL106**) each is read as a LEG of its
-    transfer -- budget column, type and contributing gate the TRANSFER's and
+    transfer -- budget column and type the TRANSFER's and
     its side's (the shadow row's until then), and its figure the
     TRANSFER's since plan step ``balance:X-bi-6-4d-2`` -- through
     :func:`app.services.transfer_legs.recorded_transfer_legs`; the ledger
@@ -375,9 +375,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
         delta: The signed cash effect
             (:func:`app.services.cash_ledger.movement_cash_leg`): ``-amount``
             for a purchase against an envelope or a bill's covering movement,
-            ``+amount`` for a paycheck's or a transfer's incoming leg, and
-            ``0.00`` for a movement under a non-contributing parent, the one
-            case the producer is total over, stated there.
+            ``+amount`` for a paycheck's or a transfer's incoming leg.
         parent_due_date: The PARENT's ``due_date``, ``None`` for a parent with
             none: the day it was planned for, beside :attr:`settled_on`, the
             day it moved.  Its one reader is the card rule, which dates money
@@ -603,9 +601,9 @@ def settled_cash_facts(
 ) -> list[CashSourceFact]:
     """Return an account's cash movements as dated facts.
 
-    The ACTUAL events the walk folds: **every DATED movement on the account
-    whose parent contributes, and nothing else** (plan step
-    ``balance:X-bi-4a``, ruling **R-BAL80**).  A purchase the bank has been
+    The ACTUAL events the walk folds: **every DATED movement on the account,
+    whatever became of its plan, and nothing else** (plan step
+    ``balance:X-bi-4a``, ruling **R-BAL80**; step#6230).  A purchase the bank has been
     seen to take, a bill's or a paycheck's covering movement, a transfer
     leg's -- each is one fact, valued by
     :func:`~._cash_leg.movement_cash_leg` (its whole figure in its PARENT's
@@ -630,9 +628,8 @@ def settled_cash_facts(
     every kind of row, and this stream reads movements alone.  The row's
     record columns are the stale cache ``X-bi-4b`` deletes.
 
-    **Two arms and three narrowings** (:func:`._movement_scope._dated_arms`,
-    which states each): a plan row's movements and a transfer leg's, dated,
-    not on a card, under a parent that contributes -- taken over this one
+    **Two arms** (:func:`._movement_scope._dated_arms`, which states each): a
+    plan row's movements and a transfer leg's, dated -- taken over this one
     account (``_on_account``), the scope the worked-out ledger takes over an
     owner (:func:`._movement_scope._of_owner`, task#2526).
 
@@ -753,7 +750,7 @@ class InFlightMovement:
 
     The PLANNED tier's third item kind (plan step ``balance:X-bi-4a``, ruling
     **R-BAL77**), beside a still-Projected row and a still-projected
-    transfer leg: a purchase recorded against a contributing envelope whose
+    transfer leg: a purchase recorded against an envelope whose
     ``settled_on`` is NULL.  It has HAPPENED (``purchased_on``, ruling R-M)
     and has not been OBSERVED to leave, so it is in neither the actual (the
     settled stream reads dated movements alone) nor the plan's unspent
@@ -821,8 +818,8 @@ def in_flight_movements(
         scenario_id: The budget scenario the parent rows live in.
 
     Returns:
-        One :class:`InFlightMovement` per un-dated non-card purchase of a
-        contributing parent, in ``entry_id`` order.
+        One :class:`InFlightMovement` per un-dated purchase on the account,
+        in ``entry_id`` order.
     """
     return [
         InFlightMovement(

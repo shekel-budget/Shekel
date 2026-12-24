@@ -467,9 +467,10 @@ def planned_cash_rows(
     :func:`~app.services.cash_ledger.planned_deltas` re-applies when it values
     these rows, so the loader and the door cannot disagree about which rows
     are in the plan.  The status gate is redundant by construction (Projected
-    is not Cancelled) and composed anyway, so this loader and
-    its settled twin state "which rows exist at all" through one shared clause
-    rather than two hand-written filters.
+    is not Cancelled) and composed anyway, so "which plans still stand" is
+    stated through the one shared clause rather than a hand-written filter.
+    The settled twin asks no such gate: money that moved counts whatever
+    became of its plan (step#6230).
 
     **It applies no loader option** (task#4541, ruling#4568):
     the fold prices the whole plan through

@@ -35,8 +35,9 @@ no other. Josh's phone is told.
 - `date`: a hard date. The model is the 2027 tax law, without which CI refuses every pull request
   from December 1 (ruling#2840).
 - `hole`: a security hole reachable in production now (ruling#2841).
-- `amount`: a wrong amount the grid shows (ruling#2869). Wrong money anywhere else is not Urgent: it
-  goes in Production correct.
+- `amount`: wrong money, on any screen, that Josh's or his wife's use reaches or will (CLAUDE.md
+  rule 4, ruling#6783). Wrong money that only something the app offers and they have never done
+  would reach is filed, not raised: it goes in Production correct.
 - `josh`: his word that it is Urgent, given to the session in so many words and never inferred
   (ruling#6087).
 
@@ -62,7 +63,7 @@ one sets its Effort.
 - **Upkeep** takes a step when a tool, a test or a package that Shekel is built, tested or released
   with is wrong, unsound or out of date today.
 
-A new feature is in neither, nor is a tidier way to do what is right already, nor a fault that only
-a later change to the code could reach. Such a step goes in the goal it serves, or in the Backlog.
-How a step is judged against a goal's words is the planner's, `.claude/skills/planner/SKILL.md`,
-section 3.
+A new feature is in neither: it goes in the goal it serves, or in the Backlog. A tidier way to do
+what is right already, or a fault that only a later change to the code could reach, is not filed at
+all, a money calculation with a second home apart (CLAUDE.md rule 4). How a step is judged against a
+goal's words is the planner's, `.claude/skills/planner/SKILL.md`, section 3.

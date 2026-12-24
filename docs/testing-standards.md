@@ -383,8 +383,8 @@ If a test you did not write is failing:
 1. Determine what it tests.
 2. Determine whether your changes caused the failure.
 3. If your changes caused it, fix your code (not the test -- see CLAUDE.md rule 5).
-4. If your changes did not cause it, trace its cause, and fix it or file it as a card with full
-   details (CLAUDE.md rules 4 and 6).
+4. If your changes did not cause it, trace its cause and settle it by CLAUDE.md rule 4. A failing
+   test stops a session, so it is fixed now where that is small, and filed where it is not.
 
 Never assume a failing test is someone else's problem. There is no one else.
 

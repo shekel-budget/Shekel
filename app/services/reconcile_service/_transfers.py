@@ -90,11 +90,13 @@ from functools import partial
 from sqlalchemy.orm import selectinload
 
 from app.enums import SettledDayBasisEnum
+from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_legs, transfer_service
 from app.services.cash_ledger import AmountBasis
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
+    NotInIt,
     OfferKind,
     OutstandingGroup,
     OutstandingTransaction,
@@ -109,6 +111,12 @@ from app.services.transfer_service import (
     SideDay,
 )
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
+
+#: What a save ticking a payment its owner has said is not in this balance is told.
+_SAID_NOT_IN_IT = (
+    "Nothing was saved: this page was out of date. You have since said that a payment "
+    "you ticked is not in this balance."
+)
 
 
 def _settle_one(
@@ -252,7 +260,40 @@ def _days_of(
 def _load(
     statement: _rows.Statement, transfer_ids: "set[int] | None",
 ) -> "dict[int, TransferLeg]":
-    """Return this arm's legs, ``{transfer id: leg}``, for :data:`ARM`'s ``load``.
+    """Return the legs a tick may settle, ``{transfer id: leg}``, for :data:`ARM`'s ``load``.
+
+    Those in scope (:func:`_in_scope`) but the payments into this card their owner said
+    are not in this balance: a tick is itself a Yes, so one from a page drawn before he
+    said so is refused rather than taken as his changing his mind.
+
+    Args:
+        statement: The statement being reconciled.
+        transfer_ids: The writer's narrowing, or ``None`` for the reader.
+
+    Raises:
+        PageOutOfDate: One of *transfer_ids* is such a payment.
+    """
+    legs = _in_scope(statement, transfer_ids)
+    offered = {
+        leg.transfer.id: leg for leg in legs if not _is_said_not_in(statement, leg)
+    }
+    if transfer_ids is not None and len(offered) < len(legs):
+        raise PageOutOfDate(_SAID_NOT_IN_IT)
+    return offered
+
+
+def _is_said_not_in(statement: _rows.Statement, leg: TransferLeg) -> bool:
+    """Return whether the owner said this balance does not hold *leg*'s payment.
+
+    Only ever of the card's own list: the transfer names a balance of the card's.
+    """
+    return leg.transfer.after_balance_id == statement.anchor.anchor_id
+
+
+def _in_scope(
+    statement: _rows.Statement, transfer_ids: "set[int] | None",
+) -> "list[TransferLeg]":
+    """Return every unpaid leg on this account the statement's day has reached.
 
     The owner's live, still-Projected transfers with a leg on this account in
     a period that had started by the statement's day
@@ -260,9 +301,8 @@ def _load(
     :attr:`~._rows.Statement.offerable_period_ids` -- the scope the
     transaction arm's rows take), narrowed by the shared landing-day bound
     over each leg (:func:`~._rows.lands_on_or_before`: a leg is filed by its
-    parent, and on a card is dated by its own date, ruling#3046).  Keyed by
-    the id a transfer's tick posts -- its own -- and ordered by landing day,
-    then transfer id.
+    parent, and on a card is dated by its own date, ruling#3046).  Ordered by
+    landing day, then transfer id.
 
     **The owner and the parent's soft-delete are the LOADER's clauses**, where
     they were a semi-join this arm added over its shadows: a leg whose parent
@@ -291,9 +331,9 @@ def _load(
         transfer_ids: The writer's narrowing, or ``None`` for the reader.
 
     Returns:
-        The legs, keyed by transfer id.  One per transfer: a transfer's two
-        endpoints differ (``ck_transfers_different_accounts``), so at most one
-        of its legs is on this account.
+        The legs.  One per transfer: a transfer's two endpoints differ
+        (``ck_transfers_different_accounts``), so at most one of its legs is on
+        this account.
     """
     legs = [
         leg for leg in transfer_legs.offerable_transfer_legs(
@@ -313,7 +353,7 @@ def _load(
     ))
     if transfer_ids is not None:
         transfer_legs.preload_side_records(leg.transfer for leg in legs)
-    return {leg.transfer.id: leg for leg in legs}
+    return legs
 
 
 #: What this arm IS (:class:`app.services.reconcile_service._rows.Arm`): what it
@@ -459,3 +499,36 @@ def outstanding_transfers(
             section=None,
         ))
     return groups
+
+
+def said_not_in_it(
+    statement: _rows.Statement, basis: "AmountBasis",
+) -> "tuple[NotInIt, ...]":
+    """Return the unpaid payments into this card its owner said are not in this balance.
+
+    What the card's list leaves out, for it to say so (**ruling#6697**).  Beside the
+    offers and never among them: the statement has nothing of theirs to settle.
+
+    Args:
+        statement: The statement being reconciled.
+        basis: As :func:`outstanding_transfers`.
+
+    Returns:
+        One :class:`~._offers.NotInIt` a payment, oldest first; none off a card, and
+        none for one worth ``$0.00``, which :func:`outstanding_transfers` offers none of.
+    """
+    if statement.card_books_open_on is None:
+        return ()
+    legs = [
+        leg for leg in _in_scope(statement, None) if _is_said_not_in(statement, leg)
+    ]
+    booked = transaction_service.settle_amounts_by_key(legs, basis)
+    return tuple(
+        NotInIt(
+            amount=booked[leg.cell_key],
+            paid_from=leg.transfer.from_account.name,
+            dated=transfer_service.dated_from(leg.transfer),
+        )
+        for leg in legs
+        if booked[leg.cell_key] != 0
+    )

@@ -97,6 +97,7 @@ from app.services.transfer_service._balance_question import (
     day_after_its_balance,
     record_balance_answer,
 )
+from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._create import (
     TransferSpec,
     create_transfer,
@@ -117,6 +118,8 @@ from app.services.transfer_service._typed_balance import (
     PaymentAnswer,
     PaymentAsked,
     PaymentsUnanswered,
+    counted_in,
+    payments_asked,
     record_payment_answers,
 )
 from app.services.transfer_service._undo import undo_transfer
@@ -142,11 +145,14 @@ __all__ = [
     "TransferSpec",
     "another_transfer_answers",
     "balance_question",
+    "counted_in",
     "create_transfer",
     "date_after_move",
+    "dated_from",
     "day_after_its_balance",
     "delete_transfer",
     "file_every_transfer",
+    "payments_asked",
     "payoff_moves",
     "record_balance_answer",
     "record_payment_answers",

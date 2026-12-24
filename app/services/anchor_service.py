@@ -429,6 +429,24 @@ def resolve_observation_day(
     return ObservationDay(observed_on)
 
 
+def already_stands(
+    governing: "cash_ledger.AnchorPoint | None", balance: Decimal, day: date,
+) -> bool:
+    """Return whether a balance typed for *day* is the one already there (ruling **R-EQ**).
+
+    The save asks it to append nothing twice, and the balance form asks it before
+    the save, to know which payments that balance was already answered about.
+
+    Args:
+        governing: The assertion governing *day*, or ``None`` with none.
+        balance: The held balance typed.
+        day: The day it was typed for.
+    """
+    return governing is not None and (
+        (governing.observed_on, governing.balance) == (day, balance)
+    )
+
+
 def stage_anchor_true_up(
     *,
     account: Account,
@@ -625,9 +643,7 @@ def stage_anchor_true_up(
         governing = latest
     else:
         governing = cash_ledger.governing_anchor_on(account.id, day)
-    if governing is not None and (
-        (governing.observed_on, governing.balance) == (day, new_balance)
-    ):
+    if already_stands(governing, new_balance, day):
         return AnchorStageReport(staged=False, latest=latest)
 
     db.session.add(AccountAnchorHistory(

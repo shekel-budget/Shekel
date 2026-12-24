@@ -36,6 +36,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import first_row_an_opening_strands
+from tests._events import transferred
 from tests._test_helpers import cadence_payload, create_account_of_type
 from tests.test_services.test_due_date_repeat_read_pass import (
     _DUE_ON_27,
@@ -228,9 +229,8 @@ class TestTheBooksRefusals:
         with app.app_context():
             card = _card(seed_user)
             first = _rows(_generated(seed_user, card))[0]
-            assert auth_client.post(
-                f"/transfers/instance/{first.id}/mark-done",
-            ).status_code == 200
+            transferred(first)
+            db.session.commit()
             projected = ref_cache.status_id(StatusEnum.PROJECTED)
 
             resp = auth_client.patch(

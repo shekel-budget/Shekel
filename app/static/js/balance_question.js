@@ -13,7 +13,14 @@
  * (``data-shown-by`` names its radio): the day a payment was sent is a box of the Yes,
  * so a No posts none.
  *
- * Both pages swap these in after load, so the listeners are the document's.
+ * Each page swaps these in after load, so the listeners are the document's.
+ *
+ * The window a card's balance opens before it is saved holds the same answers
+ * (templates/accounts/_payment_questions_modal.html, ruling#6697).  It closes as its
+ * save's answer lands on the page behind it, before that answer is swapped in, since the
+ * list that may follow opens a window of its own in the same place.  A save it refuses is
+ * drawn again inside it, so it stays.  Closed with nothing saved, the cursor goes back to
+ * the box the balance was typed in.
  */
 (function() {
   function asks(question) {
@@ -39,6 +46,20 @@
     });
   }
 
+  function closeOnceAnswered(e) {
+    var asking = e.detail.requestConfig.elt.closest('[data-asks-over]');
+    if (asking && e.detail.shouldSwap && !asking.contains(e.detail.target)) {
+      bootstrap.Modal.getInstance(asking).hide();
+    }
+  }
+
+  function returnToTheBox(e) {
+    var box = document.getElementById(e.target.dataset.asksOver);
+    if (box) box.focus();
+  }
+
   document.addEventListener('input', open);
   document.addEventListener('change', open);
+  document.addEventListener('htmx:beforeSwap', closeOnceAnswered);
+  document.addEventListener('hidden.bs.modal', returnToTheBox);
 })();

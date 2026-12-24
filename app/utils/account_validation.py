@@ -38,6 +38,7 @@ The helpers fall into two groups:
   card payment names a card (plan step credit_card:CC-6).
 
 The Marshmallow schema singletons (``_anchor_schema``,
+``_payment_answer_schema``,
 ``_create_schema``, ``_update_schema``, ``_type_create_schema``,
 ``_type_update_schema``, ``_interest_params_schema``,
 ``_opening_schema``) are also kept
@@ -66,6 +67,7 @@ from app.schemas.validation import (
     AnchorUpdateSchema,
     OpeningRestatementSchema,
     AppreciationParamsUpdateSchema,
+    PaymentAnswerSchema,
     InterestParamsUpdateSchema,
 )
 from app.services.account_category import is_liability_category
@@ -81,6 +83,7 @@ from app.services.recurring_transfer_query import due_date_repeats_into
 # split behaviour ("one schema instance shared across every endpoint
 # that consumes it") is preserved.
 _anchor_schema = AnchorUpdateSchema()
+_payment_answer_schema = PaymentAnswerSchema()
 _appreciation_params_schema = AppreciationParamsUpdateSchema()
 _create_schema = AccountCreateSchema()
 _update_schema = AccountUpdateSchema()

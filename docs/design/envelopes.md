@@ -304,6 +304,10 @@ about one whose amount the app works out, since that figure comes from the balan
   not say "never sent", since the card's site may not show it yet. Only the owner cancels it.
 - A save with a question unanswered saves nothing, and says so.
 
+The questions stand in a window that opens after Enter, over the form (ruling#6697). "Your records"
+waits for the answers and then counts each Yes. The list that opens after the save, "Has your bank
+taken these yet?", leaves out a payment answered No and says so.
+
 Checking holds $2,000.00. The card is typed at $800.00 on Jan 10, and an unpaid $200.00 is dated Jan
 5:
 
@@ -312,8 +316,9 @@ Checking holds $2,000.00. The card is typed at $800.00 on Jan 10, and an unpaid 
 | Yes: it was sent | $800.00 | $1,000.00 |
 | No: it was not | $600.00 | $1,200.00 |
 
-The balance's own save asks and records (`app/services/transfer_service/_typed_balance.py`), and the
-payment's popup asks the same of the card's last balance (`_balance_question.py`).
+The balance's own save asks and records (`app/services/transfer_service/_typed_balance.py`), its
+window is drawn by `app/routes/accounts/_payment_questions.py`, and the payment's popup asks the
+same of the card's last balance (`_balance_question.py`).
 
 ## 9. What the screens show
 

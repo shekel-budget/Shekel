@@ -110,7 +110,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 
 from app.extensions import db
@@ -120,6 +120,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services.transfer_legs import TransferLeg
 from app.utils.balance_predicates import owner_declared_clause
 from app.utils.dates import utc_instant
+from app.utils.money import ZERO
 
 from ._amounts import ReconciledThrough
 from ._cash_leg import movement_cash_leg
@@ -131,6 +132,9 @@ from ._movement_scope import (
     _on_account,
     on_the_owners_word,
 )
+
+#: The id of a balance nobody has saved.  Every stored one is a serial from 1.
+_NOT_SAVED = 0
 
 
 @dataclass(frozen=True)
@@ -241,6 +245,25 @@ class CashAnchorFact:
     asserted_at: datetime
     recorded_on: date
     is_opening: bool
+
+    @classmethod
+    def unsaved(cls, account_id: int, day: date) -> "CashAnchorFact":
+        """Return a balance typed for *day* that nobody has saved, its figure left out.
+
+        For the two questions the balance form asks before its save: what the
+        account's records come to that day, and which payments the save will ask
+        about.  Neither reads the figure, and the id is one no stored row has.
+
+        Args:
+            account_id: The account.
+            day: The day the balance is for.
+        """
+        return cls(
+            anchor_id=_NOT_SAVED, account_id=account_id, anchor_balance=ZERO,
+            observed_on=day,
+            asserted_at=datetime.combine(day, time.min, tzinfo=timezone.utc),
+            recorded_on=day, is_opening=False,
+        )
 
     @property
     def reconciled_through(self) -> ReconciledThrough:

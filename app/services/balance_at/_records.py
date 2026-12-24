@@ -23,7 +23,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timezone
+from datetime import date
 from decimal import Decimal
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -46,9 +46,6 @@ if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
     # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
-
-#: The id of an assertion nobody has saved.  Every stored one is a serial from 1.
-_NOT_SAVED = 0
 
 
 @dataclass(frozen=True)
@@ -92,15 +89,10 @@ def _typed_for(
         ``(walk, lines)``, what :func:`~._assertions.assertion_corrections` takes.
     """
     folded = _cash_fold.assembled_fold(account, ctx)
-    anchors = folded.walk.anchor_facts
-    unsaved = CashAnchorFact(
-        anchor_id=_NOT_SAVED, account_id=account.id, anchor_balance=ZERO,
-        observed_on=day,
-        asserted_at=datetime.combine(day, time.min, tzinfo=timezone.utc),
-        recorded_on=day, is_opening=False,
-    )
+    unsaved = CashAnchorFact.unsaved(account.id, day)
     walk = replace(folded.walk, anchor_facts=sorted(
-        [*anchors, unsaved], key=lambda anchor: anchor.observed_on,
+        [*folded.walk.anchor_facts, unsaved],
+        key=lambda anchor: anchor.observed_on,
     ))
     return walk, card_lines(folded.plan, folded.redemptions)
 

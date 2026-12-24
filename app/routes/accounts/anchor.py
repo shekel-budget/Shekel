@@ -60,6 +60,10 @@ from app.routes.accounts._door_meaning import (
     LOAN_ANCHOR_REFUSAL,
     door_meaning_refusal,
 )
+from app.routes.accounts._payment_questions import (
+    payment_questions_response,
+    submitted_answers,
+)
 from app.routes.accounts.reconcile import prompt_fragment
 from app.services import (
     cash_anchor_service,
@@ -73,6 +77,7 @@ from app.services.account_projection import (
 )
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import AnchorTrueUpReport
+from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.account_validation import _anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -152,8 +157,8 @@ def _submission_is_the_coverage_boundary(
 class _AnchorSubmission:
     """One validated balance assertion, as the true-up form submitted it.
 
-    Two values that are ONE fact -- "this account held $B on day D" -- so the
-    gate hands them back together rather than as a widening tuple, and so the
+    A balance and its day are ONE fact -- "this account held $B on day D" -- so
+    the gate hands them back together rather than as a widening tuple, and so the
     success response can acknowledge BOTH halves of what was recorded rather
     than being handed the day alone.  Frozen: a submission is a record of what
     arrived, not a working value.
@@ -173,10 +178,14 @@ class _AnchorSubmission:
             NOT defaulted here: a route that invented the day would be a second
             answer to "when is an assertion dated", and both anchor write doors
             already share one.
+        answers: What the window that asks about a card's unpaid payments sent,
+            by transfer id, or ``None`` where the form itself sent this
+            (ruling#6697).
     """
 
     balance: Decimal
     observed_on: date | None
+    answers: dict[int, PaymentAnswer] | None
 
 
 def _submitted_or_resolved_day(
@@ -608,6 +617,9 @@ def _true_up_request_gates(
             account.account_type, Decimal(str(data["anchor_balance"])),
         ),
         observed_on=data.get("observed_on"),
+        answers=(
+            submitted_answers(request.form) if data["payments_shown"] else None
+        ),
     ), None
 
 
@@ -622,6 +634,11 @@ def true_up(account_id):
     Refuses an AMORTIZING account with 422 (ruling D4 / step A1,
     finding B-15): a loan's balance is ledger-derived and is asserted
     through the loan page's own true-up, never as a cash anchor.
+
+    A card's balance that could already hold an unpaid payment stores nothing
+    until that is answered: the save answers with the window that asks, which
+    sends the balance here again with the answers
+    (:mod:`app.routes.accounts._payment_questions`, ruling#6697).
 
     **It carries no optimistic lock, and that is ruling R-EN** (plan step
     X-f1c3c).  The form used to submit ``version_id`` and a mismatch answered
@@ -688,6 +705,12 @@ def true_up(account_id):
             account=account,
             new_balance=submission.balance,
             observed_on=submission.observed_on,
+            answers=submission.answers or {},
+        )
+    except PaymentsUnanswered as refused:
+        return payment_questions_response(
+            account, revert_context, submission.balance, refused,
+            submission.answers,
         )
     except ValidationError as exc:
         return _anchor_editor_error(account, revert_context, str(exc))

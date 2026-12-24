@@ -188,12 +188,23 @@ class TransferCreateSchema(BaseSchema):
 class BalanceAnswerField(fields.Field):
     """Whether a typed balance already includes a payment, as its radios post it.
 
-    Loads a :class:`~app.services.transfer_service.BalanceAnswer`, which spells the
-    value for the page too, so the balance asked about and the answer are one posted
-    value and cannot disagree (**ruling#5127**).
+    Loads a :class:`~app.services.transfer_service.BalanceAnswer`, or the balance form's
+    :class:`~app.services.transfer_service.PaymentAnswer`, which spells the value for the
+    page too, so what was asked about and the answer are one posted value and cannot
+    disagree (**ruling#5127**).
     """
 
     default_error_messages = {"invalid": "Say whether the balance already includes it."}
+
+    def __init__(self, loads=BalanceAnswer, **kwargs):
+        """Name the answer the value spells.
+
+        Args:
+            loads: The class whose ``read`` reads it.
+            **kwargs: marshmallow's own.
+        """
+        super().__init__(**kwargs)
+        self._loads = loads
 
     def _deserialize(self, value, attr, data, **kwargs):
         """Return the answer *value* spells.
@@ -205,12 +216,12 @@ class BalanceAnswerField(fields.Field):
             **kwargs: Unused; marshmallow's contract.
 
         Returns:
-            The :class:`~app.services.transfer_service.BalanceAnswer`.
+            The answer.
 
         Raises:
             ValidationError: When it spells none.
         """
-        answer = BalanceAnswer.read(value) if isinstance(value, str) else None
+        answer = self._loads.read(value) if isinstance(value, str) else None
         if answer is None:
             raise self.make_error("invalid")
         return answer

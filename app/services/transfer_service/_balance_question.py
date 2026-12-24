@@ -81,6 +81,33 @@ _OUT = "out"
 _JOIN = "-"
 
 
+def spelled(already_in: bool, number: int) -> str:
+    """Return an answer as a form posts it: ``in-12`` or ``out-12``.
+
+    The one spelling, which :func:`read_spelled` reads back.
+
+    Args:
+        already_in: Whether the balance includes the payment.
+        number: What the answer is about, which tells an answer to an older page: the
+            balance's id where one payment is asked about, and the payment's version
+            where one balance is.
+    """
+    return f"{_IN if already_in else _OUT}{_JOIN}{number}"
+
+
+def read_spelled(posted: str) -> "tuple[bool, int] | None":
+    """Return ``(already in, number)`` as :func:`spelled` wrote it, or ``None``.
+
+    Args:
+        posted: A form value.
+    """
+    said, _, digits = posted.partition(_JOIN)
+    number = parse_row_id(digits)
+    if said not in (_IN, _OUT) or number is None:
+        return None
+    return said == _IN, number
+
+
 @dataclass(frozen=True)
 class BalanceAnswer:
     """What a person said: the payment is, or is not, in one typed balance.
@@ -102,12 +129,11 @@ class BalanceAnswer:
 
     @property
     def posted(self) -> str:
-        """Return the answer as a form posts it: ``in-12`` or ``out-12``.
+        """Return the answer as a form posts it (:func:`spelled`).
 
-        The one spelling, for the templates that draw it and :meth:`read`.  The day is
-        a box of its own.
+        The day is a box of its own.
         """
-        return f"{_IN if self.already_in else _OUT}{_JOIN}{self.balance_id}"
+        return spelled(self.already_in, self.balance_id)
 
     @classmethod
     def read(cls, posted: str) -> "BalanceAnswer | None":
@@ -119,11 +145,11 @@ class BalanceAnswer:
         Returns:
             The :class:`BalanceAnswer`, or ``None``.
         """
-        said, _, number = posted.partition(_JOIN)
-        balance_id = parse_row_id(number)
-        if said not in (_IN, _OUT) or balance_id is None:
+        said = read_spelled(posted)
+        if said is None:
             return None
-        return cls(balance_id=balance_id, already_in=said == _IN)
+        already_in, balance_id = said
+        return cls(balance_id=balance_id, already_in=already_in)
 
 
 @dataclass(frozen=True)

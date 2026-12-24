@@ -410,7 +410,9 @@ def reconcile_context(
         itself empty (the partial says so) for an account with nothing to
         reconcile or no assertion at all.  ``marked`` is the payments into a card
         already marked paid (:class:`~app.services.reconcile_service.MarkedPayments`,
-        **ruling#5128**), none off a card.  ``on_a_card`` and ``ticks_open_on``
+        **ruling#5128**), none off a card.  ``not_in_it`` is the unpaid ones he said
+        are not in the balance (:class:`~app.services.reconcile_service.NotInIt`),
+        which a card's list leaves out and names.  ``on_a_card`` and ``ticks_open_on``
         choose the partial's words on a card (ruling#5060): an unticked
         purchase counts on top of the balance, and nothing can be ticked on one
         dated by the day the card's books open
@@ -432,6 +434,10 @@ def reconcile_context(
             reconcile_service.MarkedPayments()
             if statement is None
             else reconcile_service.marked_payments(statement)
+        ),
+        "not_in_it": (
+            () if statement is None
+            else reconcile_service.said_not_in_it(statement, ctx.amounts())
         ),
         "reconciled_through": (
             None if statement is None else statement.observed_on
@@ -464,7 +470,7 @@ def prompt_fragment(
     """Return the out-of-band reconcile prompt, or ``""`` when there is none.
 
     Appended to a successful true-up's body so the modal lands in
-    ``#modal-mount`` (``base.html``) whichever of the five surfaces opened the
+    ``#modal-mount`` (``base.html``) whichever of the six surfaces opened the
     editor.  It is empty whenever the account has nothing outstanding.
 
     **It reconciles against the assertion its caller HOLDS, and reads none**

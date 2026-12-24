@@ -1,0 +1,80 @@
+{% from "_balance_question.html" import balance_answers %}
+{% from "_money_macros.html" import money, worded %}
+{# "Before this is saved": is each unpaid payment already in the balance typed?
+   (ruling#6503, ruling#6516, ruling#6697)
+
+   The inside of the window (accounts/_payment_questions_modal.html), and what a save
+   refused from it answers with, in place, the answers given kept.
+
+   **The balance goes with the answers**, in the three hidden boxes: the figure as typed,
+   what it was asked as, and the day, which a blank box had left to the save.  The form
+   behind the window is not read again.
+
+   ``novalidate``, so an answer left out is said by the save in its own words, where the
+   browser would say only that an option is to be picked.
+
+   Expected context:
+     account   -- the card.
+     typed     -- the balance typed, in the page's words (``liability_sign.WordedBalance``).
+     figure    -- the same as the box holds it: what is owed, positive.
+     read_on   -- the day it was typed for.
+     save_url  -- the balance's save, with the screen that opened the form.
+     questions -- one ``_payment_questions.PaymentQuestion`` a payment, oldest first; none
+                  where the only one asked about has since been settled elsewhere.
+     error     -- why the save was refused, where that is of them all; else none. #}
+<form class="modal-content" id="payment-questions" novalidate
+      hx-patch="{{ save_url }}"
+      hx-target="#anchor-editor-{{ account.id }}"
+      hx-swap="outerHTML"
+      hx-disabled-elt="find button[type=submit]"
+      hx-disinherit="hx-target hx-swap hx-disabled-elt">
+  <input type="hidden" name="payments_shown" value="true">
+  <input type="hidden" name="asks_owed" value="true">
+  <input type="hidden" name="anchor_balance" value="{{ figure }}">
+  <input type="hidden" name="observed_on" value="{{ read_on.isoformat() }}">
+  <div class="modal-header">
+    <h5 class="modal-title" id="paymentQuestionsLabel">Before this is saved</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+  </div>
+  <div class="modal-body small">
+    <p class="text-body-secondary mb-3">
+      You typed <strong>{{ worded(typed) }}</strong> for
+      <strong>{{ read_on.strftime('%b %-d') }}</strong>.
+    </p>
+    {% for question in questions %}
+    {% set payment = question.payment %}
+    <fieldset class="mb-3{% if not loop.first %} border-top pt-3{% endif %}">
+      <legend class="fs-6 mb-2">
+        Is the <strong class="font-mono">{{ money(payment.amount) }}</strong> payment
+        &ldquo;{{ payment.name }}&rdquo; ({{ payment.dated.strftime('%b %-d') }}) already
+        in this balance?
+      </legend>
+      {{ balance_answers(
+           payment, question.field, question.control, question.chosen,
+           {'field': question.day_field, 'value': question.sent_on.isoformat(),
+            'max': read_on.isoformat()},
+           'It stays unpaid, still to leave ' ~ payment.paid_from
+             ~ '. Cancel it if you never sent it.',
+           question.starts_here,
+         ) }}
+      {% if question.error %}
+      <div class="text-danger mt-1" role="alert">{{ question.error }}</div>
+      {% endif %}
+    </fieldset>
+    {% endfor %}
+    <div role="status" aria-live="polite"
+         hx-get="{{ url_for('accounts.anchor_difference', account_id=account.id) }}"
+         hx-include="closest form"
+         hx-trigger="load, change from:closest form"
+         hx-target="this"
+         hx-swap="innerHTML"></div>
+    {% if error %}
+    <div class="text-danger mt-2" role="alert">{{ error }}</div>
+    {% endif %}
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Back</button>
+    <button type="submit" class="btn btn-primary"
+            {%- if not questions %} autofocus{% endif %}>Save balance</button>
+  </div>
+</form>

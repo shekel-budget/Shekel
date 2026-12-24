@@ -209,7 +209,7 @@ class _Presses(HTMLParser):
     request, and checks none of its boxes.  A button's form is the one its
     ``form`` attribute names, else the one it stands in.  A disabled one is left
     out, as a browser presses none.  A submit with ``formnovalidate`` is never
-    held for what a box holds.
+    held for what a box holds.  A button of an icon alone says its ``aria-label``.
     """
 
     def __init__(self):
@@ -229,6 +229,7 @@ class _Presses(HTMLParser):
                 return
             self._open = {
                 "form": attributes.get("form", self._form), "says": "",
+                "label": attributes.get("aria-label", ""),
                 "name": attributes.get("name"), "value": attributes.get("value", ""),
                 "submits": submits, "holds": submits and "formnovalidate" not in attributes,
                 "door": None if submits else attributes["hx-patch"],
@@ -243,6 +244,8 @@ class _Presses(HTMLParser):
     def handle_endtag(self, tag):
         """Close a button or a form."""
         if tag == "button":
+            if self._open is not None:
+                self._open["says"] = self._open["says"] or self._open["label"]
             self._open = None
         elif tag == "form":
             self._form = None
@@ -376,7 +379,7 @@ def press(html, says, **typed):
 
     Raises:
         BrowserHoldsThePress: A required box is empty, or a box is outside its bounds,
-            and the button does not carry ``formnovalidate``.
+            and neither the button carries ``formnovalidate`` nor its form ``novalidate``.
         AssertionError: No one button says *says*, or the popup does not offer
             what was typed.
     """
@@ -393,7 +396,7 @@ def press(html, says, **typed):
     reader = _PopupControls(button["form"], typed)
     reader.feed(html)
     posted = reader.with_typed()
-    if button["holds"]:
+    if button["holds"] and "novalidate" not in reader.form:
         reader.hold(posted)
     if button["name"]:
         posted[button["name"]] = [*posted.get(button["name"], []), button["value"]]

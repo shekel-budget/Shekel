@@ -358,6 +358,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # civil day as a FIELD resolved once at construction, so no public
     # method is left for this set to rule on.  A day is not a balance.
     "cash_anchor_facts",
+    # A balance typed and not saved, as a fact with no figure: a day and an id no row has.
+    "unsaved",
     "settled_cash_facts",
     # ``in_flight_movements`` (plan step ``balance:X-bi-4a``, ruling
     # **R-BAL77**) -- the UN-DATED half of the one movement stream

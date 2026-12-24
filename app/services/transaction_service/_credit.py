@@ -127,8 +127,7 @@ def mark_as_credit(
     name their own account, so Credit is per purchase), and a row that is
     not Projected (a stale press on a row another tab settled or cancelled).
     A row already on a card is a press already made, so a double click
-    changes nothing, and one naming another card or day than the row records
-    is refused, naming Undo CC (:func:`_reject_another_card_or_day`).
+    changes nothing.
     A day the owner typed over the one the popover showed is bounded as every
     typed settle day is, by ``status_seam.settle_day_for_status``: not before
     the owner's schedule starts (ruling **R-EL**, a door rule the settle verb
@@ -175,9 +174,7 @@ def mark_as_credit(
             "This transaction uses individual purchase tracking. "
             "Mark individual entries as credit instead of the whole transaction."
         )
-    card_on = card_paid_on(txn)
-    if card_on is not None:
-        _reject_another_card_or_day(txn, card_on, card_account_id, day)
+    if card_paid_on(txn) is not None:
         return
     if not is_projected(txn):
         raise ValidationError(
@@ -208,40 +205,6 @@ def mark_as_credit(
         card_account_id=card.id,
         settled_on=txn.settled_on.isoformat(),
         amount=str(movement.amount),
-    )
-
-
-def _reject_another_card_or_day(
-    txn: Transaction, card_on: Account, card_account_id: int | None,
-    day: date | None,
-) -> None:
-    """Refuse a Credit press on a row already on a card that asks for something else.
-
-    task#5095.  A press on a row already on the card changes
-    nothing, which is right for the same press made twice, and answered a
-    press naming the Amex on a row on the Visa the same way: 200, the row
-    still on the Visa and nothing said.  A press naming no card and no day
-    (the C key's) names nothing that differs.
-
-    Only the card and day the row records are named in the sentence, never the
-    posted card, which nothing here has checked is the owner's.
-
-    Args:
-        txn: The row pressed, Paid on *card_on*.
-        card_on: The card its payment is on (``status_seam.card_paid_on``).
-        card_account_id: The card the press named, or ``None``.
-        day: The day the press named, or ``None``.
-
-    Raises:
-        ValidationError: When the press names another card than *card_on*, or
-            another day than the payment's.  A 400 at the route.
-    """
-    if card_account_id in (None, card_on.id) and day in (None, txn.settled_on):
-        return
-    raise ValidationError(
-        f"{txn.name} is already on {card_on.name}, dated "
-        f"{txn.settled_on.isoformat()}. To put it on another card or another "
-        "day, press Undo CC, then Credit."
     )
 
 

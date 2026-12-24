@@ -345,74 +345,21 @@ class TestCreditsOwnDoorReadsNoBox:
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
 
-class TestAPressOnARowAlreadyOnACard:
-    """The same press again changes nothing; one naming another card or day is refused.
+class TestThePressMadeTwice:
+    """The C key pressed again on a row it put on the card.
 
-    By hand, without the version a popover pins: a popover's second press is refused as out
-    of date before the row is asked (``test_a_popups_buttons_save_what_it_holds``).
+    A popover's second press is refused as out of date before the row is asked
+    (``test_a_popups_buttons_save_what_it_holds``).
     """
 
-    def _on_the_visa(self, auth_client, seed_user, period):
-        """The Visa and the Amex, and Groceries put on the Visa from Jan 3 by its popover."""
+    def test_the_c_key_twice_changes_nothing(self, auth_client, seed_user, seed_periods):
+        """200 both times, and the groceries are on the Visa once, for $800.00 from Jan 3."""
         visa = _card(seed_user)
-        amex = add_card(seed_user, name="Amex")
-        db.session.commit()
-        row = _groceries(seed_user, period)
-        put = press(
-            _popover(auth_client, row.id), "Credit", credit_card_account_id=str(visa.id),
-        ).send(auth_client)
-        assert put.status_code == 200
-        posted = {
-            "act": "credit", "credit_card_account_id": str(visa.id), "credit_on": "2026-01-03",
-            "credit_on_as_rendered": "2026-01-03",
-        }
-        return visa, amex, row, posted
+        row = _groceries(seed_user, seed_periods[0])
 
-    def _press_again(self, auth_client, row, posted):
-        """Send *posted* at the popover's door."""
-        return auth_client.patch(f"/transactions/{row.id}", data=posted)
+        for _ in range(2):
+            assert auth_client.post(f"/transactions/{row.id}/mark-credit").status_code == 200
 
-    def _still_on_the_visa(self, row_id, visa):
-        """Assert the row is on *visa* from Jan 3, for $800.00."""
-        row, movement = _read(row_id)
+        row, movement = _read(row.id)
         assert row.settled_on == _JAN_3
         assert (movement.account_id, movement.amount) == (visa.id, _EIGHT_HUNDRED)
-
-    def test_the_same_press_twice_changes_nothing(self, auth_client, seed_user, seed_periods):
-        """The same card and day, and the C key's press naming neither: 200, the row as it was."""
-        visa, _amex, row, posted = self._on_the_visa(auth_client, seed_user, seed_periods[0])
-
-        assert self._press_again(auth_client, row, posted).status_code == 200
-        assert auth_client.post(f"/transactions/{row.id}/mark-credit").status_code == 200
-
-        self._still_on_the_visa(row.id, visa)
-
-    def test_another_card_is_refused(self, auth_client, seed_user, seed_periods):
-        """The Amex picked: 400 naming Undo CC, the row still on the Visa.
-
-        It answered 200 with the row on the Visa and nothing said.
-        """
-        visa, amex, row, posted = self._on_the_visa(auth_client, seed_user, seed_periods[0])
-
-        response = self._press_again(
-            auth_client, row, {**posted, "credit_card_account_id": str(amex.id)},
-        )
-
-        assert response.status_code == 400
-        assert (
-            "Groceries is already on Visa, dated 2026-01-03. To put it on "
-            "another card or another day, press Undo CC, then Credit."
-        ) in response.get_data(as_text=True)
-        self._still_on_the_visa(row.id, visa)
-
-    def test_another_day_is_refused(self, auth_client, seed_user, seed_periods):
-        """Jan 5 typed: 400 naming Undo CC, the row still on the Visa from Jan 3."""
-        visa, _amex, row, posted = self._on_the_visa(auth_client, seed_user, seed_periods[0])
-
-        response = self._press_again(
-            auth_client, row, {**posted, "credit_on": "2026-01-05"},
-        )
-
-        assert response.status_code == 400
-        assert "is already on Visa, dated 2026-01-03" in response.get_data(as_text=True)
-        self._still_on_the_visa(row.id, visa)

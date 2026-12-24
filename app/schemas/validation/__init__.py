@@ -58,7 +58,8 @@ pylint cleanup) into per-domain sub-modules, mirroring the route
 packages that consume them.  Every public schema is re-exported here so
 ``from app.schemas.validation import XSchema`` keeps working unchanged.
 Shared primitives (base schema, range validators, percent-conversion
-helper, envelope-on-income rule) live in :mod:`._helpers`.
+helper) live in :mod:`._helpers`; what an expense and an income may say of
+money left over is :mod:`._leftover`'s.
 """
 
 from app.schemas.validation._helpers import (

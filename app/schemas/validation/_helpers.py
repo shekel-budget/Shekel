@@ -2,8 +2,8 @@
 
 The base schema (CSRF-stripping ``unknown = EXCLUDE`` policy), the
 shared range validators, the percent-to-fraction ``@pre_load`` helper
-(E-28 / HIGH-06), the :class:`RowId` field and the :class:`_RefEnumField` base
-it carries, and the cross-schema envelope-on-income rule.  Every domain module
+(E-28 / HIGH-06), and the :class:`RowId` field and the :class:`_RefEnumField`
+base it carries.  Every domain module
 in this package imports its base and helpers from here so the
 percent-conversion, monetary-range and submitted-id rules have a single home.
 

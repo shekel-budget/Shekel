@@ -74,7 +74,7 @@ class TestEverySessionIsCarriedThrough:
 
     @EVENTS
     def test_on_a_detached_head(self, tmp_path, event):
-        """A new lane before its claim, and a rebase in progress."""
+        """A session started by hand before its claim, and a rebase in progress."""
         _git(tmp_path, "init", "-q", "-b", "dev")
         _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "seed")
         _git(tmp_path, "checkout", "-q", "--detach")

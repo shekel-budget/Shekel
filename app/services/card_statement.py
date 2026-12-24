@@ -549,6 +549,29 @@ def cycle_containing(versions: "list[CreditCardParams]", day: date) -> CycleWind
     )
 
 
+def close_nearest(versions: "list[CreditCardParams]", day: date) -> date:
+    """Return the card's close date nearest *day*, the earlier of two as near.
+
+    The close an interest charge is for (step#1247's Decisions): a card charges
+    interest when a statement closes, and its bank may date the line a day or
+    two after, never before.
+
+    Args:
+        versions: The card's terms versions (non-empty), in any order.
+        day: The day.
+
+    Returns:
+        The close date, *day* itself where it is one.
+
+    Raises:
+        ValueError: When *versions* is empty (a dormant card).
+    """
+    cycle = cycle_containing(versions, day)
+    if day - cycle.previous_close <= cycle.closes - day:
+        return cycle.previous_close
+    return cycle.closes
+
+
 def statement_sequence(
     versions: "list[CreditCardParams]", first: date, last: date,
 ) -> list[CycleWindow]:

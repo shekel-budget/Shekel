@@ -20,6 +20,13 @@ that prices a card's payments and closes in date order
 reading sees no charge dated after it, so what the walk read of a day is what every
 later reader reads of it.
 
+**A recorded interest charge takes the worked-out one's place and its day**
+(step#1247, :attr:`~._card_charges.CardCharge.interest_for`): it is owed from the close it
+is for, though its bank dated it after, so the statement that closed holds it and the
+payment of that statement pays it.  The running total has it from its own day, as any
+movement.  $800.00 missed and $19.94 dated Feb 6 for the Feb 5 close: that statement is
+$819.94, and so is the card from Feb 6.
+
 **Asked about a statement, a balance typed since is measured against books holding the
 charges through that statement's own close, and none later** (:meth:`_CardOwed.moved`,
 step#1247's Decision).  A later charge can rest on whether that statement was paid, so
@@ -45,6 +52,7 @@ from app.services.liability_sign import owed
 from app.utils.money import ZERO
 
 from ._assertions import CardLine, CashAnchorCorrection, day_held
+from ._card_charges import CardCharge
 from ._card_credits import _counted_after, _Credit, _is_own, _money_coming
 from ._fold import sample_cumulative
 from ._statements_due import TrueUpDrop
@@ -130,6 +138,8 @@ class _CardOwed:
         charges: The interest worked out for its closes, in date order: those priced
             so far while the walk prices them, and all of them after (the module
             docstring).
+        recorded: The interest its records hold, each the charge of a close no
+            interest is worked out for.
     """
 
     walk: CashLedgerWalk
@@ -137,6 +147,7 @@ class _CardOwed:
     others: "list[_Credit]"
     corrections: "list[CashAnchorCorrection]"
     charges: "tuple[InterestCharge, ...]"
+    recorded: "tuple[CardCharge, ...]"
 
     def past_the_plan(
         self,
@@ -263,7 +274,8 @@ class _CardOwed:
         """Return what the card owes at the end of *day*, a payment's own money out.
 
         The running total before the worked-out rows (:attr:`steps`), then the
-        rows already priced and the interest charged.
+        rows already priced and the interest charged, a recorded charge from the
+        close it is for.
 
         Args:
             own: The payment's :attr:`~._card_payment_rule._Payment.transfer_id`, whose recorded
@@ -293,6 +305,12 @@ class _CardOwed:
         )
         charged = sum(
             (charge.amount for charge in self.charges if charge.on_top_at(day)), ZERO,
+        ) + sum(
+            (
+                charge.owed for charge in self.recorded
+                if charge.owed_before_it_is_held(day)
+            ),
+            ZERO,
         )
         return owed(held) + own_money_inside + charged
 

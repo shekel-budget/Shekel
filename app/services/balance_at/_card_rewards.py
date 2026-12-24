@@ -100,7 +100,6 @@ from typing import NamedTuple
 from app.enums import CardItemKindEnum
 from app.models.credit_card_params import CreditCardParams
 from app.models.transaction_template import TransactionTemplate
-from app.services.card_item import item_rows_on
 from app.services.card_statement import terms_in_effect
 from app.services.cash_ledger import (
     CashLedgerWalk,
@@ -521,7 +520,7 @@ class RewardsWalk:
     def _known(self) -> "tuple[_Step, ...]":
         """The steps the card's walk and plan take, whatever day is asked: recorded, planned."""
         versions = self.versions
-        items = item_rows_on(self.terms.card_id, self._tier.ctx.user_id)
+        items = self.terms.items
         return (
             *_recorded(self._walk, versions, items),
             *_planned(self._plan, self._calendar, versions, items, self._as_of),
@@ -617,7 +616,7 @@ def _recorded(
         walk: The card's walk.
         versions: The card's terms versions.
         items: The rows of the card's own items, each with its kind
-            (:func:`~app.services.card_item.item_rows_on`).
+            (:attr:`~._card_payment_rule._CardTerms.items`).
 
     Yields:
         Each :class:`_Step`: positive earned, negative taken back or redeemed.
@@ -661,7 +660,7 @@ def _planned(
             its own.
         versions: The card's terms versions.
         items: The rows of the card's own items, each with its kind
-            (:func:`~app.services.card_item.item_rows_on`).
+            (:attr:`~._card_payment_rule._CardTerms.items`).
         as_of: The pass's day.
 
     Yields:

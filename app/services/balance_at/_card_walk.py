@@ -16,7 +16,9 @@ interest in the books (:meth:`~._card_owed._CardOwed.moved`), so a payment dated
 that reads a balance typed Feb 10 rests on nothing the walk has not reached.
 
 **A close that cannot be worked out adds nothing**: its answer says why
-(:data:`~._card_interest.InterestAnswer`), and it is never read as ``0.00``.
+(:data:`~._card_interest.InterestAnswer`), and it is never read as ``0.00``.  Nor does one
+whose charge the card's records hold, a movement its running total has already
+(:class:`~._card_interest.InterestRecorded`).
 
 The walk runs from the first close after the card's books opened, since the opening
 balance holds whatever was charged by its day, to the end of the last saved paycheck
@@ -38,7 +40,7 @@ from app.services.card_statement import CycleWindow, statement_sequence
 from app.utils.money import ZERO
 
 from ._card_credits import _Credit
-from ._card_interest import InterestAnswer, interest_at
+from ._card_interest import InterestAnswer, charge_at
 from ._card_owed import InterestCharge
 from ._card_payment_rule import _Payment, _PricedPayment
 from ._card_pricing import _CardPricing
@@ -101,7 +103,7 @@ def walk_on(walked: WalkedCard, through: "date | None", as_of: date) -> WalkedCa
     interest = dict(walked.interest)
     for cycle in _cycles_after(walked, through):
         rows = _priced_to(pricing, rows, pricing.payments_dated_by(cycle.closes))
-        answer = interest_at(cycle, pricing, _credits(rows), as_of)
+        answer = charge_at(cycle, pricing, _credits(rows), as_of)
         interest[cycle.closes] = answer
         if isinstance(answer, Decimal) and answer > ZERO:
             pricing = pricing.charged(

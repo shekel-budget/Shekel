@@ -30,12 +30,10 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services.card_item import card_item_for
-from app.services.one_off import place_row_of
 from app.utils.dates import display_today
+from tests._card_items import charged_under
 from tests._cards import add_card
-from tests._events import bought, paid, purchases_of
-from tests._test_helpers import derived_span
+from tests._events import purchases_of
 from tests.test_routes._undo_button import said, undo_button
 
 
@@ -77,18 +75,10 @@ pytestmark = pytest.mark.parametrize(
 
 def _charged(seed_user, periods, item, amount="29.00"):
     """A Paid row of the card's *item* in today's paycheck, holding *amount* charged today."""
-    card = add_card(seed_user)
     today = display_today()
-    row = place_row_of(
-        card_item_for(card, item.kind),
-        derived_span([one for one in periods if one.start_date <= today][-1]),
-        scenario_id=seed_user["scenario"].id,
+    return charged_under(
+        seed_user, periods, add_card(seed_user), item.kind, (amount, today, None),
     )
-    db.session.flush()
-    bought(row, Decimal(amount), today)
-    paid(row, on=today)
-    db.session.commit()
-    return row
 
 
 def _amounts(row):

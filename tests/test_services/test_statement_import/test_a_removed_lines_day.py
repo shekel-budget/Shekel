@@ -20,9 +20,9 @@ from decimal import Decimal
 from app.enums import StatementSourceEnum
 from app.models.coverage_withdrawal import CoverageWithdrawal
 from app.models.statement_import import BankStatementLine
+from app.services.bank_file_coverage import covered_runs
 from app.services.statement_import import (
     bank_record,
-    covered_runs,
     delete_import,
     lines_posted_on,
     record_statement,

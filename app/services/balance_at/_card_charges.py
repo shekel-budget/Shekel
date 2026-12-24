@@ -34,6 +34,12 @@ that one (:attr:`CardCharge.bought_on`), because interest runs from it
   its date, and no earlier than tomorrow, so it is never on a statement
   already closed.
 
+**Interest the card's records hold is on the statement it was charged on**
+(step#1247's Decisions, :attr:`CardCharge.interest_for`): an entry under the card's
+Interest item takes the place of the interest worked out for the close nearest its day,
+and is on that statement though its bank dated it after.  $19.94 dated Feb 6 for the
+Feb 5 close is on the Feb 5 statement, and no new purchase of the cycle from Feb 6.
+
 The two days part where a planned charge has no date of its own, which on a
 card is an envelope's unspent budget: dated its paycheck's day, landed no
 earlier than tomorrow.  $800 of Groceries on the card in the Jan 2 paycheck,
@@ -60,10 +66,11 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.services.cash_ledger import CashLedgerWalk
+from app.services.cash_ledger import CashLedgerWalk, InFlightMovement
 from app.services.liability_sign import owed
 from app.utils.money import ZERO
 
+from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
 from ._cash_plan import _CashPlan
 
@@ -89,6 +96,9 @@ class CardCharge:
             holds; ``False`` for a plan item, which a card counts all the same
             (a bill on the card unmarked, a purchase nobody has seen post, an
             envelope's unspent budget), and for an estimated occurrence.
+        interest_for: The close it is the interest of
+            (:meth:`~._card_payment_rule._CardTerms.close_charged`); ``None`` for
+            anything else charged.
     """
 
     on: date
@@ -96,13 +106,29 @@ class CardCharge:
     name: str
     owed: Decimal
     recorded: bool
+    interest_for: "date | None" = None
+
+    @property
+    def counted_on(self) -> date:
+        """The day whose cycle's statement holds it: :attr:`on`, or the close before it."""
+        if self.interest_for is None:
+            return self.on
+        return min(self.on, self.interest_for)
+
+    def owed_before_it_is_held(self, day: date) -> bool:
+        """Return whether the card owes it at the end of *day*, its running total not yet.
+
+        Interest alone, from the close it is for to the day the balance takes it in.
+        """
+        return self.interest_for is not None and self.interest_for <= day < self.on
 
 
-def recorded_charges(walk: CashLedgerWalk) -> "list[CardCharge]":
+def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharge]":
     """Return the movements out of the card the walk records, each on its posting day.
 
     Args:
         walk: The card's walk.
+        terms: Its terms and records, which say what is interest, and of which close.
 
     Returns:
         One :class:`CardCharge` per recorded movement moving the card below
@@ -112,17 +138,20 @@ def recorded_charges(walk: CashLedgerWalk) -> "list[CardCharge]":
         CardCharge(
             on=fact.settled_on, bought_on=fact.purchased_on,
             name=fact.description, owed=owed(fact.delta), recorded=True,
+            interest_for=terms.close_charged(fact.transaction_id, fact.settled_on),
         )
         for fact in walk.source_facts
         if fact.delta < ZERO
     ]
 
 
-def planned_charges(plan: _CashPlan) -> "list[CardCharge]":
+def planned_charges(plan: _CashPlan, terms: _CardTerms) -> "list[CardCharge]":
     """Return the card's plan's money out of it, each on the day the balance takes it in.
 
     Args:
         plan: The card's plan.
+        terms: Its terms and records, which say what is interest, and of which close:
+            an entry of its own items is in the plan while no statement has shown it.
 
     Returns:
         One :class:`CardCharge` per planned item moving the card below zero, in
@@ -132,6 +161,10 @@ def planned_charges(plan: _CashPlan) -> "list[CardCharge]":
         CardCharge(
             on=held.held_from, bought_on=held.held_from,
             name=held.item.name, owed=owed(held.net), recorded=False,
+            interest_for=(
+                terms.close_charged(held.item.transaction_id, held.held_from)
+                if isinstance(held.item, InFlightMovement) else None
+            ),
         )
         for held in plan.held
         if held.net < ZERO

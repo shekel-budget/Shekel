@@ -68,6 +68,7 @@ from app.models.user import User
 from app.services import (
     balance_at,
     bank_agreement,
+    bank_file_coverage,
     cash_ledger,
     outstanding_difference,
     statement_import,
@@ -98,7 +99,7 @@ def _plain(value):
 
 def _bank_side(account_id):
     """Every figure the import package answers about one account."""
-    runs = statement_import.covered_runs(account_id)
+    runs = bank_file_coverage.covered_runs(account_id)
     span = statement_import.recorded_span(
         account_id, statement_import.bank_record(account_id),
     )

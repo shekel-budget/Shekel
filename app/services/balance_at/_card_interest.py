@@ -56,6 +56,14 @@ too high was never owed.  A net rise joins ``new`` on the day of the update: an
 update never moves what a statement held (ruling#4159), so it is a purchase
 nobody recorded.
 
+**What the bank shows takes the worked-out charge's place** (step#1247's Decisions,
+:func:`charge_at`).  A recorded interest charge does, at the close nearest its day
+(:class:`InterestRecorded`); and where the card's files cover every day from two before a
+close to two after, with every charge on them recorded and none of them this close's
+interest, the bank charged none: ``0.00``.  A line still to be explained, or skipped, proves
+nothing, so the worked-out charge stays.  A fee and money given back take no charge's
+place: neither is for a close.
+
 **A statement from before the card's books open is not known**, so a charge that
 rests on one is not worked out (:class:`StatementNotKnown`), but for a card whose
 books opened owing nothing, which had paid it.
@@ -66,7 +74,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -107,8 +115,24 @@ class StatementNotKnown:
     closes: date
 
 
-#: What a close charges, or why it cannot be worked out.
-InterestAnswer = Decimal | AprNotStated | StatementNotKnown
+@dataclass(frozen=True)
+class InterestRecorded:
+    """A close's interest is the bank's own, in the card's records, so none is worked out.
+
+    Attributes:
+        amount: What the entries for this close come to: a bank may charge purchases
+            and cash advances apart.
+    """
+
+    amount: Decimal
+
+
+#: What a close charges, whose figure it is, or why it cannot be worked out.
+InterestAnswer = Decimal | InterestRecorded | AprNotStated | StatementNotKnown
+
+#: How far either side of a close the bank's files must show every charge before its
+#: showing no interest says there was none (step#1247's Decision).
+_DAYS_AROUND_A_CLOSE = timedelta(days=2)
 
 
 @dataclass(frozen=True)
@@ -165,6 +189,37 @@ class _AtTheClose:
     def left_of(self, cycle: CycleWindow, day: date) -> Decimal:
         """Return what is left at the end of *day* of the statement *cycle* opened on."""
         return self.pricing.left_of_statement(cycle.previous_close, day, self.priced)
+
+
+def charge_at(
+    cycle: CycleWindow, pricing: _CardPricing, priced: "list[_Credit]", as_of: date,
+) -> InterestAnswer:
+    """Return the interest charged when *cycle* closes: the bank's, else the one worked out.
+
+    The files are read only where the close would charge, or cannot be worked out.
+
+    Args:
+        cycle: As for :func:`interest_at`.
+        pricing: As there.
+        priced: As there.
+        as_of: As there.
+
+    Returns:
+        :class:`InterestRecorded` where the card's records hold it; ``0.00`` where its
+        bank's files show none; else :func:`interest_at`'s answer.
+    """
+    closes = cycle.closes
+    recorded = [
+        charge.owed for charge in pricing.owed.recorded if charge.interest_for == closes
+    ]
+    if recorded:
+        return InterestRecorded(sum(recorded, ZERO))
+    worked_out = interest_at(cycle, pricing, priced, as_of)
+    if worked_out != _ZERO_MONEY and pricing.terms.charges_shown.all_recorded(
+        closes - _DAYS_AROUND_A_CLOSE, closes + _DAYS_AROUND_A_CLOSE,
+    ):
+        return _ZERO_MONEY
+    return worked_out
 
 
 def interest_at(
@@ -279,7 +334,10 @@ def _owing(card: _AtTheClose, cycle: CycleWindow) -> _Owing:
             day: card.pricing.owed.moved(opened_on, after=opened_on, through=day)
             for day in cycle.days
         },
-        charges=[charge for charge in card.pricing.bought if cycle.contains(charge.on)],
+        charges=[
+            charge for charge in card.pricing.bought
+            if cycle.contains(charge.counted_on)
+        ],
     )
 
 
@@ -307,4 +365,10 @@ def _accruing(
     return accruing
 
 
-__all__ = ["InterestAnswer", "StatementNotKnown", "interest_at"]
+__all__ = [
+    "InterestAnswer",
+    "InterestRecorded",
+    "StatementNotKnown",
+    "charge_at",
+    "interest_at",
+]

@@ -745,7 +745,7 @@ def _fold_walk(
     # are lines of its books, which its true-ups are measured with and its
     # payments priced over (task#6167).  One read of the card's terms serves
     # the walk and the payment rule.
-    terms = _CardTerms(account.id)
+    terms = _CardTerms(account.id, account.user_id)
     rewards = RewardsWalk(walk, plan, calendar, estimate, terms)
     redemptions = rewards.in_the_books()
     pricing = _pricing_over(terms, walk, plan, calendar, redemptions)
@@ -814,6 +814,9 @@ def _pricing_over(
     """
     laid_on = card_lines(plan, redemptions, ())
     corrections = assertion_corrections(walk, laid_on)
+    bought = () if plan.card is None else (
+        *recorded_charges(walk, terms), *planned_charges(plan, terms),
+    )
     return _CardPricing(
         terms=terms, plan=plan, calendar=calendar,
         owed=_CardOwed(
@@ -825,11 +828,12 @@ def _pricing_over(
                 *(redemption.as_credit() for redemption in redemptions),
             ],
             corrections=corrections, charges=(),
+            recorded=tuple(
+                charge for charge in bought if charge.interest_for is not None
+            ),
         ),
         payments=planned_payments(plan, calendar),
-        bought=() if plan.card is None else (
-            *recorded_charges(walk), *planned_charges(plan),
-        ),
+        bought=bought,
     )
 
 

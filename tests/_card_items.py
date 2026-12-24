@@ -9,12 +9,21 @@ below it first (:func:`below_the_card_items`).
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from decimal import Decimal
 
 from app.enums import CardItemKindEnum
+from app.extensions import db
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_item import card_item_for, held_item
-from tests._test_helpers import load_migration_module, run_migration_callable
+from app.services.one_off import place_row_of
+from tests._events import bought, paid
+from tests._test_helpers import (
+    derived_span,
+    load_migration_module,
+    run_migration_callable,
+)
 
 #: What a card's Cash back item is called when it is made, stated here and not
 #: read from the app: it is the name the owner sees.
@@ -35,6 +44,37 @@ def held_cash_back_item(card_id: int) -> "TransactionTemplate | None":
 def cash_back_item_for(card: Account) -> TransactionTemplate:
     """Return *card*'s Cash back item, made as its first redemption makes it.  FLUSHES."""
     return card_item_for(card, CardItemKindEnum.CASH_BACK)
+
+
+def charged_under(
+    seed_user: dict, periods, card, kind: CardItemKindEnum, *charges,
+) -> Transaction:
+    """Record *charges* under the *kind* item of *card*, as its list's Add does, committed.
+
+    Args:
+        seed_user: The seeded user bundle.
+        periods: The owner's saved paychecks, by day.
+        card: The card.
+        kind: Which of its items.
+        charges: Each ``(amount, the day it was made, the day the bank took it)``: an
+            amount below zero is money given back, and ``None`` a day no statement
+            has shown yet.
+
+    Returns:
+        The item's row for the paycheck holding the first charge's day, Paid.
+    """
+    first_on = charges[0][1]
+    period = [one for one in periods if one.start_date <= first_on][-1]
+    row = place_row_of(
+        card_item_for(card, kind), derived_span(period),
+        scenario_id=seed_user["scenario"].id,
+    )
+    db.session.flush()
+    for amount, made_on, bank_day in charges:
+        bought(row, Decimal(amount), made_on, bank_day=bank_day)
+    paid(row, on=first_on)
+    db.session.commit()
+    return row
 
 
 @contextmanager
@@ -87,6 +127,7 @@ __all__ = [
     "CASH_BACK_ITEM_NAME",
     "below_the_card_items",
     "cash_back_item_for",
+    "charged_under",
     "held_cash_back_item",
     "run_below_the_card_items",
 ]

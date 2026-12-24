@@ -46,19 +46,15 @@ from app.services.balance_at import (
     card_rewards,
 )
 from app.services.balance_at._cash_fold import assembled_fold
-from app.services.card_item import card_item_for
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
-from app.services.one_off import place_row_of
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.settle_day import SettleDay, record_settle_day
-from tests._card_items import held_cash_back_item
-from tests._events import bought, paid
+from tests._card_items import charged_under, held_cash_back_item
 from tests._test_helpers import (
     add_entry,
     add_txn,
     create_account_of_type,
-    derived_span,
     make_expense_template,
 )
 from tests.test_services.test_card_payment_price import _one_off
@@ -322,20 +318,6 @@ class TestRedemptions:
 class TestInterestAndFeesEarnNothing:
     """What the card charged is no purchase, so it earns nothing and gives nothing back."""
 
-    @staticmethod
-    def _charged(seed_user, seed_periods, card, kind, *entries):
-        """The Paid row of the card's *kind* item holding each ``(amount, on, posted_on)``."""
-        on = entries[0][1]
-        row = place_row_of(
-            card_item_for(card, kind), derived_span(_period(seed_periods, on)),
-            scenario_id=seed_user["scenario"].id,
-        )
-        db.session.flush()
-        for amount, made_on, posted_on in entries:
-            bought(row, Decimal(amount), made_on, bank_day=posted_on)
-        paid(row, on=on)
-        db.session.commit()
-
     def test_a_posted_charge_and_money_back_move_nothing(
         self, seed_user, seed_periods, kind,
     ):
@@ -348,7 +330,7 @@ class TestInterestAndFeesEarnNothing:
         """
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, ("100.00", _day(1, 20), _day(1, 20)))
-        self._charged(
+        charged_under(
             seed_user, seed_periods, card, kind,
             ("100.00", _day(1, 20), _day(1, 20)),
             ("-40.00", _day(1, 26), _day(1, 26)),
@@ -366,7 +348,7 @@ class TestInterestAndFeesEarnNothing:
         and be redeemed on Feb 12 (:class:`TestTheRateAndTheDay`'s case).
         """
         card = _visa(seed_user)
-        self._charged(
+        charged_under(
             seed_user, seed_periods, card, kind, ("1100.00", _day(2, 9), None),
         )
 

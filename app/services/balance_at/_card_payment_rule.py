@@ -4,8 +4,8 @@ Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666
 (the three amounts).  A payment as the rule reads it (:class:`_Payment`),
 built one way for a worked-out row and for an occurrence past the last saved
 paycheck that no row answers (:func:`_payment_of`, task#4526), or asked
-of a statement's due date (:func:`_asked_of`); the card's terms, read only if
-an amount asks (:class:`_CardTerms`); what each amount reads, the rule's
+of a statement's due date (:func:`_asked_of`); the card's terms and its other
+records, each read only if something asks (:class:`_CardTerms`); what each amount reads, the rule's
 day and A off what was owed on it (:data:`_MODE_RULES`); and what the rule
 answers (:class:`_Answer`, :class:`_PricedPayment`).  The rule itself, and
 why each day is the one it reads, is :mod:`._card_payment`'s module docstring.
@@ -29,12 +29,15 @@ from functools import cached_property
 from typing import NamedTuple
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum
+from app.enums import CardItemKindEnum, CardPaymentModeEnum
 from app.exceptions import AmountUnresolvable
 from app.models.credit_card_params import CreditCardParams
 from app.models.transfer_template import TransferTemplate
+from app.services.bank_file_coverage import ChargesShown, charges_shown
 from app.services.card_apr import CardApr, load_card_aprs
+from app.services.card_item import item_rows_on
 from app.services.card_statement import (
+    close_nearest,
     close_of_statement_paid_on,
     last_close_before,
     minimum_payment,
@@ -50,25 +53,28 @@ _ONE_DAY = timedelta(days=1)
 
 
 class _CardTerms:
-    """A card's dated terms and its APRs, each read at most once and only if something asks.
+    """A card's dated terms, its APRs, its own items' rows and what its bank's files show.
 
-    One per fold (:func:`~._cash_fold._fold_walk`), shared by the card's
-    payment rule (:class:`~._card_payment.CardPayments`), its cash back
+    Each read at most once and only if something asks.  One per fold
+    (:func:`~._cash_fold._fold_walk`), shared by the card's payment rule
+    (:class:`~._card_payment.CardPayments`), its cash back
     (:class:`~._card_rewards.RewardsWalk`) and the interest of its closes
-    (:mod:`._card_interest`), so a pass reads each of the card's series once
-    whichever asks first.
+    (:mod:`._card_interest`), so a pass reads each once whichever asks first.
 
     Attributes:
         card_id: The card's account id.
+        user_id: Its owner's.
     """
 
-    def __init__(self, card_id: int) -> None:
+    def __init__(self, card_id: int, user_id: int) -> None:
         """Hold the card whose terms a statement's rule or its cash back may ask for.
 
         Args:
             card_id: The card's account id.
+            user_id: Its owner's.
         """
         self.card_id = card_id
+        self.user_id = user_id
 
     @cached_property
     def loaded(self) -> "list[CreditCardParams]":
@@ -79,6 +85,35 @@ class _CardTerms:
     def aprs(self) -> "list[CardApr]":
         """The card's APR series, read once a close finds a balance that accrues."""
         return load_card_aprs(self.card_id)
+
+    @cached_property
+    def items(self) -> "dict[int, CardItemKindEnum]":
+        """The rows of the card's Cash back, Interest and Fees items, each with its kind."""
+        return item_rows_on(self.card_id, self.user_id)
+
+    @cached_property
+    def charges_shown(self) -> ChargesShown:
+        """What the card's imported files say it was charged, read once a close would charge."""
+        return charges_shown(self.card_id)
+
+    def close_charged(self, row_id: "int | None", day: date) -> "date | None":
+        """Return the close money out of the card on *day* is the interest of.
+
+        The one nearest the day (:func:`~app.services.card_statement.close_nearest`),
+        for an entry under the card's Interest item alone: a fee is for no close
+        (step#1247's Decisions).
+
+        Args:
+            row_id: The row the money is under.
+            day: The day the card took it in.
+
+        Returns:
+            The close; ``None`` for money that is no interest, and for a card with
+            no terms, which has no close.
+        """
+        if self.items.get(row_id) is not CardItemKindEnum.INTEREST or not self.loaded:
+            return None
+        return close_nearest(self.loaded, day)
 
     @property
     def versions(self) -> "list[CreditCardParams]":

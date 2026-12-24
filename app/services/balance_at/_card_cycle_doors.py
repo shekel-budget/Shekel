@@ -61,12 +61,12 @@ def card_charges_in(
     """
     fold = assembled_fold(card, ctx)
     charges = [
-        *recorded_charges(fold.walk),
-        *planned_charges(fold.plan),
+        *recorded_charges(fold.walk, fold.card_payments.terms),
+        *planned_charges(fold.plan, fold.card_payments.terms),
         *estimated_charges(fold.estimate, window.closes, ctx.as_of),
     ]
     return sorted(
-        (charge for charge in charges if window.contains(charge.on)),
+        (charge for charge in charges if window.contains(charge.counted_on)),
         key=lambda charge: charge.on,
     )
 
@@ -87,9 +87,10 @@ def card_interest(
         closes: One of the card's close dates, after its books opened.
 
     Returns:
-        The charge in cents, ``0.00`` in grace; or what it could not be worked
-        out for: the statement before the books, or the first day a balance
-        accrued with no APR stated.
+        The charge in cents, ``0.00`` in grace or where the bank's files show none; the
+        bank's own, once it is recorded; or what it could not be worked out for: the
+        statement before the books, or the first day a balance accrued with no APR
+        stated.
 
     Raises:
         ValueError: *card* is not a revolving account; or *closes* is not one of the

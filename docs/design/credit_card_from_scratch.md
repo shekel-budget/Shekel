@@ -667,6 +667,16 @@ fee given back under a row still open would hold `$29.00` back again. Unlike cas
 records by hand, a charge can be added by hand in the item's list. The app makes each item the first
 time a charge is recorded under it.
 
+**What the bank shows takes the worked-out charge's place** (step#1247's decisions;
+`_card_interest.charge_at`). A recorded interest charge replaces the one worked out for the close
+nearest its day, the earlier of two as near, and counts on the statement that closed however long
+after it is dated: `$800.00` missed and `$19.94` dated Feb 6 for the Feb 5 close is a `$819.94`
+statement, never `$839.88` a day later. The running balance takes it in on its own day, and it is
+never a new purchase of the next cycle. Where the card's imported files together cover every day
+from two before a close to two after, and every line of money out on them is recorded as something
+else, the bank charged none: `$0.00`. A line still to be explained or skipped proves nothing, so the
+charge stays. A fee, and money given back under either item, take no charge's place.
+
 **The figure is the card agreement's** (ruling#6125; step#1246, whose decisions hold the options and
 why). Each day of the cycle, `balance x APR / 365` accrues on what the card owes that day, and joins
 the next day's balance; the sum is rounded once, at the close (`card_interest.cycle_interest`). The
@@ -957,9 +967,8 @@ inbox on the card account, and the balance is a level in the held sign, negative
   `statement_match/_vocabulary.py` holds them.
 - **A refund line**, any other money coming in, goes back into the envelope the owner names, or the
   one a merchant rule names. It is a negative purchase on the card, never income.
-- **An interest line** has no row to match, since the app's own charge is worked out (3.6). It is
-  recorded as money the card spent; step#1247 gives it an item of the card's and has the real charge
-  take the worked-out one's place.
+- **An interest line** has no row to match, since the app's own charge is worked out (3.6). Recorded
+  under the card's Interest item, it takes the worked-out one's place.
 - **A cash-back line**, in or out, is recorded with no press, as an entry under the card's Cash back
   item, unless the books may already hold it (3.7, ruling#5675).
 

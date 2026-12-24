@@ -91,7 +91,7 @@ subject -- and THREE until plan step ``credit_card:CC-5-4a-5``'s leaf
 **bank_import:R-FY**): no door could reach it.  A row holding a purchase is
 worth ``$0.00`` to the offer and is never offered (ruling **R-BAL81**), a row
 whose payment an act names is claimed
-(:func:`~._candidates.matched_subjects`), the two building doors name only
+(:func:`~._claims.matched_subjects`), the two building doors name only
 the row they built, and a batch runs every match before any creation.
 :mod:`._resolve` and :mod:`._variance` each state theirs.)*
 
@@ -104,7 +104,7 @@ same discipline ``statement_import.record_statement`` states for itself.
 
 **What is ALREADY CLAIMED is read by the ACT, never by the scope.**  Every
 refusal on this path that asks "is this already matched" takes a
-:class:`~._candidates.MatchedSubjects` :func:`accept_match` read for this act
+:class:`~._claims.MatchedSubjects` :func:`accept_match` read for this act
 alone, so a batch applying 215 items cannot hand its fourth item a row its
 third has just claimed.  One read serves the line refusal and the row refusal
 (:mod:`._resolve`), where there were two queries answering the same question.
@@ -160,7 +160,8 @@ from app.utils.log_events import (
     log_event,
 )
 
-from ._candidates import matched_subjects
+from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
+from ._claims import matched_subjects
 from ._creations import CreatedSubject
 from ._made_transfers import MadeTransfers
 from ._moving import move_members
@@ -362,7 +363,7 @@ def _record(
     scope: ReviewScope,
     content: "MatchContent",
     *,
-    applied_by_rule: bool,
+    filed_at_import: bool,
 ) -> StatementMatch:
     """Stage the match act, one member per subject, one creation per new row.
 
@@ -394,15 +395,16 @@ def _record(
             :func:`record_match` above decides whether a residual exists and
             this function may not: nothing here changes what the act contains,
             and everything that does has already happened.
-        applied_by_rule: Whether a standing rule performed this act rather than
-            a person ticking it (ruling **R-GT**).  **Keyword-only and with no
-            default**, because it is a boolean argument whose two values are
-            *the owner agreed to this* and *the app did it on their behalf*: a
-            positional ``False`` at a call site says nothing, and a default
-            would let a future door claim consent by omission.  It reaches the
-            column as it arrives; nothing here derives it, because which rule
-            fired is derivable from the matched line and whether ANY rule fired
-            is not (ruling **R-GT**'s own argument against a foreign key).
+        filed_at_import: Whether an import performed this act with no press
+            rather than a person ticking it (ruling **R-GT**).
+            **Keyword-only and with no default**, because it is a boolean
+            argument whose two values are *the owner agreed to this* and *the
+            app did it on their behalf*: a positional ``False`` at a call site
+            says nothing, and a default would let a future door claim consent
+            by omission.  It reaches the column as it arrives; nothing here
+            derives it, because what filed the act is derivable from what it
+            names and whether an import did is not (ruling **R-GT**'s own
+            argument against a foreign key).
 
     Returns:
         The staged, flushed :class:`~app.models.statement_match.StatementMatch`.
@@ -411,7 +413,7 @@ def _record(
     lines, rows, created = content.lines, content.rows, content.created
     match = StatementMatch(
         account_id=account_id, user_id=scope.owner_id,
-        applied_by_rule=applied_by_rule,
+        filed_at_import=filed_at_import,
     )
     db.session.add(match)
     # The members and creations carry the act's id in a composite key, so the
@@ -610,7 +612,7 @@ def record_match(
     scope: ReviewScope,
     content: MatchContent,
     *,
-    applied_by_rule: bool,
+    filed_at_import: bool,
 ) -> AcceptedMatch:
     """Record that these bank lines ARE these app rows, and move the day.
 
@@ -631,7 +633,10 @@ def record_match(
     narrowed the lines and rows it hands in.
 
     The order its refusals have to happen in: both sides are checked for
-    presence and for what their difference means
+    presence; a line the card calls cash back for being matched to its
+    redemptions alone, and for leaving no row over outside them
+    (:mod:`._cash_back_lines`, task#6256: asked here so that every door that
+    writes a match asks it); both sides for what their difference means
     (:func:`~._variance.reject_unrecordable`); then the EARLIEST of the bank
     days is checked against the day the account's books open
     (:meth:`~._scope.ReviewScope.reject_line_before_books_open`, plan step
@@ -680,19 +685,15 @@ def record_match(
         content: What this act is made of (:class:`MatchContent`) -- the two
             sides, what the caller created, and the difference the owner
             agreed to.
-        applied_by_rule: Whether a standing rule performed this act rather than
-            a person ticking it (ruling **R-GT**).  **Keyword-only, required,
-            and with no default anywhere on this path.**  Every act today is a
-            tick, so a default of ``False`` would be correct at both of this
-            function's callers and would still be the wrong shape: the fact it
+        filed_at_import: Whether an import performed this act with no press
+            rather than a person ticking it (ruling **R-GT**).  **Keyword-only,
+            required, and with no default anywhere on this path**: the fact it
             records is who consented, and a door added later that simply did
-            not think about consent would then record that the owner had given
-            it.  The one value this app cannot afford to infer is the one it
-            would infer.  Plan step ``bank_import:X-ge`` is the first writer of
-            ``True``; until then it is stated ``False`` at the two call sites
-            that exist -- :func:`accept_match` and
-            :func:`~._create.create_purchase_from_line` -- which is what those
-            acts are.
+            not think about consent would, under a default of ``False``, record
+            that the owner had given it.  The one value this app cannot afford
+            to infer is the one it would infer.  :func:`accept_match` states
+            ``False``, and the two ADD doors pass their pass's own
+            (:attr:`~._adding.AddPass.filed_at_import`).
 
     Returns:
         The :class:`AcceptedMatch`.
@@ -704,6 +705,7 @@ def record_match(
     """
     lines, rows = content.lines, content.rows
     _reject_empty_side(lines, rows)
+    reject_not_a_redemption(lines, rows, scope)
     # ONE derivation of what the two halves come to, for the whole act -- the
     # refusal below and the residual it may let through are the same
     # subtraction, and summing money twice on the two sides of a gate is this
@@ -734,6 +736,7 @@ def record_match(
     # middle arm -- a match naming SEVERAL rows and one member to carry the
     # gap, which is ruling **R-HT(b)**'s *onto a named row, re-pricing it*.
     landing = DifferenceLanding.of(sides, rows, content.attributed)
+    reject_a_new_row(lines, sides, landing, scope)
     reject_unrecordable(rows, sides, content.residual, landing)
 
     # THE LATEST bank day for the posting, the EARLIEST stated day for the
@@ -824,7 +827,7 @@ def record_match(
                 else (*content.created, CreatedSubject.of(minted))
             ),
         ),
-        applied_by_rule=applied_by_rule,
+        filed_at_import=filed_at_import,
     )
     # AFTER the act's last write, so the revision recorded holds all of it.
     made.restamp()
@@ -920,6 +923,6 @@ def accept_match(
         ),
         # A TICK, always: this door exists because a person reviewed a proposal
         # and pressed Apply (ruling **R-FP**, amended by **R-GH** for the
-        # CREATE class only).  No rule reaches it.
-        applied_by_rule=False,
+        # CREATE class only).  No import reaches it.
+        filed_at_import=False,
     )

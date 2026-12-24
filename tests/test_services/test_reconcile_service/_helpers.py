@@ -26,7 +26,7 @@ from tests.oracles.recurrence_baseline import MONTHLY
 
 
 def _make_entry(transaction, user, amount="50.00", description="Kroger",
-                purchased_on=None, account_id=None):
+                purchased_on=None, account_id=None, entry_id=None):
     """Create an entry directly via ORM (bypasses service validation).
 
     The twin of ``test_entry_service``'s helper, carried with the tests that
@@ -35,9 +35,12 @@ def _make_entry(transaction, user, amount="50.00", description="Kroger",
     modules' fixtures to one shape for no gain.  *account_id* is the account
     the purchase's money moved through (plan step ``credit_card:CC-5-2``);
     the row's own when omitted, which is every case but the card swipe.
+    *entry_id* is for a case that writes purchases out of the order their ids
+    say they were entered in; the sequence's next when omitted.
     """
     entry = TransactionEntry(
         **figure_source_columns(),
+        id=entry_id,
         transaction_id=transaction.id,
         account_id=transaction.account_id if account_id is None else account_id,
         owner_id=transaction.user_id,
@@ -119,11 +122,11 @@ _AFTER_THE_STATEMENT = date(2026, 1, 12)
 
 
 def _outstanding_debit(txn, seed_user, amount="50.00",
-                       purchased_on=_BEFORE_THE_STATEMENT):
+                       purchased_on=_BEFORE_THE_STATEMENT, entry_id=None):
     """Attach one debit purchase with NO recorded posting day."""
     return _make_entry(
         txn, seed_user["user"], amount=amount,
-        description="Kroger", purchased_on=purchased_on,
+        description="Kroger", purchased_on=purchased_on, entry_id=entry_id,
     )
 
 

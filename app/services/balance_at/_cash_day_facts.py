@@ -33,7 +33,7 @@ class CashDayFacts:
     """One day's folded balance, and the FIVE things that moved it.
 
     **The decomposition lives in the seam, one module from
-    :func:`~._cash_fold._running_steps`, because it is that assembly read
+    :func:`~._cash_steps.running_steps`, because it is that assembly read
     back.**  A consumer deriving it -- "whatever the balance moved by, less the
     rows I can see, must be a true-up" -- would be correct today and silently
     WRONG the day a fourth tier joins the running total, labelling it as
@@ -88,7 +88,9 @@ class CashDayFacts:
             record ignore it.
         estimated: What the recurring definitions contribute that day past
             the last saved paycheck, where no row exists (plan step
-            ``pay_calendar:C9``, :mod:`._cash_estimate`).  Zero for every
+            ``pay_calendar:C9``, :mod:`._cash_estimate`), and a card's own
+            payments and automatic redemptions there
+            (:meth:`~._cash_fold.AssembledCashFold.through`).  Zero for every
             day at or before both the last saved paycheck's end and *as_of*,
             for the reason ``planned`` is.
     """
@@ -173,26 +175,26 @@ def day_facts(
         requested day, and the day the account's books opened.
 
     **The five components sum to the day's change in the running total**:
-    ``_running_steps`` assembles exactly :func:`~._cash_fold._recorded_steps`
+    ``running_steps`` assembles exactly :func:`~._cash_steps.recorded_steps`
     plus this fold's assertion corrections plus the planned nets, and
     :meth:`~._cash_fold.AssembledCashFold.through` adds the estimated nets it
     returns beside the steps.  ``recorded`` and ``waiting`` split the lines
     :func:`~._assertions.dated_lines` lists, which are the two lists
-    ``_recorded_steps`` steps on: the walk's movements and a card's items on
-    their own dates.  That the two read one pair of lists is the trace of
-    task#5378, not yet one listing; step#5394 makes it one.  The opening
-    equity is in the SEED, not in any day's steps, so it moves no day (plan step
-    X-f3c-2a; before it a compensator had to cancel the opening correction on
-    its own day to achieve the same thing).  ``balance`` is quantized where the
-    components are exact, so a
-    reader wanting the identity to the cent must compare the components rather
-    than differencing two rounded balances.
+    ``recorded_steps`` steps on: the walk's movements and what a card counts
+    beside them (:attr:`~._cash_fold.AssembledCashFold.card_lines`).  That the
+    two read one pair of lists is the trace of task#5378, not yet one listing;
+    step#5394 makes it one.  The opening equity is in the SEED, not in any day's
+    steps, so it moves no day (plan step X-f3c-2a; before it a compensator had to
+    cancel the opening correction on its own day to achieve the same thing).
+    ``balance`` is quantized where the components are exact, so a reader wanting
+    the identity to the cent must compare the components rather than differencing
+    two rounded balances.
     """
     if not days:
         return CashDaySeries(facts={}, opened_on=folded.walk.opening.opened_on)
     running = folded.through(max(days))
     balances = sample_cumulative(folded.seed, running.steps, days)
-    lines = dated_lines(folded.walk, folded.plan.card_items)
+    lines = dated_lines(folded.walk, folded.card_lines)
     recorded = _day_sums(lines.recorded)
     waiting = _day_sums(lines.waiting)
     waiting_through = sample_cumulative(

@@ -44,9 +44,9 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    full option space, and the most correct design chosen, never the quickest. A card's fix is a
    proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
    case, is decided the same way, and any text he reads is in clear plain language (R-BAL207). A
-   coordinator or planner session never decides design (R-BAL335). Each decision is a comment on its
-   card headed "Decision" (the problem, the options, the choice, why), posted before the work that
-   rests on it, and the card's adversarial review grades it. Only four kinds of question reach Josh
+   coordinator or planner session never decides design (R-BAL335). Each decision is recorded on its
+   card by `quill decide` (the problem, the options, the choice, why) before the work that rests on
+   it, and the card's adversarial review grades it. Only four kinds of question reach Josh
    (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money means, and
    where his real balances or payments would come out differently than they do today; (2) a change
    to a screen he uses today; (3) risk and cost: release timing, production data and config, a
@@ -92,6 +92,9 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   on this machine, read and written only through its client, the installed `quill` (Commands), and
   the next step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's
   answer, never the card's state: its done file `plan/ships/N` in the merge of `dev` and `main`.
+- **The tracker's own code is another repository**, `~/projects/shekel-tracker`. These rules govern
+  work on it too, and its `CLAUDE.md`, read before a card that changes it is built, says what is
+  different there: what needs Josh's word, its gate, and how its code lands.
 - **A card is built on its branch `card/N`**, which `quill claim` makes from `dev` with the done
   file as its first commit, so merging the branch ships the card and reverting the merge reopens it.
   The card's tasks, in order, are its plan, and each commit belongs to the task in progress.
@@ -104,6 +107,9 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   the developer's word: it merges a cut of `dev` into `main` by a pull request. Any pull request
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull
   request from `main` into `dev` through `dev`'s queue.
+- **The plan is sorted by a session of its own**, `/planner`: each open step into the goal it serves
+  or the Backlog, with its reason. A session filing a step names its goal as it sees it, and the
+  planner judges it again.
 - **A stop leaves its note on the task the next session starts** (`/handoff`), and that session's
   whole prompt is `Resume task#T`.
 - **A card's id names its kind**: `step#N`, `finding#N`, `ruling#N`, `question#N` or `task#N`, one
@@ -117,6 +123,10 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   never something to route around.
 - **Never `pkill` shared tooling**: kill by PID after reading `/proc/<pid>/cwd` to confirm whose
   process it is.
+- **The main checkout, `~/projects/Shekel`, stays clean on `main`, and only `/release` moves it**:
+  every worktree's edit hooks run its venv, and a release runs its files. No session edits,
+  switches, stashes, resets or commits there, or runs a bare `git`, `uv`, `pytest` or `pylint` from
+  it: a bare `git commit` lands on its `main`, and a bare `uv add` edits its `pyproject.toml`.
 - **Data**: production data may be read and copied, from the database and from its dumps in
   `/var/lib/shekel/dumps`, but production is never written outside the deploy pipeline. Dev and
   throwaway databases take full CRUD.
@@ -160,6 +170,10 @@ quill next                 # the next step to build
 quill claim step#N         # claim card N: branch card/N, checked out
 quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
+quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
+quill unsorted             # the open steps /planner has yet to sort
+quill decide step#N --body-file B         # a decision, on the card it was made for (rule 8)
+quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/goals.md
 quill start task#T         # begin task T
 quill task-file task#T     # task T's file, committed with its last piece
 quill pr step#N --title T --body-file B   # N's pull request into dev

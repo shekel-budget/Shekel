@@ -1,0 +1,26 @@
+# homelab-forge.service -- brings Shekel's forge, Gitea and its database, up from its approved set
+# (step#5338; runbook: forge/gitea/README.md). The package homelab-forge installs it in
+# /usr/lib/systemd/system and enables it with its own link in multi-user.target.wants/, so it has no
+# [Install] (homelab-apply's convention, forge/host/convention.py).
+#
+# At boot Docker starts the two containers itself (restart: unless-stopped), and this finds them up.
+# Its work is done when homelab-apply installs a change to the package, which restarts it: it has
+# run and stays active (RemainAfterExit), so a restart runs bring-up.sh again. When that fails,
+# homelab-apply, which then starts each unit the package enables, runs it once more, to the same end.
+# Stopping it stops no container.
+[Unit]
+Description=Shekel's forge (Gitea), from its approved set
+OnFailure=notify-failure@%n.service
+Documentation=file:///usr/lib/homelab-forge/bring-up.sh
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/homelab-forge/bring-up.sh
+# It may wait for whatever holds the forge's lock: the weekly restore check longest (its unit's 30
+# minutes, and a minute and a half to stop), the nightly copy (20 minutes, by its unit's limits), or
+# an upgrade or a put-back, which no unit bounds and which take a minute or two. Then it waits twice
+# for the containers to be healthy (3 minutes each). The limit bounds a docker that never answers.
+TimeoutStartSec=45min

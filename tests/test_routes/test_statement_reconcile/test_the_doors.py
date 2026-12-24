@@ -4,6 +4,7 @@ footer, and a malformed open parameter read before the door.
 """
 
 import re
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -19,6 +20,7 @@ from app.services.statement_match import Tab
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
+    a_transaction,
     an_envelope,
     an_import,
     an_unexplained_outflow,
@@ -413,6 +415,33 @@ class TestOKThenApplyIsWhatMovesMoney:
         entry = db.session.query(TransactionEntry).one()
         assert entry.transaction_id == envelope.id
         assert entry.amount == Decimal("35.72")
+
+    def test_the_envelopes_a_line_may_be_filed_in_read_A_to_Z(
+        self, auth_client, db, seed_user,
+    ):
+        """The names one line's chooser lists, whatever their capitals.
+
+        Made in an order no sort gives, and one spelled small: by byte it would
+        follow every capital.  Each label ends with the paycheck's days, the
+        same for all three.  "A new envelope" is an action and stands apart.
+        """
+        statement = an_import(seed_user)
+        line = a_bank_line(
+            seed_user, statement, amount="-54.12", merchant="Food Lion",
+            posted_on=seed_user["bootstrap_period"].start_date + timedelta(days=1),
+        )
+        for name in ("Water", "gas", "Groceries"):
+            a_transaction(seed_user, name=name, amount="80.00", is_envelope=True)
+        db.session.commit()
+
+        select = re.search(
+            rf'<select[^>]*name="destination-{line.id}".*?</select>',
+            _page(auth_client, seed_user), flags=re.DOTALL,
+        ).group(0)
+
+        assert re.findall(
+            r'<option value="\d+"[^>]*>\s*(\w+) \(', select,
+        ) == ["gas", "Groceries", "Water"]
 
     def test_a_deposit_OK_D_on_ADD_becomes_an_income_row(
         self, auth_client, db, seed_user,

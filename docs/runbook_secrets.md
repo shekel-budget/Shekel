@@ -6,8 +6,8 @@ The Shekel application requires five secrets for production operation, plus one 
 only during a key rotation. All other environment variables have safe defaults or are non-sensitive.
 Each service is given only the secrets it uses (ruling#3412, ruling#3413): the web server, the app
 service, holds the session key, the TOTP keys and the web login's password; the deploy, the migrate
-service, holds the owner's password alone; the database container holds the three database
-passwords, the superuser's among them, which no other service is given.
+service, holds the owner's password alone; the database container holds the database's passwords,
+the superuser's among them, which no other service is given.
 
 | Secret | Purpose | Generation Command | Rotation Impact |
 |--------|---------|-------------------|-----------------|
@@ -21,8 +21,15 @@ passwords, the superuser's among them, which no other service is given.
 The provisioning script refuses a login's password shorter than 16 characters, and the app's
 entrypoint the web login's.
 
-Production has one secret more that no service holds: `ntfy_token`, which `shekel-deploy` posts its
-alerts with ("Rotating the deploy's alert token").
+Production has two secrets more, each a file with no variable:
+
+- `postgres_exporter_password`, the monitoring exporter's login, `postgres_exporter` (ruling#5627).
+  The provisioning script makes that login where the file is mounted, which is in production alone,
+  as a member of `pg_monitor`: it reads the server's statistics and none of Shekel's data. The
+  exporter, in the homelab's monitoring stack, mounts the same file and logs in with it ("Rotating
+  the monitoring exporter's password").
+- `ntfy_token`, which no service holds: `shekel-deploy` posts its alerts with it ("Rotating the
+  deploy's alert token").
 
 ## Where Secrets Are Stored
 
@@ -53,7 +60,7 @@ which the base file's `${VAR:?...}` interpolation needs. No container uses a pla
 and the migrate service's entrypoints read each file with `_load_secret`
 (`scripts/_entrypoint_lib.sh`) and export its value over the variable, the database image and its
 provisioning script and Valkey's `start.sh` read their files themselves, and the override blanks the
-variables it can (all three passwords on the database, `VALKEY_PASSWORD` on Valkey and the app,
+variables it can (all three the database has, `VALKEY_PASSWORD` on Valkey and the app,
 `OWNER_ROLE_PASSWORD` on the migrate service), so a missing file is refused as unset rather than
 tried as a value.
 
@@ -69,16 +76,17 @@ file's group and mode follow the users that read it (ruling#5384). Every file is
 | `app_role_password` | app (logs in with it), db (sets it) | root | `0644` |
 | `owner_role_password` | migrate (logs in with it), db (sets it) | root | `0644` |
 | `postgres_password` | db alone | root | `0644` |
+| `postgres_exporter_password` | db (sets it), the monitoring stack's exporter (logs in with it) | root | `0644` |
 | `valkey_password` | app, valkey | root | `0644` |
 | `ntfy_token` | `shekel-deploy`, on the host (ruling#5544) | root | `0600` |
 
 The app and the migrate service run as uid and gid 65520, the image's own user (ruling#5382), and
 the app service is also given group 65520 by `docker-compose.yml` (its `group_add`, ruling#5385),
 whatever image it runs. So the app reads its two files through their group, and every other file
-through the "other" bits, as the database container, uid 70 (postgres), and Valkey, uid 999, do. The
-0700 directory contains them all. An image from before ruling#5382 runs as uid 1000 and reads them
-the same way, so a rollback to one works. `totp_encryption_key_old` exists only during a TOTP key
-rotation ("Rotating TOTP_ENCRYPTION_KEY" below).
+through the "other" bits, as the database container, uid 70 (postgres), Valkey, uid 999, and the
+exporter, `nobody`, do. The 0700 directory contains them all. An image from before ruling#5382 runs
+as uid 1000 and reads them the same way, so a rollback to one works. `totp_encryption_key_old`
+exists only during a TOTP key rotation ("Rotating TOTP_ENCRYPTION_KEY" below).
 
 **A value is written in place, through `sudo tee`**, by the commands below: `tee` rewrites the file
 that is there, so it keeps its owner, its group and its mode, and a container that mounted it reads
@@ -372,7 +380,8 @@ The full rotation has four steps and one optional cleanup deploy:
    - `skipped` -- rows that could not be decrypted under any configured key.
      **A non-zero `skipped` count means the script exits with code 2.** Do not proceed to step 5;
      instead inspect the application log for the row id(s) and reconcile manually (typically by
-     resetting MFA for the affected user via `scripts/reset_mfa.py`).
+     resetting MFA for the affected user via `scripts/reset_mfa.py`, which also removes their
+     passkeys, so they sign in with their password and add any passkey again).
 
 5. **Prune `TOTP_ENCRYPTION_KEY_OLD` at the next deploy** (optional but recommended). Once
    `scripts/rotate_totp_key.py` reports zero skipped rows, the retired key is no longer needed.
@@ -485,9 +494,10 @@ that holds the compose files: `/etc/shekel` (Posture 2), where each `docker comp
    docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
    ```
 
-   It sets both logins' passwords from what the container holds and, on a database it already ran
+   It sets every login's password from what the container holds and, on a database it already ran
    on, changes nothing else: it ends
-   `NOTICE: shekel_owner and shekel_app provisioned; 0 object(s) handed to shekel_owner.`
+   `NOTICE: shekel_owner and shekel_app provisioned; 0 object(s) handed to shekel_owner.`, and in
+   production names `postgres_exporter` with them.
 
 3. **Bring up the service that logs in with it.**
 
@@ -514,6 +524,24 @@ Measured 2026-11-13 in Posture 1 on a throwaway stack from card step#2166's bran
 at once: step 1 made the database container again and left the app's, step 2 ended as above, the
 app's `/health` answered 500 until step 3, and step 4 printed each login. Posture 2 was measured
 2026-11-12, the file written in place and step 3's restart.
+
+### Rotating the monitoring exporter's password
+
+Production's alone, as the two above are rotated in Posture 2: write the file in place, run the
+script, restart the service that logs in with it.
+
+```bash
+python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")' \
+    | sudo tee /etc/shekel/secrets/postgres_exporter_password > /dev/null; echo "exit=$?"
+docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
+docker restart shekel-postgres-exporter && sleep 2
+docker exec shekel-postgres-exporter wget -qO- http://127.0.0.1:9187/metrics | grep '^pg_up'
+```
+
+It must print `exit=0`, the script's line naming `postgres_exporter`, the container's name, then
+`pg_up 1`. Until the restart the exporter logs in with the password it started with and answers
+`pg_up 0`; Shekel itself never uses this login. (Measured 2026-12-22 on throwaway containers of both
+pins, PostgreSQL 19.0 and the exporter's v0.21.1.)
 
 ### Rotating POSTGRES_PASSWORD
 
@@ -607,7 +635,8 @@ If the host is lost and must be rebuilt from scratch (the whole sequence is
      each value new as Posture 1's list above says, and write it to its file with that group and
      mode.
 
-2. **Start the application** on its empty database volume, whose first boot makes the three logins:
+2. **Start the application** on its empty database volume, whose first boot makes the superuser and
+   every login whose password the database container holds:
 
    ```bash
    docker compose up -d      # in /etc/shekel, with sudo
@@ -644,6 +673,7 @@ Create a secure note in your password manager with:
 - `POSTGRES_PASSWORD` value
 - `OWNER_ROLE_PASSWORD` value
 - `APP_ROLE_PASSWORD` value
+- The monitoring exporter's password, in production
 - Date each secret was last rotated
 - Posture in use (env-backed vs. file-backed)
 

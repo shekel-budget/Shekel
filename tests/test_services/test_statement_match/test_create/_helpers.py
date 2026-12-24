@@ -71,7 +71,7 @@ def _offerable(seed_user):
     )
 
 
-def _record(seed_user, line, minted=None, applied_by_rule=False, **destination):
+def _record(seed_user, line, minted=None, filed_at_import=False, **destination):
     """Record *line* as a purchase, into whichever destination is named.
 
     Args:
@@ -83,7 +83,7 @@ def _record(seed_user, line, minted=None, applied_by_rule=False, **destination):
             it says
             otherwise.  A case about a SWEEP passes one registry to several
             calls, because that is what one press is.
-        applied_by_rule: Which consent this act had (ruling **R-GT**).
+        filed_at_import: Which consent this act had (ruling **R-GT**).
             **Defaulted here and NOT on the pass the door takes**
             (:class:`~app.services.statement_match.AddPass`), which has no
             default, so no writer can claim consent by omission, and a HELPER
@@ -104,6 +104,6 @@ def _record(seed_user, line, minted=None, applied_by_rule=False, **destination):
     )
     return statement_match.create_purchase_from_line(
         creation,
-        AddPass.after_the_matches(scope, applied_by_rule=applied_by_rule),
+        AddPass.after_the_matches(scope, filed_at_import=filed_at_import),
         minted if minted is not None else _create.MintedEnvelopes.none_yet(),
     )

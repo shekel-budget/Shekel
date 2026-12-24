@@ -59,7 +59,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
 
-_JAN_1 = date(2026, 1, 1)
 _JAN_30 = date(2026, 1, 30)
 _FEB_1 = date(2026, 2, 1)
 _FEB_5 = date(2026, 2, 5)
@@ -87,14 +86,24 @@ def _on_feb_14():
 
 
 def _paying(seed_user, kind, starts_on=_FEB_5):
-    """A monthly $100.00 *kind* out of checking from *starts_on*, priced from Jan 1."""
+    """A monthly $100.00 *kind* out of checking from *starts_on*."""
     if kind == "transfer":
         template = _standing(seed_user, _savings(seed_user), starts_on, price="100.00")
     else:
         template = _bill(seed_user, seed_user["account"], starts_on)
-    state_template_price(template, Decimal("100.00"), effective_on=_JAN_1)
     db.session.commit()
     return template
+
+
+def _raised_until_today(template, raised_from):
+    """Raise *template* from its $100.00 to $120.00 on *raised_from*, and back from today.
+
+    The way back is what leaves the price edit :func:`_left_over` makes, $120.00
+    from today, a change to ask about.
+    """
+    state_template_price(template, Decimal("120.00"), effective_on=raised_from)
+    state_template_price(template, Decimal("100.00"), effective_on=_FEB_14)
+    db.session.commit()
 
 
 def _left_over(client, seed_periods, template, occurs_on=_FEB_5):
@@ -205,15 +214,14 @@ class TestARowOfAnEndedPaycheckStays:
     def test_its_date_and_price_are_its_own(
         self, auth_client, seed_user, seed_periods, kind,
     ):
-        """Finding C2: $100.00, then $120.00 from Feb 1, and the repeat goes to every paycheck.
+        """Finding C2: $120.00 on Feb 5, and the repeat goes to every paycheck.
 
         No paycheck repeat falls on Feb 5, so the row took the payday before it, Jan 30, and
         that day's price.  It is owed for Feb 5 at $120.00, beside Feb 13's at $120.00:
         1,000 - 120 - 120 = $760.00.
         """
         paying = _paying(seed_user, kind)
-        state_template_price(paying, Decimal("120.00"), effective_on=_FEB_1)
-        db.session.commit()
+        _raised_until_today(paying, _FEB_1)
         row_id = _left_over(auth_client, seed_periods, paying)
 
         _saved(auth_client, paying, **_every_paycheck())
@@ -235,8 +243,7 @@ class TestARowOfAnEndedPaycheckStays:
         after, so checking has paid 100.  On the day it was first given, Jan 30, it is $120.
         """
         paying = _paying(seed_user, kind, date(2026, 1, 20))
-        state_template_price(paying, Decimal("120.00"), effective_on=date(2026, 1, 25))
-        db.session.commit()
+        _raised_until_today(paying, date(2026, 1, 25))
         _funded_from(paying, _ON_OR_AFTER)
         row_id = _left_over(auth_client, seed_periods, paying, date(2026, 1, 20))
 

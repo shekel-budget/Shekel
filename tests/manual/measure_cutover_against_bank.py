@@ -532,7 +532,7 @@ def _span_opens_on(opening_day: date, assertion_days: "set[date]") -> date:
 
     **An assertion on that day changes it, and that is the ORDINARY shape.**
     ``account_service.create_account`` writes the origination opening and the
-    origination assertion for one day, so ``_cash_fold._actual_steps`` books a
+    origination assertion for one day, so ``_cash_steps._actual_steps`` books a
     correction there and the cash fold answers ``anchor_balance`` while the
     cutover still answers the equity.  Measured 2026-09-01 on a
     production-shaped clone: **four of the developer's nine accounts** assert on

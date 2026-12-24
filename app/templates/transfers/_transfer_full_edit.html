@@ -252,7 +252,7 @@
     <div class="mb-2">
       <label class="form-label mb-0 small">Status</label>
       <select name="status_id" class="form-select form-select-sm">
-        {% for s in statuses %}
+        {% for s in statuses|sort(attribute='name') %}
         {% set illegal = allowed_ids is not none and s.id not in allowed_ids %}
         <option value="{{ s.id }}"
                 {{ 'selected' if xfer.status_id == s.id else '' }}

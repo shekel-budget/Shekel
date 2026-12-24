@@ -7,7 +7,7 @@ next payday after a purchase pays it off) and **R-CC22** where they leave it
 standing.  Each figure is computed by hand in the test that asserts it.
 
 **The one example**: $800 of groceries bought Jan 3, on a card closing on the 5th
-and falling due on the 27th, so the Jan 5 statement is valued at the end of Jan 4
+and falling due on the 27th, so the Jan 5 statement is valued at the end of Jan 5
 and falls due Jan 27.  **Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27.**
 Checking opens at $1,000.00.
 
@@ -730,10 +730,10 @@ class TestOneFigureMarkedOrNot:
     def test_an_earlier_minimum_does_not_cancel_the_next(
         self, seed_user, seed_periods,
     ):
-        """Jan 27's $25.00 unmarked: Feb 27 is $25.00 before and after Feb 4.
+        """Jan 27's $25.00 unmarked: Feb 27 is $25.00 before and after Feb 5.
 
-        Read Feb 3 it lands Feb 4, inside the Feb 5 statement.  Read Feb 4 it
-        lands Feb 5, and is dated before that close all the same: 800 - 25 = $775,
+        Read Feb 4 it lands Feb 5, inside the Feb 5 statement.  Read Feb 5 it
+        lands Feb 6, and is dated before that close all the same: 800 - 25 = $775,
         2% is $15.50, so the floor's $25.00 is due either way.
         """
         card = _card(seed_user)
@@ -742,8 +742,8 @@ class TestOneFigureMarkedOrNot:
             seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
         )
 
-        assert _price(template, _FEB_27, date(2026, 2, 3)) == Decimal("25.00")
         assert _price(template, _FEB_27, date(2026, 2, 4)) == Decimal("25.00")
+        assert _price(template, _FEB_27, date(2026, 2, 5)) == Decimal("25.00")
 
 
 class TestPricedRowsCount:
@@ -891,13 +891,13 @@ class TestWhatStays:
         assert _price(template, _JAN_30, as_of) == _ZERO
 
     def test_money_on_the_rules_day_is_already_inside(self, seed_user, seed_periods):
-        """$100 Paid Jan 4, the rule's own day: owed is $700.00, taken once."""
+        """$100 Paid Jan 5, the rule's own day: owed is $700.00, taken once."""
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
         _settle(
-            _one_off(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 4)),
-            date(2026, 1, 4),
+            _one_off(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 5)),
+            date(2026, 1, 5),
         )
 
         assert _price(template, _JAN_27, date(2026, 1, 10)) == Decimal("700.00")

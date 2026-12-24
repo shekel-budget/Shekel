@@ -81,13 +81,9 @@ PGDATABASE="${PGDATABASE:-shekel}"
 BACKUP_ENCRYPTION_PASSPHRASE="${BACKUP_ENCRYPTION_PASSPHRASE:-}"
 BACKUP_LOCAL_DIR="${BACKUP_LOCAL_DIR:-/var/backups/shekel}"
 
-# The database container's provisioning script (deploy/postgres/
-# provision_roles.sh, which the compose files mount as the postgres image's
-# first-boot hook): the one place a login is made, and the hand-over of
-# every object to the owner.  A path of the stack, not a setting.
-PROVISION_ROLES="/docker-entrypoint-initdb.d/10-provision-roles.sh"
-# The hand-over: that script, run in the database container.  POSTGRES_DB
-# names the database it hands over, the one this script restores.
+# The hand-over of every object to the owner: the database container's
+# provisioning script (PROVISION_ROLES, _container_lib.sh), run there.
+# POSTGRES_DB names the database it hands over, the one this script restores.
 HAND_OVER=(docker exec --env "POSTGRES_DB=${PGDATABASE}" "${DB_CONTAINER}" "${PROVISION_ROLES}")
 
 # How far the restore has gone, which the exit trap's guidance reads:
@@ -266,6 +262,7 @@ check_prerequisites() {
     fi
 
     read_app_stack
+    refuse_another_major
 }
 
 app_container_exists() {
@@ -293,6 +290,35 @@ read_app_stack() {
     # newer one a moving tag names (the base file's :latest is
     # pull_policy: always), and needs no registry to do it.
     APP_START=("${APP_COMPOSE[@]}" up --pull never -d "${COMPOSE_SERVICE}")
+}
+
+refuse_another_major() {
+    # The start makes the database's container again when the app's compose
+    # files pin another image than it runs, and an image cannot open another
+    # PostgreSQL major's files: the restored database would never come up.
+    # That is how a deploy whose move to a new major failed leaves the stack
+    # (deploy/_shekel_deploy_major.sh), so it is asked before anything is
+    # changed.  With no app container this script starts nothing, so there is
+    # nothing to ask.
+    if [[ "${#APP_COMPOSE[@]}" -eq 0 ]]; then
+        return 0
+    fi
+    local service image
+    # shellcheck disable=SC2310 # compare_pg_majors returns explicit codes; this if IS its refusal
+    if ! service=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "${DB_CONTAINER}") \
+        || ! image=$("${APP_COMPOSE[@]}" config --images "${service:?no com.docker.compose.service label}") \
+        || ! compare_pg_majors "${image}" "${DB_CONTAINER}" "${PGUSER}"; then
+        log "ERROR" "Could not tell the PostgreSQL major the compose files pin from the one '${DB_CONTAINER}'"
+        log "ERROR" "runs (the error is above).  Nothing has been changed."
+        exit 1
+    fi
+    if [[ "${PINNED_PG_MAJOR}" != "${RUNNING_PG_MAJOR}" ]]; then
+        log "ERROR" "'${DB_CONTAINER}' runs PostgreSQL ${RUNNING_PG_MAJOR}, and the app's compose files pin ${PINNED_PG_MAJOR}, which"
+        log "ERROR" "cannot open ${RUNNING_PG_MAJOR}'s files: the start after this restore would bring no database"
+        log "ERROR" "up.  Put the files that pin ${RUNNING_PG_MAJOR} back, then run this again.  Nothing has been"
+        log "ERROR" "changed."
+        exit 1
+    fi
 }
 
 confirm_restore() {

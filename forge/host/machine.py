@@ -253,6 +253,27 @@ class Machine:
                           f"{ran.stderr.strip()}")
         return json.loads(ran.stdout)["data"]
 
+    def loaded(self) -> list[tuple[str, str, str]]:
+        """Each unit systemd holds, running or not: its name, its state and its path on systemd's
+        bus.
+
+        Raises Refusal when systemd cannot list them.
+        """
+        return [(row[0], row[3], row[6]) for row in self.call(
+            "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "ListUnits")[0]]
+
+    def running(self, pattern: str) -> dict[str, str]:
+        """Each instance of a template that is running now, by name, to its state: ``pattern``
+        is systemctl's for them, ``NAME@*.service``.
+
+        systemd holds one that has ended too, while another unit names it.  Raises Refusal when
+        systemd cannot list its units.
+        """
+        before, _, after = pattern.partition("*")
+        return {name: state for name, state, _ in sorted(self.loaded())
+                if name.startswith(before) and name.endswith(after)
+                and state not in ("inactive", "failed")}
+
     def states(self, units: list[str]) -> dict[str, str]:
         """Each of ``units``'s state now, as ``systemctl is-active`` says it: ``active`` when it
         is running.
@@ -279,9 +300,12 @@ class Machine:
                             "install the packages")
 
     def restart(self, units: list[str]) -> None:
-        """Have systemd read its units again, then restart each of ``units`` that is running.
+        """Have systemd read its units again, then restart each of ``units`` that is running, a
+        pattern among them naming each instance of a template.
 
-        Raises Refusal, quoting systemctl, when either fails.
+        Measured on systemd 262: a pattern restarts neither an instance that ended nor one that
+        failed, and one that names none is no failure.  Raises Refusal, quoting systemctl, when
+        the reload or the restart fails.
         """
         self._tell("daemon-reload")
         if units:

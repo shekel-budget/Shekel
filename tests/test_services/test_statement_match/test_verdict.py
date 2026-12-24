@@ -41,12 +41,15 @@ from app.services.statement_match import (
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match._already_held import (
     AlreadyHeld,
-    EnvelopeHome,
     HeldRows,
 )
 from app.services.statement_match._filing import _rule_filings
+from app.services.statement_match._homes import EnvelopeHome
 from app.services.statement_match._verdict import ruled
-from tests.test_services.test_statement_match._builders import nothing_said
+from tests.test_services.test_statement_match._builders import (
+    no_cash_back,
+    nothing_said,
+)
 
 DAY = date(2026, 8, 17)
 ENVELOPE_ID = 4821
@@ -103,7 +106,7 @@ def _records_in(transaction_id=ENVELOPE_ID):
 def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
     """Return one app row a proposal may name."""
     return CandidateRow(
-        kind=kind, row_id=row_id, label="Groceries",
+        kind=kind, row_id=row_id, name="Groceries",
         cash_amount=Decimal("-10.89"), settled_on=DAY, is_settled=False,
         version_id=1, parent_id=parent_id,
     )
@@ -124,6 +127,9 @@ def _bounds(**pass_facts):
         before_calendar_last_day=None,
         crowded_days=pass_facts.get("crowded_days", ()),
         unpriceable_count=pass_facts.get("unpriceable_count", 0),
+        unpriceable_elsewhere_count=pass_facts.get(
+            "unpriceable_elsewhere_count", 0,
+        ),
     )
 
 
@@ -142,9 +148,10 @@ def _held(total):
     )
     return AlreadyHeld(
         line=replace(_line(), amount=Decimal("20.00")),
+        account_name="Checking",
         home=EnvelopeHome(envelopes={9: "Groceries"}),
         named_for_merchant=(row,), inside_destination=(),
-        suggested_elsewhere=(),
+        suggested_elsewhere=(), on_other_accounts=(),
     )
 
 
@@ -158,11 +165,12 @@ def _spending_held(*, named=(), inside=(), destination="Groceries"):
     """
     return AlreadyHeld(
         line=_line(),
+        account_name="Checking",
         home=EnvelopeHome(
             envelopes={} if destination is None else {9: destination},
         ),
         named_for_merchant=tuple(named), inside_destination=tuple(inside),
-        suggested_elsewhere=(),
+        suggested_elsewhere=(), on_other_accounts=(),
     )
 
 
@@ -452,7 +460,11 @@ def _review(creatable):
         # barred*, and that is the value that reads as safe.  This helper
         # exercises no SKIP and no card-payment merchant, so empty is honest.
         answers=nothing_said(),
-        proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
+        proposals=(), unmatched=(),
+        held_rows=HeldRows(
+            rows=(), on_other_accounts=(), account_name="Checking",
+            cash_back=no_cash_back(), turned_away={},
+        ),
         creatable=creatable, parked=(), add_shut=(),
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),
@@ -585,7 +597,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
             "Your rules will not record this one by themselves:",
         )
         assert gap in item.warning
-        # **It names the ACT and not a position** -- ``_LOOK_FIRST`` read
+        # **It names the ACT and not a position** -- the sentence read
         # "Check the match form BELOW" until plan step ``bank_import:X-gf-3b``
         # moved that form to a surface of its own (ruling
         # **bank_import:R-HC**), at which point a sentence composed in the

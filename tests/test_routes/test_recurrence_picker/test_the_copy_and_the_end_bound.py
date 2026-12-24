@@ -27,7 +27,7 @@ from tests._test_helpers import cadence_payload
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 
-from ._helpers import _option_labels, _template_with_cadence
+from ._helpers import _option_labels, _options, _template_with_cadence
 
 
 class TestTheCopyTheUserActuallyReads:
@@ -53,13 +53,14 @@ class TestTheCopyTheUserActuallyReads:
         no rule is a one-off, made at the Budget grid, so this form offers no
         "Does not repeat" -- the empty entry asks for a cadence and the schema
         refuses its value.  The transfer form keeps the option
-        (``test_the_transfer_form_still_offers_does_not_repeat``).
+        (``test_the_transfer_form_still_offers_does_not_repeat``).  The units
+        under it read A to Z (step#6377).
         """
         assert seed_periods_today
         body = auth_client.get("/templates/new").data.decode()
 
         assert _option_labels(body, "recurrence_unit") == [
-            "Choose how it repeats", "paychecks", "weeks", "months", "years",
+            "Choose how it repeats", "months", "paychecks", "weeks", "years",
         ]
 
     def test_the_transfer_form_still_offers_does_not_repeat(
@@ -70,8 +71,8 @@ class TestTheCopyTheUserActuallyReads:
         body = auth_client.get("/transfers/new").data.decode()
 
         assert _option_labels(body, "recurrence_unit") == [
-            "Does not repeat", "paychecks", "weeks", "months", "years",
-            "statement due dates",
+            "Does not repeat", "months", "paychecks", "statement due dates",
+            "weeks", "years",
         ]
 
     # ``test_the_interval_options_agree_with_their_own_counts`` was here until
@@ -92,15 +93,19 @@ class TestTheCopyTheUserActuallyReads:
         The old picker's "Monthly (first paycheck of month)" fused a unit, an
         interval, an anchor day and this choice into one name, which is why
         "every other month, funded from the first paycheck" had nowhere to
-        live.
+        live.  A to Z (step#6377), and the form still opens on the paycheck
+        that covers the date.
         """
         assert seed_periods_today
         body = auth_client.get("/templates/new").data.decode()
 
         assert _option_labels(body, "recurrence_placement") == [
-            "The paycheck that covers the date",
             "The first paycheck starting on or after the date",
+            "The paycheck that covers the date",
         ]
+        assert [
+            selected for _, selected in _options(body, "recurrence_placement")
+        ] == [False, True]
 
     def test_both_forms_word_every_cadence_identically(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -111,17 +116,19 @@ class TestTheCopyTheUserActuallyReads:
         is the empty one, by ruling (R-BAL23, plan step balance:X-bi-7b): the
         transfer form's "Does not repeat" is a choice and the transaction
         form's "Choose how it repeats" is a placeholder, so it is compared
-        separately above rather than folded into this equality.  The transfer
-        form's last cadence is its own, a card's statement due dates (plan step
-        credit_card:CC-6), so the transaction form's are compared with the rest.
+        separately above rather than folded into this equality.  One of the
+        transfer form's cadences is its own, a card's statement due dates (plan
+        step credit_card:CC-6), so the transaction form's are compared with the
+        rest.
         """
         assert seed_periods_today
         transaction = auth_client.get("/templates/new").data.decode()
         transfer = auth_client.get("/transfers/new").data.decode()
 
-        assert _option_labels(transaction, "recurrence_unit")[1:] == (
-            _option_labels(transfer, "recurrence_unit")[1:-1]
-        )
+        assert _option_labels(transaction, "recurrence_unit")[1:] == [
+            label for label in _option_labels(transfer, "recurrence_unit")[1:]
+            if label != "statement due dates"
+        ]
         assert _option_labels(transaction, "recurrence_placement") == (
             _option_labels(transfer, "recurrence_placement")
         )

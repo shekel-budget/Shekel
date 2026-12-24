@@ -84,7 +84,7 @@ from app.audit_infrastructure import (
     apply_audit_infrastructure,
     require_audit_triggers,
 )
-from app.card_payment_infrastructure import apply_card_payment_infrastructure
+from app.card_only_infrastructure import CARD_ONLY_RULES, apply_card_only_rule
 from app.deleted_row_infrastructure import (
     ALL_ARMS as DELETED_ROW_ARMS,
     apply_deleted_row_infrastructure,
@@ -264,15 +264,15 @@ def init_fresh_database(connection):
     )
     print("Side-record band rule ready.")
 
-    # A card payment's card is a credit card (plan step credit_card:CC-6).
-    # Same fresh-DB reason, same three-caller contract: ``create_all`` made
-    # the settings table and the stamp below marks d1f4a7c2b8e5 applied
-    # without running it.
-    print("Applying card-payment rule (a payment's card revolves)...")
-    apply_card_payment_infrastructure(
-        lambda sql: db.session.execute(db.text(sql))
-    )
-    print("Card-payment rule ready.")
+    # A card payment's card, and a Cash back item's, is a credit card (plan
+    # step credit_card:CC-6, step#1038).  Same fresh-DB reason, same
+    # three-caller contract: ``create_all`` made both tables and the stamp
+    # below marks the revisions that install the rules applied without
+    # running them.
+    print("Applying the card-only rules (a payment's and a Cash back item's card revolves)...")
+    for rule in CARD_ONLY_RULES:
+        apply_card_only_rule(lambda sql: db.session.execute(db.text(sql)), rule)
+    print("Card-only rules ready.")
 
     # Stamp Alembic so it knows all migrations are "applied".
     stamp_head(connection)

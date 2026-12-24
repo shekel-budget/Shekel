@@ -66,9 +66,13 @@
 </div>
 {% endmacro %}
 
-{# --- Select Dropdown --- #}
+{# --- Select Dropdown ---
+   ``options`` is ``(value, label)`` pairs in any order: every dropdown of
+   names reads A to Z whatever its capitals, sorted where it is drawn
+   (step#6377).  ``placeholder`` words a first line of its own, which posts
+   the empty value. #}
 {% macro render_select(name, label, options, selected_value="", required=false,
-                       help_text="", errors=none, classes="") %}
+                       help_text="", errors=none, classes="", placeholder="") %}
 {% set field_errors = errors.get(name, []) if errors else [] %}
 {% set err_id = name ~ "-error" if field_errors else "" %}
 {% set help_id = name ~ "-help" if help_text else "" %}
@@ -80,7 +84,10 @@
           {% if required %}required{% endif %}
           {% if described_by %}aria-describedby="{{ described_by }}"{% endif %}
           {% if field_errors %}aria-invalid="true"{% endif %}>
-    {% for opt_value, opt_label in options %}
+    {% if placeholder %}
+    <option value="" {{ 'selected' if selected_value|string == '' else '' }}>{{ placeholder }}</option>
+    {% endif %}
+    {% for opt_value, opt_label in options|sort(attribute=1) %}
     <option value="{{ opt_value }}"
             {{ 'selected' if opt_value|string == selected_value|string else '' }}>
       {{ opt_label }}

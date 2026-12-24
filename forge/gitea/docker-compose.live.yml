@@ -1,0 +1,54 @@
+# What makes docker-compose.yml's Gitea and PostgreSQL the live forge (step#5338): everything of it
+# another container could reach, meet or harm. A throwaway forge is given none of this file.
+#
+# Gitea's data and secrets are beside the frozen sets, in /var/lib/homelab-forge. Reachable from this
+# host alone: Gitea is published on 127.0.0.1, and the database has no network at all.
+
+name: gitea
+
+services:
+  db:
+    container_name: gitea-db
+    restart: unless-stopped
+    labels:
+      - "wud.tag.include=^\\d+-alpine$$"
+      - "wud.watch=true"
+      - "wud.watch.digest=true"
+
+  gitea:
+    container_name: gitea
+    restart: unless-stopped
+    labels:
+      - "wud.tag.include=^\\d+\\.\\d+\\.\\d+-rootless$$"
+      - "wud.watch=true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - gitea
+    volumes:
+      - /var/lib/homelab-forge/data:/var/lib/gitea
+
+networks:
+  # Its own bridge, outside the daemon's address pool (172.33.0.0/16) and the host firewall's
+  # edge range (172.34.0.0/16), pinned for the tracker and the CI machine to join later.
+  gitea:
+    name: gitea
+    ipam:
+      config:
+        - subnet: 172.35.0.0/24
+
+volumes:
+  # Made once by the runbook, so `docker compose down -v` cannot delete the database.
+  gitea-pgdata:
+    external: true
+  gitea-pgsocket:
+    name: gitea-pgsocket
+
+secrets:
+  # 0400 files of uid 1100 in a 0700 folder of uid 1100 (the runbook makes them).
+  gitea_secret_key:
+    file: /var/lib/homelab-forge/secrets/secret_key
+  gitea_internal_token:
+    file: /var/lib/homelab-forge/secrets/internal_token
+  gitea_jwt_secret:
+    file: /var/lib/homelab-forge/secrets/jwt_secret

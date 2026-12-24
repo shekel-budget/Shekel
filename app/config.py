@@ -12,6 +12,7 @@ import os
 from dotenv import load_dotenv
 from sqlalchemy.pool import NullPool
 
+from app.utils.passkey_origin import relying_party_id
 from app.utils.sign_in_lifetimes import KNOWN_LIFETIME
 
 # Load .env file if present (development convenience).
@@ -217,6 +218,9 @@ class BaseConfig:
     # config) does not require multiple re-auths in a row, short
     # enough that a session-hijack attacker who lacks the password
     # cannot ride a stolen cookie into a destructive operation.
+    # Adding a passkey is begun only with three of these minutes left
+    # (``app/routes/auth/security_passkeys.py``), so at 3 or fewer none
+    # can be added.
     FRESH_LOGIN_MAX_AGE_MINUTES = int(
         os.getenv("FRESH_LOGIN_MAX_AGE_MINUTES", "5")
     )
@@ -385,6 +389,20 @@ class BaseConfig:
         os.getenv("HIBP_TIMEOUT_SECONDS", "3")
     )
 
+    # ---- Passkeys (step#2538) -------------------------------------------
+    #
+    # The site's origin, as a browser writes it (``https://`` and the host,
+    # no path): every passkey ceremony is bound to it, and the relying party
+    # id is its host, derived by ``app.utils.passkey_origin.relying_party_id``
+    # and never read from a request's ``Host`` header.  A passkey made on one
+    # origin works on no other, so the test site's passkeys are its own.
+    # ``None`` where the environment names none; DevConfig and TestConfig
+    # each state one, and ProdConfig refuses to build without one, or with
+    # one no browser writes (task#3488).  Production's is named in
+    # ``deploy/docker-compose.prod.yml``; ``docker-compose.yml`` passes a
+    # bundled install's from its ``.env``.
+    PASSKEY_ORIGIN = os.getenv("PASSKEY_ORIGIN")
+
 
 #: Where the rate limiter's store is for the configurations that run in a container beside it
 #: (ruling#2633): Valkey's socket file, which ``deploy/valkey/start.sh`` makes (its
@@ -539,6 +557,10 @@ class DevConfig(BaseConfig):
     """
 
     DEBUG = True
+    # The address host ``flask run`` serves, unless the environment names
+    # another: a browser lets ``http://localhost`` use a passkey, the one
+    # insecure origin it does.
+    PASSKEY_ORIGIN = os.getenv("PASSKEY_ORIGIN", "http://localhost:5000")
     # Falls back to peer-auth local connection if neither
     # DATABASE_URL_APP nor DATABASE_URL is set in .env.  Matches the
     # Quick Start instructions in README.md.
@@ -588,6 +610,11 @@ class TestConfig(BaseConfig):
     # state, which made test_stale_activity_rejected (13h-stale session vs
     # the 12h default) fail suite-wide whenever the suite inherited it.
     IDLE_TIMEOUT_MINUTES = 720
+
+    # Pinned, whatever the environment names, so the suite is hermetic: the
+    # software authenticator in ``tests/_passkeys.py`` signs for this origin.
+    # ``.test`` is reserved (RFC 2606), so it names no real site.
+    PASSKEY_ORIGIN = "https://shekel.test"
 
     # Lower bcrypt cost for faster test execution. Default is 12;
     # 4 is the minimum and makes auth/MFA tests ~100x faster.
@@ -683,11 +710,13 @@ class ProdConfig(_ValkeyStore, BaseConfig):
         Raises:
             ValueError: If ``SECRET_KEY`` is missing, matches a known
                 placeholder, or is shorter than the minimum acceptable
-                length, if ``DATABASE_URL`` is missing, or, after both,
-                if the rate-limit store's password is missing
+                length, if ``DATABASE_URL`` is missing, if
+                ``PASSKEY_ORIGIN`` is missing or is not an origin as a
+                browser writes one (``relying_party_id``), or, after
+                those, if the rate-limit store's password is missing
                 (``_ValkeyStore``).  Each branch emits a distinct,
                 actionable error message so the operator knows exactly
-                which secret is misconfigured.
+                which setting is misconfigured.
         """
         if not self.SECRET_KEY:
             raise ValueError(
@@ -711,6 +740,21 @@ class ProdConfig(_ValkeyStore, BaseConfig):
             )
         if not self.SQLALCHEMY_DATABASE_URI:
             raise ValueError("DATABASE_URL must be set in production.")
+        if self.PASSKEY_ORIGIN in (None, ""):
+            # Unset, or set empty: ``docker-compose.yml`` passes a bundled
+            # install's ``.env`` value through, and an install that names
+            # none reaches here with the empty string.
+            raise ValueError(
+                "PASSKEY_ORIGIN is not set: the site's origin, as a browser "
+                "writes it, such as https://shekel.example.com, which every "
+                "passkey is bound to.  Production names it in "
+                "deploy/docker-compose.prod.yml; a bundled install sets it "
+                "in .env (README.md, Quick Start)."
+            )
+        # Refuses, naming the setting and the value, an origin no browser
+        # writes, which every ceremony would then refuse: the service's own
+        # statement of an origin, so the boot and the ceremony cannot differ.
+        relying_party_id(self.PASSKEY_ORIGIN)
         super().__init__()
 
 

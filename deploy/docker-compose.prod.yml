@@ -46,6 +46,10 @@
 #    migrate service, the deploy, runs the app's pinned image (IMAGE
 #    DIGEST PINNING below).
 #
+# 5. The app's passkey origin is production's own name (step#2538),
+#    named here rather than in the host's ``.env``, so a release
+#    delivers it with this file.
+#
 # OPERATOR PRE-FLIGHT (one-time, when first switching to shared mode)
 # -------------------------------------------------------------------
 # 1. Create the shekel-frontend network on the host with a pinned subnet:
@@ -188,11 +192,11 @@
 # ``docker compose up`` in shared mode):
 #
 #     # Generate the self-signed cert.  Requires sudo: the key is
-#     # root's, in the postgres group (gid 70 in postgres:18-alpine),
-#     # mode 0640, as postgres reads a root-owned key through its
-#     # group and production's deploy refuses a file in its stack's
-#     # folder owned by any account but root.  Production runs the
-#     # copy its package installs, which root alone can change:
+#     # root's, in the postgres group (gid 70 in the image the base
+#     # file pins), mode 0640, as postgres reads a root-owned key
+#     # through its group and production's deploy refuses a file in
+#     # its stack's folder owned by any account but root.  Production
+#     # runs the copy its package installs, which root alone can change:
 #     sudo /etc/shekel/scripts/generate_pg_cert.sh
 #
 #     # The script writes deploy/postgres/server.crt (root's, 0644)
@@ -251,7 +255,7 @@
 #     empty string so the postgres image's "both set" exclusivity
 #     check passes (it errors when both ``POSTGRES_PASSWORD`` and
 #     ``POSTGRES_PASSWORD_FILE`` are non-empty).  Its provisioning
-#     script, deploy/postgres/provision_roles.sh, reads the two
+#     script, deploy/postgres/provision_roles.sh, reads the three
 #     logins' passwords from their files.
 #   * The app and migrate services' entrypoints read each
 #     ``/run/secrets/<name>`` file with ``_load_secret``
@@ -276,12 +280,16 @@
 #       Dockerfile's USER), and an image from before ruling#5382 runs
 #       as uid 1000, so a rollback to one reads them too.
 #   app_role_password, owner_role_password,  group root, 0644
-#   postgres_password, valkey_password
+#   postgres_password, valkey_password,
+#   postgres_exporter_password
 #       Read through the "other" bits: the db's user, uid 70, reads
-#       all three passwords; the app reads app_role_password, the
-#       migrate service owner_role_password, and the app and Valkey's
-#       user (uid 999, gid 1000) valkey_password.  The 0700 secrets/
-#       folder contains them.
+#       the four database passwords; the app reads app_role_password,
+#       the migrate service owner_role_password, and the app and
+#       Valkey's user (uid 999, gid 1000) valkey_password.  The
+#       monitoring stack's exporter (/opt/docker/monitoring), its user
+#       nobody, mounts postgres_exporter_password from this folder too
+#       and logs in with it, so that password has one home.  The 0700
+#       secrets/ folder contains them.
 #
 # .env keeps a placeholder for each of the base file's ${VAR:?...}
 # interpolations a file replaces; any non-empty string works, and
@@ -311,11 +319,11 @@
 services:
   # ── PostgreSQL with TLS enabled (Commit C-37 / F-154) ───────────
   # Layer ``ssl=on`` plus the cert/key file directives onto the base
-  # ``postgres:18-alpine`` service.  Compose performs additive merges
-  # for ``volumes`` (the named ``shekel-prod-pgdata`` mount declared
-  # in the base file is preserved), and ``command`` is unset on the
-  # base service so the override below is the only command Postgres
-  # sees.  ``environment`` is mapping-merged so the existing
+  # file's service, which pins the image.  Compose performs additive
+  # merges for ``volumes`` (the named ``shekel-prod-pgdata`` mount
+  # declared in the base file is preserved), and ``command`` is unset
+  # on the base service so the override below is the only command
+  # Postgres sees.  ``environment`` is mapping-merged so the existing
   # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB values survive.
   db:
     # Postgres command-line directives.  The image's built-in
@@ -364,18 +372,22 @@ services:
       # postgres image sees it.
       POSTGRES_PASSWORD: ""
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      # The two logins' passwords: deploy/postgres/provision_roles.sh
-      # reads each from its file below, and blanking the variables keeps
-      # .env's placeholder out of this container's stored environment, so
-      # a missing file is refused as empty rather than set as a password.
+      # The owner's and the web login's passwords:
+      # deploy/postgres/provision_roles.sh reads each from its file
+      # below, and blanking the variables keeps .env's placeholder out of
+      # this container's stored environment, so a missing file is refused
+      # as empty rather than set as a password.  The exporter's has no
+      # variable.
       OWNER_ROLE_PASSWORD: ""
       APP_ROLE_PASSWORD: ""
-    # The superuser's password, for the image, and the two logins'
+    # The superuser's password, for the image, and the three logins'
     # passwords, for the provisioning script: the only service given
-    # postgres_password (ruling plan#3412).  Compose ignores a file
+    # postgres_password (ruling plan#3412), and the only one of this
+    # stack given postgres_exporter_password, which makes the monitoring
+    # exporter's login (ruling#5627).  Compose ignores a file
     # secret's uid, gid and mode outside Swarm (it says so on every
     # ``config``), so the container sees each host file's own owner and
-    # mode, and the postgres user (uid 70) reads these three only because
+    # mode, and the postgres user (uid 70) reads these four only because
     # the host files, root's, are 0644 inside the 0700 secrets/ directory
     # (the file-level DOCKER SECRETS block).
     secrets:
@@ -385,6 +397,8 @@ services:
         target: owner_role_password
       - source: app_role_password
         target: app_role_password
+      - source: postgres_exporter_password
+        target: postgres_exporter_password
     volumes:
       # Shared-mode TLS material.  Mounts the operator-generated
       # cert and key read-only into the canonical Postgres cert
@@ -443,6 +457,14 @@ services:
     # no longer; a target the deploy pulled is held by then too.
     pull_policy: missing
     environment:
+      # The site's origin, which every passkey is bound to (step#2538):
+      # production's one name, served on the home network and through
+      # the Cloudflare tunnel alike, so one passkey serves both roads.
+      # The base file passes a bundled install's from ``.env``; this
+      # value replaces it, and the app refuses to start without one, or
+      # with one no browser writes (app/config.py, ProdConfig).  The test
+      # site's origin is its own, and so are its passkeys.
+      PASSKEY_ORIGIN: https://shekel.saltyreformed.com
       # Shared mode: the in-stack ``backend`` bridge no longer carries
       # the reverse-proxy hop -- the shared /opt/docker/nginx talks to
       # the app over ``shekel-frontend``.  Override the bundled-mode
@@ -576,6 +598,11 @@ secrets:
   # service, and the migrate service logs in with it.
   owner_role_password:
     file: ./secrets/owner_role_password
+  # The monitoring exporter's password: provision_roles.sh sets it in the
+  # db service, and the exporter, in the homelab's monitoring stack, logs
+  # in with it.
+  postgres_exporter_password:
+    file: ./secrets/postgres_exporter_password
   totp_encryption_key:
     file: ./secrets/totp_encryption_key
   # Valkey's password, which start.sh hashes into the ACL and the app

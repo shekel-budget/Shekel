@@ -269,7 +269,13 @@ def calc_method_id(member):
     return cache().enum_ids[CalcMethodEnum][member]
 
 
-def filing_status_member(filing_status_id):
+def filing_status_id(member):
+    """Return the integer primary key for a FilingStatusEnum member."""
+    require_init()
+    return cache().enum_ids[FilingStatusEnum][member]
+
+
+def filing_status_member(status_id_value):
     """Return the FilingStatusEnum member a stored ``filing_status_id`` names.
 
     The tax law (:mod:`app.tax_law`, ruling **salary:R-SAL74**) is keyed on
@@ -283,7 +289,7 @@ def filing_status_member(filing_status_id):
     state the schema permits, and the caller decides what that means.
 
     Args:
-        filing_status_id: A ``ref.filing_statuses`` primary key.
+        status_id_value: A ``ref.filing_statuses`` primary key.
 
     Returns:
         The member, or ``None`` for an id the cache does not hold.
@@ -292,7 +298,7 @@ def filing_status_member(filing_status_id):
         RuntimeError: If the cache has not been initialized.
     """
     require_init()
-    return cache().enum_members[FilingStatusEnum].get(filing_status_id)
+    return cache().enum_members[FilingStatusEnum].get(status_id_value)
 
 
 def raise_type_id(member):
@@ -303,14 +309,9 @@ def raise_type_id(member):
     this to branch its merit horizon on ``salary.salary_raises
     .raise_type_id`` without ever reading the string ``name`` (Gate A ruling
     3 / fork F4); plan step **salary:S3-c** deleted that branch with the
-    setting behind it (ruling **R-SAL11**).  **It has NO production caller
-    now** -- only tests -- and an adversarial review of that step named the
-    earlier wording here ("what any future reader must go through") as
-    exactly the speculative justification CLAUDE.md rule 13 forbids.  It is
-    retained rather than deleted because it is one member of a uniform
-    per-enum accessor set that ``tests/test_ref_cache/`` grades as a set;
-    deleting one member alone is its own change, and it is named here so the
-    next reader does not have to rediscover that it is unused.
+    setting behind it (ruling **R-SAL11**).  Its one production caller is
+    :mod:`app.jinja_globals`' ``RAISE_TYPE_MERIT``, the type a new raise's
+    form opens on (step#6377).
 
     Args:
         member: A ``RaiseTypeEnum`` member (e.g. ``RaiseTypeEnum.COLA``).

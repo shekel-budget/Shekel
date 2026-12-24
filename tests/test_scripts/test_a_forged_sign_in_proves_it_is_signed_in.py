@@ -21,7 +21,7 @@ from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
 from app.models.user import User
 from tests._two_factor_sign_in import reset_two_factor_of
 from tests.manual import forged_sign_in
-from tests.manual.exit_status import NOTHING_MEASURED
+from tools.ci.exit_status import NOTHING_MEASURED
 
 
 @pytest.fixture(name="forgeable")

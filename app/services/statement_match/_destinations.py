@@ -16,7 +16,7 @@ changed on the way across except one field the step's first leaf added
 row this does not return cannot be reached by crafting a request, and a row
 it does return cannot be refused by the write door for being out of scope --
 the property ``reconcile_service`` is built on and
-:func:`~._candidates.matched_subjects` narrows per act.
+:func:`~._claims.matched_subjects` narrows per act.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain
 data in, frozen dataclasses out, no Flask import, no clock read.
@@ -31,6 +31,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
+from app.services.card_cash_back_item import not_a_cash_back_item
 from app.utils.balance_predicates import balance_contributing_clause
 
 from ._creations import PurchaseDestination
@@ -88,6 +89,10 @@ def destinations_for(
     * it is not a TRANSFER and not INCOME -- both are ``create_entry``
       refusals: a transfer's legs are the transfer service's, and money coming
       in is not a purchase;
+    * it is not a row of its card's CASH BACK item (step#1038), which is an
+      envelope whose entries are the cash back the card redeemed: a line the
+      statement calls cash back reaches it through the income door, by what
+      the bank said and never by a pick, and no other line is one;
     * it CONTRIBUTES to a balance and is not soft-deleted
       (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
       Cancelled row records no cash, so a purchase filed under one
@@ -165,14 +170,9 @@ def destinations_for(
             that plan step ``pay_calendar:C4-c`` dropped.
 
     Returns:
-        One :class:`~._creations.PurchaseDestination` per offerable row, oldest
-        pay period first and then by name -- a deterministic order, so the
-        chooser a screen shows does not depend on what the planner returned.
-        **Ordered by the paycheck's own PAYDAY rather than by its id**, which
-        is what "oldest" means: the two agree on every schedule written
-        forward, and plan step ``pay_calendar:C6`` inserts a payday
-        MID-SCHEDULE by design, which would give the newest row the newest id
-        in the middle of the sequence.
+        One :class:`~._creations.PurchaseDestination` per offerable row, in no
+        order: a line is offered its own paycheck's alone, and the chooser
+        sorts the names it draws.
     """
     # The owner's SAVED paychecks, keyed the way a row names one.  This ONE
     # mapping is both halves of the answer -- the scan's ownership scope on the
@@ -198,10 +198,11 @@ def destinations_for(
             Transaction.account_id.in_(account_ids),
             balance_contributing_clause(),
             Transaction.pay_period_id.in_(spans.keys()),
+            not_a_cash_back_item(Transaction.template_id),
         )
         .all()
     )
-    offered = [
+    return [
         PurchaseDestination(
             transaction_id=txn.id,
             name=txn.name,
@@ -223,8 +224,6 @@ def destinations_for(
         for txn in rows
         if takes_a_purchase(txn)
     ]
-    offered.sort(key=lambda d: (d.period.start_date, d.label))
-    return offered
 
 
 def takes_a_purchase(txn: Transaction) -> bool:

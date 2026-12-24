@@ -89,6 +89,14 @@ class AccountSpec:
             one funded after its opening was typed, is stated rather
             than guessed at.  A FUTURE day is rejected -- a balance
             cannot have been observed on a day that has not happened.
+        opening_rewards: The cash back a credit card held at the close of
+            *observed_on*, the day its books open (step#1038,
+            **ruling#5567**), or ``None`` for "not stated".  Defaults to
+            ``None``, and unlike :class:`~app.services.opening_service.BooksOpening`'s
+            figure it may: an account being created has no stated figure a
+            default could drop, and every caller but the create form makes an
+            account that is not a card.  Refused on any other kind by the
+            books-opening writer.
     """
 
     user_id: int
@@ -96,6 +104,7 @@ class AccountSpec:
     name: str
     anchor_balance: Decimal
     observed_on: date | None = None
+    opening_rewards: Decimal | None = None
 
 
 def create_account(spec: AccountSpec, **extra_columns) -> Account:
@@ -196,6 +205,11 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
             renders it on the form.  *A second source stood beside it until
             ruling#3318: this module's refusal of an owner with no pay
             periods, which the route told apart by re-asking the database.*
+            And when ``opening_rewards`` is stated for a type that is not a
+            credit card
+            (:func:`app.services.opening_service.stage_account_opening`),
+            raised after the account row is flushed: the caller's transaction
+            discards it with the refusal, as the create route's does.
         TypeError: When ``anchor_balance`` is not a ``Decimal``.  The
             project rejects ``float`` in monetary code; passing
             ``int`` or ``str`` is also a caller bug.
@@ -293,6 +307,9 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
         opening=opening_service.BooksOpening(
             opened_on=observed_on.civil_day,
             equity=anchor_balance,
+            # The cash back a card held at the same close (ruling#5567), or
+            # ``None``; the writer refuses a stated figure off a card.
+            rewards=spec.opening_rewards,
         ),
         source=AccountOpeningSourceEnum.USER_DECLARED,
     )
@@ -338,26 +355,25 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
 
 
 def list_active_accounts(user_id: int) -> list[Account]:
-    """Return a user's active accounts ordered for display dropdowns.
+    """Return a user's active accounts, for the account pickers.
 
-    Shared by every form route that renders an account picker (the
-    transaction-template, transfer-template, savings-goal, and settings
-    forms) so the option list is consistently ordered by
-    ``(sort_order, name)`` -- the arrangement the user set on the
-    accounts page.  Archived accounts (``is_active = False``) are
-    excluded because they are not selectable targets for new rows.
+    Shared by the form routes that offer every active account (the
+    transaction-template, transfer-template and savings-goal forms) and the
+    Reconcile page's transfer pane.  Archived accounts
+    (``is_active = False``) are excluded because they are not selectable
+    targets for new rows.  In no order: each picker sorts the names it draws
+    (step#6377), and an ``ORDER BY`` here could not, because the database
+    compares names by byte, every capital before every small letter.
 
     Args:
         user_id: ``auth.users.id`` of the owner whose accounts to list.
 
     Returns:
-        The owner's active :class:`Account` rows, ordered by
-        ``sort_order`` then ``name``.
+        The owner's active :class:`Account` rows.
     """
     return (
         db.session.query(Account)
         .filter_by(user_id=user_id, is_active=True)
-        .order_by(Account.sort_order, Account.name)
         .all()
     )
 
@@ -376,8 +392,8 @@ def active_accounts_query(
     behavior switch; both sides are the identical query shape, which is
     why one definition exists (the duplicate-code gate caught the
     copies).  Returns the UNORDERED query so each caller adds its own
-    tail -- the pickers order by ``(sort_order, name)``, the grid
-    resolver's fallback by ``(sort_order, id)`` -- the same
+    tail -- the grid resolver's fallback orders by ``(sort_order, id)``,
+    a picker not at all -- the same
     build-the-expression contract the reconcile readers follow (a caller
     completes the query with its own tail).
 

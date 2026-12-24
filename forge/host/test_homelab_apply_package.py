@@ -20,7 +20,7 @@ from build import FILE, FOLDER, LINK, Built, build
 from convention import select
 from fetch import fetch
 from homelab_apply import SOURCES
-from sources import REACHABLE, Branch, Source, read_sources
+from sources import DESCENDS, REACHABLE, Branch, Source, read_sources
 from throwaway import Repository, directly
 
 _TREE = Path(__file__).resolve().parents[2]
@@ -61,8 +61,9 @@ def _installed(tmp_path_factory: pytest.TempPathFactory) -> _Installed:
     files |= {f"forge/host/{path.name}": path.read_text(encoding="utf-8")
               for path in (_TREE / "forge" / "host").iterdir() if path.is_file()}
     commit = shekel.commit("homelab-apply", files)
-    # This tree's sources file, but fetching from the throwaway repository.
-    sources = [dataclasses.replace(source, url=str(shekel.path))
+    # This tree's sources file, but fetching from a throwaway repository for each source.
+    remotes = {"shekel": shekel, "homelab": Repository(folder / "remote" / "homelab", "main")}
+    sources = [dataclasses.replace(source, url=str(remotes[source.name].path))
                for source in read_sources(SOURCES)]
     fetched = fetch(sources, commit, folder / "mirrors")
     chosen = select(fetched).chosen
@@ -85,15 +86,19 @@ def _installed(tmp_path_factory: pytest.TempPathFactory) -> _Installed:
     return _Installed(package, root)
 
 
-def test_this_trees_sources_file_installs_the_package_from_dev() -> None:
-    """The sources file the package installs names it under Shekel's ``dev``, and production's
-    package under its ``main``, each taking commits reachable from it: only what landed in
-    ``dev``, past CI, installs the door, and only what was released to ``main`` installs
-    production's files (ruling#5413)."""
+def test_this_trees_sources_file_says_what_each_branch_installs() -> None:
+    """The sources file the package installs names it and the forge's package (step#5338) under
+    Shekel's ``dev``, and production's package under its ``main``, each taking commits reachable
+    from it: only what landed in ``dev``, past CI, installs the door and the forge, and only what
+    was released to ``main`` installs production's files (ruling#5413).  The homelab's ``main``
+    installs its alert and its backups (ruling#5885), and an apply never undoes the one before
+    it."""
     assert read_sources(SOURCES) == [
         Source("shekel", "https://github.com/shekel-budget/Shekel.git",
-               (Branch("dev", REACHABLE, (_NAME,)),
-                Branch("main", REACHABLE, ("homelab-shekel",))))]
+               (Branch("dev", REACHABLE, (_NAME, "homelab-forge")),
+                Branch("main", REACHABLE, ("homelab-shekel",)))),
+        Source("homelab", "ssh://git@github.com/SaltyReformed/homelab.git",
+               (Branch("main", DESCENDS, ("homelab-notify", "homelab-backup")),))]
 
 
 @pytest.mark.parametrize("command", ["homelab-apply", "shekel-install", "root-inputs-check"])

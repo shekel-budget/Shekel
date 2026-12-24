@@ -7,8 +7,8 @@
    app.services.card_page.cycle_purchases).  One table of Day,
    Purchase and Owed, as the statement it becomes is one list.
 
-   The header names the cycle: its first day, its last, and the close that
-   ends it.  A recorded charge is in primary ink with a check, and says
+   The header names the cycle: its first day, its last, and the close, which
+   is that last day.  A recorded charge is in primary ink with a check, and says
    "posted" to a screen reader; the rest, planned or bought and not posted
    yet, are in secondary ink, so the ink is never the only signal (the key
    under the table says what the check means).
@@ -29,7 +29,7 @@
   <div class="card-header d-flex justify-content-between align-items-baseline flex-wrap gap-2">
     <h6 class="mb-0"><i class="bi bi-cart3" aria-hidden="true"></i> This cycle's purchases</h6>
     <span class="small text-body-secondary" id="card-purchases-cycle">
-      {{- cycle.opens.strftime('%b %-d') }} - {{ cycle.valuation_date.strftime('%b %-d') }}, closes {{ cycle.closes.strftime('%b %-d') -}}
+      {{- cycle.opens.strftime('%b %-d') }} - {{ cycle.closes.strftime('%b %-d') }}, closes {{ cycle.closes.strftime('%b %-d') -}}
     </span>
   </div>
   <div class="card-body py-2">

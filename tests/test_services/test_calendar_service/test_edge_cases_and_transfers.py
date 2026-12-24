@@ -235,7 +235,9 @@ class TestATransferIsALegOfItsParent:
             [entry] = view.day_entries[6]
             assert entry.item_key == (transfer.id, card.id)
             assert entry.is_income is True
-            assert (entry.amount, entry.other_accounts) == (Decimal("300.00"), (card,))
+            assert (entry.amount, entry.on_balance) == (
+                Decimal("300.00"), Decimal("0.00"),
+            )
             assert (view.total_income, view.total_expenses) == (Decimal("0"), Decimal("0"))
 
     def test_a_cancelled_transfers_leg_is_not_a_cell(

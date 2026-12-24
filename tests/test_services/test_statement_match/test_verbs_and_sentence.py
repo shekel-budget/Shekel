@@ -68,11 +68,11 @@ from app.services.statement_match._verbs import (
 _HUGGING_MARKS = ",:;."
 
 
-def _a_row(label="Data Manager", amount="-100.00", row_id=1):
+def _a_row(name="Data Manager", amount="-100.00", row_id=1):
     """Return one candidate row for a proposal to name.
 
     Args:
-        label: What the screen calls it.
+        name: Its own name, which is all a screen calls a row on its own account.
         amount: Its signed cash effect.
         row_id: Its id.
 
@@ -80,7 +80,7 @@ def _a_row(label="Data Manager", amount="-100.00", row_id=1):
         The :class:`~app.services.statement_match.CandidateRow`.
     """
     return CandidateRow(
-        kind=RowKind.TRANSACTION, row_id=row_id, label=label,
+        kind=RowKind.TRANSACTION, row_id=row_id, name=name,
         cash_amount=Decimal(amount), settled_on=date(2026, 8, 21),
         is_settled=True, version_id=1,
     )
@@ -132,7 +132,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
     def test_all_four_appear_in_the_enum_s_own_order(self):
         """The tab order is the enum's, whatever this build can act on."""
         offers = offers_for(
-                add_waits=None, has_rows_to_match=True,
+                add_waits=None, match_waits=None,
                 transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             )
@@ -151,7 +151,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
         offers = {
             offer.verb: offer
             for offer in offers_for(
-                add_waits=None, has_rows_to_match=True,
+                add_waits=None, match_waits=None,
                 transfer_waits=stated,
                 skip_waits=None,
             )
@@ -173,7 +173,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
         offers = {
             offer.verb: offer
             for offer in offers_for(
-                add_waits=None, has_rows_to_match=True,
+                add_waits=None, match_waits=None,
                 transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=SKIP_SHUT_PAYS_AN_ACCOUNT,
             )
@@ -187,7 +187,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
         shut = {
             offer.verb: offer
             for offer in offers_for(
-                add_waits=barred, has_rows_to_match=True,
+                add_waits=barred, match_waits=None,
                 transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             )
@@ -195,12 +195,17 @@ class TestEveryLineIsOfferedAllFourVerbs:
         assert shut.waiting_for == barred
         assert not shut.is_open
 
-    def test_match_shuts_when_the_pass_offers_no_row_to_match_against(self):
-        """An account whose every row is explained has nothing left to pair."""
+    def test_match_carries_exactly_the_refusal_the_caller_stated(self):
+        """An account whose every row is explained has nothing left to pair.
+
+        Which sentence a pass with no row states is the caller's fact since
+        task#6256 (``_card_offers``), graded through a pass in
+        ``test_cash_back_is_matched_to_a_redemption.py``.
+        """
         offers = {
             offer.verb: offer
             for offer in offers_for(
-                add_waits=None, has_rows_to_match=False,
+                add_waits=None, match_waits=MATCH_SHUT_NO_ROWS,
                 transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             )
@@ -316,7 +321,7 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
                 amount=Decimal("-100.05"), description="D",
             ),),
             rows=(CandidateRow(
-                kind=RowKind.TRANSACTION, row_id=1, label="Data Manager",
+                kind=RowKind.TRANSACTION, row_id=1, name="Data Manager",
                 cash_amount=Decimal("-100.00"),
                 settled_on=date(2026, 8, 21), is_settled=True,
                 version_id=1,
@@ -364,7 +369,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
     def test_a_group_states_how_many_and_names_them(self):
         """Ruling **R-GD**'s group, as the reader needs to check it."""
         rows = tuple(
-            _a_row(label=name, row_id=index)
+            _a_row(name=name, row_id=index)
             for index, name in enumerate(
                 ("Data Manager", "Health Insurance Allowance"),
             )
@@ -379,7 +384,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
     def test_the_rows_it_could_not_name_are_COUNTED_and_not_dropped(self):
         """Past the limit the sentence says how many it did not name."""
         rows = tuple(
-            _a_row(label=f"Row {index}", row_id=index)
+            _a_row(name=f"Row {index}", row_id=index)
             for index in range(NAMED_ROW_LIMIT + 2)
         )
         spans = for_proposal(MatchProposal(
@@ -469,7 +474,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         """
         card = self._card(
             Verb.TRANSFER, offers_for(
-                add_waits="barred", has_rows_to_match=True,
+                add_waits="barred", match_waits=None,
                 transfer_waits=None,
                 skip_waits=None,
             ),
@@ -483,7 +488,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         """The ordinary case still works."""
         card = self._card(
             Verb.ADD, offers_for(
-                add_waits=None, has_rows_to_match=True,
+                add_waits=None, match_waits=None,
                 transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             ),
@@ -494,7 +499,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         """*Choose* opens the panel; the two controls are exclusive."""
         card = self._card(
             None, offers_for(
-                add_waits=None, has_rows_to_match=True,
+                add_waits=None, match_waits=None,
                 transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             ),
@@ -510,7 +515,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         card = replace(
             self._card(
                 Verb.ADD, offers_for(
-                    add_waits=None, has_rows_to_match=True,
+                    add_waits=None, match_waits=None,
                     transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                     skip_waits=None,
                 ),
@@ -549,7 +554,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
             risk_class=risk,
             panel=VerbPanel(
                 offers=offers_for(
-                add_waits=None, has_rows_to_match=True,
+                add_waits=None, match_waits=None,
                 transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             ),
@@ -593,7 +598,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
             risk_class="into_open",
             panel=VerbPanel(
                 offers=offers_for(
-                    add_waits="barred", has_rows_to_match=True,
+                    add_waits="barred", match_waits=None,
                     transfer_waits=None,
                     skip_waits=None,
                 ),

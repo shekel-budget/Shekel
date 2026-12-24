@@ -67,7 +67,7 @@ from tests._two_factor_sign_in import (
 from tests.test_integration.test_rate_limiter import _disable_limiter
 from tests.test_routes.test_no_baseline_policy._helpers import _route_table_app
 
-#: The seven views an anonymous visitor may reach, plus Flask's own static
+#: The eleven views an anonymous visitor may reach, plus Flask's own static
 #: route -- the front door and what it needs.  **A second spelling on
 #: purpose**: ``PUBLIC_ENDPOINTS`` is the policy the gate enforces, and this is
 #: the pin that makes adding a name to it a diff in two files rather than a
@@ -78,10 +78,14 @@ _THE_FRONT_DOOR = frozenset({
     "auth.register_form",
     "auth.register",
     "auth.mfa_verify",
+    "auth.passkey_sign_in_options",
+    "auth.passkey_sign_in",
     "health.health_check",
     "static",
     "static_pass.web_manifest",
     "static_pass.service_worker",
+    "static_pass.favicon",
+    "static_pass.touch_icon",
 })
 
 #: What a signed-in user who owes two-factor reaches beside the front door

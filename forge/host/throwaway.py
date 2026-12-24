@@ -18,9 +18,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from build import Built, Sandbox
+from build import Built
 from homelab_apply import Host
 from machine import PACMAN, PACMAN_CONF, Commands, Machine
+from sandbox import Sandbox
 
 # Builds a commit of the files it is given (``conftest.py``'s ``built``); its packages.
 Build = Callable[..., list[Built]]
@@ -33,6 +34,13 @@ _IGNORING = "IgnorePkg = homelab-*\n"
 
 # The setting by which a throwaway machine's repository serves only signed packages.
 _SIGNED = "SigLevel = Required DatabaseOptional\n"
+
+# What a throwaway machine's pacman runs under.  fakeroot ends its helper by SIGTERM alone, which
+# an install's lock holds off all it starts (``alone.py``), so the helper would run for good.  This
+# host's env, GNU's, lets SIGTERM through, so this pacman, unlike production's, does not have it
+# held off.  Ubuntu 26.04's env, CI's, does not, but there fakeroot's own shell, dash, lets each
+# signal through (measured 2026-12-23).
+_FAKEROOT = ("/usr/bin/env", "--default-signal=TERM", "/usr/bin/fakeroot")
 
 # The environment of the packaging tools the tests run themselves.
 _ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
@@ -79,11 +87,13 @@ class Repository:
         self.git("switch", "--quiet", *(["--create"] if create else []), branch)
 
 
-def directly(command: list[str], environment: dict[str, str]) -> list[str]:
-    """The command line that runs a build's ``command``, with ``environment`` alone, as the test.
+def directly(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
+    """The command line that runs ``command``, with ``environment`` alone, as the test, which has
+    the network whatever ``network`` says.
 
-    The build in place of ``build.systemd_run``, which only root can start.
+    It stands in for ``sandbox.systemd_run``, which only root can start.
     """
+    del network
     return ["/usr/bin/env", "-i", *(f"{key}={value}" for key, value in environment.items()),
             *command]
 
@@ -135,22 +145,23 @@ units = json.load(open({units})) if os.path.exists({units}) else {{}}
 
 # The throwaway machine's systemctl: it notes each command it is told, a line each, and answers
 # ``is-active`` from the units the test gives it, as this host's systemctl answers (systemd 262,
-# measured 2026-12-22): a line for each unit in turn, ``active`` for a unit given, each running as
-# its busctl reports, and ``inactive`` for any other, then exit 0 when one is active, else 4.  At
-# a template's name it stops, as systemctl does, refusing it.  Any other command it does not run,
-# but exits as it is made to, saying so when it fails.
+# measured 2026-12-22): a line for each unit in turn, a given unit's own state and ``inactive`` for
+# any other, then exit 0 when one is active, else 4.  At a template's name it stops, as systemctl
+# does, refusing it.  Any other command it does not run, but exits as it is made to, saying so when
+# it fails.
 _SYSTEMCTL = _GIVEN + """\
 command = sys.argv[1:]
 with open({told}, "a", encoding="utf-8") as told:
     told.write(" ".join(command) + "\\n")
 if command[:2] == ["is-active", "--"]:
-    given = {{properties["Id"][1] for properties in units.values()}}
-    for unit in command[2:]:
+    given = {{properties["Id"][1]: properties["ActiveState"][1] for properties in units.values()}}
+    states = [given.get(unit, "inactive") for unit in command[2:]]
+    for unit, state in zip(command[2:], states):
         if unit.rpartition(".")[0].endswith("@"):
             sys.exit(f"Failed to retrieve unit state: Unit name {{unit}} is neither a valid "
                      "invocation ID nor unit name.")
-        print("active" if unit in given else "inactive")
-    sys.exit(0 if given.intersection(command[2:]) else 4)
+        print(state)
+    sys.exit(0 if "active" in states else 4)
 if {status}:
     print(f"Job for {{' '.join(command)}} failed.", file=sys.stderr)
 sys.exit({status})
@@ -163,7 +174,7 @@ _BUSCTL = _GIVEN + """\
 _, _, _, _, path, interface, method, *arguments = sys.argv
 if method == "ListUnits":
     print(json.dumps({{"type": "a(ssssssouso)", "data": [[
-        [properties["Id"][1], "", "loaded", "active", "running", "", path, 0, "", "/"]
+        [properties["Id"][1], "", "loaded", properties["ActiveState"][1], "", "", path, 0, "", "/"]
         for path, properties in units.items()]]}}))
 elif method == "GetAll" and arguments == ["s", ""]:
     print(json.dumps({{"type": "a{{sv}}", "data": [{{
@@ -204,8 +215,8 @@ def new_machine(folder: Path) -> Machine:
     busctl.write_text(_BUSCTL.format(units=repr(str(folder / "units.json"))), encoding="utf-8")
     busctl.chmod(0o755)
     return Machine(root, Commands(
-        ("/usr/bin/fakeroot", PACMAN, "--config", str(configuration), "--root", str(root),
-         "--dbpath", str(database)), (PACMAN_CONF, "--config", str(configuration)),
+        (*_FAKEROOT, PACMAN, "--config", str(configuration), "--root", str(root), "--dbpath",
+         str(database)), (PACMAN_CONF, "--config", str(configuration)),
         _systemctl(folder, "systemctl", 0), (str(busctl),), _fonts(folder)),
         (os.getuid(), os.getgid()), list)
 
@@ -305,12 +316,13 @@ def _sign(keyring: Path, packages: list[Path]) -> None:
 
 def service(user: str = "", command: list[str] | None = None, marks: list[str] | None = None,
             **settings: tuple[str, object]) -> dict[str, tuple[str, object]]:
-    """A service's properties, as systemd's bus reports them: run as ``user`` (root when empty),
-    running ``command`` with ``marks`` (``privileged`` for ``+``), and ``settings``, each a D-Bus
-    type and its value."""
+    """A service's properties, as systemd's bus reports them: active, run as ``user`` (root when
+    empty), running ``command`` with ``marks`` (``privileged`` for ``+``), and ``settings``, each a
+    D-Bus type and its value."""
     run = [command[0], command] if command else []
     times = [0, 0, 0, 0, 0, 0, 0]
-    return {"FragmentPath": ("s", ""), "DropInPaths": ("as", []), "SourcePath": ("s", ""),
+    return {"ActiveState": ("s", "active"),
+            "FragmentPath": ("s", ""), "DropInPaths": ("as", []), "SourcePath": ("s", ""),
             "User": ("s", user), "DynamicUser": ("b", False),
             "ExecStart": ("a(sasbttttuii)", [[*run, False, *times]] if run else []),
             "ExecStartEx": ("a(sasasttttuii)", [[*run, marks or [], *times]] if run else []),
@@ -341,7 +353,7 @@ def make_folder(machine: Machine, path: str) -> Path:
 
 
 def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> None:
-    """Give the throwaway ``machine``'s systemd the units ``given``, each running: each by its
+    """Give the throwaway ``machine``'s systemd the units ``given``, each loaded: each by its
     name, to its properties, each a D-Bus type and its value as busctl prints it."""
     (machine.root.parent / "units.json").write_text(json.dumps({
         f"/org/freedesktop/systemd1/unit/{index}": properties | {"Id": ("s", name)}

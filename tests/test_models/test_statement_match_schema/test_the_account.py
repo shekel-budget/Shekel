@@ -97,7 +97,7 @@ class TestAnActsOwnerIsItsAccountsOwner:
 
         db.session.add(StatementMatch(
             account_id=seed_user["account"].id, user_id=stranger.id,
-            applied_by_rule=False,
+            filed_at_import=False,
         ))
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             db.session.flush()

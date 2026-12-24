@@ -54,7 +54,7 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
 )
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
-_JAN_4 = date(2026, 1, 4)
+_JAN_5 = date(2026, 1, 5)
 _JAN_17 = date(2026, 1, 17)
 _JAN_18 = date(2026, 1, 18)
 _JAN_19 = date(2026, 1, 19)
@@ -361,7 +361,7 @@ class TestBoughtByTheDayTheCardsBooksOpen:
         card = create_account_via_service(
             seed_user, db.session, "Credit Card", "Visa", -Decimal(owed), on,
         )
-        set_terms(card.id, card.user_id, _TERMS_FROM, _terms(5, 27))
+        set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
         db.session.commit()
         return card
 
@@ -395,15 +395,15 @@ class TestBoughtByTheDayTheCardsBooksOpen:
     def test_a_refund_made_by_then_stays_on_the_statement_it_was_made_in(
         self, seed_user, seed_periods,
     ):
-        """Opened Jan 4 owing $2,000.00, $500.00 back that day: 2% of 1,500 = $30.00.
+        """Opened Jan 5 owing $2,000.00, $500.00 back that day: 2% of 1,500 = $30.00.
 
-        The Jan 5 statement is valued at the end of Jan 4.  The refund joins the card on
-        Jan 5 and is dated Jan 4, so Jan 27's minimum reads it as made before the close,
+        The Jan 5 statement is valued at the end of Jan 5.  The refund joins the card on
+        Jan 6 and is dated Jan 5, so Jan 27's minimum reads it as made before the close,
         ticked on Jan 20's $1,500.00 or not.  Dated the day it joins, it would be after
         the close and the minimum the whole 2% of 2,000 = $40.00.
         """
-        card = self._added(seed_user, "2000.00", _JAN_4)
-        refund = _bought(seed_user, seed_periods, card, _JAN_4, amount="-500.00")
+        card = self._added(seed_user, "2000.00", _JAN_5)
+        refund = _bought(seed_user, seed_periods, card, _JAN_5, amount="-500.00")
         template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
         assert _price(template, _JAN_27, _JAN_23) == Decimal("30.00")
 

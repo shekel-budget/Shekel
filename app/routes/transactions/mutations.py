@@ -48,6 +48,7 @@ from app.routes.transactions._field_updates import (
 from app.routes.transactions._gates import (
     _reject_tracking_on_income,
     _reject_generated_due_date_edit,
+    _reject_remaking_cash_back,
     _resolve_status_change,
     _stale_form_conflict,
 )
@@ -82,7 +83,7 @@ logger = logging.getLogger(__name__)
 def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     """Apply a PATCH update to a transaction (the inline edit save).
 
-    Runs the four pre-mutation gates, writes the submitted fields
+    Runs the five pre-mutation gates, writes the submitted fields
     (:func:`_apply_field_updates`) and applies the requested status through
     ``transaction_service.apply_requested_status`` -- the status FIRST where
     it lifts a finalised row's lock, the fields first otherwise (*unlock,
@@ -125,7 +126,7 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         purchase-tracking guard, an amount the settle would discard, or a bad
         FK.
     """
-    # The four pre-mutation gates share ONE error exit, the shape
+    # The five pre-mutation gates share ONE error exit, the shape
     # ``transfers.update_transfer`` already uses, so each refusal this arc adds
     # does not push the handler past pylint's too-many-returns threshold.
     # ``or`` preserves the precedence the guards depend on: an illegal status
@@ -149,6 +150,8 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         # Gate 4: a generated row's due date is its definition's, and since
         # plan step X-au-e it is also what prices the row (balance:X-au-e).
         or _reject_generated_due_date_edit(txn, data)
+        # Gate 5: a card's Cash back row is its redemptions (step#1038).
+        or _reject_remaking_cash_back(txn, data)
     )
     if refusal is not None:
         return refusal

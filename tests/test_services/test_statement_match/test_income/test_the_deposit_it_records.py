@@ -89,7 +89,7 @@ class TestTheRowItWrites:
         balance:X-bi-7b** (rulings R-BAL20 / R-BAL24): every plan item has
         exactly one definition, so the row a bank line's money requires is
         born through the one-off producer -- a rule-less definition carrying
-        the name, type and figure (one version dated on the row's due date)
+        the name, type and figure (its first price, which has no date)
         plus this placed row, priced ``derived(TEMPLATE)``.  A link-less row
         owning its figure was a third meaning of ``template_id IS NULL``.
         It names no transfer, which no row can name since plan step

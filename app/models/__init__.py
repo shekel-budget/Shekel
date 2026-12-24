@@ -32,6 +32,8 @@ from app.models.ref import (
 from app.models.user import MfaConfig, User, UserSettings
 from app.models.known_device import KnownDevice
 from app.models.guess_record import GuessRecord
+from app.models.passkey import Passkey
+from app.models.passkey_add import PasskeyAdd
 from app.models.sign_in import SignIn
 
 # Budget domain
@@ -62,6 +64,11 @@ from app.models.transfer import Transfer
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.card_payment_settings import CardPaymentSettings
+from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_cash_back_reading import (
+    CardCashBackReading,
+    CardCashBackReadingImmutableError,
+)
 from app.models.savings_goal import SavingsGoal
 from app.models.interest_params import InterestParams
 from app.models.loan_params import LoanParams
@@ -132,6 +139,8 @@ __all__ = [
     "GuessRecord",
     "KnownDevice",
     "MfaConfig",
+    "Passkey",
+    "PasskeyAdd",
     "SignIn",
     "User",
     "UserSettings",
@@ -157,6 +166,9 @@ __all__ = [
     "TemplateAmountVersion",
     "LoanPaymentSettings",
     "CardPaymentSettings",
+    "CardCashBackItem",
+    "CardCashBackReading",
+    "CardCashBackReadingImmutableError",
     "SavingsGoal",
     "InterestParams",
     "LoanParams",

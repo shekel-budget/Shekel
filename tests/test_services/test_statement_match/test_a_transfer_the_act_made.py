@@ -24,7 +24,7 @@ from app.services import account_service, match_press, match_withdrawal
 from app.services import statement_match, transfer_service
 from app.services.statement_match import RowKind, accepted_register
 from app.services.statement_match._accept import MatchContent, record_match
-from app.services.statement_match._candidates import matched_subjects
+from app.services.statement_match._claims import matched_subjects
 from app.services.statement_match._creations import CreatedSubject
 from app.services.statement_match._resolve import resolve_lines, resolve_rows
 from app.services.statement_match._sentence import for_accepted
@@ -106,7 +106,7 @@ def _an_act_that_made(seed_user, transfer):
                 definition_version_id=1,
             ),),
         ),
-        applied_by_rule=False,
+        filed_at_import=False,
     )
     db.session.flush()
     return accepted, line, handed

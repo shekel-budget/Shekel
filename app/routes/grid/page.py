@@ -220,7 +220,7 @@ class _GridContext(NamedTuple):
 
     @property
     def members(self) -> tuple[Account, ...]:
-        """The set's members, in picker order; empty for the no-account owner.
+        """The set's members, the primary first; empty for the no-account owner.
 
         What the Add Transaction modal's account picker offers (plan step
         ``credit_card:CC-4-2``): every account a paycheck's plan item may live
@@ -863,9 +863,7 @@ def index():
         # the seam now answers before the render, and one more reader of the
         # nullable this step exists to stop handing out.
         scenario_id=ctx.balance_ctx.scenario_id,
-        # The BALANCE line's account; the rows above are the whole set's.  The
-        # row macros read it too: a cell or card whose row is on another
-        # member carries an account chip (plan step CC-4-2).
+        # The BALANCE line's account; the rows above are the whole set's.
         account=ctx.account,
         # The set's members, for the Add Transaction modal's account picker
         # (plan step CC-4-2): a picker over more than one, the hidden input
@@ -926,6 +924,13 @@ def index():
         entry_lists=entry_maps.entry_lists,
         matched_by_row_period=row_data.matched_by_row_period,
         due_captions=row_data.due_captions,
+        # Why a card's payment asks for less, where the card redeems cash back
+        # by itself (ruling#5805): over every item, because the desktop cells,
+        # the phone cards and the Plan rows, whose window reaches further, all
+        # index it.  Only a card's worked-out payment asks the pass anything.
+        redemption_notes=grid_view_service.redemption_notes_by_key(
+            items, ctx.balance_ctx,
+        ),
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too

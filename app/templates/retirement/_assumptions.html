@@ -138,8 +138,8 @@
     <select id="assump-raise-end-mode-{{ ra.raise_id }}"
             name="{{ mode_name }}"
             class="form-select form-select-sm retire-assump-input retire-assump-input--mode whatif-param js-whatif-input {% if errors and mode_name in errors %}is-invalid{% endif %}">
-      <option value="none"{% if shown_mode == 'none' %} selected{% endif %}>no end year</option>
       <option value="year"{% if shown_mode == 'year' %} selected{% endif %}>ends after</option>
+      <option value="none"{% if shown_mode == 'none' %} selected{% endif %}>no end year</option>
     </select>
     <input type="number" step="1" min="{{ ra.effective_date.year }}" max="2100"
            id="assump-raise-end-year-{{ ra.raise_id }}"

@@ -6,7 +6,7 @@ The signature check and the record of checked versions judge a reference, and co
 whatever image its files name.  A compose file whose app or migrate service reads its image from
 anywhere but the pin would start another image under a pin that names the checked one, and a
 health check would pass it.  So each ``up`` is asked what it started: the deploy's own, the
-automatic rollback's, and the revert after a failed ``up``.  The stub ``docker`` answers each
+automatic rollback's, whichever failure it follows.  The stub ``docker`` answers each
 container's image ID: what the test names after the deploy's own ``up``, and after a later one
 the pin's, or the image the test names instead.
 """
@@ -102,7 +102,7 @@ class TestAnAppRunningThePreviousImageKeepsServing:
         the app on an image neither reference names: stopped."""
         kept = stack.run(compose_rc="1", container_image_id=_image_id(_OLD), **_NO_MIGRATIONS)
         assert "stop probe-app" not in stack.invocations, _said(kept, stack.invocations)
-        assert "probe-app runs " in kept.stdout and "the release before; left running" in (
+        assert "probe-app runs " in kept.stdout and "the release before; left as it is" in (
             kept.stdout), _said(kept, stack.invocations)
         assert stack.pin == _OLD, _said(kept, stack.invocations)
         stack.log.write_text("", encoding="utf-8")
@@ -111,7 +111,7 @@ class TestAnAppRunningThePreviousImageKeepsServing:
 
 
 class TestEveryLaterUpIsAskedToo:
-    """The automatic rollback's ``up`` and the revert after a failed ``up``."""
+    """The automatic rollback's ``up``, after an unhealthy release and after a failed ``up``."""
 
     def test_a_rollback_whose_containers_run_another_image_is_not_healthy(self, stack):
         """The re-pin's ``up`` starts another image than the previous pin: no ``rollback
@@ -125,14 +125,18 @@ class TestEveryLaterUpIsAskedToo:
         assert "rollback container also unhealthy" in result.stderr, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
 
-    def test_a_revert_whose_containers_run_another_image_warns(self, stack):
-        """After a failed ``up``, the revert's own ``up`` succeeds and starts another image: the
-        run says the state is unknown, where a revert running the previous pin says nothing."""
-        warned = stack.run(compose_rc="1", repin_image_id=_ELSEWHERE, **_NO_MIGRATIONS)
-        warning = "its containers do not run"
-        assert warning in _as_read(warned.stdout), _said(warned, stack.invocations)
-        assert stack.pin == _OLD, _said(warned, stack.invocations)
-        stack.log.write_text("", encoding="utf-8")
-        quiet = stack.run(compose_rc="1", **_NO_MIGRATIONS)
-        assert warning not in _as_read(quiet.stdout), _said(quiet, stack.invocations)
-        assert stack.pin == _OLD, _said(quiet, stack.invocations)
+    def test_a_rollback_after_a_failed_up_is_asked_the_same(self, stack):
+        """After a failed ``up`` too, a re-pin that starts another image, or an app that is not
+        healthy, is a rollback that did not come up, and one that runs the previous pin healthy
+        is ``rollback healthy``."""
+        for came_up, answers in (
+            (False, {"health": "healthy", "repin_image_id": _ELSEWHERE}),
+            (False, {"health": "unhealthy"}),
+            (True, {"health": "healthy"}),
+        ):
+            stack.log.write_text("", encoding="utf-8")
+            result = stack.run(compose_rc="1", **answers, **_NO_MIGRATIONS)
+            said = _said(result, stack.invocations)
+            assert result.returncode == 1 and stack.pin == _OLD, said
+            assert ("rollback healthy" in result.stdout) is came_up, said
+            assert ("rollback container also unhealthy" in result.stderr) is not came_up, said

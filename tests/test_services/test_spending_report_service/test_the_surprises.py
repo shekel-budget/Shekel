@@ -128,30 +128,23 @@ class TestTheActualHalfAsksTheAmountModel:
         """Generate a definition's row in *period*: unsettled, priced $321.00 on its own date.
 
         The definition states TWO prices, so the cases grade which one the
-        fall-through reads: ``$321.00`` effective thirty days before the row,
-        the version the row's DATE selects, and ``$200.00`` on the owner's
-        today (:func:`make_expense_template`'s own statement), the NEWEST
-        price and so the one ``default_amount`` held.  A fall-through that
-        answered the definition's newest price rather than its price on the
-        row's own due date would read ``$200.00``.  Both prices were
-        ``$321.00`` when plan step ``balance:X-bi-6-4d-2`` first built this
-        helper, and a fall-through reading ``default_amount`` passed both
-        cases (measured by that step's delta review).
-
-        The two facts hold on every clock later than the row's due date -- a
-        seeded January 2026 day, so every day this suite runs from now on --
-        and the guards below assert each, so a clock that broke one fails
-        its guard by name rather than the figure (the guard shape of
-        ``test_a_template_priced_row_reads_the_version_for_its_own_due_date``,
-        which names the clock trap).
+        fall-through reads: ``$321.00`` to start with, the price the row's DATE
+        selects, and ``$200.00`` from thirty days after it, the NEWEST price and
+        so the one ``default_amount`` held.  A fall-through that answered the
+        definition's newest price rather than its price on the row's own due
+        date would read ``$200.00``.  Both prices were ``$321.00`` when plan
+        step ``balance:X-bi-6-4d-2`` first built this helper, and a fall-through
+        reading ``default_amount`` passed both cases (measured by that step's
+        delta review).  The guards below assert the two facts, so a fixture that
+        loses one fails its guard by name rather than the figure.
         """
         template = make_expense_template(
-            db.session, seed_user, amount="200.00", name="Derived Bill",
+            db.session, seed_user, amount="321.00", name="Derived Bill",
         )
         db.session.flush()
         state_template_price(
-            template, Decimal("321.00"),
-            effective_on=period.start_date - timedelta(days=30),
+            template, Decimal("200.00"),
+            effective_on=period.start_date + timedelta(days=30),
         )
         db.session.flush()
         row = generate_row_of(template, period)
@@ -163,8 +156,7 @@ class TestTheActualHalfAsksTheAmountModel:
         assert template_amount_service.amount_as_of(
             template, row.due_date,
         ) == Decimal("321.00"), (
-            "the row's due date must select the $321.00 stated before it, "
-            "which a today-version dated between the two would supersede"
+            "the row's due date must select the first price, $321.00"
         )
         return row
 

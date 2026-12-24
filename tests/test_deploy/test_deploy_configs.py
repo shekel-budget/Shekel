@@ -26,6 +26,7 @@ from tests.test_deploy._compose import (
     NGINX_TEST_IMAGE,
     committed_services,
     load_compose,
+    rendered,
     rendered_text,
     service,
 )
@@ -283,12 +284,21 @@ class TestDeployComposeParses:
             "rendered with --profile disabled; the override is malformed"
         )
 
+    def test_the_merged_app_carries_production_s_passkey_origin(self) -> None:
+        """The merged app's ``PASSKEY_ORIGIN`` is the override's (task#3488).
+
+        It takes the place of the base file's pass-through of ``.env``'s value, which this
+        render's environment and its empty ``.env`` leave empty.
+        """
+        app = rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)["services"]["app"]
+        assert app["environment"]["PASSKEY_ORIGIN"] == "https://shekel.saltyreformed.com"
+
 
 class TestWudWatchesTheProductionContainers:
     """WUD, the homelab's update watcher, watches only a container labelled ``wud.watch=true``
     (opt-in since 2026-07-04), so these labels are what make it report an update to the
     database, Valkey or the app (ruling#3725): by tag and by digest, as Postgres's
-    ``18-alpine`` and Valkey's exact tags are rebuilt in place, and the app's ``latest`` moves
+    ``19-alpine`` and Valkey's exact tags are rebuilt in place, and the app's ``latest`` moves
     with every build."""
 
     #: The services ruling#3725 has WUD watch.

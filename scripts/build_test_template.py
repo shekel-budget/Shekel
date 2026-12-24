@@ -178,7 +178,7 @@ from app.audit_infrastructure import (
     EXPECTED_TRIGGER_COUNT,
     apply_audit_infrastructure,
 )
-from app.card_payment_infrastructure import apply_card_payment_infrastructure
+from app.card_only_infrastructure import CARD_ONLY_RULES, apply_card_only_rule
 from app.level_infrastructure import apply_level_infrastructure
 from app.migration_runner import upgrade_to_head
 from app.sighting_infrastructure import apply_sighting_infrastructure
@@ -364,9 +364,9 @@ def _populate_template(app) -> None:
        (plan step credit_card:CC-5-4a-4), and
        ``apply_side_band_infrastructure``: a transfer side's record is dated
        exactly while its transfer is settled (plan step
-       balance:X-bi-6-4d-2), and ``apply_card_payment_infrastructure``: a
-       card payment's card is a credit card (plan step credit_card:CC-6),
-       the same contract.  Steps 4-9 are each a rule
+       balance:X-bi-6-4d-2), and ``apply_card_only_rule``: a card
+       payment's card, and a Cash back item's, is a credit card (plan step
+       credit_card:CC-6, step#1038), the same contract.  Steps 4-9 are each a rule
        a FIXTURE can trip -- steps 4-6, 8 and 9 refuse a write, step 7
        deletes the line its last sighting leaves behind -- so the suite runs
        against the rules the app has.
@@ -495,12 +495,14 @@ def _populate_template(app) -> None:
         )
         db.session.commit()
 
-        # A card payment's card is a credit card (plan step
-        # credit_card:CC-6): the same contract, and a refusal a FIXTURE can
-        # trip -- one that writes a payment's settings onto a non-card.
-        apply_card_payment_infrastructure(
-            lambda statement: db.session.execute(db.text(statement))
-        )
+        # A card payment's card, and a Cash back item's, is a credit card
+        # (plan step credit_card:CC-6, step#1038): the same contract, and a
+        # refusal a FIXTURE can trip -- one that writes either row onto a
+        # non-card.
+        for rule in CARD_ONLY_RULES:
+            apply_card_only_rule(
+                lambda statement: db.session.execute(db.text(statement)), rule,
+            )
         db.session.commit()
 
         seed_reference_data(db.session)

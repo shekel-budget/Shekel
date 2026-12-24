@@ -104,8 +104,8 @@ The public surface, and what each piece is for:
   MODIFIES a row they made by hand keeps its tick, which is
   :func:`accept_match`'s door.  It files a SUBSET of what :func:`review_set`
   offers a create control for and can never widen it, and
-  :func:`rule_filed_acts` is the receipt -- derived from what was stored
-  (``applied_by_rule``, **R-GT**) rather than flashed, so every filed line
+  :func:`import_filed_acts` is the receipt -- derived from what was stored
+  (``filed_at_import``, **R-GT**) rather than flashed, so every filed line
   still carries :func:`release_match`'s one-click undo after a reload.
 * :func:`destinations_for` -- the budget lines that door may write into, which
   is the SAME set the screen offers, and :func:`current_destinations`, which
@@ -157,6 +157,11 @@ The public surface, and what each piece is for:
   **R-GG**).  :class:`PlannedRemoval` is what the screen prints beside the
   Undo button, from the door's own derivation, so the control names the money
   it is about to destroy.
+* :data:`SOURCE_WORDS` -- what each statement source's own words say a line
+  is (``._vocabulary``).  Exported for migration
+  ``d98d419b349b``, which finds the cash back a card already holds by the same
+  words the import reads, so the two cannot disagree about which lines those
+  are.
 * The value types :class:`MatchProposal`, :class:`MatchSubmission`,
   :class:`ReviewedRow`, :class:`ReviewedLine`, :class:`ReviewedDifference`,
   :class:`CandidateRow`,
@@ -216,10 +221,8 @@ from ._removals import (
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._came_back import FormEcho, refused_adds, refused_transfers
 from ._container import MintedEnvelopes
-from ._candidates import (
-    candidates_for,
-    matched_subjects,
-)
+from ._candidates import candidates_for
+from ._claims import matched_subjects
 from ._create import create_purchase_from_line
 from ._creations import (
     NEW_ENVELOPE,
@@ -334,19 +337,21 @@ from ._opened import (
     refused_match,
 )
 from ._verbs import Verb, VerbOffer
+from ._vocabulary import SOURCE_WORDS
 from ._reconcile import Tab, reconcile_page
 from ._filing import (
     RECEIPT_LIMIT,
-    RuleFiling,
+    ImportFiling,
     WithheldLine,
     file_new_swipes,
-    rule_filed_acts,
+    import_filed_acts,
 )
 
 __all__ = [
     "NEW_ENVELOPE",
     "RECEIPT_LIMIT",
     "RECORD_AS_INCOME",
+    "SOURCE_WORDS",
     "DIRECTORY_LIMIT",
     "REGISTER_LIMIT",
     "AcceptedGroup",
@@ -389,7 +394,7 @@ __all__ = [
     "LinePipeline",
     "RuleAnswer",
     "pipeline_for",
-    "RuleFiling",
+    "ImportFiling",
     "RuleVerdict",
     "RuleSubmission",
     "RuleView",
@@ -474,7 +479,7 @@ __all__ = [
     "unskip_line",
     "row_tokens",
     "rows_token",
-    "rule_filed_acts",
+    "import_filed_acts",
     "rule_creating",
     "rule_naming",
     "state_rules",

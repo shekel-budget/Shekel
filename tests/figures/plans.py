@@ -1,0 +1,74 @@
+"""What is spent and what is left on each plan: ``plan/<plan>/<figure>``.
+
+A plan is a row of ``budget.transactions`` or one side of a transfer, named as a grid cell names
+it.  Each has:
+
+* ``budgeted``: its amount, with what earlier envelopes carried into it;
+* ``counts``: what it counts for, the plan until it is settled and what was recorded after;
+* ``held``: what it still moves its account by, signed: an open envelope's unspent budget, and
+  nothing once it is settled.
+
+An envelope that holds purchases also has ``spent``, ``spent-on-cards`` and ``left``, and a row an
+earlier envelope was carried into has ``carried-from-<that row>``.
+"""
+
+from collections.abc import Iterator
+from decimal import Decimal
+
+from app.extensions import db
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services import cash_ledger, entry_service
+from app.services.balance_at import BalanceContext
+from app.services.transfer_legs import PlanItem, cell_key, side_legs
+from tests.figures.names import plan_name
+from tests.figures.owners import Owner
+
+#: What ``entry_service.build_entry_sums_dict`` calls each figure of an envelope's purchases.
+_PURCHASES = {"spent": "total", "spent-on-cards": "credit", "left": "remaining"}
+
+
+def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
+    """Yield each figure of each plan of the owner's that is not deleted, a cancelled one too.
+
+    Each is asked of the function that answers it for a whole set, once, on one amount basis.
+    """
+    ctx = BalanceContext.build(owner.user_id)
+    rows, basis = planned(Transaction, ctx), ctx.amounts()
+    items: "list[PlanItem]" = [
+        *rows, *(side for transfer in planned(Transfer, ctx) for side in side_legs(transfer)),
+    ]
+    budgeted = cash_ledger.amounts_by_key(items, basis)
+    counts = cash_ledger.contributions_by_key(items, basis)
+    for figure, amounts in (("budgeted", budgeted), ("counts", counts)):
+        for key, amount in amounts.items():
+            yield (plan_name(key), figure), amount
+    for item, amount in cash_ledger.planned_deltas(items, basis).items():
+        yield (plan_name(cell_key(item)), "held"), amount
+    yield from _carried(cash_ledger.carries_by_key(items, basis))
+    for row_id, purchases in entry_service.build_entry_sums_dict(rows, budgeted).items():
+        for figure, called in _PURCHASES.items():
+            yield (plan_name(row_id), figure), purchases[called]
+
+
+def _carried(carries_by_key: "dict") -> "Iterator[tuple[tuple[str, str], Decimal]]":
+    """Yield what each envelope before a plan left it."""
+    for key, carries in carries_by_key.items():
+        for carry in carries:
+            yield (plan_name(key), f"carried-from-{plan_name(carry.source.id)}"), carry.amount
+
+
+def planned(
+    model: "type[Transaction] | type[Transfer]", ctx: BalanceContext,
+) -> "list[Transaction] | list[Transfer]":
+    """Return the owner's rows of *model* in the scenario *ctx* reads, none deleted, by id."""
+    return (
+        db.session.query(model)
+        .filter(
+            model.user_id == ctx.user_id,
+            model.scenario_id == ctx.scenario_id,
+            model.is_deleted.is_(False),
+        )
+        .order_by(model.id)
+        .all()
+    )

@@ -15,6 +15,7 @@ from ._helpers import (
     _AppContainer,
     _RESTORE_CONFIG,
     _restore_functions,
+    _restore_main,
 )
 
 
@@ -164,14 +165,17 @@ class TestRestoreHandsTheDatabaseToTheOwner:
         self, tmp_path,
     ):
         """The script is checked as a file and executable, then the app's
-        project is read and parsed."""
+        project is read and parsed, then the two majors are read (task#5631)."""
         result, calls = _restore_functions(tmp_path, "check_prerequisites")
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls[:3] == [
             "inspect --format {{.State.Running}} probe-db", _HOOK_CHECK,
             "inspect probe-app",
         ], calls
-        assert calls[-1].endswith(" config --quiet"), calls
+        parsed = [call.endswith(" config --quiet") for call in calls].index(True)
+        assert [call.split(" ")[0] for call in calls[parsed + 1:]] == [
+            "inspect", "compose", "image", "exec",
+        ], calls
 
     @pytest.mark.parametrize(
         ("database", "call"),
@@ -193,3 +197,62 @@ class TestRestoreHandsTheDatabaseToTheOwner:
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == [call], calls
+
+
+class TestRestoreRefusesFilesThatPinAnotherMajor:
+    """task#5631: the restore's start makes the database's container again on the image its
+    compose files pin, which cannot open another PostgreSQL major's files, as a deploy whose move
+    to a new major did not finish leaves the two.  So it is refused before anything is changed."""
+
+    #: What a restore changes: the app stopped, the database written to, the app started.
+    _CHANGES = ("stop ", "exec -i ", "exec --env ", "exec probe-db pg_dump ")
+
+    def _refused(self, tmp_path, **stub) -> str:
+        """Run a whole restore, which must stop having changed nothing.
+
+        Args:
+            tmp_path: pytest's per-test temporary directory.
+            **stub: :func:`_restore_stub`'s keyword arguments.
+
+        Returns:
+            What it printed.
+        """
+        result, calls = _restore_main(tmp_path, safety_dump=True, **stub)
+        said = result.stdout + result.stderr
+        assert result.returncode == 1, said
+        assert not [call for call in calls
+                    if call.startswith(self._CHANGES) or " up " in call], calls
+        assert "Nothing has been" in said, said
+        return said
+
+    @pytest.mark.parametrize(("majors", "pinned", "running"), [
+        (("PG_MAJOR=19", "180006"), "19", "18"), (("PG_MAJOR=18", "190000"), "18", "19"),
+    ], ids=["a-newer-one", "an-older-one"])
+    def test_another_major_is_refused(self, tmp_path, majors, pinned, running):
+        """Both majors are named, whichever is the newer."""
+        said = self._refused(tmp_path, majors=majors)
+        assert (f"runs PostgreSQL {running}, and the app's compose files pin {pinned},"
+                in said), said
+
+    @pytest.mark.parametrize("stub", [
+        {"failing": frozenset({"image-name"})}, {"failing": frozenset({"image"})},
+        {"failing": frozenset({"server"})}, {"majors": ("LANG=en_US", "180006")},
+        {"majors": ("PG_MAJOR=18", "")},
+    ], ids=["no-image-name", "no-image", "no-server", "no-major-named", "an-empty-version"])
+    def test_a_major_that_cannot_be_read_is_refused(self, tmp_path, stub):
+        """Never taken as equal."""
+        said = self._refused(tmp_path, **stub)
+        assert "Could not tell the PostgreSQL major" in said, said
+
+    def test_with_no_app_container_nothing_is_asked(self, tmp_path):
+        """The restore starts nothing then, so no files' image can meet the database's."""
+        result, calls = _restore_main(tmp_path, app=_AppContainer(exists=False),
+                                      majors=("PG_MAJOR=19", "180006"))
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert not [call for call in calls if "server_version_num" in call], calls
+
+    def test_the_same_major_restores(self, tmp_path):
+        """The control: the restore goes on to its start."""
+        result, calls = _restore_main(tmp_path)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls.count(_START) == 1, calls

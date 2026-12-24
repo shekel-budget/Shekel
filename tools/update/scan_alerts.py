@@ -27,8 +27,8 @@ each card whose ship marker the tree of the commit the image was built from hold
 every day, and the plan decides what each does: files a card, goes on the card open for its
 component, or files nothing because a card holds it (dropped or not, but for a card git says
 shipped whose ship marker the image holds: its fix did not remove the CVE, ruling#3765).
-The component with the most severe CVE is sent last, so the card it files is first in the High
-group (the contract's order of a scan's requests).
+The component with the most severe CVE is sent first: of the cards alerts filed that hold up as
+many steps, the plan builds the one it filed first (step#5781's Decision 17).
 
 **Its failure is one ``failed`` alert** (:func:`failed`; ruling#3788, ruling#4319): a scan
 refused (:class:`tools.update.scan.NotAScan`), unable to run
@@ -115,8 +115,7 @@ def where(item: scan.Counted, sources: Mapping[str, str]) -> str:
 def found(done: scan.Scanned, when: str, in_image: Sequence[int]) -> list[dict[str, object]]:
     """One ``found`` alert for each component ``done`` counts a CVE in (the module says what
     each holds), found at ``when``, ``in_image`` the cards whose ship marker the image's commit
-    holds: the component with the most severe CVE last, as ``done`` lists the most severe
-    first."""
+    holds: the component with the most severe CVE first, as ``done`` lists them."""
     components: dict[str, list[scan.Counted]] = {}
     for item in done.found:
         components.setdefault(where(item, done.sources), []).append(item)
@@ -129,7 +128,7 @@ def found(done: scan.Scanned, when: str, in_image: Sequence[int]) -> list[dict[s
                      f"`{done.revision}`: each has a fix rated HIGH or CRITICAL by some source, "
                      "or is known to be exploited (ruling#3720, ruling#3819).",
              "in_image": list(in_image)}
-            for place, items in reversed(components.items())]
+            for place, items in components.items()]
 
 
 def failed(said: str, when: str) -> dict[str, object]:

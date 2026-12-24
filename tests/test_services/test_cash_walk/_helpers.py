@@ -135,7 +135,7 @@ def _running_balance(account, scenario):
 
     The account's stored OPENING EQUITY, plus ``dated_deltas`` (the SOURCE
     facts), plus the assertion corrections -- which is exactly what
-    ``_cash_fold._actual_steps`` merges.  It was ``dated_deltas`` alone until
+    ``_cash_steps._actual_steps`` merges.  It was ``dated_deltas`` alone until
     plan step X-f3c-1, when the assertion steps left the leaf because applying
     them is a policy an account's KIND decides (see :func:`_corrections`).
 

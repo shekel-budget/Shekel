@@ -1,4 +1,4 @@
-"""Plan step ``credit_card:CC-5-2``, the GRID half: the picker, the name, the chip.
+"""Plan step ``credit_card:CC-5-2``, the GRID half: the picker and the name.
 
 The purchase door took an account of its own in the first half of this step
 (``tests/test_services/test_cc5_2_purchase_account_door.py``).  This module
@@ -13,12 +13,7 @@ grades the SURFACE that writes it and the surfaces that read it:
   a choice (ruling **R-CC34**);
 * the entry list **names the account** a purchase moved through when it is
   not the row's own (ruling **R-CC15**);
-* the **account chip** on the desktop cell and the mobile card is ONE rule
-  over the row and its movements, less the balance line's account
-  (``account_chips`` in ``grid/_grid_row_macros.html``), so a card swipe in
-  a checking envelope chips the card from checking's grid and nothing extra
-  from the card's;
-* the chip's account read costs **no query** for a movement on a member of
+* that name's account read costs **no query** for a movement on a member of
   the owner's set, measured, so the grid's row query gains no eager load.
 
 Every surface test plants the same world: the owner's checking account, a
@@ -103,12 +98,6 @@ def _inline_list(html, txn_id, prefix="tp"):
     """The inline entries partial of one mobile card, through its add form."""
     start = html.index(f'id="entry-list-{prefix}-{txn_id}"')
     return html[start:html.index("</form>", start) + len("</form>")]
-
-
-def _cell(html, txn_id):
-    """The desktop cell of one row, to its ``</td>``."""
-    start = html.index(f'id="txn-cell-{txn_id}"')
-    return html[start:html.index("</td>", start)]
 
 
 def _card_header(html, txn_id, prefix="tp"):
@@ -376,8 +365,7 @@ class TestThePickerRendersOnEverySurface:
             (checking_id, True, "Checking"),
             (savings_id, False, "Rainy Day"),
         ]
-        # No balance line on this page, so no row chip -- the picker is a
-        # different question and has an answer here.
+        # The card's header names no account (ruling#6211); its picker does.
         assert _CHIP not in _card_header(html, row_id)
 
     def test_the_companions_refresh_carries_the_owners_picker_too(
@@ -414,7 +402,7 @@ class TestThePickerRendersOnEverySurface:
 
         The page shows Savings' rows behind Savings' balance line, and its
         ``cash_flow`` is the one-account view.  A Savings envelope's picker
-        still offers (Savings, Checking), because what a purchase may name is
+        still offers both, A to Z with its own selected, because what a purchase may name is
         read from the OWNER's accounts and the door admits exactly that --
         ``owner_accounts``, beside the view.  Rendered from the view instead,
         the control would vanish on this page and appear on the refresh.
@@ -434,8 +422,8 @@ class TestThePickerRendersOnEverySurface:
         select = _picker(_inline_list(html, row_id))
         assert select is not None
         assert _options(select) == [
-            (savings_id, True, "Rainy Day"),
             (checking_id, False, "Checking"),
+            (savings_id, True, "Rainy Day"),
         ]
 
     def test_the_mobile_card_fragment_carries_the_picker(
@@ -523,139 +511,6 @@ class TestThePickerRendersOnEverySurface:
         assert _CHIP not in _display_row(html, row_id, entries["Pharmacy"][0])
 
 
-class TestTheChipIsOneRuleOverTheRowAndItsMovements:
-    """``account_chips``: the row's account and its movements' accounts, less the balance line's."""
-
-    @staticmethod
-    def _world(seed_user, periods):
-        """Checking envelope in today's paycheck holding one card swipe and one checking purchase."""
-        checking = seed_user["account"]
-        card = _card(seed_user)
-        row = _envelope(seed_user, periods[4])
-        _swipe(row, seed_user["user"].id, card=card)
-        _swipe(row, seed_user["user"].id, amount="15.00", description="Pharmacy")
-        db.session.commit()
-        return checking.id, card.id, row.id
-
-    def test_from_checking_grid_the_cell_and_the_card_chip_the_card_once(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Seen from checking: the row is on the line; its swipe is on the card.
-
-        ONE chip on the desktop cell and ONE on the mobile card's header,
-        both ``Rewards Card``; the checking purchase adds none.  The card's
-        expansion carries the entry list's own name beside the swipe, which
-        is the list's marker and not the header's chip, so the header is
-        graded before the expansion.
-        """
-        with app.app_context():
-            _, _, row_id = self._world(seed_user, seed_periods_today)
-            response = auth_client.get("/grid?periods=1&offset=0")
-        assert response.status_code == 200
-        html = response.get_data(as_text=True)
-        cell = _cell(html, row_id)
-        assert cell.count(_CHIP) == 1, cell
-        assert 'title="On Rewards Card">Rewards Card</span>' in cell
-        # A caption UNDER the amount, in its own block, as CC-4-2 drew it.
-        assert '<div class="mt-1"><span class="flag-chip flag-chip--neutral' in cell
-        header = _card_header(html, row_id)
-        assert header.count(_CHIP) == 1, header
-        assert 'title="On Rewards Card">Rewards Card</span>' in header
-
-    def test_from_the_cards_grid_the_row_chips_checking_and_the_swipe_chips_nothing(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``?account_id=<card>``: the balance line is the card, so the swipe is home.
-
-        The row itself is on checking, so it carries CC-4-2's chip; the
-        swipe on the card carries none.  Exactly one chip, ``Checking``.
-        """
-        with app.app_context():
-            _, card_id, row_id = self._world(seed_user, seed_periods_today)
-            response = auth_client.get(
-                f"/grid?periods=1&offset=0&account_id={card_id}",
-            )
-        assert response.status_code == 200
-        html = response.get_data(as_text=True)
-        cell = _cell(html, row_id)
-        assert cell.count(_CHIP) == 1, cell
-        assert 'title="On Checking">Checking</span>' in cell
-        assert "Rewards Card" not in cell
-        header = _card_header(html, row_id)
-        assert header.count(_CHIP) == 1, header
-        assert 'title="On Checking">Checking</span>' in header
-
-    def test_a_row_whose_money_moved_on_the_line_chips_nothing(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """A checking envelope with a checking purchase, seen from checking: no bytes.
-
-        The macro's empty case, on both surfaces, with a card in the set --
-        so the absence is the rule's answer and not the absence of a card.
-        """
-        with app.app_context():
-            _card(seed_user)
-            row = _envelope(seed_user, seed_periods_today[4])
-            _swipe(row, seed_user["user"].id, amount="15.00", description="Pharmacy")
-            db.session.commit()
-            row_id = row.id
-            response = auth_client.get("/grid?periods=1&offset=0")
-        assert response.status_code == 200
-        html = response.get_data(as_text=True)
-        assert _CHIP not in _cell(html, row_id)
-        assert _CHIP not in _card_header(html, row_id)
-
-    def test_two_swipes_on_the_card_are_one_chip(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Distinct accounts, not movements: two card swipes chip the card once."""
-        with app.app_context():
-            card = _card(seed_user)
-            row = _envelope(seed_user, seed_periods_today[4])
-            _swipe(row, seed_user["user"].id, card=card)
-            _swipe(
-                row, seed_user["user"].id, card=card,
-                amount="20.00", description="Gas",
-            )
-            db.session.commit()
-            row_id = row.id
-            response = auth_client.get("/grid?periods=1&offset=0")
-        html = response.get_data(as_text=True)
-        assert _cell(html, row_id).count(_CHIP) == 1
-        assert _card_header(html, row_id).count(_CHIP) == 1
-
-    def test_the_cell_fragment_draws_the_same_chips_the_page_does(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``GET /transactions/<id>/cell`` agrees byte for byte on the chip block."""
-        with app.app_context():
-            _, _, row_id = self._world(seed_user, seed_periods_today)
-            page = auth_client.get("/grid?periods=1&offset=0").get_data(as_text=True)
-            fragment = auth_client.get(f"/transactions/{row_id}/cell")
-        assert fragment.status_code == 200
-        body = fragment.get_data(as_text=True)
-        block = re.search(r"<div class=\"mt-1\">.*?</div>", body).group(0)
-        assert block.count(_CHIP) == 1
-        assert block in _cell(page, row_id)
-
-    def test_the_three_chip_sites_read_one_macro(self, app):
-        """Source census: the chip markup is spelled once, in the macro.
-
-        The three inline copies CC-4-2 left are gone: the macro file holds
-        the one ``flag-chip--neutral`` literal (the macro's), and the cell
-        template holds none.  A copy pasted back in would render right on
-        its surface and diverge from the other two the day the rule moves.
-        """
-        markup = 'class="flag-chip flag-chip--neutral'
-        templates = Path(app.root_path) / "templates/grid"
-        macros = (templates / "_grid_row_macros.html").read_text(encoding="utf-8")
-        cell = (templates / "_transaction_cell.html").read_text(encoding="utf-8")
-        assert macros.count(markup) == 1
-        assert markup not in cell
-        assert macros.count("account_chips(") == 3  # the definition + two callers
-        assert cell.count("account_chips(") == 1
-
-
 def _folded(text):
     """Return *text* with each expanded ``IN (...)`` bind list folded to one spelling.
 
@@ -675,7 +530,7 @@ def _folded(text):
     )
 
 
-class TestTheChipsAccountReadCostsNoQuery:
+class TestTheNamesAccountReadCostsNoQuery:
     """The eager-load measurement: a movement on a set member reads its account from the identity map."""
 
     @staticmethod
@@ -693,8 +548,8 @@ class TestTheChipsAccountReadCostsNoQuery:
         load widened the fold's ``_movements_of`` at CC-5-1's review).  A
         lazy many-to-one checks the identity map first, and the card is
         already in it -- ``resolve_cash_flow_set`` and ``owner_accounts``
-        loaded it for the page -- so the chip's ``entry.account.name`` costs
-        nothing.  If it cost a
+        loaded it for the page -- so the phone card's purchase list, which
+        names the account (``entry.account.name``), costs nothing.  If it cost a
         query the count would rise by one here, and this is what decides
         that ``routes/grid/_items.py`` gains no ``selectinload`` on the
         movement's account.
@@ -718,7 +573,7 @@ class TestTheChipsAccountReadCostsNoQuery:
         """The bound on the other side: an account OUTSIDE the set loads once, not per movement.
 
         A card archived after its swipes leaves the set, so nothing on the
-        page loaded it; the chip's first read is one indexed query and the
+        page loaded it; the list's first read is one indexed query and the
         second swipe's is an identity-map hit.  Two swipes, one statement
         more than the render without them.
 

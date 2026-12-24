@@ -17,6 +17,7 @@ Architecture:
 
 import logging
 from datetime import date
+from uuid import UUID
 
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
@@ -109,6 +110,8 @@ def create_entry(
     transaction_id: int,
     user_id: int,
     details: EntryDetails,
+    *,
+    form_key: UUID | None = None,
 ) -> TransactionEntry:
     """Create a new purchase entry against a transaction.
 
@@ -123,6 +126,12 @@ def create_entry(
             with who wrote it, description, purchased_on, the account or the
             CC tick, and the posting day -- with the basis that says how it is
             known -- where the caller already has one).
+        form_key: The one-time key of the form recording it, or ``None`` where
+            the form carries none (step#1038, task#6169).  Beside the details
+            because it is of the act and nothing the purchase says.  A caller
+            stating one has looked it up first
+            (``card_cash_back.redeem_by_hand``): the database refuses a second
+            entry with it.
 
     **It takes no press**: the purchase it writes is new, so no match names
     it, and an add takes nothing else off the books.
@@ -274,6 +283,7 @@ def create_entry(
         figure_source_id=ref_cache.movement_figure_source_id(
             details.figure.source,
         ),
+        form_key=form_key,
     )
     # The posting day and the basis that says how it is known, written as
     # ONE pair (plan step **X-az**).  Assigned through the shared writer
@@ -711,7 +721,7 @@ def delete_entry(
 def get_entries_for_transaction(
     transaction_id: int, user_id: int,
 ) -> list[TransactionEntry]:
-    """Return a transaction's PURCHASES, ordered by purchased_on ASC.
+    """Return a transaction's PURCHASES, in ``TransactionEntry.listed_order``.
 
     Validates ownership before returning them.  The purchases and never the
     whole family (:attr:`~app.models.transaction.Transaction.purchases`,
@@ -725,7 +735,7 @@ def get_entries_for_transaction(
         user_id: The requesting user's ID (owner or companion).
 
     Returns:
-        List of TransactionEntry objects ordered by purchased_on ASC.
+        The purchases, oldest day first and one day's in the order entered.
 
     Raises:
         NotFoundError: Transaction not found or not accessible.
@@ -734,7 +744,4 @@ def get_entries_for_transaction(
 
     txn = load_owned_transaction(transaction_id, owner_id)
 
-    # The entries relationship is ordered by ``purchased_on`` via the
-    # ``order_by`` on ``Transaction.entries`` -- the BUDGET clock, which is
-    # the order a user reads their purchases in -- and ``purchases`` keeps it.
     return txn.purchases

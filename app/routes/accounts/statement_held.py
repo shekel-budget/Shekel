@@ -3,9 +3,9 @@ Shekel Budget App -- What the books may already hold, for the envelope just pick
 
 The Reconcile card's ADD tab lists the rows the owner wrote down that could be
 the line it would record, and asks them to say it is a separate purchase
-(ruling#5151).  One of the ways a row counts is that it is in the envelope the
-line would go in, so picking another envelope changes the list, and this route
-is what the page asks for it again.
+(ruling#5151).  A row on the statement's own account counts when it is in the
+envelope the line would go in, so picking another envelope changes the list,
+and this route is what the page asks for it again.
 
 It is a module of its own because ``statement_reconcile`` is at the edge of its
 line ceiling.  It writes nothing.

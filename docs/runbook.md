@@ -69,6 +69,7 @@ are root's, in two (2.5): everything it runs in `/etc/shekel`, and its dumps in 
 | `/etc/shekel/.env` | Production's settings, the image pin among them |
 | `/etc/shekel/secrets/` | Production's secrets, one file each (`docs/runbook_secrets.md`) |
 | `/var/lib/shekel/checked-versions` | The versions a rollback or a restore may return to (2.1) |
+| `/var/lib/shekel/builds/` | The images this host built from `main`, the newest five (`forge/app-image/README.md`) |
 | `/var/lib/shekel/dumps/` | Production's dumps: the nightly `shekel-<stamp>.dump`, the newest three (Schedule, below), and the deploy's `shekel_prod_*.dump`. The group `shekel-dumps` reads them |
 | `/opt/docker/nginx/nginx.conf` | Runtime shared-Nginx main config; mirrors `deploy/nginx-shared/nginx.conf` |
 | `/opt/docker/nginx/conf.d/shekel.conf` | Runtime shared-Nginx vhost; mirrors `deploy/nginx-shared/conf.d/shekel.conf` |
@@ -81,7 +82,7 @@ Measured against the running maintainer host 2026-08-08. The nginx row differs b
 
 | Container | Image | Network(s) | Health Check |
 |-----------|-------|------------|--------------|
-| `shekel-prod-db` | `postgres:18-alpine` (digest-pinned; server 18.4) | backend | `pg_isready` every 10s |
+| `shekel-prod-db` | the `postgres:<major>-alpine` tag `docker-compose.yml` pins, by digest; the deploy moves the data when the major changes (`docs/runbook/2_deployment.md` 2.7) | backend | `pg_isready` every 10s |
 | `shekel-prod-valkey` | `valkey/valkey:<version>-alpine` (digest-pinned in `docker-compose.yml`; Valkey replaced Redis under ruling R-BAL298) | none: the app reaches it over a socket file in the `valkey-socket-65520` volume (ruling#2612) | `valkey-cli ping` over the socket as the `healthcheck` ACL user every 10s |
 | `shekel-prod-app` | `<address>@sha256:...`, the image's full reference `shekel-deploy` pins in `.env` as `SHEKEL_IMAGE` | backend, monitoring | `GET /health` every 30s |
 | `shekel-prod-migrate` | the app's image, by the same `SHEKEL_IMAGE`. From the compose files since card step#2166, not measured on the host | backend | none: a one-shot that runs the deploy as the database owner and exits, so `docker compose ps -a` shows it `Exited (0)` between deploys |
@@ -114,7 +115,7 @@ the secrets the entrypoint loaded.
 | `scripts/backup_retention.sh` | Prune old backups | `./scripts/backup_retention.sh [--dry-run]` |
 | `scripts/integrity_check.py` | Validate database integrity (reads only) | `docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py [--verbose] [--category CAT]` |
 | `scripts/audit_cleanup.py` | Clean old audit log entries (the owner's: the web login cannot delete them) | `docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py [--days N] [--dry-run]` |
-| `scripts/reset_mfa.py` | Emergency MFA reset for a user | `docker compose run --rm --no-deps --pull never app python scripts/reset_mfa.py [--force] <email>` |
+| `scripts/reset_mfa.py` | Emergency MFA reset for a user: also removes their passkeys, ends their sessions and forgets their trusted devices | `docker compose run --rm --no-deps --pull never app python scripts/reset_mfa.py [--force] <email>` |
 | `scripts/rotate_sessions.py` | End every session (after a `SECRET_KEY` rotation) | `docker compose run --rm --no-deps --pull never app python scripts/rotate_sessions.py --confirm` |
 | `scripts/rotate_totp_key.py` | Re-encrypt TOTP secrets under the new key | `docker compose run --rm --no-deps --pull never app python scripts/rotate_totp_key.py --confirm` |
 | `scripts/seed_ref_tables.py` | Seed reference lookup tables (every deploy runs it) | `docker compose run --rm --no-deps --pull never migrate python scripts/seed_ref_tables.py` |
@@ -128,15 +129,16 @@ naming the setting that service lacks (`DATABASE_URL`, `TOTP_ENCRYPTION_KEY`).
 
 ### Schedule
 
-The times were measured on the host 2026-12-21, and the folders are those production moved to since
-(step#5223, 2.6). It has no cron: each scheduled job is a systemd timer, whose log is
-`journalctl -u <its name>.service`. Times are the host's, Eastern, and each timer starts at random
-up to the delay shown after its time. `systemctl list-timers` says when each last ran and runs next.
+The times were measured on the host 2026-12-21, but the backups', which are their package's from its
+cutover on (step#5884), and the folders are those production moved to on 2026-12-22 (step#5223). It
+has no cron: each scheduled job is a systemd timer, whose log is `journalctl -u <its name>.service`,
+and the backups' are under the names of the three jobs it starts. Times are the host's, Eastern, and
+each timer starts at random up to the delay shown after its time. `systemctl list-timers` says when
+each last ran and runs next.
 
 | Daily at | Timer | What it does for Shekel |
 |----------|-------|-------------------------|
-| 02:00, up to 15 min late | `restic-snapshot.timer` | Dumps the production database (`pg_dump -Fc`) to `/var/lib/shekel/dumps/shekel-<stamp>.dump`, keeping the newest three, then takes the host's local snapshot, which holds `/etc` and `/var/lib/shekel`: production's files, its secrets and its dumps |
-| 02:45, up to 10 min late | `restic-offsite.timer` | Takes the host's offsite snapshot, which holds the same two folders |
+| 02:00 | `homelab-backup.timer` | Starts three jobs, each once the one before has ended, whether or not it passed. `homelab-dumps` dumps the production database (`pg_dump -Fc`) to `/var/lib/shekel/dumps/shekel-<stamp>.dump`, keeping the newest three. `restic-snapshot` takes the host's local snapshot, and `restic-offsite` its offsite one, each of which holds `/etc` and `/var/lib/shekel`: production's files, its secrets and its dumps |
 | 03:30, up to 5 min late | `shekel-audit-cleanup.timer` | Deletes audit-log rows older than `AUDIT_RETENTION_DAYS` (365), below |
 | 05:00, up to 5 min late | `shekel-image-scan.timer` | Scans the production image for known vulnerabilities |
 
@@ -147,12 +149,13 @@ the nightly dump. Nothing here runs `scripts/backup.sh` or `scripts/backup_reten
 nightly dump is the host's own, and `docs/backup_runbook.md` 3.1 says how to schedule those scripts
 on a host that uses them.
 
-The first two are the homelab's own scripts. The audit cleanup's units are production's package's,
+The backups are the homelab's own package's, `homelab-backup`, whose `README.md` in the homelab
+repository says what each job does. The audit cleanup's units are production's package's,
 `shekel-audit-cleanup.service` and `shekel-audit-cleanup.timer` in `/usr/lib/systemd/system/`. Its
-03:30 is after the night's dump and both snapshots, which ended by 03:00 every night of the week to
-2026-12-21, so a row it deletes is in that night's backup; only the clock orders them, no unit. The
-timer reads `static` in `systemctl list-unit-files`, since the package enables it with a link of its
-own. The service runs as root, from `/etc/shekel`:
+03:30 is after the night's dump and both snapshots, which took about 10 minutes in all on
+2026-12-22, as jobs of their own then, so a row it deletes is in that night's backup; only the clock
+orders them, no unit. The timer reads `static` in `systemctl list-unit-files`, since the package
+enables it with a link of its own. The service runs as root, from `/etc/shekel`:
 
 ```bash
 /usr/bin/docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py

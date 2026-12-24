@@ -12,7 +12,8 @@ both kinds.
 on Jan 18, and the balance typed for the card is $250.00 for Jan 20 and $305.00 for Jan 22.
 Ticked on the Jan 22 list, only that balance held it, so Jan 20 owes 250 + 55 = $305.00.
 Matched to a bank line posted Jan 18, the $250.00 typed for Jan 20 held it all along.  The
-card closes the 21st and falls due the 17th, so Feb 17's payment is what Jan 20 owed.
+card is due the 17th, 27 days after its close, so Feb 17's payment is what Jan 21 owed,
+which is what Jan 20 did.
 
 A purchase is bought from a $500.00 checking envelope, whose other $445.00 is still to
 leave, so checking ends $445.00 lower under a purchase than under a Credit row.
@@ -86,7 +87,7 @@ def _on_the_card(seed_user, seed_periods, card, kind):
 
 def _ticked(seed_user, seed_periods, kind):
     """The example, ticked on the Jan 22 list: ``(card, payment's definition, movement)``."""
-    card = _card(seed_user, close_day=21, due_day=17)
+    card = _card(seed_user, due_day=17, days=27)
     template = _scheduled(seed_user, card)
     movement = _on_the_card(seed_user, seed_periods, card, kind)
     _true_up(card, "250.00", _JAN_20)

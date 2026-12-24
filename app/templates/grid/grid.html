@@ -299,6 +299,7 @@
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets, settled, retained,
                              due_captions, credit_opens_popover,
+                             redemption_notes,
                              TXN_TYPE_INCOME, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
@@ -364,6 +365,7 @@
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets, settled, retained,
                              due_captions, credit_opens_popover,
+                             redemption_notes,
                              TXN_TYPE_EXPENSE, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}
@@ -445,7 +447,7 @@
           <div class="mb-3">
             <label class="form-label" for="add_txn_type">Type</label>
             <select id="add_txn_type" name="transaction_type_id" class="form-select" required>
-              {% for tt in transaction_types %}
+              {% for tt in transaction_types|sort(attribute='name') %}
               <option value="{{ tt.id }}" {{ 'selected' if tt.id == TXN_TYPE_EXPENSE else '' }}>{{ tt.name }}</option>
               {% endfor %}
             </select>
@@ -477,7 +479,7 @@
           <div class="mb-3">
             <label class="form-label" for="add_txn_account">Account</label>
             <select id="add_txn_account" name="account_id" class="form-select" required>
-              {% for acct in accounts %}
+              {% for acct in accounts|sort(attribute='name') %}
               <option value="{{ acct.id }}" {{ 'selected' if acct.id == account.id else '' }}>{{ acct.name }}</option>
               {% endfor %}
             </select>

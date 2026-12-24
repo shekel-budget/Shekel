@@ -19,8 +19,7 @@ from decimal import Decimal
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
-from app import ref_cache
-from app.enums import EmployerContributionTypeEnum, RecurrenceUnitEnum
+from app.enums import RecurrenceUnitEnum
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -80,19 +79,8 @@ def dashboard(account_id):
     )
     # #38: the employer-contribution-type <select> renders one option
     # per ref row (value = id), so the template never compares the
-    # type name as a string.  ``default_*`` is the id pre-selected when
-    # the account has no params row yet (the create case), so the
-    # template defaults to NONE by id rather than a name literal.
-    ctx["employer_contribution_types"] = (
-        EmployerContributionType.query
-        .order_by(EmployerContributionType.id)
-        .all()
-    )
-    ctx["default_employer_contribution_type_id"] = (
-        ref_cache.employer_contribution_type_id(
-            EmployerContributionTypeEnum.NONE,
-        )
-    )
+    # type name as a string.
+    ctx["employer_contribution_types"] = EmployerContributionType.query.all()
     return render_template("investment/dashboard.html", **ctx)
 
 
@@ -256,9 +244,8 @@ def create_contribution_transfer(account_id):
     # ONE schedule read for the whole request: the suggested amount spreads
     # the annual limit over the owner's paychecks, and the recurrence rule
     # below is anchored against the same calendar.  Two loads would be two
-    # answers to one question (plan step R7a-2a).  The owner's civil day is
-    # read once for the same reason: the rule starts on it and the amount's
-    # price series opens on it, and two reads could straddle midnight.
+    # answers to one question (plan step R7a-2a).  The owner's civil day is the
+    # day the rule starts on; the amount is the first price, which has no date.
     calendar = calendar_for(current_user.id)
     today = display_today()
 
@@ -331,7 +318,7 @@ def create_contribution_transfer(account_id):
         name=template_name,
     )
 
-    # Open the amount's dated series at today (plan step X-au-a), the
+    # State the first price (plan step X-au-a), the
     # definition's only price since plan step X-bp.  A contribution carries no
     # loan-payment settings row, so nothing re-derives its amount afterwards
     # and the write door records it as stated.  **The FIGURE above was
@@ -341,9 +328,7 @@ def create_contribution_transfer(account_id):
     # X-au-b); what makes recording it honest here is that no mechanism ever
     # recomputes it, so from creation on it behaves as a price the owner
     # accepted.
-    template_amount_service.set_amount(
-        template, transfer_amount, effective_on=today,
-    )
+    template_amount_service.open_series(template, transfer_amount)
 
     namedup_redirect = flush_template_or_namedup_redirect(
         redirect=RedirectTarget("investment.dashboard", {"account_id": account_id}),

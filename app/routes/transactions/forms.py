@@ -30,6 +30,7 @@ from app.services import (
     transaction_service,
 )
 from app.services.account_resolver import resolve_cash_flow_set
+from app.services.card_cash_back_item import is_a_cash_back_item
 from app.services.card_today import date_left_by_a_move
 from app.services.cash_flow_set import CashFlowSet
 from app.services.balance_at import BalanceContext
@@ -195,22 +196,9 @@ def render_full_edit(txn, *, page_refusal):
     # worth, and its own budget.
     amounts = amounts_against(txn, ctx.amounts())
     own = _own_budget(txn, ctx.amounts())
-    # A PLACED row's item is edited HERE (ruling **R-BAL23**; the controls
-    # **R-BAL36**): its category select offers the definition's own edit
-    # form's list (``list_categories_for_edit``): the owner's ACTIVE
-    # categories, an archived one not being a selectable target, plus the
-    # row's own category when THAT is archived, so an untouched save posts
-    # the category the row has rather than the first option a browser selects
-    # when the rendered one is missing.  A first draft copied the transfer branch's
-    # raw query above and offered archived categories; found by adversarial
-    # review.  Loaded only for such a row; every other row's category is its
-    # definition's (edited on the template form) or, until the family's
-    # cutover, a legacy row's own, which the popover has never offered.
-    categories = []
-    if txn.is_placed:
-        categories = category_service.list_categories_for_edit(
-            current_user.id, txn.category,
-        )
+    # A PLACED row's item is edited HERE (ruling **R-BAL23**): its category
+    # list and whether it may be made to repeat (:func:`_item_controls`).
+    item_controls = _item_controls(txn)
     # The two ``is_last_row_of_its_definition`` readers below share ONE read:
     # the refusal's merchant-rule arm and the dialog's pair sentence want the
     # same answer, and the delete verb threads it the same way.
@@ -225,6 +213,7 @@ def render_full_edit(txn, *, page_refusal):
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
+        is_cash_back=item_controls.is_cash_back,
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(txn, calendar),
         page_refusal=page_refusal,
@@ -276,7 +265,7 @@ def render_full_edit(txn, *, page_refusal):
             amounts.budgets[txn.id], amounts.retained[txn.id],
         ),
         txn=txn,
-        categories=categories,
+        categories=item_controls.categories,
         # The row's OWN paycheck, as the DERIVED value (plan step C4-a-5).  The
         # card printed ``txn.pay_period.label`` -- the ORM row's accessor, which
         # formats the STORED ``end_date`` -- while the ``<select>`` beside it
@@ -344,7 +333,12 @@ def render_full_edit(txn, *, page_refusal):
         # amount is correctable exactly when the settle verb takes its MANUAL
         # branch.  An envelope carrying purchases settles at ``sum(entries)``,
         # so an Actual box beside it would take a figure the settle discards.
-        amount_correctable=not transaction_service.settles_from_entries(txn),
+        # A card's Cash back row is its redemptions even once it holds none
+        # (step#1038), so it offers no box either.
+        amount_correctable=not (
+            item_controls.is_cash_back
+            or transaction_service.settles_from_entries(txn)
+        ),
         # **Why this row may NOT be deleted, or ``None``** (plan step
         # ``bank_import:X-gb``).  The card renders the delete control exactly
         # when this is ``None`` and prints the sentence when it is not, and
@@ -381,8 +375,8 @@ def render_full_edit(txn, *, page_refusal):
         # the envelope back undoes the same carry (**ruling#4901**).
         carried_on=carried_on(txn, ctx.amounts()),
         # **The "Paid from" picker** (plan step ``credit_card:CC-5-3``): the
-        # accounts a payment under this row may have been paid from, in
-        # picker order -- the row's own first, then every account of the
+        # accounts a payment under this row may have been paid from
+        # -- the row's own first, then every account of the
         # OWNER's that holds cash (ruling#3227; the SAME tuple the
         # add-purchase form renders and both doors gate on,
         # ``movement_account.paid_from_accounts``) -- and which one to preselect: what the row
@@ -397,6 +391,60 @@ def render_full_edit(txn, *, page_refusal):
         # so the two coincide), as every picker is.
         tender_accounts=tender_accounts,
         tender_account_id=tender_account_id,
+    )
+
+
+class _ItemControls(NamedTuple):
+    """What the full-edit card offers for editing a PLACED row's item.
+
+    Attributes:
+        categories: The category select's options, empty for a row that is
+            not placed.
+        is_cash_back: Whether the item is its card's Cash back item
+            (step#1038), whose every control reads what that item is: its
+            category stays open though its row is Paid and reaches every row
+            of it, and it never stops tracking its entries, never repeats and
+            takes no typed Actual.
+    """
+
+    categories: list[Category]
+    is_cash_back: bool
+
+
+def _item_controls(txn: Transaction) -> _ItemControls:
+    """Return what the full-edit card offers for editing *txn*'s item.
+
+    A PLACED row's item is edited on the card (ruling **R-BAL23**; the
+    controls **R-BAL36**): its category select offers the definition's own
+    edit form's list (``list_categories_for_edit``): the owner's ACTIVE
+    categories, an archived one not being a selectable target, plus the row's
+    own category when THAT is archived, so an untouched save posts the
+    category the row has rather than the first option a browser selects when
+    the rendered one is missing.  A first draft copied the transfer branch's
+    raw query and offered archived categories; found by adversarial review.
+    Loaded only for such a row; every other row's category is its
+    definition's (edited on the template form) or, until the family's
+    cutover, a legacy row's own, which the popover has never offered.
+
+    *Track individual purchases* and *Make this repeat* are offered for a
+    placed row, but not for a row of a card's Cash back item, which is its
+    entries and never repeats (step#1038): the PATCH door and the item's edit
+    form refuse each.
+
+    Args:
+        txn: The row, owner-established by the caller.
+
+    Returns:
+        The :class:`_ItemControls`: none for a row that is not placed, at no
+        query.
+    """
+    if not txn.is_placed:
+        return _ItemControls(categories=[], is_cash_back=False)
+    return _ItemControls(
+        categories=category_service.list_categories_for_edit(
+            current_user.id, txn.category,
+        ),
+        is_cash_back=is_a_cash_back_item(txn.template_id),
     )
 
 
@@ -536,7 +584,7 @@ def _tender_picker(txn, owner):
             by :func:`render_full_edit` for this picker and the Credit press.
 
     Returns:
-        The tuple to render, in picker order, and the id to preselect.
+        The accounts to offer and the id to preselect.
     """
     accounts = movement_account.paid_from_accounts(txn, owner)
     recorded_id = status_seam.tender_account_id_of(txn)

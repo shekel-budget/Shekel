@@ -31,8 +31,8 @@ verdict of its own: ``verify_render_surfaces.py`` exits 1 for a page that did
 not answer.
 
 Every script here that forges a session calls :func:`signed_in_client`:
-``door_rehearsal.Operator``, ``verify_grid_cells.py``,
-``verify_liability_screens.py`` and ``verify_render_surfaces.py``.
+``verify_grid_cells.py``, ``verify_liability_screens.py`` and
+``verify_render_surfaces.py``.
 """
 
 import sys

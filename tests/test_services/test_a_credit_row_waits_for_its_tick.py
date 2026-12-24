@@ -31,7 +31,6 @@ from app.models.transaction import Transaction
 from app.services import (
     cash_ledger,
     reconcile_service,
-    status_seam,
     transaction_service,
 )
 from app.services.balance_at import (
@@ -43,6 +42,7 @@ from app.services.balance_at import (
 )
 from app.services.settle_day import SettleDay
 from tests._cards import add_savings
+from tests._events import event_of, shown
 from tests._test_helpers import (
     add_txn,
     create_account_via_service,
@@ -290,7 +290,7 @@ class TestATickPutsItInsideThatBalance:
             steps = [
                 *((item.day, item.net) for item in books.on_their_dates),
                 *cash_ledger.dated_deltas(walk),
-                *((c.observed_on, c.delta) for c in books.corrections),
+                *((c.observed_on.civil, c.delta) for c in books.corrections),
             ]
             return [
                 walk.opening.opening_equity
@@ -377,10 +377,7 @@ class TestWhatKeepsTheDateRule:
         row = _pharmacy(seed_user, seed_periods[1], _JAN_18)
         _credit(row)
 
-        status_seam.apply_status_change(
-            row, row.status_id,
-            settle_day=SettleDay(day=posted_on, basis=SettledDayBasisEnum.OBSERVED),
-        )
+        shown(event_of(row), Decimal("-55.00"), posted_on)
         db.session.commit()
 
         assert tuple(

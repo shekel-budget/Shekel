@@ -6,15 +6,16 @@ from decimal import Decimal
 from app.services.cash_ledger import (
     ReconciledThrough,
     reconciled_through,
-    settled_cash_facts,
     walk_cash_ledger,
 )
 from app.services.balance_at._assertions import assertion_corrections
+from app.services.money_moved import moved_on
 from app.utils.dates import DISPLAY_TIMEZONE, to_display_date
 from tests._test_helpers import (
     account_never_asserted,
     create_savings_account,
     create_settled_cash_transaction,
+    freeze_today,
 )
 
 from ._helpers import (
@@ -47,7 +48,7 @@ class TestTheClosingBalancePartition:
     """
 
     def test_a_settle_recorded_after_the_assertion_is_still_absorbed(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """$108.15 and $131.60 recorded 10 minutes later move NOTHING.
 
@@ -71,6 +72,8 @@ class TestTheClosingBalancePartition:
         ``test_the_sources.py``'s :class:`TestSourceFactValuation`'s credit-entry
         case).
         """
+        # The assertion's own day.
+        freeze_today(monkeypatch, date(2026, 7, 24))
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
@@ -91,7 +94,7 @@ class TestTheClosingBalancePartition:
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
     def test_a_settle_before_the_assertion_is_absorbed(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """A $50.00 expense settled 57 minutes EARLIER moves nothing.
 
@@ -100,6 +103,8 @@ class TestTheClosingBalancePartition:
         assertion's ``balance_before`` is ``1000.00 - 50.00 = 950.00`` and the
         walk ends on the asserted $2,932.41 exactly.
         """
+        # The assertion's own day.
+        freeze_today(monkeypatch, date(2026, 7, 24))
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
@@ -117,7 +122,7 @@ class TestTheClosingBalancePartition:
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
     def test_a_settle_at_exactly_the_assertion_instant_is_absorbed(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """The boundary is ``<=``: a source on the assertion's own day is inside it.
 
@@ -126,6 +131,8 @@ class TestTheClosingBalancePartition:
         boundary, which the worked-out ledger's ``account_corrections`` frames
         rather than restates, so the fold and the ledger partition one boundary.
         """
+        # The assertion's own day.
+        freeze_today(monkeypatch, date(2026, 7, 24))
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
@@ -142,7 +149,7 @@ class TestTheClosingBalancePartition:
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
     def test_both_same_day_settles_go_with_the_assertion_whatever_the_order(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """The discriminating control: one civil day, ONE answer (ruling R-DH (a)).
 
@@ -160,6 +167,8 @@ class TestTheClosingBalancePartition:
         ``2872.41`` -- which is the same discriminating role the class had
         before, pointed the other way.
         """
+        # The assertion's own day.
+        freeze_today(monkeypatch, date(2026, 7, 24))
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
@@ -176,13 +185,13 @@ class TestTheClosingBalancePartition:
         db.session.commit()
 
         facts = {
-            fact.transaction_id: fact
-            for fact in settled_cash_facts(account.id, scenario.id)
+            share.plan.id: share
+            for share in moved_on(account.id, scenario.id)
         }
         # One civil day for the assertion and both settles -- which is exactly
         # the information the rule acts on.
-        assert facts[earlier.id].settled_on == date(2026, 7, 24)
-        assert facts[later.id].settled_on == date(2026, 7, 24)
+        assert facts[earlier.id].side.bank_day.civil == date(2026, 7, 24)
+        assert facts[later.id].side.bank_day.civil == date(2026, 7, 24)
         assert to_display_date(asserted_at) == date(2026, 7, 24)
 
         before, _delta = _corrections(account, scenario)[asserted_at]
@@ -194,7 +203,7 @@ class TestEveryAssertionIsReplayed:
     """The past is the assertion history, not today's assertion carried back."""
 
     def test_three_assertions_each_reset_the_running_balance(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """Hand-computed corrections and a per-date fold across the history.
 
@@ -221,6 +230,8 @@ class TestEveryAssertionIsReplayed:
         records the review that caught a walk-graded clearing test passing while
         the rendered balance was $500.00 short.
         """
+        # The day of the last event, May's assertion.
+        freeze_today(monkeypatch, date(2026, 5, 1))
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
         create_settled_cash_transaction(

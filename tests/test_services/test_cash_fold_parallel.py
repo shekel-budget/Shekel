@@ -40,6 +40,7 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     create_settled_cash_transaction,
+    today_is,
     last_covered_day,
 )
 from tests.test_services.test_cash_fold._helpers import _instant
@@ -212,15 +213,16 @@ class TestEveryFindingIsClosedAtTheSeam:
         """
         account = seed_user["account"]
         as_of = date(2026, 4, 5)
-        append_balance_assertion(
-            db.session, account, Decimal("5644.27"),
-            _instant(2026, 3, 1),
-        )
-        create_settled_cash_transaction(
-            seed_user, seed_periods[6], Decimal("2000.00"),
-            settled_on=date(2026, 4, 1), name="the transfer out",
-        )
-        db.session.commit()
+        with today_is(as_of):
+            append_balance_assertion(
+                db.session, account, Decimal("5644.27"),
+                _instant(2026, 3, 1),
+            )
+            create_settled_cash_transaction(
+                seed_user, seed_periods[6], Decimal("2000.00"),
+                settled_on=date(2026, 4, 1), name="the transfer out",
+            )
+            db.session.commit()
 
         ctx = _context(seed_user, as_of)
         days = _days(date(2026, 4, 1), date(2026, 4, 9))

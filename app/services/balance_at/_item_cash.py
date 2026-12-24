@@ -32,10 +32,11 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
-from app.services.cash_ledger import CashSourceFact, InFlightMovement
+from app.services.money_moved import Share
 from app.services.transfer_legs import PlanItem, cell_key
 
 from . import _cash_fold
@@ -75,36 +76,28 @@ class ItemCash:
 
 def _recorded(
     folded: "_cash_fold.AssembledCashFold", period_ids: Collection[int],
-) -> "Iterator[tuple[ItemKey, CashSourceFact | InFlightMovement, Decimal]]":
-    """Yield each movement on the fold's account of an item filed in *period_ids*.
+) -> "Iterator[tuple[PlanItem, Decimal]]":
+    """Yield what moved on the fold's account for each item filed in *period_ids*.
 
-    The RECORDED half of :func:`item_cash`: the dated movements the fold
-    replays (:attr:`~app.services.cash_ledger.CashSourceFact.delta`) and the
-    purchases in flight (:attr:`~app.services.cash_ledger.InFlightMovement
-    .delta`), which the plan carries beside its still-projected rows (ruling
-    **R-BAL77**).
+    The RECORDED half of :func:`item_cash`: the money the fold replays, and the
+    money on its way, which the plan carries beside its still-projected rows
+    (ruling **R-BAL77**).
 
     Args:
         folded: The account's assembled fold.
         period_ids: The paychecks whose items' movements to yield.
 
     Yields:
-        ``(item key, movement, figure)``, the figure on the item's own leg
-        (:attr:`ItemCash.amount`): both kinds are signed into the account, so
-        an expense's is negated and a refund comes out negative.
+        ``(item, figure)``, one per movement, the figure on the item's own leg
+        (:attr:`ItemCash.amount`): a share is signed into the account, so an
+        expense's is negated and a refund comes out negative.
     """
-    for fact in folded.walk.source_facts:
-        if fact.pay_period_id in period_ids:
-            key = (
-                fact.transaction_id if fact.transfer_id is None
-                else (fact.transfer_id, folded.account_id)
-            )
-            yield key, fact, fact.delta if fact.is_income else -fact.delta
-    for item in folded.plan.rows:
-        if isinstance(item, InFlightMovement) and item.pay_period_id in period_ids:
+    on_its_way = (item for item in folded.plan.rows if isinstance(item, Share))
+    for share in chain(folded.walk.moved, on_its_way):
+        if share.plan.pay_period_id in period_ids:
             yield (
-                item.transaction_id, item,
-                item.delta if item.is_income else -item.delta,
+                share.plan,
+                share.amount if share.plan.is_income else -share.amount,
             )
 
 
@@ -138,22 +131,20 @@ def item_cash(
     """
     found: "dict[ItemKey, ItemCash]" = {}
 
-    def add(key: ItemKey, item, amount: Decimal) -> None:
+    def add(item: PlanItem, amount: Decimal) -> None:
+        key = cell_key(item)
         held = found[key].amount if key in found else _ZERO_MONEY
         found[key] = ItemCash(item.pay_period_id, item.is_income, held + amount)
 
-    for key, movement, figure in _recorded(folded, period_ids):
-        add(key, movement, figure)
+    for item, figure in _recorded(folded, period_ids):
+        add(item, figure)
     deltas = folded.plan.assembled_deltas
     for item in folded.plan.rows:
-        if (
-            item.pay_period_id in period_ids
-            and not isinstance(item, InFlightMovement)
-        ):
+        if not isinstance(item, Share) and item.pay_period_id in period_ids:
             # Signed as the walk signs a movement, so an expense is negated to
-            # read the right way up, as :func:`_recorded` reads a fact.
+            # read the right way up, as :func:`_recorded` reads a share.
             delta = deltas[item]
-            add(cell_key(item), item, delta if item.is_income else -delta)
+            add(item, delta if item.is_income else -delta)
     return found
 
 
@@ -225,10 +216,10 @@ def expenses_paid_from(
     _require_scenario(ctx)
     return sum(
         (
-            figure for _, movement, figure in _recorded(
+            figure for item, figure in _recorded(
                 _cash_fold.assembled_fold(account, ctx), period_ids,
             )
-            if not movement.is_income
+            if not item.is_income
         ),
         _ZERO_MONEY,
     )

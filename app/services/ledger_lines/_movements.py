@@ -12,12 +12,10 @@ its two targets :func:`booked_legs`, and :func:`is_transfer_leg` the shape test
 its counter leg turns on.  A plan item a card counts from its own date books
 through the same targets (task#4583), so it books where its movement will.
 
-**Whether a movement books at all is not asked here** (finding#3294).
-The read's loader hands over the DATED ones, a card purchase never among them
-(:func:`app.services.cash_ledger.owner_cash_records`), and
-:func:`~app.services.cash_ledger.movement_cash_leg` prices one whose parent
-contributes to no balance at ``0.00``, which the read drops.  A function here,
-``purchase_posts``, asked both again until task#4780 deleted it.
+**Whether a movement books at all is not asked here** (finding#3294): the read
+hands over the money the bank took, whatever became of its plan (step#6230), each
+at its own figure (:mod:`app.services.money_moved`).  A function here,
+``purchase_posts``, asked again until task#4780 deleted it.
 
 The rule lived in the stored ledger's writer's leaves (``_posting_purchases``
 and ``_posting_write``) until task#2526 moved it here, so the read
@@ -33,7 +31,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.account import Account
-from app.services.cash_ledger import movement_cash_leg
+from app.services.money_moved import Share
 from app.services.transfer_legs import PlanItem, TransferLeg
 
 from ._chart import (
@@ -79,7 +77,7 @@ def is_transfer_leg(parent) -> bool:
     return isinstance(parent, TransferLeg)
 
 
-def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
+def purchase_target(share: Share) -> dict[ChartKey, Decimal]:
     """Return a dated movement's two legs, debit-positive, by chart key.
 
     The ONE ledger target a row's family has (plan step
@@ -87,7 +85,7 @@ def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
     own, so the row-level ``_settled_target`` this was the analog of is
     gone): ``{cash: leg, counter: -leg}``, summing to zero by construction,
     where
-    ``leg`` is :func:`app.services.cash_ledger.movement_cash_leg` -- the
+    ``leg`` is :attr:`app.services.money_moved.Share.amount` -- the
     movement's whole figure in its PARENT's direction (ruling **R-BAL35**).
 
     **Keyed by chart key, and it touches no stored chart row**
@@ -152,34 +150,17 @@ def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
     task#3097 deleted the transaction doors' syncs.
 
     Args:
-        entry: The purchase.  Its ``account_id`` is the account its money
-            moved THROUGH -- its own, and free to differ from its parent's
-            since plan step ``credit_card:CC-5-1`` (ruling **R-BAL75**: the
-            ledger and the fold both read the movement's) --
-            so the cash account is read straight off it: by the COLUMN,
-            never the ``account`` relationship, because the seam re-points a
-            covering movement by its column alone
-            (``status_seam._covering``), and a relationship loaded before
-            that would still name the old account.  The account is almost
-            always in the session already (a plan row and a transfer each
-            hold theirs, joined), so the read is an identity-map hit.
-        parent: Its parent -- a plan row, or a transfer leg -- taken as an
-            ARGUMENT rather than resolved here, so the caller that already
-            holds it -- every caller does, through
-            :func:`app.services.transfer_legs.movement_parent` -- pays no lazy
-            load, and so every movement of one family is provably booked to
-            one category.  Its ``user_id`` is the counter account's owner,
-            the ONE home ``pay_calendar:C13-b`` gave a row's owner (a leg's is
-            its transfer's), which the stored ledger's writer read when it
-            resolved the keys (``_posting_write.emit_typed_source_deltas``,
-            until task#3133 deleted it).
+        share: Money the bank took.  Its cash leg goes on the account its SIDE
+            moved through, free to differ from its plan's (ruling **R-BAL75**).
+            The account is almost always in the session already (a plan row and a
+            transfer each hold theirs, joined), so the read is an identity-map
+            hit.  Its plan's ``user_id`` is the counter account's owner.
 
     Returns:
         ``{cash key: leg, counter key: -leg}``.
     """
     return booked_legs(
-        db.session.get(Account, entry.account_id), parent,
-        movement_cash_leg(parent, entry),
+        db.session.get(Account, share.side.account_id), share.plan, share.amount,
     )
 
 

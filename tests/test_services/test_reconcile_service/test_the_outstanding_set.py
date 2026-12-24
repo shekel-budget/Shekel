@@ -6,12 +6,13 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import PayCalendar, calendar_for
+from tests._events import event, shown
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     an_entered_day,
@@ -22,10 +23,9 @@ from tests._test_helpers import (
     one_off_row_of,
     record_paydays_across_a_hole,
     rhythm_of,
-    settle_day_columns,
     settlement_if_settling,
 )
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import (
     _make_entry,
@@ -323,6 +323,7 @@ class TestTheOutstandingSet:
             card = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Rewards Card",
                 anchor_balance=Decimal("-500.00"),
+                observed_on=seed_periods[0].start_date,
             )
             txn = seed_entry_template["transaction"]
             assert txn.account_id == seed_user["account"].id
@@ -569,16 +570,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _outstanding_debit(txn, seed_user, amount="-45.00")
-            # **BOTH columns, because they are ONE fact.**
-            # ``ck_transaction_entries_settle_day_basis_pairing`` is a
-            # biconditional, so naming only the day is an ``IntegrityError``
-            # rather than a row -- and ``observed`` is the basis the bank
-            # import writes (plan step **X-az**), which is the state this case
-            # is about.
-            for column, value in settle_day_columns(
-                _BEFORE_THE_STATEMENT, SettledDayBasisEnum.OBSERVED,
-            ).items():
-                setattr(entry, column, value)
+            shown(event(entry.id), Decimal("45.00"), _BEFORE_THE_STATEMENT)
             db.session.commit()
 
             offered = outstanding_set_of(_reconciled(seed_user))
@@ -648,15 +640,15 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
     """
 
     @staticmethod
-    def _bill(seed_user, period, name="Electricity"):
-        """Create one projected bill in *period*, due on its payday.
+    def _bill(seed_user, period, name="Electricity", *, is_envelope=False):
+        """Create one projected bill in *period*, due on its payday, or an envelope.
 
         The engine's row of an every-paycheck definition, which
         ``compute_due_date`` dates on the paycheck's own start.
         """
         template = make_expense_template(
             db.session, seed_user, amount="180.00",
-            name=name, category_key="Groceries",
+            name=name, category_key="Groceries", is_envelope=is_envelope,
         )
         return generate_row_of(template, period)
 
@@ -756,7 +748,9 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
         offered either.
         """
         with app.app_context():
-            later = self._bill(seed_user, seed_periods[1], "Internet")
+            later = self._bill(
+                seed_user, seed_periods[1], "Spending money", is_envelope=True,
+            )
             _make_entry(later, seed_user["user"], amount="30.00")
             db.session.commit()
 

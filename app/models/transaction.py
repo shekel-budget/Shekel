@@ -97,7 +97,7 @@ class Transaction(
     its own pay period moves the balance in one column while its income /
     expense subtotal sits in another.  The same split is stated on
     ``TransactionEntry`` (``purchased_on`` beside its own ``settled_on``), on
-    ``cash_ledger.CashSourceFact``, and on a loan payment (``due_date`` beside
+    ``money_moved.Share``, and on a loan payment (``due_date`` beside
     its pay period).
 
     **``settled_on`` REPLACED a ``paid_at`` instant at plan step X-f1** (ruling

@@ -66,12 +66,8 @@ from app.models.ref import TransactionType
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services.settle_day import (
-    SettleDay,
-    record_settle_day,
-    recorded_settle_day,
-    submitted_settle_day,
-)
+from app.services.settle_day import SettleDay, recorded_settle_day, submitted_settle_day
+from app.services.settle_day_writer import record_settle_day
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
@@ -225,7 +221,7 @@ class TestTheDayAndItsBasisArePairedBothWays:
         """The ``<-`` direction, which the FIGURE's pairing deliberately admits.
 
         A revert clears both columns in one statement
-        (``settle_day.record_settle_day``), so no door can leave this behind.
+        (``settle_day_writer.record_settle_day``), so no door can leave this behind.
         The constraint is what makes that a property of the table rather than a
         discipline every future writer has to keep -- and it costs nothing,
         because there is no state this forbids that anything means.

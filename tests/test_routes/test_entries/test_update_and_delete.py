@@ -15,7 +15,8 @@ from tests._test_helpers import (
     append_balance_assertion,
     settle_instant_on,
 )
-from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match._valuation import purchase_candidate
 

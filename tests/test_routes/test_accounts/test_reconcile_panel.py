@@ -24,7 +24,7 @@ from app.models.ref import AccountType, Status
 from app.models.transaction import Transaction
 from app.services import account_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import _TestTheReconcileRouteMembers
 
@@ -136,6 +136,9 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
     ):
         """RE-RULED from "future-dated entries are not cleared".
 
+        Bought today, with the balance read a week ago.  Until step#6465 it was
+        bought a week from today, which no door takes, and read today.
+
         A purchase made AFTER the day the balance was read cannot be inside it,
         so it is neither listed nor stamped -- and a forged id for it changes
         nothing.  The bound is real rather than cosmetic: stamping it would
@@ -145,13 +148,16 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         reachable 500.
         """
         with app.app_context():
-            future = display_today() + timedelta(days=7)
+            today = display_today()
             txn = self._make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
-                    ("50.00", future, False, None),
+                    ("50.00", today, False, None),
                 ],
             )
-            self._true_up(auth_client, seed_user["account"].id, "5000.00")
+            self._true_up(
+                auth_client, seed_user["account"].id, "5000.00",
+                observed_on=today - timedelta(days=7),
+            )
             entry_id = self._entries_of(txn.id)[0].id
 
             listed = auth_client.get(

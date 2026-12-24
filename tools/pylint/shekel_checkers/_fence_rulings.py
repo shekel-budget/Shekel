@@ -29,6 +29,7 @@ tests over it read one place.
 from __future__ import annotations
 
 from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
+from ._fence_rulings_money_moved import MONEY_MOVED_NON_PRODUCERS
 
 # ── Fail-closed completeness (W9909) ────────────────────────────────
 #
@@ -217,6 +218,12 @@ _KIND_CLASSIFIER_MODULES = frozenset({
 _ROW_VALUATION_MODULES = frozenset({
     "app.services.row_valuation",
 })
+# The reader of money that moved (step#6231), taken out of ``cash_ledger`` so the
+# loan packages, which that package imports, can ask it.  Scoped the day it moved,
+# for the reason ``row_valuation`` was.
+_MONEY_MOVED_MODULES = frozenset({
+    "app.services.money_moved",
+})
 # The recurring DEFINITION reader (plan step R7d-a).  It held one loan figure
 # already -- the standing overpayment threaded into every payoff projection --
 # and that step moved the loan-payment SETTINGS reads here off
@@ -325,6 +332,9 @@ _FENCED_MODULE_RULINGS = {
     # EMPTY producer set is the D3 invariant stated as data; that module
     # carries the why.
     "app.services.cash_ledger": (frozenset(), CASH_LEDGER_NON_PRODUCERS),
+    # The reader of money that moved: its ruling lives whole in
+    # :mod:`._fence_rulings_money_moved`.
+    "app.services.money_moved": (frozenset(), MONEY_MOVED_NON_PRODUCERS),
     # The worked-out ledger -- why it is scoped is recorded once, at
     # :data:`_LEDGER_LINES_MODULES`.  EMPTY producer set: every name below
     # names a chart line or answers one record's legs, and none sums a
@@ -384,7 +394,7 @@ _FENCED_MODULE_RULINGS = {
         # owner's ledger -- each amount on a chart account, the paycheck its
         # record names and its day, built by the rules above -- and never a
         # sum of them.  The
-        # ground ``cash_ledger.settled_cash_facts`` and
+        # ground ``money_moved.moved_on`` and
         # ``loan_ledger.walk_loan_ledger`` are ruled on: a loader of facts,
         # where folding them to a balance at T is a reader's step, and a
         # reader that folds them to an account's balance belongs in

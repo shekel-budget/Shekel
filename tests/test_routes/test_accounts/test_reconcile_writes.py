@@ -507,7 +507,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             txn = self._make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [("50.00", past, False, None)],
             )
-            # Purchase-tracking off, entries already recorded.
+            # A purchase on a plan that tracks none, kept on purpose: it is what
+            # unticking Track individual purchases leaves behind.
             txn.template.is_envelope = False
             db.session.commit()
             self._true_up(auth_client, seed_user["account"].id, "4537.66")

@@ -514,9 +514,8 @@ class TestItMovesNoMoney:
 class TestItsDecisionIsReadable:
     """The decision half (``plan_statement``) is the import's, and writes nothing.
 
-    Plan step ``balance:X-bk-2`` (step#1192): the reconcile's act sheet must
-    know which lines an import WOULD add before any act, on a copy it reads
-    only, so the door's decision is a public read the door itself performs.
+    Which lines an import WOULD add can be asked without importing, because the
+    door's decision is a public read the door itself performs.
     """
 
     def test_it_names_exactly_the_lines_the_import_then_adds(

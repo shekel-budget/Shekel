@@ -9,12 +9,14 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.transfer import Transfer
 from app.routes._render_helpers import transfer_side_boxes
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services import transfer_service
+from app.services import transfer_legs, transfer_service
 from app.utils.dates import display_today
+from tests._events import reopened, shown
 from tests._ledger_reads import (
     net_booked_by_day,
 )
@@ -28,6 +30,11 @@ from tests._test_helpers import (
     transfer_side_settle_day,
     typed,
 )
+
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import _create_savings_account, _create_transfer
 
@@ -154,8 +161,9 @@ class TestTransferSettleDayEditDoor:
         against what THAT box was prefilled from, read off its leg's record
         (``transfer_side_boxes``; one box per side since plan step
         ``balance:X-bi-6-4c-3``, where it read the pair off the income shadow).
-        Drop the ``recorded`` argument at this route's ``settle_day_for_status``
-        call and this fails.
+        The writer keeps the bound too: on a side's own day it never takes a
+        weaker basis (``status_seam._side._writes_day``).  Break either rule
+        alone and this passes; break both and it fails (measured 2026-12-24).
 
         **The transfer is paid ONE DAY EARLIER than the reconciled day**, so
         the reconciled day really lands (a setup change only, approved by the
@@ -174,6 +182,13 @@ class TestTransferSettleDayEditDoor:
                 seed_user, seed_periods_today, day - timedelta(days=1),
             )
             self._state_both(xfer, seed_user["user"].id, an_asserted_day(day))
+            # Each side named in its own account's balance for that day.  No list ticks
+            # both sides of one transfer; the new tables hold it (step#6237).
+            for leg in transfer_legs.transfer_sides(xfer):
+                transfer_service.record_leg_clearing(leg, an_assertion(
+                    seed_user, observed_on=day,
+                    account=db.session.get(Account, leg.account_id),
+                ).id)
             db.session.commit()
 
             def _bases():
@@ -259,7 +274,11 @@ class TestTransferSettleDayEditDoor:
             xfer = self._settled_transfer(
                 seed_user, seed_periods_today, day,
             )
-            self._state_both(xfer, seed_user["user"].id, an_observed_day(day))
+            shown(xfer, -xfer.amount, day, account=seed_user["account"])
+            shown(
+                xfer, xfer.amount, day,
+                account=db.session.get(Account, xfer.to_account_id),
+            )
             db.session.commit()
             leg_account_id = xfer.from_account_id
 
@@ -754,12 +773,7 @@ class TestTheTransferSideBoxes:
         with app.app_context():
             xfer = self._transfer(seed_user, seed_periods_today)
             day = display_today() - timedelta(days=4)
-            transfer_service.settle_transfer(
-                xfer.id, seed_user["user"].id,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, -xfer.amount, day, account=seed_user["account"])
             db.session.commit()
 
             from_box, to_box = self._boxes(xfer.id)
@@ -786,16 +800,12 @@ class TestTheTransferSideBoxes:
             xfer = self._transfer(seed_user, seed_periods_today)
             early = display_today() - timedelta(days=6)
             late = display_today() - timedelta(days=4)
-            transfer_service.settle_transfer(
+            shown(xfer, -xfer.amount, early, account=seed_user["account"])
+            transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
-                side_days=(
-                    transfer_service.SideDay(
-                        xfer.from_account_id, an_observed_day(early),
-                    ),
-                    transfer_service.SideDay(
-                        xfer.to_account_id, an_entered_day(late),
-                    ),
-                ),
+                side_days=(transfer_service.SideDay(
+                    xfer.to_account_id, an_entered_day(late),
+                ),),
             )
             db.session.commit()
 
@@ -807,7 +817,9 @@ class TestTheTransferSideBoxes:
                 an_entered_day(late), "you typed it",
             )
 
-            transfer_service.update_transfer(
+            # Undone first, which frees the line: a side the bank showed is on its line's day.
+            reopened(xfer)
+            transfer_service.settle_transfer(
                 xfer.id, seed_user["user"].id,
                 side_days=(
                     transfer_service.SideDay(

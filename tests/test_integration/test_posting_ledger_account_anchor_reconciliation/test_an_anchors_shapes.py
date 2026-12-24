@@ -177,12 +177,11 @@ class TestNegativelyAnchoredLiability:
                 anchor_balance=Decimal("-500.00"),
             )
             db.session.commit()
-            # The civil day an hour after the origination instant -- verbatim
-            # what the deleted derivation computed for the instant this fixture
-            # used to pass, so the figures below are unchanged (plan step X-f1).
+            # Today, the day after the opening's own.  No hours are added: late
+            # in the evening that day is tomorrow, which no door settles on.
             _settle_expense(
                 seed_user, card, "120.00",
-                observed_day_of(_origin_instant(card) + timedelta(hours=1)),
+                observed_day_of(_origin_instant(card)),
             )
             db.session.commit()
 
@@ -371,7 +370,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
             db.session.commit()
 
             facts_before = cash_ledger.cash_anchor_facts(savings.id)
-            assert [(f.observed_on, f.is_opening) for f in facts_before] == [
+            assert [(f.observed_on.civil, f.is_opening) for f in facts_before] == [
                 (opening_day, True),
             ], "precondition: exactly one assertion, and it is the opening"
 
@@ -384,7 +383,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
             # The flag MOVED -- this is the behaviour the ruling allows, and it
             # is asserted rather than merely tolerated.
             facts_after = cash_ledger.cash_anchor_facts(savings.id)
-            assert [(f.observed_on, f.is_opening) for f in facts_after] == [
+            assert [(f.observed_on.civil, f.is_opening) for f in facts_after] == [
                 (earlier, True), (opening_day, False),
             ], "the earlier assertion must become the account's opening"
 

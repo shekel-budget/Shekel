@@ -22,7 +22,7 @@ from app.services.ledger_lines import (
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.utils.dates import display_today, to_display_date
 from tests._ledger_reads import (
     account_net,
@@ -39,6 +39,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
     create_settled_cash_transaction,
+    freeze_today,
     loan_params_for,
     settle_instant_on,
 )
@@ -119,7 +120,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             ] == []
 
     def test_trueup_books_its_delta_onto_the_absolute_balance(
-        self, app, seed_user,
+        self, app, seed_user, monkeypatch,
     ):
         """The CRITICAL-1 fixture lands on the absolute balance.
 
@@ -135,6 +136,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
             scenario_id = seed_user["scenario"].id
             account = _make_account(seed_user, "500.00")
             origin = _origin_day(account)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(monkeypatch, origin + timedelta(days=3))
             _settle_expense(
                 seed_user, account, "200.00", origin + timedelta(days=1),
             )
@@ -156,7 +159,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             )) == Decimal("-50.00")
 
     def test_a_pre_trueup_revert_re_bases_the_trueup(
-        self, app, seed_user,
+        self, app, seed_user, monkeypatch,
     ):
         """Reverting a pre-true-up settle re-bases the true-up.
 
@@ -175,6 +178,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
             scenario_id = seed_user["scenario"].id
             account = _make_account(seed_user, "500.00")
             origin = _origin_day(account)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(monkeypatch, origin + timedelta(days=3))
             txn = _settle_expense(
                 seed_user, account, "200.00", origin + timedelta(days=1),
             )

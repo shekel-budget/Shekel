@@ -25,7 +25,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transfer import Transfer
@@ -37,9 +37,9 @@ from app.services.balance_at import (
     cash_outstanding_difference,
     records_balance_at,
 )
-from app.services.settle_day import SettleDay
 from app.services.transfer_service import SideDay
-from tests._test_helpers import create_account_via_service, typed
+from tests._events import shown
+from tests._test_helpers import an_entered_day, create_account_via_service, typed
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -143,11 +143,10 @@ def _balance_typed(card, owed, on=_JAN_17):
     return cash_ledger.governing_anchor(card.id).anchor_id
 
 
-def _state(transfer, account_id, day, basis):
-    """Record *day* for *transfer*'s side on *account_id*, as a door that knows it does."""
+def _type_its_day(transfer, account_id, day):
+    """Type *day* in *transfer*'s box for its side on *account_id*, and save."""
     transfer_service.update_transfer(
-        transfer.id, transfer.user_id,
-        side_days=(SideDay(account_id, SettleDay(day, basis)),),
+        transfer.id, transfer.user_id, side_days=(SideDay(account_id, an_entered_day(day)),),
     )
     db.session.commit()
 
@@ -209,7 +208,7 @@ class TestThePayoffStaysPaid:
         steps = [
             *((item.day, item.net) for item in books.on_their_dates),
             *cash_ledger.dated_deltas(walk),
-            *((c.observed_on, c.delta) for c in books.corrections),
+            *((c.observed_on.civil, c.delta) for c in books.corrections),
         ]
         for day, owed in ((_JAN_16, "800.00"), (_JAN_17, "0.00")):
             held = walk.opening.opening_equity + sum(
@@ -359,7 +358,8 @@ class TestALaterChangeKeepsIt:
         bank_day, counted = days
         row, balance = _marked(client, card, payoff)
         with _held_at(_JAN_20):
-            _state(row, row.from_account_id, bank_day, SettledDayBasisEnum.OBSERVED)
+            shown(row, Decimal("-800.00"), bank_day, account=seed_user["account"])
+            db.session.commit()
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_20) == _CLEARED
         db.session.refresh(row)
         assert row.after_balance_id == balance
@@ -374,7 +374,7 @@ class TestALaterChangeKeepsIt:
         before a balance was typed.
         """
         row, _ = _marked(client, card, payoff)
-        _state(row, row.from_account_id, _JAN_16, SettledDayBasisEnum.ENTERED)
+        _type_its_day(row, row.from_account_id, _JAN_16)
         db.session.refresh(row)
 
         assert row.after_balance_id is None
@@ -462,11 +462,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         """
         row = _row_of(payoff, _JAN_16)
         balance = _balance_typed(card, "800.00")
-        transfer_service.settle_transfer(
-            row.id, row.user_id, side_days=(
-                SideDay(card.id, SettleDay(_JAN_17, SettledDayBasisEnum.OBSERVED)),
-            ),
-        )
+        shown(row, Decimal("800.00"), _JAN_17, account=card)
         db.session.commit()
         db.session.refresh(row)
 

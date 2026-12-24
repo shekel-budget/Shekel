@@ -8,6 +8,7 @@ from decimal import Decimal
 from app.enums import SettledDayBasisEnum
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from app.services.statement_match import release_match
 
 from tests._test_helpers import create_settled_cash_transaction
 
@@ -69,7 +70,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
     through the status door, so the row's covering movement keeps the old day
     (``status_seam._covering._mirror_assertion`` is what moves it).  The
     balance walk and the ledger read both read that MOVEMENT's day
-    (:class:`app.services.cash_ledger.CashSourceFact`), never the row's.
+    (:attr:`app.services.money_moved.Side.bank_day`), never the row's.
     Planted 2026-11-10, it failed each: the old day's balance read
     ``Decimal('820.00')`` where ``820.00 + 180.00`` was due, and the ledger
     still netted ``-180.00`` on the old day and nothing on the bank's.  Until
@@ -247,6 +248,9 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         already-correct row of every accept -- an
         optimistic-lock bump apiece (and a posting reconcile until
         task#3097), for a column that is already right.
+
+        The purchase holds the bank's day from a first match since undone,
+        which leaves the day where it was.
         """
         with app.app_context():
             made_on = seed_user["bootstrap_period"].start_date
@@ -256,14 +260,20 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             )
             purchase = a_purchase(
                 seed_user, envelope, amount="18.64", purchased_on=made_on,
-                settled_on=bank_day,
-                settle_day_basis=SettledDayBasisEnum.OBSERVED,
             )
             statement = an_import(seed_user)
             line = a_bank_line(
                 seed_user, statement, amount="-18.64", posted_on=bank_day,
             )
             db.session.flush()
+            first = _submit(seed_user, lines=[line], entries=[purchase])
+            release_match(
+                first.match_id, seed_user["user"].id, seed_user["account"].id,
+            )
+            db.session.flush()
+            assert recorded_settle_day(purchase) == SettleDay(
+                day=bank_day, basis=SettledDayBasisEnum.OBSERVED,
+            )
             before = purchase.version_id
 
             _submit(seed_user, lines=[line], entries=[purchase])

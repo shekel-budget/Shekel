@@ -39,11 +39,10 @@ class DayLine:
     """One bank line on a day, as the drill-down shows it.
 
     Attributes:
-        line_id: The ``budget.bank_statement_lines`` row, so a reader that
-            must ACT on the line -- the one-time reconcile's act sheet (plan
-            step ``balance:X-bk-2``, step#1192) -- names it rather than
-            re-finding it by day and figure, which two same-day lines of one
-            amount would make ambiguous.
+        line_id: The ``budget.bank_statement_lines`` row.  Two same-day lines
+            of one amount are told apart by nothing else here.  No screen
+            reads it: the tests alone do, since the one-time reconcile that
+            did is deleted (step#6573).
         amount: The signed figure the bank posted.
         description: The bank's own prose.
         merchant: The merchant the adapter read, or ``None``.
@@ -63,11 +62,9 @@ class DayRow:
 
     Attributes:
         entry_id: The MOVEMENT (``budget.transaction_entries``) the books
-            counted, a card's purchase in flight among them, carried for the
-            reason :attr:`DayLine.line_id` is: the reconcile's act sheet cancels
-            or matches exactly this movement, and a second walk of the ledger to
-            recover its id would be a second statement of which movements are on
-            the day.  ``None`` for a card's unmarked row counted from its date
+            counted, a card's purchase in flight among them.  No screen reads
+            it either, for the reason :attr:`DayLine.line_id` gives
+            (step#6573).  ``None`` for a card's unmarked row counted from its date
             (ruling#2926), which no movement records yet: the day's ``recorded``
             counts it from the plan.  ``None`` too for a redemption the card made
             by itself, worked out until its statement's line records it.
@@ -214,10 +211,10 @@ def _rows_on(
     (:func:`~app.services.balance_at.books_lines_on`), the one a day's
     ``recorded`` and ``waiting`` are split by, so the rows sum to those two
     figures and each says which it is in (ruling#5371).  Every line that is a
-    movement is named by it (:attr:`~app.services.cash_ledger.CashSourceFact
-    .entry_id`; the fold reads movements and no row, ruling **R-BAL80**), and
-    every app-side match member names a movement (rulings **R-CC43**,
-    **R-CC45**), so the match state is the line's own movement, asked of the
+    movement is named by it (:attr:`app.services.money_moved.Side.id`; the
+    fold reads movements and no row, ruling **R-BAL80**), and every app-side
+    match member names a movement (rulings **R-CC43**, **R-CC45**), so the
+    match state is the line's own movement, asked of the
     ONE claims producer (:func:`~app.services.statement_match
     .matched_subjects`, its ``entries``) rather than a second query over the
     members that could drift from the review screen's.

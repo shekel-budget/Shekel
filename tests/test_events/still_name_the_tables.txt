@@ -34,12 +34,8 @@ tests/figures/counts/shapes.sql
 tests/figures/moves/a_paid_page_opens_on_its_payment.py: reads the tables of the version before step#6229, which a run compares, and none after it
 tests/figures/outstanding.py: reads the app's list of outstanding purchases, which carry a purchased_on
 tests/figures/plant.py
-tests/manual/measure_cutover_against_bank.py: reads the balance walk's own facts, which carry a settled_on
 tests/manual/measure_settled_derived_plan_reproduction.py
 tests/manual/move_hand_built_rows.py
-tests/manual/reconcile_inputs.py
-tests/manual/reconcile_post_state.py
-tests/manual/reconcile_rehearsal.py
 tests/manual/verify_one_definition_cutover.py
 tests/manual/verify_statement_baseline.py
 tests/test_adversarial/test_hostile_qa/_helpers.py
@@ -117,7 +113,6 @@ tests/test_routes/test_a_card_says_what_counts_on_top.py
 tests/test_routes/test_a_cards_cash_back_is_a_rebate.py
 tests/test_routes/test_a_carry_when_a_row_leaves.py
 tests/test_routes/test_a_paid_envelopes_purchase_list.py
-tests/test_routes/test_a_payment_marked_the_day_its_balance_was_typed.py
 tests/test_routes/test_a_purchase_on_the_card_reads_as_on_the_card.py
 tests/test_routes/test_a_redemption_left_short.py
 tests/test_routes/test_a_revert_below_the_books.py
@@ -258,8 +253,6 @@ tests/test_services/test_cash_day_facts.py
 tests/test_services/test_cash_fold/test_the_plan_is_priced_in_one_load.py
 tests/test_services/test_cash_fold/test_the_planned_tier.py
 tests/test_services/test_cash_period_view/test_the_subtotals.py
-tests/test_services/test_cash_walk/_helpers.py: reads the balance walk's own facts, which carry a settled_on
-tests/test_services/test_cash_walk/test_the_assertions.py: reads the balance walk's own facts, which carry a settled_on
 tests/test_services/test_cash_walk/test_the_clearing_and_order.py
 tests/test_services/test_cash_walk/test_the_sources.py
 tests/test_services/test_cc5_2_purchase_account_door.py
@@ -313,7 +306,6 @@ tests/test_services/test_ledger_lines/test_the_target_rules.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_its_lines.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_what_its_findings_require.py
 tests/test_services/test_loan_plan_sums_definitions.py
-tests/test_services/test_loan_settled_legs/_helpers.py
 tests/test_services/test_loan_settled_legs/test_the_two_halves.py
 tests/test_services/test_loan_settled_legs/test_the_typed_days_date_each_side.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_loan_timeline.py
@@ -342,7 +334,6 @@ tests/test_services/test_spending_report_service/_helpers.py
 tests/test_services/test_spending_report_service/test_the_breakdown.py
 tests/test_services/test_spending_report_service/test_the_scope_and_the_cash_flow_set.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_spending_report_service/test_the_surprises.py
-tests/test_services/test_statement_import/test_reads.py
 tests/test_services/test_statement_import/test_record/test_the_ordinary_import.py
 tests/test_services/test_statement_import/test_remove_line.py
 tests/test_services/test_statement_import/test_undo.py

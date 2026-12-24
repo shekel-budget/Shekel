@@ -9,7 +9,7 @@ from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.statement_match._hero import hero as statement_hero
-from tests._test_helpers import append_balance_assertion
+from tests._test_helpers import append_balance_assertion, today_is
 from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
@@ -435,7 +435,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            opening = walk.anchor_facts[0].observed_on
+            opening = walk.anchor_facts[0].observed_on.civil
             first, second = (
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )
@@ -483,8 +483,9 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 db, seed_user, (date(2024, 1, 10), "-10.00"),
                 (date(2026, 3, 20), "-20.00"),
             )
-            _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
-            db.session.commit()
+            with today_is(date(2026, 4, 19)):
+                _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
+                db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))
 
@@ -505,8 +506,9 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             self._statement(db, seed_user, (date(2024, 1, 10), "-10.00"))
-            _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
-            db.session.commit()
+            with today_is(date(2026, 4, 19)):
+                _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
+                db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))
 

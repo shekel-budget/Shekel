@@ -34,7 +34,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import (
@@ -48,7 +48,7 @@ from app.services.card_cash_back import held_cash_back_item
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.settle_day import SettleDay, record_settle_day
+from tests._events import event, shown as shown_by_the_bank
 from tests._test_helpers import (
     add_entry,
     add_txn,
@@ -110,7 +110,7 @@ def _period(seed_periods, day):
 
 
 def _bought(seed_user, seed_periods, card, *purchases):
-    """One row on *card* holding each purchase ``(amount, made_on, posted_on)``, committed.
+    """One envelope on *card* holding each purchase ``(amount, made_on, posted_on)``, committed.
 
     Budgeted at what they net to, so it holds nothing back and only its
     movements move the card.  A negative amount is a refund; ``posted_on``
@@ -120,7 +120,7 @@ def _bought(seed_user, seed_periods, card, *purchases):
     row = add_txn(
         db.session, seed_user, _period(seed_periods, made_on), "Groceries",
         sum((Decimal(amount) for amount, _, _ in purchases), _ZERO),
-        due_date=made_on, account=card,
+        due_date=made_on, account=card, is_envelope=True,
     )
     for amount, on, posted_on in purchases:
         add_entry(db.session, seed_user, row, Decimal(amount), on, settled_on=posted_on)
@@ -138,12 +138,10 @@ def _bill(seed_user, seed_periods, card, amount, on):
 
 def _redemption(seed_user, card, amount, on, *, shown):
     """$*amount* redeemed on *card* on *on*, *shown* on a statement that day or not yet."""
-    redeemed_by_hand(
-        seed_user, card, amount, on=on,
-        posted=(
-            SettleDay(day=on, basis=SettledDayBasisEnum.OBSERVED) if shown else None
-        ),
-    )
+    redeemed = redeemed_by_hand(seed_user, card, amount, on=on)
+    if shown:
+        shown_by_the_bank(event(redeemed.id), Decimal(amount), on)
+        db.session.commit()
 
 
 def _read(seed_user, card, as_of):
@@ -570,9 +568,7 @@ class TestARedemptionTheCashBackDoesNotCover:
             db.session.query(TransactionEntry)
             .filter_by(account_id=card.id, amount=Decimal("2000.00")).one()
         )
-        record_settle_day(purchase, SettleDay(
-            day=_day(1, 19), basis=SettledDayBasisEnum.OBSERVED,
-        ))
+        shown_by_the_bank(event(purchase.id), Decimal("-2000.00"), _day(1, 19))
         db.session.commit()
 
         rewards = _read(seed_user, card, _day(1, 20))

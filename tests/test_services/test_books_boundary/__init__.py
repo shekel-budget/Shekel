@@ -10,7 +10,7 @@ CLOSE of ``budget.account_openings.opened_on`` -- the same rule
 * The PREDICATE (:func:`app.services.cash_ledger.reject_movement_before_books_open`),
   where the boundary itself is pinned from both sides so a ``<`` written where
   the code has ``<=`` fails.
-* The ORM chokepoint (:func:`app.services.settle_day.record_settle_day`) and the
+* The ORM chokepoint (:func:`app.services.settle_day_writer.record_settle_day`) and the
   doors above it, which is what makes the refusal a sentence a date box can
   render rather than a database exception at COMMIT.
 * The DATABASE, which is the only tier that sees the writers the other two

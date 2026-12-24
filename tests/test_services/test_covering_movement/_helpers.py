@@ -65,11 +65,11 @@ def _only_movement(txn):
     return movements[0]
 
 
-def _per_day(facts):
-    """Sum the facts' deltas per settle day."""
+def _per_day(shares):
+    """Sum what moved per bank day."""
     sums = defaultdict(Decimal)
-    for fact in facts:
-        sums[fact.settled_on] += fact.delta
+    for share in shares:
+        sums[share.side.bank_day.civil] += share.amount
     return dict(sums)
 
 

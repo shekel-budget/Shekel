@@ -442,7 +442,7 @@ def walk_loan_ledger(
       instead unless a payment of its own clears it (ruling R-R117).
     * At a settled PAYMENT -- INCLUDING one whose pay period has not yet begun
       (settlement is the confirming event; see
-      :func:`~app.services.loan_loaders.settled_income_legs`) -- allocate its
+      :func:`~app.services.loan_loaders.settled_payments`) -- allocate its
       ACTUAL cash against whatever stands, into interest / escrow / principal /
       excess, then advance the balance.
     * At an ANCHOR (opening or user-trueup): record a

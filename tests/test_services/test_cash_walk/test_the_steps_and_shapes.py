@@ -74,7 +74,7 @@ class TestDegenerateShapes:
         db.session.commit()
 
         walk = walk_cash_ledger(account.id, scenario.id)
-        assert walk.source_facts == []
+        assert walk.moved == []
         assert walk.anchor_facts == []
         assert dated_deltas(walk) == []
 
@@ -119,7 +119,7 @@ class TestTheStepsReconstructTheReplay:
     """
 
     def test_the_deltas_sum_to_the_walks_final_running_balance(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """Summing every dated delta reproduces the replay's end state.
 
@@ -132,6 +132,8 @@ class TestTheStepsReconstructTheReplay:
         two lists (the last assertion plus every source after it), so the re-key
         is checked against the replay rather than against itself.
         """
+        # The day of the last event, the second settle.
+        freeze_today(monkeypatch, date(2026, 4, 1))
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
@@ -212,9 +214,9 @@ class TestTheStepsReconstructTheReplay:
         ] == [Decimal("-30.00")]
         # The assertion's correction on the same day: 5000.00 - 970.00.
         assert [
-            (correction.observed_on, correction.delta)
+            (correction.observed_on.civil, correction.delta)
             for correction in assertion_corrections(walk, None)
-            if correction.observed_on == shared
+            if correction.observed_on.civil == shared
         ] == [(shared, Decimal("4030.00"))]
         # And the day closes on what the user asserted, which is the property
         # the within-day ordering existed to protect.

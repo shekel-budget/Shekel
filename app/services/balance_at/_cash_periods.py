@@ -383,7 +383,7 @@ def _budget_legs(
     owner's asserted balance and nowhere in these subtotals.
 
     The income / expense split follows the transaction TYPE
-    (:attr:`~app.services.cash_ledger.CashSourceFact.is_income`), never the sign
+    (its plan's ``is_income``), never the sign
     of the row's value, and the difference is observable: a settled envelope
     its refunds carried below zero (ruling **bank_import:R-II**) has a POSITIVE
     cash leg and still belongs on the expense row, as a negative expense.  An
@@ -485,7 +485,7 @@ def _assertion_sums(
     """
     asserted = _zeroed(window)
     for correction in corrections:
-        period_id = _column_for(window, correction.observed_on)
+        period_id = _column_for(window, correction.observed_on.civil)
         if period_id is not None:
             asserted[period_id] += correction.delta
     return asserted

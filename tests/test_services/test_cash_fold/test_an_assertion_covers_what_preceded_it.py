@@ -162,7 +162,7 @@ class TestEveryAssertionIsReplayed:
     """Finding B-18 / cash D3: a past date reads the balance in force THEN."""
 
     def test_a_past_date_reads_its_own_assertion_not_todays(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """Five events, five different answers across the history.
 
@@ -175,6 +175,8 @@ class TestEveryAssertionIsReplayed:
         them, and the shipping period map omits the pre-anchor periods entirely
         -- two producers, two different wrong answers, which is the finding.
         """
+        # The day of the last event, May's assertion.
+        freeze_today(monkeypatch, date(2026, 5, 1))
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(

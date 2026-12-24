@@ -41,12 +41,12 @@ pytest.register_assert_rewrite("tests")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    """Keep only failed tests' temporary folders, in every suite that loads this file.
+    """Remove a passed test's temporary folder, in every suite that loads this file.
 
     pytest's own default for ``tmp_path_retention_policy`` is ``all``: every passed test's
     folder stays too, for the last three runs of any worktree, and a killed run's for three
-    days.  One full run of the application's suite left about 82,000 files that way, and runs
-    at once filled ``/tmp``, which may hold 1,048,576 (step#6327, measured 2026-12-24).
+    days.  Suites run at once filled ``/tmp`` that way (step#6327); what is kept, for how long,
+    and the figures are in ``docs/testing-standards.md``, Test Run Guidelines.
 
     This registers pytest's option again with the default ``failed``.  Only the default
     changes: ``-o tmp_path_retention_policy=all`` keeps everything for one run.  The later

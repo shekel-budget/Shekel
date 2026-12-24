@@ -1,9 +1,8 @@
 """Architecture test: a passed test's temporary folder goes as the test ends (step#6327).
 
-pytest's own default keeps every test's ``tmp_path``.  One full run of this suite left about
-82,000 files in ``/tmp`` that way (measured 2026-12-24), the last three runs' folders stay,
-and every worktree shares the one ``/tmp``, which may hold 1,048,576: suites run at once
-filled it, and then nothing on the machine could make a file there.  The repository-root
+pytest's own default keeps every test's ``tmp_path``, and every worktree shares one ``/tmp``:
+suites run at once filled it, and then nothing on the machine could make a file there
+(``docs/testing-standards.md``, Test Run Guidelines, has the figures).  The repository-root
 ``conftest.py`` makes ``failed`` the default instead, for this suite and for the tools' own
 suites, which run with ``-c /dev/null`` and so read no ``pytest.ini``.
 

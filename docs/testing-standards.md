@@ -125,12 +125,15 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   The root `conftest.py` sets it, for this suite and for the tools' own, which read no `pytest.ini`.
   Where: `/tmp/pytest-of-<user>/pytest-<N>/`, under `popen-gw<worker>/` in a run with workers. It
   goes when any worktree's run ends while a folder numbered `N+3` or higher stands, so copy one you
-  mean to keep. A test that errors in its setup or teardown loses its folder, because pytest reads
-  only the test's own result; run it again with `-o tmp_path_retention_policy=all`, which keeps
-  everything. Why: `/tmp` may hold 1,048,576 files and every worktree shares it. Measured
-  2026-12-24, full runs live at the same time: one keeping every folder, pytest's default, held
-  81,434 files after 23 minutes; one keeping only failed tests', 694 after 53. A file a test makes
-  outside `tmp_path`, by `mktemp` or `tempfile`, is the test's or the script's own to remove.
+  mean to keep; a killed run's stays until its `.lock` is three days old. A run with a failure also
+  keeps the folder of a test skipped in its body or failing as expected, and every
+  `tmp_path_factory` folder; a run that passes keeps none. A test that errors in its setup or
+  teardown loses its folder, because pytest reads only the test's own result; run it again with
+  `-o tmp_path_retention_policy=all`, which keeps everything. Why: `/tmp` may hold 1,048,576 files
+  and every worktree shares it. Measured 2026-12-24, full runs live at the same time: one keeping
+  every folder, pytest's default, held 81,434 files after 23 minutes; one keeping only failed
+  tests', 694 after 53. A file a test makes outside `tmp_path`, by `mktemp` or `tempfile`, is the
+  test's or the script's own to remove.
 
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper

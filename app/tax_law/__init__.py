@@ -53,6 +53,7 @@ lands.  The one check behind every alarm is :mod:`app.services.tax_law_alarm`;
 ``python scripts/check_tax_law.py notice`` runs it by hand.
 """
 
+from app.tax_law._statute import EnactedValue, StatutoryFigure
 from app.tax_law._types import (
     Bracket,
     ChildDeductionTier,
@@ -77,11 +78,13 @@ __all__ = [
     "LAW",
     "Bracket",
     "ChildDeductionTier",
+    "EnactedValue",
     "FederalCredits",
     "FederalRules",
     "FicaRules",
     "StateWithholding",
     "StateYearLaw",
+    "StatutoryFigure",
     "TaxLaw",
     "TaxYearLaw",
     "ladder",

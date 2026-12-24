@@ -65,9 +65,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
     ):
         """A line carries its statement line's id and a row its movement's.
 
-        Plan step ``balance:X-bk-2`` (step#1192): the reconcile's act sheet
-        cancels or matches exactly the movement and the line this lists, so
-        each item names its own record -- two lines of one day and figure, or
+        Each item names its own record: two lines of one day and figure, or
         two rows of one name, could not otherwise be told apart.  The second
         line and the second row share the first's day and figure, so an id
         read off the wrong record of a pair cannot pass.

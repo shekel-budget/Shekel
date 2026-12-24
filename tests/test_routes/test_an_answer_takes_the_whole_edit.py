@@ -394,7 +394,7 @@ class TestARowItsOwnerPutSomewhere:
     def test_a_leftover_kept_on_its_old_account(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Jan 30's bill, moved unpaid into Feb 13's paycheck, its own over.
+        """Jan 30's bill, moved unpaid into Feb 13's paycheck and typed over, its own over.
 
         The bill goes to savings, on the 10th, at $120.00.  No pass deletes a row left over
         from an ended paycheck (ruling#4960), so this one stays at $100.00, its price
@@ -403,6 +403,7 @@ class TestARowItsOwnerPutSomewhere:
         template = _bill(seed_user, seed_user["account"], _JAN_30)
         savings = _savings(seed_user)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        _type_over(auth_client, row, "130.00")
 
         _answered(
             auth_client, template,
@@ -423,7 +424,8 @@ class TestARowItsOwnerPutSomewhere:
     def test_a_leftover_moved_on_a_card(self, auth_client, seed_user, seed_periods):
         """Jan 30's $100.00 charge, moved to Feb 13's paycheck and typed as charged Feb 13.
 
-        The card is trued up at $0.00 on Feb 10, so it owes the $100.00 from Feb 13.
+        Typed over at $130.00 too, and followed.  The card is trued up at $0.00 on Feb 10,
+        so it owes the $100.00 from Feb 13.
         Followed with the dates moved, the charge keeps its typed date: put back on Jan 30
         it would be inside the true-up, and the card would owe it nowhere.
         """
@@ -432,6 +434,7 @@ class TestARowItsOwnerPutSomewhere:
         _true_up(card, "0.00", _FEB_10)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
         assert _save(auth_client, row, due_date=_FEB_13.isoformat()).status_code == 200
+        _type_over(auth_client, row, "130.00")
 
         _answered(
             auth_client, template, _follow(row), amount="120.00", starts_on="2026-03-10",
@@ -479,7 +482,7 @@ class TestARefusedSaveUndoesTheAnswers:
     def test_a_followed_row_the_save_would_count_twice_is_refused(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Jan 30's $200.00 to savings, unpaid in Feb 13's paycheck; the transfer moves.
+        """Jan 30's $200.00 to savings, typed over in Feb 13's paycheck; the transfer moves.
 
         It goes to an account opened Feb 10, on the 10th from March.  Held, the row stays
         on savings and the save may be asked about; followed, it goes with its transfer and
@@ -489,6 +492,7 @@ class TestARefusedSaveUndoesTheAnswers:
         savings = _savings(seed_user)
         template = _standing(seed_user, savings, _JAN_30)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        _type_over(auth_client, row, "210.00")
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
         page = _answered(

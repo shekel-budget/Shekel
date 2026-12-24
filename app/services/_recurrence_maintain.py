@@ -54,7 +54,9 @@ from app.services._occurrence_claims import OccurrenceClaims, rows_claiming
 
 # What the owner can own about a generated row, and therefore the three ways a
 # row stops being the rule's to rewrite: its PERMANENCE (an immutable status),
-# its AMOUNT (``is_override``) and its EXISTENCE (``is_deleted``).  Named
+# its AMOUNT or its paycheck (``is_override``, which either sets, so it never says
+# which: ``amount_ownership.owns_its_amount`` answers for the amount) and its
+# EXISTENCE (``is_deleted``).  Named
 # because :func:`classify_maintain_work` must tell them apart -- each routes to
 # a different conflict list -- while :func:`is_maintainable` only asks whether
 # there is one.

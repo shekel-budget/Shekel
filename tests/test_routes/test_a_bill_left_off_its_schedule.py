@@ -339,9 +339,10 @@ class TestWithAnotherChange:
     def test_one_only_moved_is_kept_at_its_own_schedules_price(
         self, auth_client, rent, paydays,
     ):
-        """March's rent moved to Feb 20's paycheck, then $600.00 a paycheck: "Keep $1,200.00".
+        """March's rent moved to Feb 20's paycheck, then $600.00 a paycheck: "Keep it".
 
-        Its amount was never typed, so it is what a month of the old schedule costs.
+        Its amount was never typed, so the button names none (task#6440): it comes to what
+        a month of the old schedule costs, $1,200.00, said beside it.
         """
         march = _move(auth_client, _row_of(rent, _MAR_1), paydays[5])
         typed = {"amount": "600.00", **_every_paycheck()}
@@ -353,7 +354,10 @@ class TestWithAnotherChange:
             }, **typed,
         )
 
-        assert 'Keep <span class="font-mono">$1,200.00</span>' in page
+        # February's, typed over, still says "Keep $1,250.00".
+        assert "Keep it" in page
+        assert 'Keep <span class="font-mono">$1,200.00</span>' not in page
+        assert '<span class="font-mono">$1,200.00</span> once saved' in page
         assert _reads(_row_of(rent, _MAR_1), _DEC_10) == Decimal("1200.00")
 
     def test_one_typed_over_then_deleted_is_called_deleted(self, auth_client, rent):

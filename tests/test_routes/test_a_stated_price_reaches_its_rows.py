@@ -28,7 +28,7 @@ from app.services.one_time_transfer import (
 )
 from app.services.template_amount_service import series_image
 from tests._test_helpers import derived_span
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings, _type_over
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _followed, _row_of, _saved
 from tests.test_routes.test_card_repeating_row_moved import _bill, _reads, _standing
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -419,15 +419,14 @@ class TestATemporaryPrice:
     def test_a_save_that_stops_to_ask_says_nothing_yet(
         self, auth_client, seed_user, kind,
     ):
-        """Mar 3's row was changed by hand, so the save asks about it before it is made.
+        """Mar 3's row was typed over, so the save asks about it before it is made.
 
         The page it stops on has saved nothing, so May's entry still stands; the answer
         makes the save, and the page after it names the entry.
         """
         template = self._with_a_dip(auth_client, seed_user, kind)
         row = _row_of(template, _MAR_3)
-        row.is_override = True
-        db.session.commit()
+        _type_over(auth_client, row, "130.00")
         typed = {"amount": "100.00", "effective_from": _MAR_1.isoformat()}
 
         asked = _edit(auth_client, template, **typed).data.decode()

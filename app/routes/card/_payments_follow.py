@@ -4,8 +4,8 @@ Shekel Budget App -- Card route package: the unpaid payments follow a switch of 
 Plan step **credit_card:CC-6**, its task#2679: switching a card's payment between payoff
 rows and a payment scheduled with the card company rewrites its repeat, from each payday to
 each statement's due date or back, and the rows it wrote follow.  The payment's door calls
-:func:`follow_the_switch_or_ask` with its write pending, and where the owner had typed over
-some of the payments the switch moves, it asks first.  A change of the card's terms moves
+:func:`follow_the_switch_or_ask` with its write pending, and where the owner had changed
+some of the payments the switch moves by hand, it asks first.  A change of the card's terms moves
 the same payments and asks nothing (:mod:`app.routes.card._terms_follow`).
 
 **A switch is a change of how often the payment repeats** (step#5216, **ruling#5684**), so a
@@ -17,11 +17,15 @@ those, retires the others, and writes each new date its row.  A row holding the 
 notes or a kept payment record is retained where it is and reported, as at every other door
 that regenerates.
 
+**One only put in another paycheck is asked about too** (step#5216, task#6440), with no
+amount spoken of as typed: kept, it goes on being worked out, and what it pays is paid on its
+own day and not on the payday.
+
 **Asked of the rows this switch moved, and of no others**: those that left the line and the
-new repeat's did not take in (:func:`_rows_moved`).  The pass reports every typed-over or
-deleted row in its window as a conflict, and which of them its repeat no longer names.  One
+new repeat's did not take in (:func:`_rows_moved`).  The pass reports every row changed by hand or
+deleted in its window as a conflict, and which of them its repeat no longer names.  One
 left over from an earlier paycheck stays in the line, and one an earlier switch's "keep"
-left is in no line, so neither is asked about.  A typed-over one holding the owner's records
+left is in no line, so neither is asked about.  One changed by hand holding the owner's records
 stays whatever they answer, so it is reported and not asked about (task#6204).
 
 **The answers go first, then one pass** (task#4963), the order the edit
@@ -149,7 +153,7 @@ def _rows_moved(
     """Narrow what a pass holds back to the rows this switch's question is about.
 
     Args:
-        held: What the pass holds back, typed over or deleted.
+        held: What the pass holds back, changed by hand or deleted.
         left: The ids of the rows the switch took out of the old repeat's line and left
             out of the new one's (:attr:`~app.services.card_payoff.RepeatChange.left`).
 
@@ -182,7 +186,7 @@ def _apply_the_answers(
     narrowed as the question was (:func:`_rows_moved`), so an answer
     reaches only a row the page could ask about.
 
-    Only the typed-over rows are answerable: the allow-list handed down leaves
+    Only the rows changed by hand are answerable: the allow-list handed down leaves
     a deleted row out, so a crafted form cannot restore one, and no row can be
     left deleted to report.
 

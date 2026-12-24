@@ -42,6 +42,7 @@ from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import card_payoff
+from app.services.balance_at import BalanceContext, balance_at
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
 from tests._test_helpers import create_account_of_type, freeze_today
@@ -55,6 +56,7 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _typed_over,
 )
 from tests.test_routes.test_card_payment_doors import _flashes
+from tests.test_routes.test_card_repeating_row_moved import _bill, _save
 from tests.test_services.test_card_payment_price import _spend, _works_out
 from tests.test_services.test_due_date_repeat_read_pass import (
     _DUE_ON_27,
@@ -335,6 +337,9 @@ class TestATypedOverPaymentIsAskedAbout:
             ) in text
             assert "Move to the due date" in text
             assert "not on the schedule" not in text
+            assert "stays on its date for the amount you typed, and" in text
+            assert "Move: the amount you typed is dropped, and the payment on" in text
+            assert "once saved" not in text
             assert page.radio_names == {f"conflict_decision_{typed}"}
             assert _payment_of(template)[:2] == (
                 CardPaymentModeEnum.CARD_BALANCE, RecurrenceUnitEnum.PERIOD,
@@ -491,6 +496,87 @@ class TestAPaymentTheTermsLeftOnItsOwnDay:
             page = _read_chooser(_switch(auth_client, card, "payoff"))
 
             assert page.radio_names == {f"conflict_decision_{typed}"}
+
+
+class TestAPaymentOnlyMoved:
+    """Put in another paycheck and never typed over: asked about, with no amount called his.
+
+    Step#5216, its task#6440.  The page said "Keep $0.00" of one, and "the amount you typed".
+    """
+
+    @staticmethod
+    def _dated_feb_5(auth_client, seed_user, seed_periods):
+        """Jan 27's scheduled payment, put in Jan 30's paycheck and dated Feb 5.
+
+        $100.00 is to be charged to the card on Feb 3 and each month after.
+
+        Returns:
+            ``(card, its payment, the row's id)``.
+        """
+        card = _card(seed_user)
+        template = _with_its_payoff(seed_user, seed_periods, card)
+        _bill(seed_user, card, date(2026, 2, 3))
+        _switch(auth_client, card, "statement")
+        db.session.expire_all()
+        row = _row_on(template, date(2026, 1, 27))
+        assert _save(
+            auth_client, row, pay_period_id=str(seed_periods[2].id), due_date="2026-02-05",
+        ).status_code == 200
+        db.session.expire_all()
+        return card, template, row.id
+
+    @pytest.mark.parametrize("answer, on_feb_12, price", [
+        ("keep", "100.00", "100.00"), ("use", "200.00", None),
+    ])
+    def test_the_answer_says_which_day_the_money_leaves(
+        self, app, auth_client, seed_user, seed_periods, answer, on_feb_12, price,
+    ):
+        """Kept, it pays Feb 3's $100.00 on Feb 5; moved, Feb 13's payday pays it.
+
+        Checking holds $1,000.00 and Jan 16's payday pays the $800.00 on the card, so $200.00
+        is left until the $100.00 goes, and $100.00 from Feb 13 either way.
+        """
+        with app.app_context():
+            card, _, row_id = self._dated_feb_5(auth_client, seed_user, seed_periods)
+
+            resp = _switch(auth_client, card, "payoff")
+            text = " ".join(resp.get_data(as_text=True).split())
+            _apply(auth_client, _read_chooser(resp), {f"conflict_decision_{row_id}": answer})
+
+            assert "> Keep it </label>" in text and "Keep <span" not in text
+            assert '<span class="font-mono">$100.00</span> once saved' in text
+            assert "stays on its date for the amount shown, and" in text
+            assert "Move: the payment on the payday takes this one's place." in text
+            assert "amount you typed" not in text
+            db.session.expire_all()
+            left = db.session.query(Transfer).filter_by(id=row_id).one_or_none()
+            assert (None if left is None else _figure(left.id, seed_user)) == (
+                None if price is None else Decimal(price)
+            )
+            ctx = BalanceContext.build(seed_user["user"].id, as_of=_TODAY)
+            assert [
+                balance_at(seed_user["account"], ctx, day)
+                for day in (date(2026, 2, 4), date(2026, 2, 12), date(2026, 2, 13))
+            ] == [Decimal("200.00"), Decimal(on_feb_12), Decimal("100.00")]
+
+    def test_beside_one_typed_over(self, app, auth_client, seed_user, seed_periods):
+        """Apr 27's typed as $300.00 keeps its figure, and neither line speaks for the other."""
+        with app.app_context():
+            card, template, row_id = self._dated_feb_5(auth_client, seed_user, seed_periods)
+            typed = _typed_over(seed_user, template, date(2026, 4, 27))
+
+            resp = _switch(auth_client, card, "payoff")
+
+            text = " ".join(resp.get_data(as_text=True).split())
+            assert _read_chooser(resp).radio_names == {
+                f"conflict_decision_{row_id}", f"conflict_decision_{typed}",
+            }
+            assert "> Keep it </label>" in text
+            assert 'Keep <span class="font-mono">$300.00</span>' in text
+            assert text.count("</span> once saved") == 1
+            assert "stays on its date for the amount shown, and" in text
+            assert "Move: any amount you typed is dropped, and the payment on" in text
+            assert "you typed no amount for that payment" in text
 
 
 class TestTheRefusals:

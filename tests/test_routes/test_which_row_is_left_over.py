@@ -107,13 +107,15 @@ def _raised_until_today(template, raised_from):
 
 
 def _left_over(client, seed_periods, template, occurs_on=_FEB_5):
-    """Move *occurs_on*'s unpaid row into Feb 13's paycheck and follow the template there.
+    """Put *occurs_on*'s unpaid row in Feb 13's paycheck, typed over, and follow the template.
 
     Its own paycheck, Jan 30's, is over, and no hold keeps it: the next save's pass alone
-    decides whether it stays.  The price edit that asks the question states $120.00 from
-    today, so the row, due before that, still reads $100.00.
+    decides whether it stays.  The $130.00 typed is what a price edit asks about
+    (step#5216, task#6440); the edit states $120.00 from today, so the row, handed back and
+    due before that, reads $100.00 again.
     """
     row = _move(client, _row_of(template, occurs_on), seed_periods[3])
+    _type_over(client, row, "130.00")
     _answered(client, template, _follow(row), amount="120.00")
     row = _row_of(template, occurs_on)
     assert row.pay_period_id == seed_periods[3].id
@@ -444,15 +446,17 @@ class TestACardMovesItsDateAndNotTheAnswer:
     ):
         """Feb 5's payment, moved to Feb 13's paycheck, is dated Feb 14 there and held.
 
-        Followed while the repeat goes to the 20th from March, it keeps its place at $115.00,
-        the price from today; followed again at $125.00 it still does.  It was deleted, and
-        the card read as unpaid.
+        Typed over each time, which is what the save asks about (task#6440).  Followed while
+        the repeat goes to the 20th from March, it keeps its place at $115.00, the price from
+        today; followed again at $125.00 it still does.  It was deleted, and the card read as
+        unpaid.
         """
         card = _card(seed_user)
         paying = _standing(seed_user, card, _FEB_5, price="100.00")
         row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
         assert (row.due_date, row.first_due_on) == (_FEB_14, _FEB_5)
 
+        _type_over(auth_client, row, "130.00")
         _answered(
             auth_client, paying, _follow(row), amount="115.00",
             **_on_the_20th(_ON_OR_AFTER, _MAR_20),
@@ -462,6 +466,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
         assert _checking(seed_user, _FEB_26) == Decimal("885.00")
         assert _on_the_card(seed_user, card) == Decimal("115.00")
 
+        _type_over(auth_client, kept, "130.00")
         _answered(auth_client, paying, _follow(kept), amount="125.00")
         assert _row_of(paying, _FEB_5).id == row.id
         assert _checking(seed_user, _FEB_26) == Decimal("875.00")
@@ -469,13 +474,14 @@ class TestACardMovesItsDateAndNotTheAnswer:
     def test_a_payment_into_a_card_typed_a_date_of_its_own(
         self, auth_client, seed_user, seed_periods,
     ):
-        """The same payment, with Feb 20 typed for it: it is due that day (**ruling#5860**).
+        """The same payment, typed over, with Feb 20 typed for it: due then (**ruling#5860**).
 
         The first payday on or after Feb 20 is Feb 27, so its $115.00 leaves with that
         paycheck, and checking still holds the $1,000.00 the day before.
         """
         paying = _standing(seed_user, _card(seed_user), _FEB_5, price="100.00")
         row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
+        _type_over(auth_client, row, "130.00")
 
         _answered(
             auth_client, paying, _follow(row), amount="115.00",

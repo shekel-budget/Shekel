@@ -55,6 +55,7 @@ from app.routes._recurrence_conflict_chooser import (
     render_recurrence_conflict_chooser,
 )
 from app.routes._retained_notice import flash_retained_notice
+from app.services.amount_ownership import owns_its_amount
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import DefinitionDay, stated_prices
 from app.services.generation_schedule import (
@@ -178,20 +179,60 @@ class _EditPass(NamedTuple):
         Those :meth:`reached` that read the series the price was stated in.  One left by
         an older schedule keeps that schedule's price (step#5216's task#6205,
         **ruling#4960**), so "Follow the template" would offer it a figure it never costs.
-        Asked once the pass has run: a row its new line took in reads the new prices.
+
+        **And, of the live ones, only one with an amount of its own**
+        (:func:`~app.services.amount_ownership.owns_its_amount`, step#5216's task#6440).
+        ``is_override`` says a row is its owner's, which moving it to another paycheck
+        makes it as surely as typing over its amount.  One only moved has no amount to
+        keep: it costs what its definition does on its due date whichever way it is
+        answered, and it stays in the paycheck its owner chose (**ruling#5682**).
 
         Args:
-            template: The edited definition, its price stated.
+            template: The edited definition, its rule written and its price stated.
+            model: See :meth:`reached`.
+            held: See :meth:`reached`.
+
+        Returns:
+            Their ids; none when the edit stated no price.
+        """
+        if self.schedule.takes_effect.amount_from is None:
+            return frozenset()
+        current = current_series(template)
+        return self.reached(model, held) & {
+            row.id for row in self._held_rows(model, held)
+            if row.series_number == current
+            and (row.is_deleted or owns_its_amount(row))
+        }
+
+    def asked_to_follow(
+        self, template: Any, before: PreEditTemplateState, model: Any,
+        held: RecurrenceConflict,
+    ) -> frozenset[int]:
+        """Return which rows changed by hand the save asks to keep or hand back.
+
+        **The one statement of it, read by the page and by its Apply**, so an answer
+        reaches a row the page asked and no other: those whose price is a question
+        (:meth:`repriced`), and those the save takes off the schedule (task#6204,
+        **ruling#5684**), whichever way their owner changed them.
+
+        **A deleted row the schedule no longer names is not one** (task#6204): the pass
+        would remove it if it were brought back, so either answer leaves it gone.
+
+        Args:
+            template: See :meth:`repriced`.
+            before: Its pre-edit state.
             model: See :meth:`reached`.
             held: See :meth:`reached`.
 
         Returns:
             Their ids.
         """
-        current = current_series(template)
-        return self.reached(model, held) & {
+        asked = self.repriced(template, model, held) | (
+            before.by_hand_on_schedule & held.goes_if_followed
+        )
+        return asked - {
             row.id for row in self._held_rows(model, held)
-            if row.series_number == current
+            if row.is_deleted and row.id in held.off_schedule
         }
 
     @staticmethod
@@ -242,8 +283,9 @@ def _apply_the_answers(
     """Apply a chooser's answers to the rows the edit's regeneration would hold back.
 
     Which rows those are is the regeneration's own decision, read and not
-    written (``kind.preview_fn``), so an answer reaches exactly the rows the page
-    could ask about.  Each row answered "Move to" moves first
+    written (``kind.preview_fn``), and which of them the save asked about is the page's
+    own rule (:meth:`_EditPass.asked_to_follow`), so an answer reaches exactly the rows
+    the page could ask about.  Each row answered "Move to" moves first
     (:func:`move_the_rows_asked`), then each is kept or handed back
     (:func:`apply_conflict_decisions`).
 
@@ -266,6 +308,7 @@ def _apply_the_answers(
     )
     held = preview.held
     reached = edit.reached(kind.model, held)
+    asked_to_follow = edit.asked_to_follow(template, before, kind.model, held)
     move_the_rows_asked(
         kind,
         account_question(
@@ -279,7 +322,7 @@ def _apply_the_answers(
         parse_account_decisions(request.form), ctx,
     )
     return apply_conflict_decisions(
-        kind=kind, allowed={*held.overridden, *held.deleted},
+        kind=kind, allowed=asked_to_follow,
         decisions=decisions, ctx=ctx, effective_from=edit.reach,
     )
 
@@ -360,11 +403,7 @@ def _asked_or_none(
     reached = edit.reached(kind.model, conflict)
     amount_from = takes_effect.amount_from
     questions = SaveQuestions(
-        priced=(
-            frozenset() if amount_from is None
-            else edit.repriced(template, kind.model, conflict)
-        ),
-        taken_off=before.by_hand_on_schedule & conflict.goes_if_followed,
+        follows=edit.asked_to_follow(template, before, kind.model, conflict),
         account=account_question(
             template, before.account_id,
             dict.fromkeys(row_id for row_id in conflict.overridden if row_id in reached),
@@ -424,8 +463,9 @@ def regenerate_or_conflict_chooser(
     hand-edited (override / soft-deleted) upcoming instances the regeneration
     raises; the branch then depends on the submit and on what this edit changed.
     One page asks up to three things (:class:`~app.routes._recurrence_conflict_chooser
-    .SaveQuestions`): a keep-vs-use AMOUNT question of every conflicted row
-    when the PRICE changed; a keep-or-remove question of each row changed
+    .SaveQuestions`): a keep-vs-use AMOUNT question of each conflicted row that
+    has an amount of its own, or is deleted, when the PRICE changed
+    (:meth:`_EditPass.repriced`); a keep-or-remove question of each row changed
     by hand the edit takes off the SCHEDULE, by repeating at another rhythm or
     ending sooner (task#6204, **ruling#5684**); and, when a bill's ACCOUNT moved
     (**ruling#3230**, :func:`~app.routes._recurrence_account_question.account_question`),

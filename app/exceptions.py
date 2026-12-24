@@ -318,12 +318,15 @@ class RecurrenceConflict(ShekelError):
     """Recurrence regeneration found rows it must not change unasked.
 
     Three kinds, because the owner owns three different things about a
-    generated row: its AMOUNT, its EXISTENCE, and the RECORDS kept against it.
+    generated row: its AMOUNT or paycheck, its EXISTENCE, and the RECORDS kept
+    against it.
 
     Attributes:
-        overridden:  List of row IDs with is_override = True -- the owner set
-                     this row's AMOUNT by hand, so re-pricing it from the
-                     template would discard that.
+        overridden:  List of row IDs with is_override = True -- the owner made this
+                     row theirs: typed over its AMOUNT, or put it in another
+                     PAYCHECK, so rewriting it from the template would discard
+                     that.  Which of the two is not said here: whether a row has
+                     an amount of its own is ``amount_ownership.owns_its_amount``.
         deleted:     List of row IDs with is_deleted = True -- the owner removed
                      this row, so recreating it would resurrect it.
         retained:    List of row IDs the pass LEFT ALONE because the owner has

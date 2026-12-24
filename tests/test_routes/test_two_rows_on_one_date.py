@@ -228,13 +228,14 @@ class TestThePair:
     def test_a_day_the_new_schedule_names(self, auth_client, bill, paydays, order):
         """$250.00 on the 3rd from Apr 3: the moved row is April's, in Apr 17's paycheck.
 
-        The untouched one goes, so April is paid once.  What was due before Apr 3 stays at
+        The untouched one goes, so April is paid once, and the moved one is not asked about:
+        it was given no amount to keep (task#6440).  What was due before Apr 3 stays at
         $100.00: Mar 20's, or Mar 6's in the other order.
         """
         moved, _ = _pair(auth_client, bill, paydays, order)
         before = _MAR_20 if order == "untouched first" else _MAR_6
 
-        _answered_and_listed(auth_client, bill, {moved: "keep"}, **_the_3rd())
+        _answered_and_listed(auth_client, bill, {}, **_the_3rd())
 
         assert _owed(bill) == [
             *_at("100.00", before),
@@ -287,15 +288,16 @@ class TestThePair:
 
         Both kept, Apr 3 owes the moved one's figure and $120.00, one of them the
         schedule's: $250.00 and $120.00 where the moved one is the older, else $100.00, its
-        old schedule's price, and $120.00.  Asked to go, the one left out goes.
+        old schedule's price, and $120.00.  Asked to go, the one left out goes.  April's is
+        asked whether it keeps its $120.00, and not where it is the moved one, given none.
         """
         moved, other = _pair(auth_client, bill, paydays, order)
         _type_over(auth_client, other, "120.00")
         older, newer = sorted((moved, other), key=lambda row: row.id)
 
-        _answered_and_listed(
-            auth_client, bill, {older: "keep", newer: answer}, **_the_3rd(),
-        )
+        answers = {newer: answer} if older is moved else {older: "keep", newer: answer}
+
+        _answered_and_listed(auth_client, bill, answers, **_the_3rd())
 
         costs = {
             moved.id: "250.00" if older is moved else "100.00", other.id: "120.00",

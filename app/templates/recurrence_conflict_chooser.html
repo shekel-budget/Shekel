@@ -12,8 +12,12 @@
 
    Context (routes/_recurrence_conflict_chooser.render_recurrence_conflict_chooser):
      choices          -- list[ConflictChoice] (row_id, due_date,
-                         period_label, your_amount, asks_follow,
+                         period_label, amount, asks_follow,
                          is_deleted_conflict, is_off_schedule, account).
+                         ``amount`` (ShownAmount) is what the row comes to once
+                         saved: named on "Keep" only where it is the row's own,
+                         and beside the row where its owner typed none
+                         (step#5216, task#6440).
                          ``period_label`` is the DERIVED period's, off the
                          pass's own calendar, since pay-calendar plan step
                          C4-a-5; it was the ORM row's accessor, which reads a
@@ -111,6 +115,12 @@
             Not on the schedule: keep it, and it stays due that day for the amount
             shown, as well as what the schedule has due. Remove it, and it is gone.
           </li>
+          {% if off_schedule | rejectattr("amount.is_its_own") | list %}
+          <li>
+            Marked "once saved": you typed no amount for it, so that is what it
+            comes to when this change is saved.
+          </li>
+          {% endif %}
           {% if on_schedule %}
           <li>
             Still on the schedule: keep what you changed, or hand it back to this
@@ -146,11 +156,12 @@
           effective {{ effective_day.strftime('%b %d, %Y') }}.
           You changed the instances below by hand on the grid, so nothing has
           been saved yet.
-          {% if new_amount is not none %}
-          For each, keep its amount or hand it back to this recurring
+          {% if following %}
+          {{ 'For each' if following|length == choices|length else 'Where the page offers it' }},
+          keep its amount or hand it back to this recurring
           definition, which prices it on its own due date.
           {% endif %}
-          {% if offer.moves and new_amount is none %}
+          {% if offer.moves and not following %}
           Move each one to {{ moved_to }} or keep it where it is; either way it
           keeps the change you made by hand.
           {% elif offer.moves %}
@@ -201,6 +212,9 @@
                 <span class="badge bg-secondary-subtle text-secondary ms-1">not on the schedule</span>
                 {% endif %}
                 {% endblock choice_mark %}
+                {% if choice.asks_follow and not choice.is_deleted_conflict and not choice.amount.is_its_own %}
+                <span class="small ms-1"><span class="font-mono">{{ money(choice.amount.figure) }}</span> once saved</span>
+                {% endif %}
               </span>
               {% block choice_decision scoped %}
               <span class="d-flex flex-wrap gap-2">
@@ -213,8 +227,10 @@
                 <label class="btn btn-outline-secondary" for="keep-{{ choice.row_id }}">
                   {% if choice.is_deleted_conflict %}
                   Keep deleted
+                  {% elif choice.amount.is_its_own %}
+                  Keep <span class="font-mono">{{ money(choice.amount.figure) }}</span>
                   {% else %}
-                  Keep <span class="font-mono">{{ money(choice.your_amount) }}</span>
+                  Keep it
                   {% endif %}
                 </label>
                 <input type="radio" class="btn-check" autocomplete="off"

@@ -37,6 +37,7 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _move,
     _reads,
     _row_of,
+    _save,
     _schedule,
     _standing,
 )
@@ -105,6 +106,18 @@ def _followed(client, template, row, **typed):
     response = client.post(url, data=MultiDict(payload))
     assert response.status_code == 302
     db.session.expire_all()
+
+
+def _put_and_followed(client, bill, paycheck, **typed):
+    """Put Jan 30's row of *bill* in *paycheck*, typed over, then follow the template.
+
+    The $130.00 typed is what the save asks about (step#5216, task#6440): a row only moved
+    is not asked, and stays held where its owner put it.
+    """
+    row = _move(client, _row_of(bill, _JAN_30), paycheck)
+    assert _save(client, row, estimated_amount="130.00").status_code == 200
+    _followed(client, bill, row, **typed)
+    return row
 
 
 def _funded_from(template, placement):
@@ -181,14 +194,13 @@ class TestTheLeftoverRowStays:
         assert _checking(seed_user, _FEB_26) == Decimal("900.00")
 
     def test_followed_then_renamed(self, auth_client, seed_user, seed_periods):
-        """finding#3036: moved, followed, then the bill is renamed.
+        """finding#3036: moved and typed over, followed, then the bill is renamed.
 
         The rename names no date, and it was the save that deleted the row.  It takes the
         new name, as every row of the bill does.
         """
         bill = _bill(seed_user, seed_user["account"], _JAN_30)
-        row = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[3])
-        _followed(auth_client, bill, row, amount="120.00")
+        row = _put_and_followed(auth_client, bill, seed_periods[3], amount="120.00")
 
         _saved(auth_client, bill, name="Renamed")
 
@@ -207,8 +219,9 @@ class TestTheLeftoverRowStays:
         # Priced from Jan 1, so that Jan 30 reads the old price and not the edit's.
         state_template_price(bill, Decimal("100.00"), effective_on=_JAN_1)
         db.session.commit()
-        row = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[3])
-        _followed(auth_client, bill, row, amount="120.00", starts_on="2026-02-10")
+        row = _put_and_followed(
+            auth_client, bill, seed_periods[3], amount="120.00", starts_on="2026-02-10",
+        )
 
         _saved(auth_client, bill, name="Renamed")
 
@@ -321,8 +334,7 @@ class TestTheBooksStillBoundIt:
         the row would SIT can refuse it.
         """
         bill = _bill(seed_user, seed_user["account"], _JAN_30)
-        row = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[3])
-        _followed(auth_client, bill, row, amount="120.00")
+        row = _put_and_followed(auth_client, bill, seed_periods[3], amount="120.00")
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
         page = _edit(

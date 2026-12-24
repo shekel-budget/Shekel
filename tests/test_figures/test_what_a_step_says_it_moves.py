@@ -433,7 +433,7 @@ def _grid(db, seed_user, seed_periods_today):
             db, seed_user, now, "Bonus", "200.00", is_income=True, category_key="Salary"),
         "one rent": _cancelled(db, seed_user, now, "Rent", "90.00", category_key="Rent"),
         "no gas": _cancelled(db, seed_user, later, "Gas", "25.00", category_key="Car Payment"),
-        "dues": _cancelled(db, seed_user, first, "Dues", "12.50"),
+        "dues": _cancelled(db, seed_user, first, "Dues ", "12.50"),
         "gas": add_txn(
             db.session, seed_user, later, "Gas", Decimal("30.00"), category_key="Car Payment"),
         "food": add_txn(
@@ -488,7 +488,9 @@ def _that_stay(seed_user, periods, grid):
         f"plan/{plan['no gas']}/carried-from-row-1": "10.00",
         f"{transfer}-on-{checking}/budgeted": "75.00",
         f"{transfer}-on-{savings}/budgeted": "75.00",
-        "page/grid/subtotal-rows": "0.00, 0.00, 350.00, 30.00, -350.00, -30.00",
+        # Asked for alone it draws six paychecks, however many the owner has chosen for the grid.
+        "page/grid/subtotal-rows": _amounts(
+            *["0.00"] * 6, "350.00", "30.00", *["0.00"] * 4, "-350.00", "-30.00", *["0.00"] * 4),
         f"page/grid/subtotal-rows/on-{checking}": _amounts(
             *["0.00"] * 10, *["0.00"] * 4, "350.00", "30.00", *["0.00"] * 4,
             *["0.00"] * 4, "-350.00", "-30.00", *["0.00"] * 4),
@@ -543,7 +545,8 @@ def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
     **The phone** lists this paycheck: Bonus after the income's total, then Food with its
     purchase, and the 90.00 Rent, whose label leaves out the note, before the 250.00.
 
-    Dues is in the first paycheck, so it has a cell and is not on this page.
+    Dues is in the first paycheck, so it has a cell and is not on this page.  Its name was typed
+    with a space after it, which its row's label does not show.
     """
     checking = seed_user["account"].id
     first, now, later = (seed_periods_today[at] for at in (0, 4, 5))
@@ -565,7 +568,7 @@ def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
                        "Home: Rent / Rent"),
         **_on_the_grid(checking, later, f"row-{grid['no gas'].id}", "Gas: $35.00 -- Cancelled",
                        "Cancelled", "Auto: Car Payment / Gas"),
-        **_on_the_grid(checking, first, f"row-{grid['dues'].id}", "Dues: $12.50 -- Cancelled",
+        **_on_the_grid(checking, first, f"row-{grid['dues'].id}", "Dues : $12.50 -- Cancelled",
                        "Cancelled", "Uncategorized:  / Dues"),
         **_on_the_grid(checking, later, f"transfer-{grid['transfer'].id}-on-{checking}",
                        "Transfer to Savings: $75.00 -- Cancelled", "Cancelled",

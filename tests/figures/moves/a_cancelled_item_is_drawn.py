@@ -106,33 +106,41 @@ class _Item(NamedTuple):
 
 def expected(figures, records):
     """Return *figures* with each cancelled item in its cell, on the grid and on its card."""
-    becomes = dict(figures)
     rows = {row: (account, _row(row, *rest))
             for row, account, *rest in records.execute(_ROWS)}
     transfers = records.execute(_TRANSFERS).fetchall()
-    for _, item in rows.values():
-        if item.cancelled:
-            page = f"page/transactions/{item.plan}"
-            becomes[f"{page}/cell"] = figures_text(_amounts(_says(figures, item)) * 2)
-            becomes[f"{page}/full-edit"] = _card(figures, item)
-    for transfer in transfers:
-        item = _side(*transfer, is_income=False)
-        if item.cancelled:
-            becomes[f"page/transfers/transfer-{transfer[0]}/full-edit"] = _card(figures, item)
-
+    becomes = figures | _own_pages(figures, rows, transfers)
     paydays = dict(records.execute(_PAYDAYS))
-    drawn = {}
+    drawn, totals = {}, {}
     for account in _accounts_drawn(figures):
         drawn[account] = _drawn_on(account, figures, rows, transfers)
         for item in drawn[account]:
             if item.cancelled:
                 becomes |= _cell(figures, account, item)
-        _redraw(becomes, f"/on-{account}", account, drawn[account], paydays[account])
+        totals[account] = _totals(figures, account, paydays[account])
+        _redraw(becomes, f"page/grid/on-{account}", account, drawn[account], totals[account])
     today = datetime.now(_OWNERS_CLOCK).date()
     for account, count in records.execute(_OPENS_ON):
         opens = max(at for at, payday in enumerate(paydays[account]) if payday <= today)
-        _redraw(becomes, "", account, drawn[account], paydays[account][opens:opens + count])
+        shown = paydays[account][opens:opens + count]
+        _redraw(becomes, "page/grid", account, drawn[account],
+                {payday: totals[account][payday] for payday in shown})
     return becomes
+
+
+def _own_pages(figures, rows, transfers):
+    """Return what each cancelled item's own cell, asked for alone, and its card say."""
+    pages = {}
+    for _, item in rows.values():
+        if item.cancelled:
+            page = f"page/transactions/{item.plan}"
+            pages[f"{page}/cell"] = figures_text(_amounts(_says(figures, item)) * 2)
+            pages[f"{page}/full-edit"] = _card(figures, item)
+    for transfer in transfers:
+        item = _side(*transfer, is_income=False)
+        if item.cancelled:
+            pages[f"page/transfers/transfer-{transfer[0]}/full-edit"] = _card(figures, item)
+    return pages
 
 
 # ── Which items an account's grid holds ─────────────────────────────
@@ -217,12 +225,15 @@ def _card(figures, item):
 
 
 def _cell(figures, account, item):
-    """Return the three figures of a cancelled *item*'s cell on *account*'s grid."""
+    """Return the three figures of a cancelled *item*'s cell on *account*'s grid.
+
+    A row's label is read with its spaces as a page draws them, so one after a name is not there.
+    """
     cell = f"cell/{account}/{item.payday}/{item.plan}"
     row = item.label.removeprefix(_TRANSFER[True]).removeprefix(_TRANSFER[False])
     return {
         f"{cell}/says": _says(figures, item), f"{cell}/shows": "Cancelled",
-        f"{cell}/filed": f"{item.group}: {item.item} / {row}",
+        f"{cell}/filed": f"{item.group}: {item.item} / {' '.join(row.split())}",
     }
 
 
@@ -248,17 +259,26 @@ def _in_the_list(says, shows):
 # ── The grid's page ─────────────────────────────────────────────────
 
 
-def _redraw(becomes, window, account, items, paydays):
-    """Put the cancelled among *items* on *account*'s page drawn over *paydays*, in *becomes*.
+def _totals(figures, account, paydays):
+    """Return the income, the expenses and the net of each of *paydays* on *account*'s grid."""
+    said = _of(figures[f"page/grid/subtotal-rows/on-{account}"])
+    count = len(paydays)
+    return dict(zip(
+        paydays, zip(*(said[at * count:(at + 1) * count] for at in range(3)), strict=True),
+        strict=True,
+    ))
+
+
+def _redraw(becomes, page, account, items, totals):
+    """Put the cancelled among *items* on *page*, *account*'s, over the paydays of *totals*.
 
     The page is walked in the order it is drawn: the table's income and its totals, its expenses
     and theirs, then the phone's list of the first paycheck, each section after its total.  What
     the page says beside, a purchase or how far a bar is filled, stays where it is.
     """
-    totals = _of(becomes[f"page/grid/subtotal-rows{window}"])
-    count = len(paydays)
-    income, expense, net = (totals[at * count:(at + 1) * count] for at in range(3))
-    sections = _sections([item for item in items if item.payday in paydays])
+    paydays = list(totals)
+    income, expense, net = (list(each) for each in zip(*totals.values(), strict=True))
+    sections = _sections([item for item in items if item.payday in totals])
 
     def said(section, amounts_of, days):
         """Yield what *section* says of each item on *days*, and whether it is cancelled."""
@@ -267,7 +287,6 @@ def _redraw(becomes, window, account, items, paydays):
                 cell = f"cell/{account}/{item.payday}/{item.plan}"
                 yield amounts_of(becomes[f"{cell}/says"], becomes[f"{cell}/shows"]), item.cancelled
 
-    page = f"page/grid{window}"
     becomes[page] = figures_text(_walked(_of(becomes[page]), [
         *said(sections[True], _in_the_table, paydays), (income, False),
         *said(sections[False], _in_the_table, paydays), (expense + net, False),

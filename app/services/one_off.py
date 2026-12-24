@@ -264,6 +264,9 @@ class RowToMove:
         rule_day: For a repeating row, the day its rule dates its occurrence in the
             paycheck it is moving to; ``None`` for a one-time row.  Read only beside
             *card_today*.
+        was_envelope: Whether the row is an envelope in the paycheck it leaves
+            (step#6530).  No card counted it from *held*, so that day having passed
+            does not say it was bought.  Read only beside *card_today*.
     """
 
     stated: date
@@ -272,6 +275,7 @@ class RowToMove:
     card_today: "date | None" = None
     is_extra_payment: bool = False
     rule_day: "date | None" = None
+    was_envelope: bool = False
 
 
 def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
@@ -302,7 +306,9 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
       it stays Jan 16, the true-up holds it, and checking is $900 on Feb 13.  Re-dated
       into its new paycheck it would count twice, $800.  **Today reads as passed**, so
       a bill added on payday moves as it would a day later.  The ruling's stated cost:
-      moving a bill already bought does not delay its payment (ruling#2910).
+      moving a bill already bought does not delay its payment (ruling#2910).  **A row
+      that was an envelope until this move was not bought by its day**, since no card
+      counts from one, so it is the next clause's (step#6530).
     * **Anything else follows its paycheck**, by :func:`due_date_for`: the new
       paycheck's first day, or today if that paycheck has started.  A bill dated ahead
       is still a plan: $100 dated Jan 30, $0 trued up Jan 20, moved on Jan 22 to Jan
@@ -337,7 +343,8 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
         )
     if row.stated != row.held:
         return row.stated
-    if not row.is_extra_payment and row.held <= row.card_today:
+    was_a_bill = not (row.is_extra_payment or row.was_envelope)
+    if was_a_bill and row.held <= row.card_today:
         return row.held
     return due_date_for(
         None, target, card_today=row.card_today, rule_day=row.rule_day,

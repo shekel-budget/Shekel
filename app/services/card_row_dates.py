@@ -32,6 +32,10 @@ a card counts from its date:
   card's new terms move to another day.  The bill was there already, so a paycheck
   recorded late is not dated late, and a payment due on the 20th stays due then.
 
+* **A row its item's answer for money left over turns into a bill is on it from today**
+  (step#6530), and one turned into an envelope is on none.  The save of the answer dates
+  it (:func:`dates_once_turned`), since the pass that follows may start on a later day.
+
 **Off a card the day is ``None``** and the rule's day stands, as it does for an envelope,
 which no card counts from its date (``balance_at._cash_plan._day_it_counts_from``), and
 for the card's own worked-out payment, whose rows are placed by its repeat
@@ -293,9 +297,39 @@ class RowDating:
         return _dates_since(today, row.due_date, row.first_due_on)
 
 
+def dates_once_turned(row: Transaction, *, is_envelope: bool) -> RowDates:
+    """Return the dates of *row* once its item's answer makes it an envelope, or a bill.
+
+    A card counts a bill from its date and an envelope never (step#6530), so one that
+    turns into the other is dated again by the save that turns it, whatever day that
+    save's own pass starts from.  **Read of the account the ROW is on**: its definition
+    may be on another by now, with this row left where it was (a Decision on step#6530).
+
+    Args:
+        row: The row, before any write.
+        is_envelope: Whether it is an envelope once the answer is stored.
+
+    Returns:
+        Its :class:`RowDates`.  Made a bill on a card it comes on today, since no card
+        counted it until now: a day already passed is today (ruling#2965), one ahead
+        stays.  Made an envelope it is on none, and a day the card had moved goes back
+        to the one its repeat first gave it.  Off a card its day stands.
+    """
+    today = today_on_a_card(row.account, is_envelope=is_envelope)
+    if today is not None:
+        return _dates_since(today, row.due_date, row.first_due_on)
+    was_moved_by_the_card = (
+        row.first_due_on is not None and row.due_date == row.on_card_from
+    )
+    return RowDates(
+        row.first_due_on if was_moved_by_the_card else row.due_date,
+        None, row.first_due_on,
+    )
+
+
 def _dates_since(since: date, day: date, first_due_on: date | None) -> RowDates:
     """Return the dates of a row on its card since *since*, due on *day* off one."""
     return RowDates(day_on_a_card(day, since), since, first_due_on)
 
 
-__all__ = ["RowDates", "RowDating", "destination_id"]
+__all__ = ["RowDates", "RowDating", "dates_once_turned", "destination_id"]

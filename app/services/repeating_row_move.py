@@ -64,6 +64,7 @@ def repeating_date_after_move(
                 None if row.occurs_on is None
                 else rule_day_of_row(row, target)
             ),
+            was_envelope=isinstance(row, Transaction) and row.tracks_purchases,
         ),
         target,
     )

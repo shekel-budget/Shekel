@@ -18,12 +18,20 @@ a Decision on step#6530).  "Unpaid until paid" is a bill, which takes none: its 
 would go on holding them where no screen shows them.  Asked where an answer is
 saved, and where a row is moved to another paycheck (:func:`move_refusal`).
 
+**The rows an answer turns, from an envelope into a bill or back, are dated here**, by
+the save that turns them (:func:`_turned_rows`): a card counts a bill from its date and
+an envelope never.  It is the one thing of a row's that the answer decides, so no pass
+over the item's rows has to start from the answer's paycheck, and an account, a price
+or a schedule saved for a later day stays there (a Decision on step#6530).
+
 Boundary discipline (``CLAUDE.md`` Architecture): rows and plain data in, plain data
 out, no Flask import.  It MUTATES and does not commit.
 """
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+
+from sqlalchemy.orm import contains_eager
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
@@ -35,7 +43,10 @@ from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import status_seam
+from app.services.card_row_dates import RowDates, dates_once_turned
+from app.services.one_off import state_due_date
 from app.services.pay_calendar import calendar_for
+from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import day_with_year_if_not_this
 from app.utils.effective_dated import history_status, in_effect_on
 from app.utils.leftover import LeftoverSetting
@@ -53,11 +64,14 @@ class AnswerSave:
             **The two are written together**, because the database holds them as
             one pair: an item that carries over cannot be income for a moment.
         payday: The first day of the paycheck the answer starts from.
+        dated_row_id: The one row whose day the same save states itself, typed on its
+            card or by a move, which keeps it; ``None`` for a save that states none.
     """
 
     answer_id: int
     type_id: int
     payday: date
+    dated_row_id: int | None = None
 
 
 def setting_after(
@@ -103,12 +117,17 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
 
     Raises:
         ValidationError: Where the save would hide purchases a row holds, naming
-            the paycheck and the first one the answer can start from.
+            the paycheck and the first one the answer can start from; and where it
+            would leave a one-time item due twice on one day.
     """
     before = definition.leftover_setting
     after = setting_after(definition, save)
     _refuse_hiding_purchases(definition, before, after, save)
+    turned = _turned_rows(definition, before, after, save)
+    _refuse_two_on_one_day(definition, turned)
     with db.session.no_autoflush:
+        for row, dates in turned:
+            _date_again(row, dates)
         if ref_cache.transaction_type_is_income(save.type_id):
             db.session.query(PaycheckLeftoverChoice).filter(
                 PaycheckLeftoverChoice.transaction_template_id == definition.id,
@@ -118,6 +137,104 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
             definition.bump_for_its_rows()
         definition.leftover_answer_id = after.first
         definition.transaction_type_id = save.type_id
+
+
+def _turned_rows(
+    definition: TransactionTemplate,
+    before: LeftoverSetting,
+    after: LeftoverSetting,
+    save: AnswerSave,
+) -> list[tuple[Transaction, RowDates]]:
+    """Return each unpaid row the save turns into a bill or an envelope, and its new dates.
+
+    A row its owner changed by hand too: what he typed is its figure, and a card counts
+    it from its date all the same.  A paid one is due the day it was due.
+
+    Args:
+        definition: The stored item.
+        before: Its setting as it stands.
+        after: Its setting once saved.
+        save: The save, for the row whose day it states itself.
+
+    Returns:
+        ``(row, its dates)``, the earliest paycheck first.
+    """
+    if before == after:
+        return []
+    rows = (
+        db.session.query(Transaction)
+        .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
+        .options(contains_eager(Transaction.pay_period))
+        .filter(
+            Transaction.template_id == definition.id,
+            Transaction.is_deleted.is_(False),
+            is_projected_clause(Transaction),
+        )
+        .order_by(PayPeriod.start_date, Transaction.id)
+    )
+    return [
+        (row, dates_once_turned(row, is_envelope=after.is_envelope_on(row.payday)))
+        for row in rows
+        if row.id != save.dated_row_id
+        and before.is_envelope_on(row.payday) != after.is_envelope_on(row.payday)
+    ]
+
+
+def _refuse_two_on_one_day(
+    definition: TransactionTemplate, turned: list[tuple[Transaction, RowDates]],
+) -> None:
+    """Refuse a save that would leave a one-time item due twice on one day.
+
+    A one-time item's row answers the day it is due (ruling R-BAL25) and an item
+    answers a day once, so two whose days have passed cannot both be due today.  A
+    repeating item's rows answer the days its schedule names, whenever they are due.
+
+    Args:
+        definition: The stored item.
+        turned: :func:`_turned_rows`' answer.
+
+    Raises:
+        ValidationError: Naming both paychecks and the way out.
+    """
+    if definition.recurs or not turned:
+        return
+    turning = {row.id for row, _dates in turned}
+    answered = {
+        row.occurs_on: row for row in db.session.query(Transaction).filter(
+            Transaction.template_id == definition.id,
+            Transaction.is_deleted.is_(False),
+            Transaction.occurs_on.is_not(None),
+        ) if row.id not in turning
+    }
+    for row, dates in turned:
+        other = answered.setdefault(dates.due_date, row)
+        if other is row:
+            continue
+        first, second = sorted((other.payday, row.payday))
+        raise ValidationError(
+            f'"{definition.name}" would be due {day_with_year_if_not_this(dates.due_date)} '
+            f"in both its {day_with_year_if_not_this(first)} and "
+            f"{day_with_year_if_not_this(second)} paychecks, and an item is due once a "
+            f"day. Mark one of them Paid, or give it another due date, and try again."
+        )
+
+
+def _date_again(row: Transaction, dates: RowDates) -> None:
+    """Write *dates* onto *row*.
+
+    A one-time item's row answers its own day, so its writer carries both
+    (:func:`~app.services.one_off.state_due_date`), and no day it came onto a card is
+    kept: its date is its owner's.
+
+    Args:
+        row: The row.
+        dates: :func:`~app.services.card_row_dates.dates_once_turned`'s answer for it.
+    """
+    if row.is_placed:
+        state_due_date(row, dates.due_date)
+        return
+    row.due_date = dates.due_date
+    row.on_card_from = dates.on_card_from
 
 
 def _store_changes(

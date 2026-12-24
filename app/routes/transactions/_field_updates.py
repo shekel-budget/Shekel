@@ -179,6 +179,7 @@ def _take_the_item_fields(
 
 def _take_the_answer(
     txn: Transaction, data: dict, target_period: DerivedPeriod | None,
+    *, moves: bool,
 ) -> AnswerSave | None:
     """Take a placed row's answer for money left over out of *data*.
 
@@ -195,6 +196,9 @@ def _take_the_answer(
         data: The PATCH payload; the answer leaves it.
         target_period: The paycheck the payload names, or ``None`` where it
             names none and the row stays in its own.
+        moves: Whether that is another paycheck than the row's.  A move states the
+            row's day, and so does one typed on the card, which differs from the day
+            the row holds: act 2 writes either, and the answer leaves it alone.
 
     Returns:
         The save, or ``None`` when the card states no new answer.
@@ -206,6 +210,10 @@ def _take_the_answer(
         answer_id=answer_id,
         type_id=txn.template.transaction_type_id,
         payday=txn.payday if target_period is None else target_period.start_date,
+        dated_row_id=(
+            txn.id if moves or data.get("due_date", txn.due_date) != txn.due_date
+            else None
+        ),
     )
 
 
@@ -384,6 +392,7 @@ def _row_to_move(
                 else ref_cache.leftover_answer_is_pooled(answered.answer_id)
             ),
         ),
+        was_envelope=txn.tracks_purchases,
     )
 
 
@@ -477,7 +486,9 @@ def _apply_field_updates(
        money left over** (``leftover_setting_service.save_answer``), here
        because it asks which paychecks the item has rows in, so the row must
        be where the save leaves it, and before the item's price and fields, so
-       the item's counter advances once.  It raises where the answer would
+       the item's counter advances once.  It dates again each row it turns from
+       an envelope into a bill or back, this one too unless the save typed its day
+       or moved it.  It raises where the answer would
        hide purchases, and a move into a paycheck whose answer would is
        refused beside it (``move_refusal``, finding#6570), for a repeating
        row too.
@@ -627,7 +638,10 @@ def _apply_field_updates(
         _take_the_item_fields(txn, data, rejoins=amount_authored and only_row)
         if placed else {}
     )
-    answered = _take_the_answer(txn, data, target_period) if placed else None
+    answered = (
+        _take_the_answer(txn, data, target_period, moves=period_changed)
+        if placed else None
+    )
     held = period_changed and txn.tracks_purchases and bool(txn.purchases)
     moving = (
         _row_to_move(txn, data, target_period, answered)

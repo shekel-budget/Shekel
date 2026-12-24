@@ -39,7 +39,6 @@ from app.routes._recurrence_form_refusals import (
     refuse_stranding_save,
 )
 from app.routes._recurrence_regenerate import (
-    EditStarts,
     PreEditTemplateState,
     regenerate_or_conflict_chooser,
 )
@@ -115,7 +114,7 @@ def cash_back_item_refusal(template: TransactionTemplate) -> "Response | None":
 def _write_the_fields(
     template: TransactionTemplate, data: dict, pass_ctx: BalanceContext,
     effective_from: date,
-) -> "Response | EditStarts":
+) -> "Response | None":
     """Check and write everything an edit states but its recurrence.
 
     Three writes in one order, so the edit's flushes advance the item's
@@ -130,8 +129,8 @@ def _write_the_fields(
         effective_from: The day the amount takes effect.
 
     Returns:
-        The days the edit starts from, for the regeneration that follows; or the
-        redirect that refuses the edit, nothing of it saved.
+        The redirect that refuses the edit, nothing of it saved; ``None`` once
+        written.
     """
     # Read before the refusal's rollback expires the row.
     template_id = template.id
@@ -183,17 +182,7 @@ def _write_the_fields(
     # instances -- the ONE act both definition doors call since plan step
     # balance:X-bi-7b (``definition_edit.apply_fields`` carries the rationale).
     definition_edit.apply_fields(template, data)
-
-    # The rows from the earlier of the two days: a card counts a bill's row from
-    # its date and an envelope's never, so the rows of every paycheck whose answer
-    # changed are dated again.
-    return EditStarts(
-        rows=(
-            effective_from if answered is None
-            else min(effective_from, answered.payday)
-        ),
-        price=effective_from,
-    )
+    return None
 
 
 def stale_edit(template_id: int) -> StaleConflictContext:
@@ -227,7 +216,9 @@ def save_the_edit(
             carry is left as it is stored.
         effective_from: The day the amount takes effect, and the earliest the item's
             unpaid rows follow the edit from.  An answer for money left over starts
-            from the first day of its own paycheck.
+            from the first day of its own paycheck, and dates the rows it turns
+            itself (``leftover_setting_service.save_answer``), so the two days are
+            never mixed.
 
     Returns:
         What the item was before (:class:`PreEditTemplateState`), once saved.
@@ -315,9 +306,9 @@ def save_the_edit(
     # pylint: enable=duplicate-code
 
     # Everything else the form states, or the refusal of it.
-    starts = _write_the_fields(template, data, pass_ctx, effective_from)
-    if isinstance(starts, Response):
-        return starts
+    refused = _write_the_fields(template, data, pass_ctx, effective_from)
+    if refused is not None:
+        return refused
 
     # A definition that neither has nor had a rule does not regenerate at all
     # (the gate inside ``regenerate_or_conflict_chooser`` returns before
@@ -340,16 +331,16 @@ def save_the_edit(
     # occurrence its books drop, or sitting inside the books of the account
     # it sits on, whatever field changed (rulings R-PC90 / R-PC91 / R-PC99),
     # which is refused first: the edit is whole now, and the regeneration
-    # (from ``starts.rows``) is part of the state the save leaves, so the
+    # (from ``effective_from``) is part of the state the save leaves, so the
     # refusal reads that pass's own preview of it.  The chooser's answers are
     # part of it too, so the refusal is handed in to be asked after them
     # (task#4809).
     diverted = regenerate_or_conflict_chooser(
-        template, before, starts, TXN_TEMPLATE_KIND,
+        template, before, effective_from, TXN_TEMPLATE_KIND,
         refuse=lambda: refuse_stranding_save(
             template, stranding,
             RedirectTarget("templates.edit_template", {"template_id": template_id}),
-            kind=TXN_TEMPLATE_KIND, effective_from=starts.rows,
+            kind=TXN_TEMPLATE_KIND, effective_from=effective_from,
         ),
     )
 

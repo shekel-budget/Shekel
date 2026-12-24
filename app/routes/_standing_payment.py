@@ -42,7 +42,6 @@ from app.exceptions import (
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.routes._recurrence_regenerate import (
-    EditStarts,
     PreEditTemplateState,
     regenerate_or_conflict_chooser,
 )
@@ -214,7 +213,7 @@ def regenerate_or_refuse(
     """
     try:
         return regenerate_or_conflict_chooser(
-            template, before, EditStarts.on(effective_from), TRANSFER_TEMPLATE_KIND,
+            template, before, effective_from, TRANSFER_TEMPLATE_KIND,
             refuse=refuse,
         )
     except (NotFoundError, ShekelValidationError) as exc:

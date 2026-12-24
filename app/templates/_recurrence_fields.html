@@ -521,12 +521,19 @@
   {% if selected.next_due is not none and selected.next_due.first is none %}
   {% set starts_on_open_help =
        "Nothing more is due on this schedule. Ones from how it repeated before are still due: see the list below."
-       if selected.next_due.older_ones_are_due else "Nothing more is due." %}
+       if selected.next_due.older_ones_are_due else
+       "Nothing more is due on this schedule. One you moved is still due on its own date: see the list below."
+       if selected.next_due.moved_ones_are_due else "Nothing more is due." %}
   {% elif selected.next_due is not none and selected.next_due.older_ones_are_due %}
   {# Ones left from before a change of how often it repeats (task#6405) are on no
      schedule, so this box moves none of them. #}
   {% set starts_on_open_help =
        "The next one on this schedule. Ones from how it repeated before keep their dates: see the list below, which also shows what a new date changes before you save." %}
+  {% elif selected.next_due is not none and selected.next_due.moved_ones_are_due %}
+  {# One on a card its owner moved to a date of its own is not on the schedule's (task#6626),
+     and this box is the schedule's. #}
+  {% set starts_on_open_help =
+       "The next one on this schedule. One you moved keeps its own date: see the list below, which also shows what a new date changes before you save." %}
   {% elif selected.next_due is not none %}
   {% set starts_on_open_help =
        "The next one still to be paid. The list below shows what a new date changes before you save." %}

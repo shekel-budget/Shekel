@@ -436,8 +436,10 @@ class TestARowItsOwnerPutSomewhere:
         assert _save(auth_client, row, due_date=_FEB_13.isoformat()).status_code == 200
         _type_over(auth_client, row, "130.00")
 
+        # The box opens on Feb 28, "the 30th", which a browser clears with the date typed.
         _answered(
             auth_client, template, _follow(row), amount="120.00", starts_on="2026-03-10",
+            repeats_on="",
         )
 
         kept = _row_of(template, _JAN_30)

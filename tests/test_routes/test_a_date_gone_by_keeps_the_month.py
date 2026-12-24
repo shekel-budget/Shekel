@@ -452,7 +452,12 @@ class TestBillsFromBeforeTheCurrentDates:
                 auth_client, march, due_date=_APR_10.isoformat(),
             ).status_code == 200
 
-            _typed(auth_client, bill, _MAR_15, starts_on="2026-03-10")
+            listed = listed_by(auth_client, bill, starts_on="2026-03-10")
+            assert [one.due_after for one in listed.dates] == [
+                _APR_10, *_on(10, 4, 5, 6, 7),
+            ]
+
+            _saved(auth_client, bill, starts_on="2026-03-10")
 
             assert sorted(
                 row.due_date for row in _rows(bill).values() if not row.status.is_settled

@@ -39,7 +39,7 @@ from datetime import date, timedelta
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_statement import DueDateSchedule
-from app.services.card_today import sits_off_its_rule_day
+from app.services.card_today import date_its_owner_gave, sits_off_its_rule_day
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     NEVER_ENDS,
@@ -81,7 +81,7 @@ class LineDates:
             save.  Read for the place its date was typed for, whose row moves wherever its
             owner put it; for whether it changes when the definition ends
             (:func:`stays_from_before`); and for the rows their owner put where they are
-            (:meth:`_was_put_by_hand`).
+            (:meth:`_day_put_by_hand`).
     """
 
     resolved: ResolvedRecurrence
@@ -166,9 +166,13 @@ class LineDates:
             return None
         if row.place_in_line in self.inside_the_books:
             return None
+        put_on = self._day_put_by_hand(row)
         if not takes_its_new_day(
-            row.occurs_on, placement, self.today,
-            by_hand=self._was_put_by_hand(row),
+            placement, self.today,
+            is_there_now=row.occurs_on == placement.occurrence and (
+                put_on is None or put_on == placement.occurrence
+            ),
+            by_hand=put_on is not None,
             is_typed=(
                 self.comes_on is not None
                 and row.place_in_line == self.comes_on.typed_place
@@ -177,8 +181,8 @@ class LineDates:
             return None
         return placement
 
-    def _was_put_by_hand(self, row: Transaction | Transfer) -> bool:
-        """Whether *row*'s owner put it where it is, by the schedule that put it anywhere.
+    def _day_put_by_hand(self, row: Transaction | Transfer) -> date | None:
+        """Return the day *row* is due where its owner put it there, else ``None``.
 
         **An edit's is the one it replaces** (step#5216's Decision for its task#6408).
         February's $100.00 typed as $123.45 sits in Feb 6's paycheck, the payday on or after
@@ -191,11 +195,11 @@ class LineDates:
         Returns:
             What the save asked before it wrote the schedule
             (:attr:`~app.services.recurrence.RowsComeOn.put_by_hand`); on any other pass,
-            :func:`put_by_hand` of the schedule as it stands.
+            :func:`day_put_by_hand` of the schedule as it stands.
         """
         if self.comes_on is not None and self.comes_on.put_by_hand is not None:
-            return row.id in self.comes_on.put_by_hand
-        return put_by_hand(row, self.calendar)
+            return dict(self.comes_on.put_by_hand).get(row.id)
+        return day_put_by_hand(row, self.calendar)
 
     def leaves_on_its_own_day(self, row: Transaction | Transfer) -> bool:
         """Whether *row* answers an occurrence of the line on a date the walk does not give it.
@@ -248,19 +252,49 @@ def put_by_hand(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
     return bool(row.is_override) and sits_off_its_rule_day(row, calendar)
 
 
+def day_put_by_hand(row: Transaction | Transfer, calendar: PayCalendar) -> date | None:
+    """Return the day *row* is due where its owner put it there, or ``None``.
+
+    Args:
+        row: A row answering an occurrence.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        ``None`` for a row :func:`put_by_hand` does not find.  Else the day its owner gave it
+        on a card (:func:`~app.services.card_today.date_its_owner_gave`), and the date it
+        answers where they gave it none: it is in another paycheck alone.
+    """
+    if not put_by_hand(row, calendar):
+        return None
+    return date_its_owner_gave(row, calendar) or row.occurs_on
+
+
+def day_due(row: Transaction | Transfer, calendar: PayCalendar) -> date:
+    """Return the day *row* is due, as its owner is told it.
+
+    Args:
+        row: A row answering an occurrence.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        :func:`day_put_by_hand`'s, else the date it answers.
+    """
+    return day_put_by_hand(row, calendar) or row.occurs_on
+
+
 def takes_its_new_day(
-    day_now: date, new: OccurrencePlacement, today: date, *, by_hand: bool,
+    new: OccurrencePlacement, today: date, *, is_there_now: bool, by_hand: bool,
     is_typed: bool,
 ) -> bool:
-    """Whether an unpaid row due on *day_now* moves to *new*, the date its line now gives it.
+    """Whether an unpaid row moves to *new*, the date its line now gives it.
 
     The maintain pass asks it of each row it holds, and the edit page's list of each it shows
     (:mod:`app.services.coming_dates`).
 
     Args:
-        day_now: The day its row is due.
         new: That date, and the paycheck that funds it.
         today: The owner's day.
+        is_there_now: Whether *new*'s date is the one its row answers and the day it is due.
         by_hand: Whether its owner put its row where it is (:func:`put_by_hand`).
         is_typed: Whether the save was given *new*'s date for this very occurrence.
 
@@ -269,10 +303,12 @@ def takes_its_new_day(
         saved paycheck, unless its owner put the row elsewhere.  **A date typed for it since
         is the later word**: a bill carried into the next paycheck and then typed as due the
         25th is due the 25th (**ruling#5860**), where a later one also moved by hand stays.
+        On a card it is the later word than the date its owner gave one too: a bill of Mar
+        25 dated Apr 10 is due Mar 25 again once that is typed for it.
     """
     return (
         new.period is not None and new.period.period_id is not None
-        and new.occurrence != day_now and new.occurrence >= today
+        and not is_there_now and new.occurrence >= today
         and (is_typed or not by_hand)
     )
 
@@ -422,6 +458,8 @@ def end_that_follows(end: date, last_place: int, line: Iterator[Occurrence]) -> 
 
 __all__ = [
     "LineDates",
+    "day_due",
+    "day_put_by_hand",
     "end_that_follows",
     "endless",
     "last_admitted",

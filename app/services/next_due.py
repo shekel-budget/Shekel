@@ -141,11 +141,14 @@ class NextDue:
             shows Feb 28, the third Tuesday, or its own day of the month.
         older_ones_are_due: Whether bills from how it repeated before are still to be paid,
             which the box is not about and the list below it shows.
+        moved_ones_are_due: The same of bills on a card that their owner moved to a date of
+            their own (:meth:`~app.services.line_places.DefinitionLine.first_unpaid`).
     """
 
     first: LinePlace | None = None
     reading: MonthReading = MonthReading()
     older_ones_are_due: bool = False
+    moved_ones_are_due: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,6 +178,17 @@ class SettledNextDue:
     gone_by: date | None = None
     starts_a_new_rhythm: bool = False
     names_no_date: bool = False
+
+    @property
+    def marks(self) -> int | None:
+        """The place the edit page's list marks: the one that takes the date typed.
+
+        Where the date is the app's own, the one the new rhythm starts with, though a bill
+        its owner gave a date of its own keeps that date and takes no other.
+        """
+        if self.names_no_date:
+            return self.submission.starts_at_place
+        return self.submission.typed_place
 
 
 def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
@@ -272,6 +286,7 @@ def next_due_of(
         first=first,
         reading=MonthReading() if first is None else line.reading_of(first),
         older_ones_are_due=line.older_ones_are_due(),
+        moved_ones_are_due=line.moved_ones_are_due(),
     )
 
 
@@ -401,10 +416,16 @@ def _in_a_new_rhythm(
         }
 
     def refusal_of(one: LinePlace) -> str | None:
-        """Return why the new schedule cannot start at *one*, or ``None``."""
+        """Return why the new schedule cannot start at *one*, or ``None``.
+
+        **A date its owner gave one bill refuses a typed date alone** (task#6626): March's put
+        off to Apr 3 and the first of the new schedule's, which the app dates, are both owed.
+        """
         day = starts[one.number][0]
         kept = tuple(
-            place for place in line.places_through(day) if place.number <= one.number
+            place for place in line.places_through(day)
+            if place.number <= one.number
+            and (is_typed_ahead or not place.has_its_own_date)
         )
         stops_on = end.columns().end_date
         if not is_typed_ahead and stops_on is not None and stops_on < day:
@@ -425,10 +446,11 @@ def _in_a_new_rhythm(
                 submission, refusal=_PICK_CANNOT_TAKE_IT.format(day=_worded(day)),
             )
         day, reading = starts[place.number]
+    names_the_one = is_typed_ahead or (is_left_alone and not place.has_its_own_date)
     return SettledNextDue(
         replace(
             submission, starts_on=day, reading=reading, starts_at_place=place.number,
-            taken_by=place.number if is_left_alone or is_typed_ahead else UNSET,
+            taken_by=place.number if names_the_one else UNSET,
         ),
         refusal=refusal_of(place),
         could_take=could_take if is_left_alone or is_typed_ahead else (),
@@ -733,7 +755,7 @@ def _re_dated(
         """
         refusal = _refusal_of(first, one, places, end, unplanned)
         if refusal is None and one.is_by_hand and line.is_not_saved_yet(first, new):
-            return _MOVED_BY_HAND.format(due=_worded(one.day), day=_worded(first))
+            return _MOVED_BY_HAND.format(due=_worded(one.due), day=_worded(first))
         return refusal
 
     return SettledNextDue(
@@ -837,13 +859,13 @@ def _refusal_of(
         unplanned: See :func:`_unplanned`.
 
     Returns:
-        The sentence its owner reads.  Two live rows of one definition on one day would
+        The sentence its owner reads.  Two live rows of one definition due one day would
         count the money twice for what is likelier a slip than a second bill, a date past
         the end is one the schedule never reaches, and an *unplanned* bill ahead of
         *taking* would be planned by nothing once the dates start at *taking*.
     """
     if any(
-        place.day == day and place.is_held and _keeps_its_day(place, taking)
+        place.due == day and place.is_held and _keeps_its_day(place, taking)
         for place in places
     ):
         return _A_DATE_ALREADY_TAKEN.format(day=_worded(day))

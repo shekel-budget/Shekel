@@ -247,14 +247,14 @@ def _listed(
         At least :data:`COMING_DATES_LISTED` where that many are left, and on past the one
         that takes the date typed.
     """
-    typed_place = settled.submission.typed_place
+    marked = settled.marks
     could_take = frozenset(place.number for place in settled.could_take)
     listed: list[ComingDate] = []
-    still_to_list = 0 if typed_place is None else _LISTED_AFTER_THE_TYPED_ONE
+    still_to_list = 0 if marked is None else _LISTED_AFTER_THE_TYPED_ONE
     is_past_it = False
     for coming in coming_dates_in_order:
         place = coming.place_in_line
-        takes_it = place is not None and place == typed_place
+        takes_it = place is not None and place == marked
         listed.append(coming if place is None else replace(
             coming, takes_the_date=takes_it, could_take_the_date=place in could_take,
         ))
@@ -295,7 +295,7 @@ def _changes_the_end(line: DefinitionLine, settled: SettledNextDue) -> bool:
 def _staying(line: DefinitionLine, row: LinePlace) -> ComingDate:
     """Return *row* as one whose day and paycheck the save leaves alone."""
     return ComingDate(
-        place_in_line=row.number, due_now=row.day, due_after=row.day,
+        place_in_line=row.number, due_now=row.due, due_after=row.due,
         paycheck=line.ctx.calendar().period_by_id(row.pay_period_id),
     )
 
@@ -352,11 +352,12 @@ def _on_its_dates(
             continue
         paycheck = paycheck_of(one.day, calendar, saved.placement)
         if takes_its_new_day(
-            row.day, OccurrencePlacement(one.day, row.number, paycheck), line.today,
+            OccurrencePlacement(one.day, row.number, paycheck), line.today,
+            is_there_now=row.day == row.due == one.day,
             by_hand=row.is_by_hand, is_typed=row.number == typed_place,
         ):
             found.append(ComingDate(
-                place_in_line=row.number, due_now=row.day, due_after=one.day,
+                place_in_line=row.number, due_now=row.due, due_after=one.day,
                 paycheck=paycheck,
             ))
         elif not row.is_by_hand and line.is_not_saved_yet(one.day, saved):

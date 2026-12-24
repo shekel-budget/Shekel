@@ -103,7 +103,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from app.extensions import db
-from app.services._line_dates import put_by_hand
+from app.services._line_dates import day_put_by_hand
 from app.services._template_rows import row_selector_for
 from app.services.loan_recurrence_sync import loan_payment_window
 from app.services.balance_at import BalanceContext
@@ -561,15 +561,18 @@ def rows_an_edit_adds(
     )
 
 
-def _rows_put_by_hand(template: RecurrenceOwner, ctx: BalanceContext) -> frozenset[int]:
-    """Return the ids of *template*'s unpaid rows whose owner put them where they are.
+def _rows_put_by_hand(
+    template: RecurrenceOwner, ctx: BalanceContext,
+) -> frozenset[tuple[int, date]]:
+    """Return *template*'s unpaid rows whose owner put them where they are, by id.
 
     Args:
         template: A definition with a schedule the walk can read, before its edit.
         ctx: The edit door's read pass, whose scenario's rows are read.
 
     Returns:
-        Those :func:`~app.services._line_dates.put_by_hand` finds.
+        Those :func:`~app.services._line_dates.day_put_by_hand` finds, each with the day it
+        is due.
     """
     if ctx.scenario is None:
         return frozenset()
@@ -582,8 +585,9 @@ def _rows_put_by_hand(template: RecurrenceOwner, ctx: BalanceContext) -> frozens
         rows.model.is_deleted.is_(False),
     )
     return frozenset(
-        row.id for row in changed
-        if not row.status.is_immutable and put_by_hand(row, ctx.calendar())
+        (row.id, put_on) for row in changed
+        if not row.status.is_immutable
+        and (put_on := day_put_by_hand(row, ctx.calendar())) is not None
     )
 
 

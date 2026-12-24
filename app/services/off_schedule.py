@@ -43,7 +43,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import schedule_names
+from app.services._line_dates import day_due, schedule_names
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
@@ -230,7 +230,9 @@ def taken_off_schedule(
 
     Returns:
         The :class:`OffSchedule`.  A row the pass removes and the schedule still dates is in
-        neither half.
+        neither half.  **An end is asked of the date each answers, and each is named by the
+        day it is due** (:func:`~app.services._line_dates.day_due`), as the save's question
+        names it: March's card bill its owner dated Apr 10 is still March's.
     """
     template, ctx = line.template, line.ctx
 
@@ -252,13 +254,13 @@ def taken_off_schedule(
     not_asked = by_hand_off_schedule(template, ctx) | kept
     stays = {row.id for row in off if row.is_override or row.id in kept}
     return OffSchedule(
-        staying=tuple(
+        staying=tuple(sorted(
             StayingRow(
-                row.occurs_on, row.pay_period_id,
+                day_due(row, ctx.calendar()), row.pay_period_id,
                 is_asked_about=template.is_active and row.id not in not_asked,
             )
             for row in off if row.id in stays
-        ),
+        )),
         gone_for_good=_priced([
             row for row in off
             if row.id not in stays and _is_from_before(as_saved(row), saved)

@@ -36,7 +36,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import endless, put_by_hand
+from app.services._line_dates import day_put_by_hand, endless
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -64,14 +64,15 @@ class LinePlace:
 
     Attributes:
         number: Its place in the line.
-        day: The day it is due: its row's, else the schedule's.
+        day: The date it answers: its row's, else the schedule's.  It says which date typed
+            is this one's, which month it pays for and whether an end reaches it.
         is_unpaid: Whether it is still to be paid.
         is_held: Whether a live row holds it.
         scheduled: The date the schedule gives this place, or ``None`` for one before the
             schedule's current dates start (**ruling#5685**).
-        is_by_hand: Whether its owner put its row on another date or in another paycheck
-            (:func:`~app.services._line_dates.put_by_hand`), where it stays when the line's
-            dates move.
+        put_on: The day it is due where its owner put its row on another date or in another
+            paycheck (:func:`~app.services._line_dates.day_put_by_hand`), which is *day* for
+            one put in another paycheck alone; else ``None``.
         pay_period_id: The paycheck its row sits in, or ``None`` where no row holds it.
     """
 
@@ -80,13 +81,28 @@ class LinePlace:
     is_unpaid: bool
     is_held: bool
     scheduled: date | None
-    is_by_hand: bool = False
+    put_on: date | None = None
     pay_period_id: int | None = None
 
     @property
     def is_on_schedule(self) -> bool:
         """Whether *day* is the schedule's own, not one a row kept from before a re-dating."""
         return self.day == self.scheduled
+
+    @property
+    def is_by_hand(self) -> bool:
+        """Whether its owner put its row where it is, and it stays when the line's dates move."""
+        return self.put_on is not None
+
+    @property
+    def due(self) -> date:
+        """The day it is due, which its owner reads and a date typed is refused on."""
+        return self.day if self.put_on is None else self.put_on
+
+    @property
+    def has_its_own_date(self) -> bool:
+        """Whether its owner gave it another date than the one it answers, on a card."""
+        return self.due != self.day
 
 
 @dataclass(frozen=True)
@@ -226,6 +242,13 @@ class DefinitionLine:
             for place in self.rows.values()
         )
 
+    def moved_ones_are_due(self) -> bool:
+        """Whether a bill of this rhythm its owner gave a date of its own is still to be paid."""
+        return any(
+            place.has_its_own_date and place.is_unpaid
+            for place in self.of_this_rhythm(self.rows.values())
+        )
+
     def places_through(self, day: date) -> tuple[LinePlace, ...]:
         """Return the line's places in order, far enough to answer for *day*.
 
@@ -337,15 +360,22 @@ class DefinitionLine:
     def first_unpaid(self) -> LinePlace | None:
         """Return this rhythm's first place still to be paid that the schedule's end admits.
 
+        **One its owner gave a date of its own is passed over** (task#6626): what the schedule
+        does next is read off this place, by the "Next due" box and by a save that leaves the
+        box alone.  $100.00 on the 25th, March's put off to Apr 10, is next Apr 25, and made
+        every 2 months it is still on the 25th.
+
         Returns:
             The place, an overdue one included, or ``None`` when nothing more of this
-            rhythm is due (:meth:`older_ones_are_due` answers for the ones before it).  A
-            place a live row holds is owed whatever the end says of it.
+            rhythm is due on its schedule (:meth:`older_ones_are_due` answers for the ones
+            before it, :meth:`moved_ones_are_due` for those passed over).  A place a live row
+            holds is owed whatever the end says of it.
         """
         return next(
             (
                 place for place in self.of_this_rhythm(self.places_through(self.today))
-                if place.is_unpaid and (place.is_held or self.still_has(place))
+                if place.is_unpaid and not place.has_its_own_date
+                and (place.is_held or self.still_has(place))
             ),
             None,
         )
@@ -420,7 +450,7 @@ def _place_held_by(
     row: Transaction | Transfer, number: int,
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> LinePlace:
-    """Return place *number* as *row* holds it, on the row's own date.
+    """Return place *number* as *row* holds it, on the row's own dates.
 
     **A deleted row's place is not owed, except on an archived definition**: archiving
     hides every unpaid row by the same flag, and unarchiving brings them back
@@ -443,7 +473,7 @@ def _place_held_by(
         ),
         is_held=not row.is_deleted,
         scheduled=None,
-        is_by_hand=put_by_hand(row, ctx.calendar()),
+        put_on=day_put_by_hand(row, ctx.calendar()),
         pay_period_id=row.pay_period_id,
     )
 

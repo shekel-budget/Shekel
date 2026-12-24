@@ -76,17 +76,18 @@ class RowsComeOn:
             alone stops a bill from before the schedule's current dates
             (:func:`~app.services._line_dates.stays_from_before`).  Carried here as
             :attr:`typed_place` is.
-        put_by_hand: The ids of the unpaid rows whose owner put them on another day or in
-            another paycheck, asked before the save writes the schedule that says where
-            each belongs (step#5216, its task#6408); carried here as :attr:`typed_place`
-            is.  ``None`` where there was no schedule to ask, or nobody asked it.
+        put_by_hand: ``(id, the day it is due)`` of each unpaid row whose owner put it on
+            another day or in another paycheck, asked before the save writes the schedule
+            that says where each belongs (step#5216, its task#6408); carried here as
+            :attr:`typed_place` is.  ``None`` where there was no schedule to ask, or nobody
+            asked it.
     """
 
     day: date
     named_before: frozenset[date] = frozenset()
     typed_place: int | None = None
     changes_the_end: bool = False
-    put_by_hand: frozenset[int] | None = None
+    put_by_hand: frozenset[tuple[int, date]] | None = None
 
     def of(self, occurrence: date, period: DerivedPeriod) -> date | None:
         """Return the day a row this save adds for *occurrence* comes on, or ``None``.

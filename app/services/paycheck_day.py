@@ -62,7 +62,7 @@ def day_first_due(
         payday = payday_covering(calendar, occurrence.day)
         its_own = _of_the_paycheck(line, payday)
         is_owed = any(place.is_unpaid for place in its_own)
-        if its_own and not is_owed and all(place.day != typed for place in its_own):
+        if its_own and not is_owed and all(place.due != typed for place in its_own):
             continue
         if not repeat.is_envelope:
             return occurrence.day

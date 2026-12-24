@@ -24,13 +24,13 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import reconcile_service, transfer_service
-from app.services.settle_day import SettleDay
-from app.services.transfer_service import BalanceAnswer, SideDay
+from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
+from tests._events import shown
 from tests._test_helpers import create_account_via_service
 from tests.test_routes._statement_forms import form_fields, reconcile_offerable
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
@@ -129,10 +129,10 @@ def _the_paid_row(payoff):
     return row
 
 
-def _pay(row, on, *side_days):
+def _pay(row, on):
     """Mark *row* paid on *on*, a day the client's sign-in does not reach."""
     with _held_at(on):
-        transfer_service.settle_transfer(row.id, row.user_id, side_days=side_days)
+        transfer_service.settle_transfer(row.id, row.user_id)
         db.session.commit()
     db.session.refresh(row)
 
@@ -470,11 +470,14 @@ class TestWhatIsNotListed:
     @pytest.mark.parametrize("side", ["card", "checking"])
     def test_matched_to_a_bank_line(self, client, seed_user, card, payoff, side):
         """The card's own line is the card showing it; checking's says nothing of the card."""
-        account = card if side == "card" else seed_user["account"]
+        account, amount = (
+            (card, "800.00") if side == "card" else (seed_user["account"], "-800.00")
+        )
         row = _row_of(payoff, _JAN_16)
-        _pay(row, _JAN_16, SideDay(
-            account.id, SettleDay(_JAN_16, SettledDayBasisEnum.OBSERVED),
-        ))
+        with _held_at(_JAN_16):
+            shown(row, Decimal(amount), _JAN_16, account=account)
+            db.session.commit()
+        db.session.refresh(row)
         balance = _typed(card, "800.00")
         assert _shown(_list(client, card)) == (
             set() if side == "card" else {(_field(row), _said(balance, True))}

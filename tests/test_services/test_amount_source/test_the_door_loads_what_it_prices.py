@@ -811,7 +811,8 @@ class TestThePlanDoorReadsAnExpensesPurchases:
 
         The row carries a purchase, so its entries are a relationship with
         something to fetch: had the door asked for them, the re-select would
-        show here.  Its figure is its contribution, +2000.00.
+        show here.  Its figure is its contribution, +2000.00.  No door puts a
+        purchase on income: this one is written past them, for that reason.
         """
         paycheck = add_txn(
             db.session, seed_user, seed_periods[1], "Paycheck", "2000.00",

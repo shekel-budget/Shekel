@@ -11,6 +11,7 @@ from app.models.statement_match import StatementMatch
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
+from tests._test_helpers import an_entered_day
 from tests.test_services.test_statement_match._builders import (
     an_envelope,
     an_unexplained_outflow,
@@ -168,7 +169,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         A cascade elsewhere can take a row a match names and leave the act
         standing, explaining less than it claims -- so such an act sorts above
         every agreeing one whatever its age, and the card says why.  Staged by
-        moving a member's day, which is what a later hand edit produces.
+        the owner's own edit of the day the purchase reached the bank.
 
         **The OLDER act is the one drifted, and that is the whole case.**
         ``acts_of`` orders ``created_at DESC, id DESC``, so drifting the newer
@@ -183,12 +184,14 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         )
         self._an_act(seed_user, db, "Walmart", envelope, by_rule=False, seq=1)
         db.session.commit()
-        # THE ROW ITSELF, reached by the id the door reports: a hand edit that
-        # moves a member's day off the one the act asserted is exactly what
-        # `AcceptedGroup.agrees` reports, and it is an ordinary thing an owner
-        # can do on the grid.
+        # An edit that moves a member's day off the one the act asserted is
+        # exactly what `AcceptedGroup.agrees` reports, and it is an ordinary
+        # thing an owner can do.
         row = db.session.get(TransactionEntry, drifted.entry_id)
-        row.settled_on = row.settled_on + timedelta(days=3)
+        entry_service.update_entry(
+            row.id, seed_user["user"].id,
+            settle_day=an_entered_day(row.settled_on + timedelta(days=3)),
+        )
         db.session.commit()
 
         page = _page(auth_client, seed_user, "explained")

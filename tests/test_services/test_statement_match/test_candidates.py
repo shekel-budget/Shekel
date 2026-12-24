@@ -27,17 +27,23 @@ from app.services import pay_calendar
 from app.services.statement_match import (
     ReviewedRow,
     RowKind,
+    accept_match,
     as_reviewed,
     candidates_for,
+    release_match,
 )
 from app.services.statement_match._pairing import DAY_WINDOW
 
 from ._builders import (
+    a_bank_line,
     a_basis,
     a_later_period,
     a_purchase,
+    a_scope,
+    a_submission,
     a_transaction,
     an_assertion,
+    an_import,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -490,13 +496,23 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
         carries no link** (plan step **X-az**).  That inference is finding
         **N-332**, and it could not see the third case at all: a day the owner
         typed carries no link either and is not an observation.
+
+        The match that stamped it has since been undone, which leaves the
+        bank's day and offers the payment again.
         """
         with app.app_context():
             settled_on = seed_user["bootstrap_period"].start_date
-            txn = a_transaction(
-                seed_user, name="Electricity", settled_on=settled_on,
-                status=StatusEnum.DONE,
-                settle_day_basis=SettledDayBasisEnum.OBSERVED,
+            txn = a_transaction(seed_user, name="Electricity")
+            line = a_bank_line(
+                seed_user, an_import(seed_user), amount="-180.00",
+                posted_on=settled_on,
+            )
+            scope = a_scope(seed_user)
+            stamped = accept_match(
+                a_submission(scope, lines=[line], transactions=[txn]), scope,
+            )
+            release_match(
+                stamped.match_id, seed_user["user"].id, seed_user["account"].id,
             )
             db.session.commit()
 

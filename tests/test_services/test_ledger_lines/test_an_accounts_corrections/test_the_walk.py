@@ -27,6 +27,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_settled_transfer,
     figure_source_columns,
+    freeze_today,
     settle_day_columns,
     settle_instant_on,
     transfer_side_record,
@@ -459,7 +460,7 @@ class TestTheAccountWalk:
             assert corrections[0].ledger_before == Decimal("0.00")
             assert corrections[1].ledger_before == Decimal("550.00")
 
-    def test_trueup_day_partition(self, app, db, seed_user):
+    def test_trueup_day_partition(self, app, db, seed_user, monkeypatch):
         """The CRITICAL-1 case: a true-up absorbs only settles up to its own day.
 
         Savings anchored $500.00 (origination, day T).  A $200.00 expense on
@@ -484,6 +485,8 @@ class TestTheAccountWalk:
         with app.app_context():
             account = _make_account(seed_user, "500.00")
             origin = _origin_day(account)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(monkeypatch, origin + timedelta(days=3))
             _settle_expense(
                 seed_user, account, "200.00", origin + timedelta(days=1),
             )

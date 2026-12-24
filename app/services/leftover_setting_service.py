@@ -1,0 +1,323 @@
+"""Saving what an item says happens to money left over (step#6530).
+
+The one writer of a stored item's setting: its first answer, a column of the item,
+and each later change, a row of ``budget.leftover_answer_changes``.  What a setting
+means is :class:`app.utils.leftover.LeftoverSetting`'s; this module decides what a
+save makes of it, refuses the one that would hide purchases, and stores the rest.
+The recurring form and a one-time item's card on the grid both save through
+:func:`save_answer`, so neither can answer differently about the same item.
+
+**An answer starts from a paycheck, and moves none before it.**  Where the item has a
+row in an earlier paycheck, a change is dated from the starting one's first day.
+Where it has none, there is nothing for a change to come after: the answer is put
+right in place, and the history shows no change nobody made (a Decision on
+step#6530).
+
+**An item that holds purchases stays an envelope in that paycheck** (finding#6570,
+a Decision on step#6530).  "Unpaid until paid" is a bill, which takes none: its row
+would go on holding them where no screen shows them.  Asked where an answer is
+saved, and where a row is moved to another paycheck (:func:`move_refusal`).
+
+Boundary discipline (``CLAUDE.md`` Architecture): rows and plain data in, plain data
+out, no Flask import.  It MUTATES and does not commit.
+"""
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from app import ref_cache
+from app.enums import LeftoverAnswerEnum
+from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.leftover_answer_change import LeftoverAnswerChange
+from app.models.pay_period import PayPeriod
+from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
+from app.services import status_seam
+from app.services.pay_calendar import calendar_for
+from app.utils.dates import day_with_year_if_not_this
+from app.utils.effective_dated import history_status, in_effect_on
+from app.utils.leftover import LeftoverSetting
+
+
+@dataclass(frozen=True)
+class AnswerSave:
+    """One save of an item's answer for money left over.
+
+    Attributes:
+        answer_id: The ``ref.leftover_answers`` id picked, one the item's type may
+            have (:func:`~app.utils.leftover.leftover_answer_refusal`, asked by the
+            door before anything is written).
+        type_id: The ``ref.transaction_types`` id the save leaves the item with.
+            **The two are written together**, because the database holds them as
+            one pair: an item that carries over cannot be income for a moment.
+        payday: The first day of the paycheck the answer starts from.
+    """
+
+    answer_id: int
+    type_id: int
+    payday: date
+
+
+def setting_after(
+    definition: TransactionTemplate, save: AnswerSave,
+) -> LeftoverSetting:
+    """Return what *definition*'s setting reads once *save* is stored.
+
+    Args:
+        definition: The stored item.
+        save: The answer, and the paycheck it starts from.
+
+    Returns:
+        The setting.  Income has one answer on every day, so becoming income
+        leaves the first answer alone.
+    """
+    if ref_cache.transaction_type_is_income(save.type_id):
+        return LeftoverSetting(first=save.answer_id)
+    setting = definition.leftover_setting
+    if _has_a_row_before(definition, save.payday):
+        return setting.stating(save.answer_id, save.payday)
+    return setting.correcting(save.answer_id, save.payday)
+
+
+def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
+    """Store *save*'s answer and type on *definition*.
+
+    **What it asks of the database comes before what it writes**, and it writes
+    under ``no_autoflush``: a flush between the type and the changes would show the
+    database a pair it refuses.  The item's counter advances once
+    (:meth:`~app.models.mixins.OptimisticLockMixin.bump_for_its_rows`), though the
+    save may change only rows of the other table.  **So a door states the answer
+    before the item's other fields**: the questions flush whatever is staged, and
+    a field staged earlier would be a second step of the counter.
+
+    Args:
+        definition: The stored item.
+        save: The answer, its type, and the paycheck it starts from.
+
+    Raises:
+        ValidationError: Where the save would hide purchases a row holds, naming
+            the paycheck and the first one the answer can start from.
+    """
+    before = definition.leftover_setting
+    after = setting_after(definition, save)
+    _refuse_hiding_purchases(definition, before, after, save)
+    with db.session.no_autoflush:
+        if after.changes != before.changes:
+            _store_changes(definition, after)
+            definition.bump_for_its_rows()
+        definition.leftover_answer_id = after.first
+        definition.transaction_type_id = save.type_id
+
+
+def _store_changes(
+    definition: TransactionTemplate, after: LeftoverSetting,
+) -> None:
+    """Bring the item's rows of ``leftover_answer_changes`` to *after*'s changes.
+
+    **Where none is left they are deleted here and now**, not by the flush.  The
+    flush would write the item before it deletes them, and an item becoming income
+    takes its type to each row it still has
+    (``fk_leftover_answer_changes_definition``), which the pairs key then refuses.
+
+    Args:
+        definition: The stored item.
+        after: The setting to store.
+    """
+    if not after.changes:
+        db.session.query(LeftoverAnswerChange).filter(
+            LeftoverAnswerChange.transaction_template_id == definition.id,
+        ).delete(synchronize_session="fetch")
+        db.session.expire(definition, ["leftover_changes"])
+        return
+    wanted = {change.effective_date: change.answer_id for change in after.changes}
+    for row in list(definition.leftover_changes):
+        if row.effective_date in wanted:
+            row.leftover_answer_id = wanted.pop(row.effective_date)
+        else:
+            definition.leftover_changes.remove(row)
+    for effective_date, answer_id in wanted.items():
+        definition.leftover_changes.append(LeftoverAnswerChange(
+            effective_date=effective_date, leftover_answer_id=answer_id,
+        ))
+
+
+def _has_a_row_before(definition: TransactionTemplate, payday: date) -> bool:
+    """Return whether *definition* has a row in a paycheck earlier than *payday*'s.
+
+    **A deleted row counts**, where other reads leave them out: bringing it back
+    reads the setting for its own paycheck, so a change must not have moved it.
+    """
+    return db.session.query(
+        db.session.query(Transaction.id)
+        .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
+        .filter(
+            Transaction.template_id == definition.id,
+            PayPeriod.start_date < payday,
+        )
+        .exists()
+    ).scalar()
+
+
+def _paydays_holding_purchases(definition: TransactionTemplate) -> list[date]:
+    """Return the first day of each paycheck where a row of *definition* holds a purchase.
+
+    Every row not deleted, paid ones included: a paid envelope's purchases are what
+    it cost.  A row's own payment record is no purchase
+    (:func:`~app.services.status_seam.covering_clause`).
+
+    Returns:
+        The days, oldest first.
+    """
+    return [
+        payday for (payday,) in db.session.query(PayPeriod.start_date)
+        .join(Transaction, Transaction.pay_period_id == PayPeriod.id)
+        .filter(
+            Transaction.template_id == definition.id,
+            Transaction.is_deleted.is_(False),
+            Transaction.entries.any(~status_seam.covering_clause()),
+        )
+        .distinct()
+        .order_by(PayPeriod.start_date)
+    ]
+
+
+def _refuse_hiding_purchases(
+    definition: TransactionTemplate,
+    before: LeftoverSetting,
+    after: LeftoverSetting,
+    save: AnswerSave,
+) -> None:
+    """Refuse a save that makes a paycheck holding purchases stop taking them.
+
+    **Only a paycheck the save itself changes**: one that already reads "Unpaid
+    until paid" is not made worse, and refusing it would hold up every later save
+    of the item.
+
+    Args:
+        definition: The stored item.
+        before: Its setting as it stands.
+        after: Its setting once saved.
+        save: The save, for what it asks.
+
+    Raises:
+        ValidationError: Naming the last such paycheck and the way out.
+    """
+    if ref_cache.leftover_answer_is_pooled(save.answer_id):
+        return
+    hidden = [
+        payday for payday in _paydays_holding_purchases(definition)
+        if before.is_envelope_on(payday) and not after.is_envelope_on(payday)
+    ]
+    if not hidden:
+        return
+    holds = (
+        f'"{definition.name}" holds purchases in the '
+        f"{day_with_year_if_not_this(hidden[-1])} paycheck"
+    )
+    if ref_cache.transaction_type_is_income(save.type_id):
+        raise ValidationError(
+            f"{holds}, so it can't become income. Add the income as an item of "
+            f"its own."
+        )
+    paycheck = calendar_for(definition.user_id).period_containing(hidden[-1])
+    after_it = paycheck.end_date + timedelta(days=1)
+    raise ValidationError(
+        f'{holds}, so it can be "{LeftoverAnswerEnum.UNPAID_UNTIL_PAID.value}" '
+        f"from the {day_with_year_if_not_this(after_it)} paycheck on, not before."
+    )
+
+
+def move_refusal(row: Transaction, payday: date) -> str | None:
+    """Return why *row* may not be moved into the paycheck starting *payday*, or ``None``.
+
+    Args:
+        row: The row being moved, an envelope holding purchases where it was: a
+            door reads that before the move and asks this only then.
+        payday: The first day of the paycheck it moves to.  Asked of the item's
+            setting as this save leaves it.
+
+    Returns:
+        The sentence, where its item takes no purchases in that paycheck.
+    """
+    if row.template.leftover_setting.is_envelope_on(payday):
+        return None
+    return (
+        f'"{row.name}" holds purchases, and it is '
+        f'"{LeftoverAnswerEnum.UNPAID_UNTIL_PAID.value}" in the '
+        f"{day_with_year_if_not_this(payday)} paycheck, so it can't move there. "
+        f"To move it, first change what happens to its money left over from "
+        f"that paycheck on."
+    )
+
+
+@dataclass(frozen=True)
+class _Entry:
+    """One entry of an item's setting, as :func:`history_status` reads a series."""
+
+    effective_date: date | None
+    answer_id: int
+
+
+@dataclass(frozen=True)
+class AnswerHistoryRow:
+    """One line of the form's "Money left over, history".
+
+    Attributes:
+        effective_date: The first day of the paycheck it started from, or ``None``
+            for the first answer, which the panel reads as "From the start".
+        answer: The answer's name.
+        status_key: The CSS modifier of its badge.
+        status_label: The badge's words.
+    """
+
+    effective_date: date | None
+    answer: str
+    status_key: str
+    status_label: str
+
+
+def build_answer_history(
+    definition: TransactionTemplate, payday: date,
+) -> list[AnswerHistoryRow]:
+    """Return what *definition* has said happens to money left over, newest first.
+
+    Args:
+        definition: The stored item.
+        payday: The first day of the current paycheck, whose answer is "Current";
+            a change from a later one is "Scheduled".
+
+    Returns:
+        One row an entry, the first answer last.  Empty for income, which has one
+        answer and shows none.
+    """
+    if definition.is_income:
+        return []
+    setting = definition.leftover_setting
+    entries = [
+        _Entry(None, setting.first),
+        *(_Entry(change.effective_date, change.answer_id) for change in setting.changes),
+    ]
+    in_effect = in_effect_on(entries, payday)
+    rows = []
+    for entry in reversed(entries):
+        status_key, status_label = history_status(
+            entry, in_effect=in_effect, earliest=entries[0], on_date=payday,
+        )
+        rows.append(AnswerHistoryRow(
+            effective_date=entry.effective_date,
+            answer=ref_cache.leftover_answer_member(entry.answer_id).value,
+            status_key=status_key,
+            status_label=status_label,
+        ))
+    return rows
+
+
+__all__ = [
+    "AnswerHistoryRow",
+    "AnswerSave",
+    "build_answer_history",
+    "move_refusal",
+    "save_answer",
+    "setting_after",
+]

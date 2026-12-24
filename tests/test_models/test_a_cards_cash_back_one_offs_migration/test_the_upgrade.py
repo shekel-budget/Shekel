@@ -35,6 +35,7 @@ from tests._test_helpers import (
     leave_a_kept_payment,
     make_cadence_rule,
     resolved_amount,
+    is_an_envelope,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_services.test_statement_match._builders import (
@@ -232,7 +233,7 @@ class TestTheUpgrade:
             assert item.transaction_type_id == ref_cache.txn_type_id(
                 TxnTypeEnum.EXPENSE,
             )
-            assert item.is_envelope is True
+            assert is_an_envelope(item) is True
             assert item.companion_visible is False
             assert item.is_active is True
             assert item.recurs is False

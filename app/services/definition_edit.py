@@ -63,9 +63,13 @@ from app.utils.balance_predicates import is_projected_clause
 # corrects the version a date reads, **R-BAL29**).  A setattr here would write
 # an attribute no column holds (plan step X-bp dropped ``default_amount``), so
 # the save would state no price and say nothing.
+#
+# What happens to money left over is absent because it too is dated (step#6530):
+# ``leftover_setting_service.save_answer`` is its one writer, stated by a door
+# before it calls :func:`apply_fields`.
 EDITABLE_FIELDS = frozenset({
     "name", "category_id", "transaction_type_id",
-    "account_id", "leftover_answer_id", "companion_visible",
+    "account_id", "companion_visible",
 })
 
 

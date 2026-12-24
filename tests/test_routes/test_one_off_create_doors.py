@@ -32,7 +32,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.template_amount_service import amount_versions
-from tests._test_helpers import resolved_amount, leftover_answer_for
+from tests._test_helpers import resolved_amount, leftover_answer_for, is_an_envelope
 
 
 def _inline_payload(seed_user, seed_periods_today, **overrides):
@@ -103,7 +103,7 @@ class TestTheInlineDoor:
             )
             assert definition.account_id == seed_user["account"].id
             assert definition.user_id == seed_user["user"].id
-            assert definition.is_envelope is True
+            assert is_an_envelope(definition) is True
             assert definition.companion_visible is True
             assert row.tracks_purchases is True
             assert row.visible_to_companion is True
@@ -217,7 +217,7 @@ class TestTheModalDoor:
             assert row.template_id is not None
             assert row.recurs is False
             assert row.template.companion_visible is True
-            assert row.template.is_envelope is False
+            assert is_an_envelope(row.template) is False
             assert row.estimated_amount is None
             assert resolved_amount(row) == Decimal("162.25")
             assert len(amount_versions(row.template)) == 1

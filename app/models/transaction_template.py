@@ -18,6 +18,7 @@ from app.models.mixins import (
     TimestampMixin,
     UserScopedMixin,
 )
+from app.utils.leftover import LeftoverChange, LeftoverSetting
 
 
 class TransactionTemplate(
@@ -60,6 +61,11 @@ class TransactionTemplate(
         # transfer twin is ``uq_transfer_templates_id_to_account``.
         db.UniqueConstraint(
             "id", "account_id", name="uq_transaction_templates_id_account",
+        ),
+        # Unique by construction too: what ``fk_leftover_answer_changes_definition``
+        # targets, so a dated change of the answer is of this definition's type.
+        db.UniqueConstraint(
+            "id", "transaction_type_id", name="uq_transaction_templates_id_type",
         ),
         db.Index("idx_templates_user_type", "user_id", "transaction_type_id"),
         # The type and the answer are ONE key onto the pairs the catalogue
@@ -118,7 +124,11 @@ class TransactionTemplate(
     # (:class:`~app.enums.LeftoverAnswerEnum`; step#6530,
     # ``docs/design/envelopes.md`` section 3).  It took the place of
     # ``is_envelope``, "Track individual purchases": whether an expense takes
-    # purchases is read off the answer now (:attr:`is_envelope`).
+    # purchases is read off the answer now.
+    #
+    # **This is the FIRST answer, true before any change of it** (the rows of
+    # :attr:`leftover_changes`), so no reader takes it as the answer: each asks
+    # :attr:`leftover_setting` for a paycheck.
     #
     # NO DEFAULT, in Python or in the database (step#6530's Decision): every
     # writer of a definition states its answer, so none can be born saying
@@ -170,6 +180,19 @@ class TransactionTemplate(
         cascade="all, delete-orphan",
         lazy="select",
     )
+    # Each later answer for money left over, from a paycheck on.
+    # ``lazy="joined"``, as the rule is: whether a row takes purchases is asked
+    # of nearly every row loaded, and a load of definitions brings their changes
+    # in the same statement.  ``select`` would send one a definition, and
+    # ``selectin`` one more a load, pricing's included, which never reads them.
+    # :mod:`app.services.leftover_setting_service` is the only writer.
+    leftover_changes = db.relationship(
+        "LeftoverAnswerChange",
+        back_populates="transaction_template",
+        cascade="all, delete-orphan",
+        lazy="joined",
+        order_by="LeftoverAnswerChange.effective_date",
+    )
 
     @DerivedFlag
     def recurs(self):
@@ -198,16 +221,27 @@ class TransactionTemplate(
         """
         return self.recurrence_rule is not None
 
-    @DerivedFlag
-    def is_envelope(self):
-        """True when this definition's rows take purchases (step#6530).
+    @property
+    def leftover_setting(self) -> LeftoverSetting:
+        """What this definition says happens to money left over, on any paycheck.
 
-        The answer for money left over is a pooled one
-        (:func:`~app.ref_cache.leftover_answer_is_pooled`): back to checking,
-        or carries over.  It was a column of its own until then, so whether an
-        expense takes purchases and what happens to its money were two facts.
+        The first answer and each change of it as one value
+        (:class:`~app.utils.leftover.LeftoverSetting`), whose ``answer_on`` and
+        ``is_envelope_on`` a reader asks with the paycheck's first day.  There
+        is no plain "is this an envelope" of a definition: it can be one in
+        Dec 3's paycheck and a bill from Dec 17's on.
         """
-        return ref_cache.leftover_answer_is_pooled(self.leftover_answer_id)
+        return LeftoverSetting(
+            first=self.leftover_answer_id,
+            changes=tuple(
+                LeftoverChange(change.effective_date, change.leftover_answer_id)
+                # A change appended by the save in progress stands last until
+                # the item is loaded again.
+                for change in sorted(
+                    self.leftover_changes, key=lambda each: each.effective_date,
+                )
+            ),
+        )
 
     @property
     def is_income(self):

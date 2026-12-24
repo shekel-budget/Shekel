@@ -474,7 +474,7 @@ def nothing_said():
         view=RuleView(
             rules={}, template_names={}, active_categories={},
             stale_templates={}, stale_categories={},
-            placeable_templates={}, placed_periods={},
+            placeable_templates={},
         ),
         bars=no_bars(),
     )

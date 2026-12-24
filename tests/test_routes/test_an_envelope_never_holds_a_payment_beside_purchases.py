@@ -20,6 +20,7 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services import entry_service, transaction_service
 from app.services.row_valuation import settled_figure
+from app.utils.dates import day_with_year_if_not_this
 from tests._events import Kind, event_of, payment_of, purchases_of
 from tests._test_helpers import one_off_row_of, typed, leftover_answer_for
 
@@ -50,14 +51,14 @@ def _said(response):
     return " ".join(html.unescape(response.data.decode()).split())
 
 
-def test_a_figure_typed_over_purchases_is_refused_with_tracking_off(
+def test_a_figure_typed_over_purchases_is_refused_and_so_is_tracking_off(
     app, auth_client, seed_user, seed_periods,
 ):
-    """`$40.00` bought, Paid, tracking unticked, `$75.00` typed: refused, still `$40.00`.
+    """`$40.00` bought, Paid, made a bill, `$75.00` typed: each refused, still `$40.00`.
 
-    Unticking the box says how the envelope is planned from now on; the
-    purchase it already holds stays its figure.  Typed in the same save as the
-    untick, and again in a save after it.
+    The purchase it holds is its figure.  Turning its tracking off was saved until
+    step#6530, whose Decision on finding#6570 refuses it in a paycheck that holds
+    purchases, alone and in one save with a figure.
     """
     with app.app_context():
         row = _groceries(seed_user, seed_periods[0])
@@ -80,18 +81,24 @@ def test_a_figure_typed_over_purchases_is_refused_with_tracking_off(
         assert row.tracks_purchases, "a refused save writes none of itself"
 
         unticked = _save(auth_client, row, leftover_answer_id=leftover_answer_for())
-        assert unticked.status_code == 200, unticked.data.decode()
-        db.session.expire_all()
-        assert not row.tracks_purchases, "precondition: tracking is off"
-        after = _save(auth_client, row, settled_amount="75.00")
-        assert after.status_code == 400
-
-        for refused in (together, after):
+        assert unticked.status_code == 400
+        for refused in (together, unticked):
             assert (
-                "This row's actual comes from the purchases recorded against "
-                "it, so an amount typed here would be discarded."
+                '"Groceries" holds purchases in the '
+                f"{day_with_year_if_not_this(seed_periods[0].start_date)} "
+                'paycheck, so it can be "Unpaid until paid" from the '
+                f"{day_with_year_if_not_this(seed_periods[1].start_date)} "
+                "paycheck on, not before."
             ) in _said(refused)
+
+        typed_alone = _save(auth_client, row, settled_amount="75.00")
+        assert typed_alone.status_code == 400
+        assert (
+            "This row's actual comes from the purchases recorded against "
+            "it, so an amount typed here would be discarded."
+        ) in _said(typed_alone)
         db.session.expire_all()
+        assert row.tracks_purchases
         assert settled_figure(row) == Decimal("40.00")
         assert payment_of(row) is None
         assert [bought.amount for bought in purchases_of(row)] == [Decimal("40.00")]

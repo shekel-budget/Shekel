@@ -17,7 +17,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
 from app.services.card_cash_back import held_cash_back_item
-from tests._test_helpers import resolved_amount
+from tests._test_helpers import resolved_amount, is_an_envelope
 from tests.test_services.test_statement_match._builders import (
     a_sighting,
     an_import,
@@ -84,7 +84,7 @@ class TestTheDowngrade:
                 assert definition.transaction_type_id == ref_cache.txn_type_id(
                     TxnTypeEnum.INCOME,
                 )
-                assert definition.is_envelope is False
+                assert is_an_envelope(definition) is False
                 assert _versions(definition.id) == [(None, figure)]
                 assert resolved_amount(row) == figure
                 assert row.status_id == ref_cache.status_id(StatusEnum.RECEIVED)

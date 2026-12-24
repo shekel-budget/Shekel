@@ -31,6 +31,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.schemas.validation.statements import PurchaseDestination
 from app.services import status_seam
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match import (
     NEW_ENVELOPE,
     MintedEnvelopes,
@@ -47,7 +48,7 @@ from app.services.statement_match import (
 from app.services.statement_match._placement import placements_for
 # pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
-from tests._test_helpers import resolved_amount
+from tests._test_helpers import resolved_amount, is_an_envelope
 
 from ._builders import (
     add_purchase,
@@ -70,6 +71,11 @@ def _swipe(seed_user, statement, *, day, amount="-31.56", merchant="Amazon"):
         description=f"POINT OF SALE DEBIT L340 ({merchant}) {day}",
         merchant=merchant,
     )
+
+
+def _paycheck(seed_user, period_id):
+    """Return the owner's paycheck *period_id*, as the pass reads it off their calendar."""
+    return calendar_for(seed_user["user"].id).period_by_id(period_id)
 
 
 def _rows_of(template_id):
@@ -118,7 +124,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             )
             assert len(definitions) == 1
             definition = definitions[0]
-            assert definition.recurs is False and definition.is_envelope is True
+            assert definition.recurs is False and is_an_envelope(definition) is True
             rows = _rows_of(definition.id)
             assert [row.pay_period_id for row in rows] == sorted(
                 {row.pay_period_id for row in rows},
@@ -493,7 +499,8 @@ class TestTheTemplatePlacement:
             assert existing.template_id in view.placeable_templates
 
             placement = placements_for(
-                merchant_id, view, [], period_id=a_later_period(seed_user).id,
+                merchant_id, view, [],
+                period=_paycheck(seed_user, a_later_period(seed_user).id),
             )
 
             assert placement.kind is PlacementKind.PLACE
@@ -527,7 +534,8 @@ class TestTheTemplatePlacement:
             assert template.id not in view.placeable_templates
 
             placement = placements_for(
-                merchant_id, view, [], period_id=a_later_period(seed_user).id,
+                merchant_id, view, [],
+                period=_paycheck(seed_user, a_later_period(seed_user).id),
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
@@ -553,12 +561,13 @@ class TestTheTemplatePlacement:
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
-            assert view.placed_periods[existing.template_id] == frozenset(
-                {existing.pay_period_id},
-            )
+            assert view.placeable_templates[
+                existing.template_id
+            ].placed_periods == frozenset({existing.pay_period_id})
 
             placement = placements_for(
-                merchant_id, view, [], period_id=existing.pay_period_id,
+                merchant_id, view, [],
+                period=_paycheck(seed_user, existing.pay_period_id),
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
@@ -573,7 +582,7 @@ class TestTheTemplatePlacement:
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
 
-            placement = placements_for(merchant_id, view, [], period_id=None)
+            placement = placements_for(merchant_id, view, [], period=None)
 
             assert placement.kind is PlacementKind.UNRESOLVED
 

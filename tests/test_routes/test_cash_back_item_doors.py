@@ -48,6 +48,7 @@ from tests._test_helpers import (
     create_account_of_type,
     derived_span,
     leftover_answer_for,
+    is_an_envelope,
 )
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_services.test_statement_match._builders import redeemed_by_hand
@@ -340,7 +341,7 @@ class TestARowHoldingARedemption:
         ) in unescape(refused.get_data(as_text=True))
         db.session.expire_all()
         row = db.session.get(Transaction, cash_back.id)
-        assert row.template.is_envelope is True
+        assert is_an_envelope(row.template) is True
         assert [entry.amount for entry in row.entries] == [Decimal("-25.00")]
 
     def test_a_figure_typed_for_it_re_prices_nothing(

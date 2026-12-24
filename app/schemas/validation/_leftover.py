@@ -15,6 +15,10 @@ from app.utils.leftover import leftover_answer_refusal
 #: The key the forms post it under, which is the column it lands in.
 LEFTOVER_ANSWER_KEY = "leftover_answer_id"
 
+#: The key the recurring form's "Starting with" posts: the ``budget.pay_periods``
+#: id of the paycheck the answer starts from.
+LEFTOVER_START_KEY = "leftover_start_period_id"
+
 
 class LeftoverAnswerField(RowId):
     """A submitted ``ref.leftover_answers`` id, refused when no answer has it.
@@ -93,6 +97,7 @@ class LeftoverAnswerFieldsMixin:
 
 __all__ = [
     "LEFTOVER_ANSWER_KEY",
+    "LEFTOVER_START_KEY",
     "LeftoverAnswerField",
     "LeftoverAnswerFieldsMixin",
 ]

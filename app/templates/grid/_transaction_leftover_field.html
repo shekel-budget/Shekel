@@ -6,5 +6,5 @@
    them (step#1038). #}
 {% from "_leftover_macros.html" import leftover_select with context %}
 {% if txn.is_placed and txn.is_expense and not is_cash_back %}
-{{ leftover_select('leftover-' ~ txn.id, txn.template.leftover_answer_id, small=true, class='mb-2') }}
+{{ leftover_select('leftover-' ~ txn.id, txn.leftover_answer_id, small=true, class='mb-2') }}
 {% endif %}

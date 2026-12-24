@@ -50,7 +50,7 @@ from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.amount_ownership import state_own_amount
 from app.services.recurrence_engine import unruled_row_fields
 from app.services.template_amount_service import amount_as_of, amount_versions
-from tests._test_helpers import resolved_amount, leftover_answer_for
+from tests._test_helpers import resolved_amount, leftover_answer_for, is_an_envelope
 from tests._definition_price import newest_price
 
 
@@ -110,7 +110,7 @@ class TestWhatTheProducerMints:
             )
             assert definition.account_id == seed_user["account"].id
             assert definition.user_id == seed_user["user"].id
-            assert definition.is_envelope is True
+            assert is_an_envelope(definition) is True
             assert definition.companion_visible is True
             assert definition.is_active is True
             assert definition.recurrence_rule is None

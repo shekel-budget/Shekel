@@ -55,7 +55,6 @@ from flask import abort, request
 from flask_login import current_user
 from markupsafe import Markup
 
-from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
@@ -79,6 +78,7 @@ from app.services.recurring_definition import (
 )
 from app.utils.auth_helpers import get_or_404
 from app.utils.digit_strings import integer_arg, parse_row_id
+from app.utils.leftover import LeftoverSetting
 
 logger = logging.getLogger(__name__)
 
@@ -400,8 +400,8 @@ def _submitted_definition() -> UnsavedDefinition:
         to_account_id=_submitted_account_id("to_account_id"),
         account_id=_submitted_account_id("account_id"),
         from_account_id=_submitted_account_id("from_account_id"),
-        is_envelope=ref_cache.leftover_answer_is_pooled(
-            parse_row_id(request.args.get("leftover_answer_id")),
+        leftover_setting=LeftoverSetting(
+            first=parse_row_id(request.args.get("leftover_answer_id")),
         ),
     )
 

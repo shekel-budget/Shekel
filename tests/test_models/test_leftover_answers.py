@@ -28,8 +28,10 @@ from app.utils.leftover import (
     leftover_answer_refusal,
 )
 from tests._test_helpers import (
+    bring_the_leftover_setting_up,
     constraint_name_from,
     load_migration_module,
+    put_the_envelope_flag_back,
     run_migration_callable,
 )
 
@@ -230,7 +232,7 @@ class TestTheMigration:
                 db.session.add(_definition(seed_user, name, answer=answer))
             db.session.commit()
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            run_migration_callable(put_the_envelope_flag_back, db.session)
 
             assert _column_of(db.session, "is_envelope") == {
                 "Gas": True, "Dining out": True, "Rent": False,
@@ -256,14 +258,14 @@ class TestTheMigration:
                     _definition(seed_user, name, type_enum=TxnTypeEnum.INCOME),
                 )
             db.session.commit()
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            run_migration_callable(put_the_envelope_flag_back, db.session)
             db.session.execute(text(
                 "UPDATE budget.transaction_templates SET is_envelope = true "
                 "WHERE name IN ('Groceries', 'Dining out', 'Odd income')"
             ))
             db.session.commit()
 
-            run_migration_callable(_MIGRATION.upgrade, db.session)
+            run_migration_callable(bring_the_leftover_setting_up, db.session)
 
             assert _answers_by_name(db.session) == {
                 "Gas": "Unpaid until paid",
@@ -283,8 +285,8 @@ class TestTheMigration:
     def test_up_seeds_what_the_deploys_reseed_would(self, app, db):
         """The migration's rows alone, before any reseed, are the four pairs."""
         with app.app_context():
-            run_migration_callable(_MIGRATION.downgrade, db.session)
-            run_migration_callable(_MIGRATION.upgrade, db.session)
+            run_migration_callable(put_the_envelope_flag_back, db.session)
+            run_migration_callable(bring_the_leftover_setting_up, db.session)
 
             assert {tuple(row) for row in db.session.execute(text(
                 "SELECT t.name, a.name FROM ref.leftover_answers_by_type p "

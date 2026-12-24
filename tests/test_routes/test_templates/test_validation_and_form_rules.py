@@ -18,6 +18,7 @@ from tests._test_helpers import (
     end_bound_payload,
     state_template_price,
     leftover_answer_for,
+    is_an_envelope,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._repo_root import REPO_ROOT
@@ -342,7 +343,7 @@ class TestEnvelopeIncomeRejection:
                 user_id=seed_user["user"].id,
                 name="Phase2 Good Expense Envelope",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.transaction_type_id == expense_type.id
 
     def test_patch_envelope_to_true_on_income_template_rejected(
@@ -389,7 +390,7 @@ class TestEnvelopeIncomeRejection:
             assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
             assert template.transaction_type_id == income_type.id
 
 

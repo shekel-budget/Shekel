@@ -25,9 +25,11 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.models.user import UserSettings
 from app.routes.templates._bp import templates_bp
+from app.routes.templates._leftover import current_payday
 from app.services import recurring_view
 from app.services.balance_at import BalanceContext
 from app.utils.auth_helpers import require_owner
+from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +216,7 @@ def list_templates():
         archived_transactions=archived_transactions,
         archived_transfers=archived_transfers,
         show_per_paycheck=show_per_paycheck,
+        payday=current_payday(ctx.calendar(), display_today()),
     )
 
 
@@ -254,12 +257,11 @@ def set_unit_preference():
         show_per_paycheck = bool(settings and settings.recurring_show_per_paycheck)
         # The toggle re-renders the body only; the Archived drawer is not part
         # of the swapped fragment, so this path needs no rows for it.
-        view = _load_recurring_view(
-            current_user.id, BalanceContext.build(current_user.id),
-        )
+        ctx = BalanceContext.build(current_user.id)
         return render_template(
             "templates/_recurring_body.html",
-            view=view,
+            view=_load_recurring_view(current_user.id, ctx),
             show_per_paycheck=show_per_paycheck,
+            payday=current_payday(ctx.calendar(), display_today()),
         )
     return redirect(url_for("templates.list_templates"))

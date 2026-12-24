@@ -2,9 +2,9 @@
 Shekel Budget App -- Transaction Entry Model (budget schema)
 
 An individual purchase recorded against a parent transaction.
-Entry-capable transactions (those whose template has
-is_envelope=True) accumulate entries that determine the remaining
-budget and the checking balance impact.
+Entry-capable transactions (``Transaction.tracks_purchases``: money left over
+in them goes back to checking or carries over) accumulate entries that determine
+the remaining budget and the checking balance impact.
 """
 
 from sqlalchemy.orm import InstrumentedAttribute

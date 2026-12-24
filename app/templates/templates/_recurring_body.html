@@ -127,7 +127,10 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
         <tr {{ row_sort_attrs(row) }}>
           <td>
             {{ t.name }}
-            {% if t.is_envelope %}
+            {# `payday` is the current paycheck's first day: an item can be an
+               envelope in one and a bill in the next (step#6530).  A transfer
+               has no such setting. #}
+            {% if t.leftover_setting is defined and t.leftover_setting.is_envelope_on(payday) %}
             <span class="flag-chip ms-1" title="Tracks purchases">
               <i class="bi bi-cart"></i>
             </span>

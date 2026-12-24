@@ -136,7 +136,10 @@ from _recurrence_form_kit import (
     _failures,
     _sql,
 )
-from _recurrence_form_leftover import _drive_leftover_choice
+from _recurrence_form_leftover import (
+    _drive_leftover_choice,
+    _drive_leftover_start,
+)
 from _recurrence_form_loans import _drive_edit_form_locks, _drive_loan_destination_lock
 from _recurrence_form_weekday import _drive_weekday_reading, _drive_weekday_round_trip
 
@@ -316,6 +319,7 @@ def main() -> int:
             _drive_end_bound(page, kind, url)
         # Transaction-only: a transfer has no money left over.
         _drive_leftover_choice(page)
+        _drive_leftover_start(page)
         # Transfer-only: the transaction form has no destination account, so
         # its definition can never be a loan payment.
         _drive_loan_destination_lock(page)

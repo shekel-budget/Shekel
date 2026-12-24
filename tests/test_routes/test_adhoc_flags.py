@@ -46,6 +46,7 @@ from tests._test_helpers import (
     leftover_answer_for,
     one_off_row_of,
     resolved_amount,
+    is_an_envelope,
 )
 
 
@@ -381,7 +382,7 @@ class TestOneOffFlagValidation:
                 .filter_by(pay_period_id=seed_periods_today[0].id)
                 .order_by(Transaction.id.desc()).first()
             )
-            assert txn.template.is_envelope is True
+            assert is_an_envelope(txn.template) is True
             assert txn.template.companion_visible is True
             assert txn.tracks_purchases is True
             assert txn.visible_to_companion is True
@@ -429,7 +430,7 @@ class TestOneOffFlagValidation:
                 .filter_by(pay_period_id=seed_periods_today[0].id)
                 .order_by(Transaction.id.desc()).first()
             )
-            assert txn.template.is_envelope is False
+            assert is_an_envelope(txn.template) is False
             assert txn.template.companion_visible is False
             assert txn.tracks_purchases is False
             assert txn.visible_to_companion is False
@@ -480,7 +481,7 @@ class TestOneOffFlagValidation:
                 db.session.query(Transaction)
                 .filter_by(name="Modal Expense").one()
             )
-            assert txn.template.is_envelope is True
+            assert is_an_envelope(txn.template) is True
             assert txn.template.companion_visible is True
             assert txn.tracks_purchases is True
             assert txn.visible_to_companion is True
@@ -525,7 +526,7 @@ class TestOneOffFlagValidation:
             assert ONLY_AN_EXPENSE_HAS_LEFTOVERS in resp.get_data(as_text=True)
             db.session.refresh(txn)
             assert txn.tracks_purchases is False
-            assert txn.template.is_envelope is False
+            assert is_an_envelope(txn.template) is False
 
 
 class TestOneOffFlagPersistence:

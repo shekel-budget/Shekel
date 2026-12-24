@@ -12,7 +12,12 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
 from werkzeug.datastructures import MultiDict
-from tests._test_helpers import derived_span, resolved_amount, leftover_answer_for
+from tests._test_helpers import (
+    derived_span,
+    resolved_amount,
+    leftover_answer_for,
+    is_an_envelope,
+)
 from tests.test_routes._statement_forms import form_fields
 
 from ._helpers import _placed, _card, _submit, _recurring
@@ -184,7 +189,7 @@ class TestTheItemIsEditedOnTheDefinition:
             )
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
-            assert row.template.is_envelope is True
+            assert is_an_envelope(row.template) is True
             assert row.template.companion_visible is True
             assert row.tracks_purchases is True
             assert row.visible_to_companion is True
@@ -195,7 +200,7 @@ class TestTheItemIsEditedOnTheDefinition:
             )
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
-            assert row.template.is_envelope is False
+            assert is_an_envelope(row.template) is False
             assert row.template.companion_visible is False
             assert row.tracks_purchases is False
             assert row.visible_to_companion is False
@@ -222,7 +227,7 @@ class TestTheItemIsEditedOnTheDefinition:
             assert resp.status_code == 200, resp.data
             db.session.expire_all()
             row = db.session.get(Transaction, recurring.id)
-            assert (row.template.companion_visible, row.template.is_envelope) == (
+            assert (row.template.companion_visible, is_an_envelope(row.template)) == (
                 False, False,
             )
             assert (row.visible_to_companion, row.tracks_purchases) == (False, False)

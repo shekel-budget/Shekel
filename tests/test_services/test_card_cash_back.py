@@ -30,7 +30,11 @@ from app.services.card_cash_back import (
     holds_a_cash_back_item,
 )
 from app.services.card_cash_back_item import is_a_cash_back_item
-from tests._test_helpers import create_account_of_type, leftover_answer_for
+from tests._test_helpers import (
+    create_account_of_type,
+    leftover_answer_for,
+    is_an_envelope,
+)
 
 
 def _card(seed_user, name="Visa"):
@@ -63,7 +67,7 @@ class TestTheFirstCallMakesTheItem:
             assert item.category_id is None
             assert item.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
             assert item.recurs is False
-            assert item.is_envelope is True
+            assert is_an_envelope(item) is True
             assert item.companion_visible is False
             versions = template_amount_service.amount_versions(item)
             assert [(v.effective_date, v.amount) for v in versions] == [

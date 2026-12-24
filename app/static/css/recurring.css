@@ -136,6 +136,12 @@
   min-width: 19rem;
 }
 
+/* The leftover history's: its last column is an answer in words, wider than an
+   amount, and holds one line on a phone. */
+.amount-ver--words {
+  grid-template-columns: auto 1fr auto;
+}
+
 .amount-ver--head {
   border-bottom: 1px solid var(--shekel-border-subtle);
   padding-bottom: 0.375rem;

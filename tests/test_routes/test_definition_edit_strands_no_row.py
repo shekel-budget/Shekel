@@ -41,6 +41,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     state_template_price,
     leftover_answer_for,
+    is_an_envelope,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
 from tests._definition_price import newest_price
@@ -138,6 +139,9 @@ class TestATransactionDefinitionsEditIsRefused:
 
             payload = _transaction_update_payload(template)
             payload["leftover_answer_id"] = leftover_answer_for()
+            # From that paycheck: the answer is dated (step#6530), and one that
+            # started with today's would leave this row an envelope.
+            payload["leftover_start_period_id"] = str(seed_periods_today[1].id)
             resp = auth_client.post(
                 f"/templates/{template.id}", data=payload, follow_redirects=True,
             )
@@ -147,7 +151,7 @@ class TestATransactionDefinitionsEditIsRefused:
                 resp.data
             )
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.is_envelope is True
+            assert is_an_envelope(saved) is True
             assert _first_due(saved) == straddled
 
     def test_keeping_the_envelope_box_ticked_is_saved(

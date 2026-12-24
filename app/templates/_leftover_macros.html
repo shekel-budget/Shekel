@@ -24,8 +24,15 @@
 {% endmacro %}
 
 {# The recurring form's: the three answers in view, each saying what it does.
-   `selected` is the stored answer's id, or none on a new item. #}
-{% macro leftover_choices(selected=none, off=false) %}
+   `state` is the route's `LeftoverFormState`: what this paycheck's answer is, and
+   the paychecks a new one can start with.
+
+   **"Starting with" shows once another answer is picked** (ruling#6635, "1A"),
+   which `leftover_setting.js` does: until then there is nothing to date.  It is
+   drawn open where a change is already set for a later paycheck, since picking
+   that paycheck with today's answer takes the change back.  Closed, its select is
+   off and posts nothing, and the answer starts with this paycheck. #}
+{% macro leftover_choices(state, off=false) %}
 {% call _setting(off, 'form-section') %}
   <h6 class="form-section__title" id="leftover-title">Money left over</h6>
   <div role="radiogroup" aria-labelledby="leftover-title">
@@ -33,7 +40,7 @@
     <label class="leftover-choice" for="leftover-{{ choice.id }}">
       <input type="radio" class="form-check-input" id="leftover-{{ choice.id }}"
              name="leftover_answer_id" value="{{ choice.id }}" required
-             {{- ' checked' if choice.id == selected else '' }}>
+             {{- ' checked' if choice.id == state.in_force else '' }}>
       <span>
         <span class="leftover-choice__name">{{ choice.name }}</span>
         <span class="leftover-choice__says">{{ choice.says }}</span>
@@ -41,7 +48,60 @@
     </label>
     {% endfor %}
   </div>
+  {% if state.starts %}
+  <div class="mt-3{{ '' if state.changes_later else ' d-none' }}" data-leftover-start
+       data-in-force="{{ state.in_force if state.in_force is not none else '' }}"
+       {{- ' data-always' if state.changes_later else '' }}>
+    <label class="form-label" for="leftover-start">Starting with</label>
+    {# In the order the paychecks come, which is how one is found. #}
+    <select id="leftover-start" name="leftover_start_period_id" class="form-select"
+            aria-describedby="leftover-start-help"
+            {{- '' if state.changes_later else ' disabled' }}>
+      {% for start in state.starts %}
+      <option value="{{ start.period_id }}">{{ start.label }}</option>
+      {% endfor %}
+    </select>
+    <div class="form-text" id="leftover-start-help">
+      {%- for choice in LEFTOVER_CHOICES if choice.id == state.in_force and not state.changes_later -%}
+      Paychecks before it keep "{{ choice.name }}".
+      {%- else -%}
+      Paychecks before it stay as they are.
+      {%- endfor -%}
+    </div>
+  </div>
+  {% endif %}
 {% endcall %}
+{% endmacro %}
+
+{# What the item has said, newest first: the dated answers the choice above adds
+   to.  In the amount history's markup, since it answers the same question of
+   another setting. #}
+{% macro leftover_history(rows) %}
+{% if rows %}
+<div class="form-section" id="leftover-history">
+  <h6 class="form-section__title">Money left over, history</h6>
+  <div class="amount-versions">
+    <div class="amount-ver amount-ver--words amount-ver--head">
+      <span>Status</span>
+      <span>Starting with</span>
+      <span class="text-end">Answer</span>
+    </div>
+    {% for row in rows %}
+    <div class="amount-ver amount-ver--words amount-ver--{{ row.status_key }}">
+      <span><span class="badge amount-ver__badge">{{ row.status_label }}</span></span>
+      <span>
+        {%- if row.effective_date is none -%}
+        From the start
+        {%- else -%}
+        {{ row.effective_date.strftime('%b %-d, %Y') }}
+        {%- endif -%}
+      </span>
+      <span class="text-end">{{ row.answer }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
 {% endmacro %}
 
 {# The grid's: a dropdown, and under it what the one picked does.

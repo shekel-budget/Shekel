@@ -423,14 +423,35 @@ def run_migration_callable(callable_, db_session):
     db_session.commit()
 
 
+#: The two revisions of step#6530 that build the setting for money left over,
+#: oldest first: the answer that took ``is_envelope``'s place, and the table of
+#: its dated changes, which stands on the first one's pairs.
+_LEFTOVER_REVISIONS = (
+    "b7d2f4a91c58_what_happens_to_money_left_over.py",
+    "c8e3a5f1b702_a_changed_answer_for_money_left_over_is_dated.py",
+)
+
+
+def put_the_envelope_flag_back():
+    """Step the schema down to before ``b7d2f4a91c58``, where ``is_envelope`` stands."""
+    for name in reversed(_LEFTOVER_REVISIONS):
+        load_migration_module(name).downgrade()
+
+
+def bring_the_leftover_setting_up():
+    """Step the schema up again from :func:`put_the_envelope_flag_back`."""
+    for name in _LEFTOVER_REVISIONS:
+        load_migration_module(name).upgrade()
+
+
 def with_the_envelope_flag_back(step):
     """Return an older revision's *step*, to be run below ``b7d2f4a91c58``.
 
     That revision (step#6530) dropped ``budget.transaction_templates.
     is_envelope``, which older revisions' statements read and write.  The
-    returned callable puts the column back by the revision's own ``downgrade``,
-    runs *step*, and comes back up by its ``upgrade``, so a case goes on reading
-    definitions through the mapped class.  All in the one transaction of
+    returned callable puts the column back (:func:`put_the_envelope_flag_back`),
+    runs *step*, and comes back up, so a case goes on reading definitions through
+    the mapped class.  All in the one transaction of
     :func:`run_migration_callable`, so a *step* that refuses leaves the head's
     schema.
 
@@ -443,15 +464,11 @@ def with_the_envelope_flag_back(step):
     Returns:
         A callable of no arguments, for :func:`run_migration_callable`.
     """
-    leftover = load_migration_module(
-        "b7d2f4a91c58_what_happens_to_money_left_over.py",
-    )
-
     def run():
-        """Down one revision, *step*, and back up."""
-        leftover.downgrade()
+        """Down to the flag, *step*, and back up."""
+        put_the_envelope_flag_back()
         step()
-        leftover.upgrade()
+        bring_the_leftover_setting_up()
 
     return run
 

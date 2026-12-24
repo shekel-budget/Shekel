@@ -41,6 +41,7 @@ from app.services.opening_service import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import definition_edit_refusal
+from app.utils.books_boundary import BooksDay
 from tests._test_helpers import (
     make_cadence_rule,
     state_template_price,
@@ -407,7 +408,9 @@ class TestARuleLessEnvelopeAtTheUnarchive:
                 template, None, calendar_for(seed_user["user"].id),
             )
 
-            assert scope.own_day_inside.get(first.id) == last_day
+            assert scope.own_day_inside.get(first.id) == BooksDay(
+                last_day, ends_a_paycheck=True,
+            )
 
 
 # ── helpers ──────────────────────────────────────────────────────────────

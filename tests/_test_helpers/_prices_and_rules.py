@@ -173,6 +173,27 @@ def leftover_answer_for(*, is_envelope=False):
     )
 
 
+def is_an_envelope(definition):
+    """Return whether *definition*'s rows take purchases in the current paycheck.
+
+    What its answer for money left over says there (step#6530), read off a day in
+    that paycheck: an answer is changed from a paycheck's first day, so every day of
+    the paycheck reads the same one.
+
+    Args:
+        definition: The transaction definition.
+
+    Returns:
+        ``True`` for one whose money left over goes back to checking or carries over.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app.utils.dates import display_today
+
+    return definition.leftover_setting.is_envelope_on(display_today())
+
+
 def bare_expense_template(
     db_session, seed_user, name="Cadence Under Test", *, account=None,
     is_envelope=False,

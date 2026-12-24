@@ -23,7 +23,7 @@ refuse the save until they have:
   **R-PC88**; ``opening_service._reject_books_open_on_or_after_planned_rows``);
 * a recurring definition's edit, whatever field it changes (rulings
   **R-PC90** -- an account move -- and **R-PC91**, which widened it to any
-  save, an envelope box unticked or (until recurrence:R5-a) a due day cleared):
+  save, an envelope made a bill or (until recurrence:R5-a) a due day cleared):
   :func:`definition_edit_refusal`, asked by the transaction- and
   transfer-template edit routes AFTER the edit is applied, so it reads the
   state the save would leave.
@@ -163,6 +163,7 @@ from app.services.recurrence import (
 from app.services.recurring_definition import resolved_rule_of
 from app.services.stranded_row import BooksHolding, StrandedRow
 from app.utils.balance_predicates import is_projected_clause, reverts_to_projected
+from app.utils.books_boundary import BooksDay
 
 logger = logging.getLogger(__name__)
 
@@ -294,19 +295,22 @@ def first_row_below_the_books(
     first = min(
         candidates,
         key=lambda candidate: (
-            candidate.books_day, candidate.table_order, candidate.row_id,
+            candidate.compared.day, candidate.table_order, candidate.row_id,
         ),
     )
     return StrandedRow(
         name=first.walk.definition.name if first.is_hidden else first.name,
-        books_day=first.books_day,
-        is_envelope=definition_books(first.walk.definition, memo).is_envelope,
+        compared=first.compared,
         is_hidden=first.is_hidden,
         holding=first.holding,
         dropped=first.dropped,
         # No books open after today, so where the EARLIEST day compared is the
-        # day the move brings its rows on, every stranded row's is.
-        clears_tomorrow=first.books_day == first.walk.arriving_on,
+        # day the move brings its rows on, every stranded row's is.  Its DUE day
+        # alone: a paycheck's last day is not moved by arriving a day later.
+        clears_tomorrow=(
+            not first.compared.ends_a_paycheck
+            and first.compared.day == first.walk.arriving_on
+        ),
     )
 
 
@@ -314,11 +318,11 @@ class _Candidate(NamedTuple):
     """One planned row a save would strand, with both questions' answers.
 
     :func:`first_row_below_the_books` names the one with the earliest
-    ``books_day``, ties to transactions before transfers
+    ``compared`` day, ties to transactions before transfers
     (``table_order``), then the lower ``row_id``.
     """
 
-    books_day: date
+    compared: BooksDay
     table_order: int
     row_id: int
     name: str
@@ -378,7 +382,7 @@ def _stranded_by(
     return [
         *(
             _Candidate(
-                own.day, table_order, row_id, row.name, row.is_deleted, walk,
+                own.compared, table_order, row_id, row.name, row.is_deleted, walk,
                 BooksHolding(own.opened_on, rewrites.get(row_id, row), True),
                 row_id in dropped,
             )
@@ -386,14 +390,14 @@ def _stranded_by(
         ),
         *(
             _Candidate(
-                day, table_order, row_id, name, is_deleted, walk,
+                compared, table_order, row_id, name, is_deleted, walk,
                 BooksHolding(
                     walk.resolved.books_opened_on, walk.definition,
                     set(accounts) <= its_accounts,
                 ),
                 True,
             )
-            for row_id, (day, name, is_deleted, accounts) in dropped.items()
+            for row_id, (compared, name, is_deleted, accounts) in dropped.items()
             if row_id not in held
         ),
     ]
@@ -811,11 +815,10 @@ def revert_refusal(row) -> str | None:
         return None
     calendar = calendar_for(definition.user_id)
     books = definition_books(definition, {})
-    held = own_day_held(row, calendar, {}, is_envelope=books.is_envelope)
+    held = own_day_held(row, calendar, {}, envelopes=books.envelopes)
     if held is not None:
         return _revert_sentence(
-            row, held.day, books_named(row, held.opened_on), held.opened_on,
-            is_envelope=books.is_envelope,
+            row, held.compared, books_named(row, held.opened_on), held.opened_on,
         )
     if books.opened_on is None:
         return None
@@ -838,32 +841,26 @@ def revert_refusal(row) -> str | None:
     return _revert_sentence(
         row, reading.inside[row.occurs_on],
         books_named(definition, books.opened_on), books.opened_on,
-        is_envelope=books.is_envelope,
     )
 
 
 def _revert_sentence(
-    row, day: date, books: str, opened_on: date, *, is_envelope: bool,
+    row, compared: BooksDay, books: str, opened_on: date,
 ) -> str:
-    """Return the revert refusal's sentence for *row*, compared on *day*.
+    """Return the revert refusal's sentence for *row*, compared on *compared*'s day.
 
     Args:
         row: The row being reverted.
-        day: The day compared: its own, or its walk's for its placement.
+        compared: The day compared: its own, or its walk's for its placement.
         books: The accounts whose books hold it, in the possessive.
         opened_on: Those books' opening day.
-        is_envelope: Whether *day* is a paycheck's last day.
 
     Returns:
         ``"Rent" is due 2026-01-02, on or before Checking's books, which
         open 2026-01-16, so it cannot be planned as unpaid.``
     """
-    where = (
-        f"in the paycheck ending {day.isoformat()}" if is_envelope
-        else f"due {day.isoformat()}"
-    )
     return (
-        f'"{row.name}" is {where}, on or before {books} books, which open '
+        f'"{row.name}" is {compared.where()}, on or before {books} books, which open '
         f"{opened_on.isoformat()}, so it cannot be planned as unpaid."
     )
 
@@ -879,7 +876,7 @@ def definition_edit_refusal(
     still-projected row of that definition answering an occurrence the books
     drop, or inside the books of the account it sits on (ruling **R-PC99**)
     -- whatever field changed.  An account moved onto one whose books open
-    later, an envelope box unticked (its rows then compare on their due day,
+    later, an envelope made a bill (its rows then compare on their due day,
     not their paycheck's last day), a funding switch moving the row's cash
     day back onto its scheduled day, or a row that already sat below its
     books: one check, of the state the save LEAVES, so no field has to be
@@ -896,11 +893,11 @@ def definition_edit_refusal(
     ending before the effective date, other scenarios, its conflicts.
 
     **Asked after the edit is applied and before regeneration**, so the
-    rule, the floor and the envelope flag are the save's own, all through
+    rule, the floor and the leftover setting are the save's own, all through
     the SAME composition the walk takes (the pass's memoised resolution,
     :func:`~app.services.recurring_definition.resolved_rule_of`, reading the
-    rule's columns and the definition's accounts and ``is_envelope`` off the
-    edited objects) -- with what the save says of the rows it adds, so this
+    rule's columns and the definition's accounts and ``leftover_setting`` off
+    the edited objects) -- with what the save says of the rows it adds, so this
     walk and the regeneration's are one value (task#4849).  No refusal
     turns on it: a refusal names a row, and a row answers with its own day.
 

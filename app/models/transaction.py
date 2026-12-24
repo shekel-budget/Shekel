@@ -22,6 +22,7 @@ from app.models.mixins import (
     SoftDeleteOverridableMixin,
     TimestampMixin,
 )
+from app.models.pay_period import PayPeriod
 from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import days_paid_before_due
 
@@ -370,7 +371,7 @@ class Transaction(
     # (``596408fab6f1``): constitutive on a bare row, dead on a generated one,
     # sealed at X-bi-1 / X-bi-1b so the dead half could not be read.  Every
     # plan row now names a definition, and the definition states both
-    # (:attr:`~app.models.transaction_template.TransactionTemplate.is_envelope`
+    # (:attr:`~app.models.transaction_template.TransactionTemplate.leftover_setting`
     # and ``companion_visible``); :attr:`tracks_purchases` and
     # :attr:`visible_to_companion` read them there.
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
@@ -788,9 +789,10 @@ class Transaction(
         **The ONE accessor** for the "is this an envelope / entry-capable
         row?" question across services, routes and templates (ruling
         **R-JQ**, plan step ``balance:X-bi-1``): it DERIVES and is never
-        stored.  The answer is the DEFINITION's ``is_envelope`` -- the
-        definition owns the setting for every row it generates or places,
-        and every row names one (:attr:`recurs` says why).
+        stored.  The definition owns the setting for every row it generates or
+        places, and every row names one (:attr:`recurs` says why); the setting
+        is dated, so the answer is the one in force on THIS row's paycheck
+        (:attr:`payday`, step#6530).
 
         A :class:`DerivedFlag` rather than a hybrid, on purpose: no query
         keys on this predicate and none is planned -- the settle path that
@@ -798,7 +800,39 @@ class Transaction(
         not in a ``WHERE`` -- so a query written over the class-level name
         refuses to build.
         """
-        return self.template.is_envelope
+        return ref_cache.leftover_answer_is_pooled(self.leftover_answer_id)
+
+    @property
+    def leftover_answer_id(self) -> int:
+        """What this row's item says happens to money left over in THIS paycheck.
+
+        The ``ref.leftover_answers`` id in force on :attr:`payday`
+        (:meth:`~app.utils.leftover.LeftoverSetting.answer_on`, step#6530).
+        """
+        setting = self.template.leftover_setting
+        if not setting.changes:
+            # One answer for every paycheck, so which one this row is in, a
+            # load of its own, is not asked.
+            return setting.first
+        return setting.answer_on(self.payday)
+
+    @property
+    def payday(self) -> date:
+        """The first day of the paycheck this row is in NOW.
+
+        ``row.pay_period`` keeps naming the old paycheck after
+        ``row.pay_period_id`` is written, until the row is expired, and the doors
+        that move a row ask what it takes in its new one before that: so it is
+        read only where it still names the column's, and the column's is fetched
+        where it does not.  Read through the row first because the row then HOLDS
+        its paycheck: the session keeps no hold of its own, and a page asking
+        each row several times fetched one paycheck once a question (the grid's
+        141 statements were 181, measured 2026-12-24 with every item changed).
+        """
+        period = self.pay_period
+        if period is None or period.id != self.pay_period_id:
+            period = db.session.get(PayPeriod, self.pay_period_id)
+        return period.start_date
 
     @DerivedFlag
     def visible_to_companion(self):

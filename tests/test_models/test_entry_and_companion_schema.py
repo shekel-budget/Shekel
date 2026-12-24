@@ -25,6 +25,7 @@ from tests._test_helpers import (
     load_migration_module,
     one_off_row_of,
     leftover_answer_for,
+    is_an_envelope,
 )
 
 _REFUND_MIGRATION = load_migration_module(
@@ -282,7 +283,7 @@ class TestTemplateFlagsDefault:
 
             # Re-read from database to verify server_default took effect.
             db.session.expire(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
             assert template.companion_visible is False
 
     def test_template_flags_explicit_true(self, app, db, seed_user):
@@ -305,7 +306,7 @@ class TestTemplateFlagsDefault:
             db.session.commit()
 
             db.session.expire(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is True
 
 

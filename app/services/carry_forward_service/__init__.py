@@ -6,7 +6,8 @@ Processes the user's "Carry Forward Unpaid" action on a past pay period
 transactions into three categories and applies the right semantic to
 each:
 
-  * **Envelope-tracked templates** (``template.is_envelope = True``) --
+  * **Envelopes** (``Transaction.tracks_purchases``, the row's item read for the
+    paycheck the row is in) --
     settle the source row at ``sum(entries)`` and LINK it to the row its
     unspent budget rolls into (``Transaction.rolled_into``, plan step
     ``balance:X-ax``, **ruling#3973**): an existing mutable row, the

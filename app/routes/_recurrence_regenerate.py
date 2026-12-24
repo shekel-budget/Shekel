@@ -61,6 +61,26 @@ _RECURRING_LIST_ENDPOINT = "templates.list_templates"
 
 
 @dataclass(frozen=True)
+class EditStarts:
+    """The days one edit starts from.
+
+    Attributes:
+        rows: The pass brings each row into line from the paycheck holding this day.
+        price: The day the price changes, which the chooser names.  Later than
+            *rows* where a save states an amount from Feb 1 and an answer for money
+            left over from this paycheck (step#6530).
+    """
+
+    rows: date
+    price: date
+
+    @classmethod
+    def on(cls, day: date) -> "EditStarts":
+        """Return an edit that starts from the one *day* in both."""
+        return cls(rows=day, price=day)
+
+
+@dataclass(frozen=True)
 class PreEditTemplateState:
     """What a template looked like BEFORE the edit now being applied.
 
@@ -226,7 +246,7 @@ def _stated_from(template, effective_from: date) -> Decimal:
 def regenerate_or_conflict_chooser(
     template: Any,
     before: PreEditTemplateState,
-    effective_from: date,
+    starts: EditStarts,
     kind: RecurrenceConflictKind,
     *,
     refuse: Callable[[], Response | None] | None,
@@ -271,7 +291,7 @@ def regenerate_or_conflict_chooser(
       * First submit of an edit that changed the price history (the template
         STILL recurs, and its series differs from ``before.series``) or moved
         a bill with rows changed by hand to ask about: render the chooser,
-        naming the price the edit stated as of *effective_from* and the
+        naming the price the edit stated as of ``starts.price`` and the
         account it moved to, ROLL BACK the pending edit (nothing is
         persisted), and return the chooser :class:`~flask.Response` for the
         caller to return.
@@ -304,7 +324,7 @@ def regenerate_or_conflict_chooser(
     "Does not repeat" therefore left every future instance the deleted rule
     had already generated sitting on the grid.  The gate is now "the template
     IS or WAS recurring", and on a cleared recurrence the regeneration deletes
-    the untouched projected DATED rows from ``effective_from`` forward and
+    the untouched projected DATED rows from ``starts.rows`` forward and
     generates nothing, because there is no rule left to generate from.  **A row
     left over from an ended paycheck survives that sweep**
     (**ruling#4960**, task#5092): it is still owed, and it takes the rest of
@@ -355,7 +375,7 @@ def regenerate_or_conflict_chooser(
             (:class:`PreEditTemplateState`) -- its price history and whether
             it named a recurrence rule.  Both are already overwritten on
             *template* by the time this runs.
-        effective_from: The edit's effective date.
+        starts: The days the edit starts from (:class:`EditStarts`).
         kind: The per-kind config (:class:`RecurrenceConflictKind`).
         refuse: The door's refusal of the state the save would leave
             (``_recurrence_form_refusals.refuse_stranding_save``), asked once the
@@ -375,7 +395,7 @@ def regenerate_or_conflict_chooser(
     stays_deleted = None
     if decisions is not None:
         stays_deleted = _apply_the_answers(
-            template, before, effective_from, kind, decisions,
+            template, before, starts.rows, kind, decisions,
         )
     refused = None if refuse is None else refuse()
     if refused is not None:
@@ -386,7 +406,7 @@ def regenerate_or_conflict_chooser(
     ctx = schedule.ctx
     try:
         kind.regenerate_fn(
-            template, schedule, ctx.scenario_id, effective_from=effective_from,
+            template, schedule, ctx.scenario_id, effective_from=starts.rows,
         )
     except RecurrenceConflict as conflict:
         # The account half (ruling#3230), asked of the rows the pass
@@ -426,10 +446,10 @@ def regenerate_or_conflict_chooser(
                     ),
                     template_name=template.name,
                     new_amount=(
-                        _stated_from(template, effective_from) if asks_price else None
+                        _stated_from(template, starts.price) if asks_price else None
                     ),
                     moved_to=None if question is None else question.moved_to.name,
-                    effective_from=effective_from,
+                    effective_from=starts.price,
                     action_url=url_for(
                         kind.update_endpoint, template_id=template.id,
                     ),
@@ -452,6 +472,7 @@ def regenerate_or_conflict_chooser(
 
 
 __all__ = [
+    "EditStarts",
     "PreEditTemplateState",
     "regenerate_or_conflict_chooser",
 ]

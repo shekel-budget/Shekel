@@ -33,6 +33,7 @@ does not commit.
 
 from app import ref_cache
 from app.models.transaction import Transaction
+from app.schemas.validation import LEFTOVER_ANSWER_KEY
 from app.services import (
     definition_delete,
     definition_edit,
@@ -48,6 +49,11 @@ from app.services.one_off import (
     holds_a_row_in,
     restate_price,
     state_due_date,
+)
+from app.services.leftover_setting_service import (
+    AnswerSave,
+    move_refusal,
+    save_answer,
 )
 from app.services.pay_calendar import DerivedPeriod
 from app.services.repeating_row_move import repeating_date_after_move
@@ -92,12 +98,13 @@ _SEAM_OWNED_FIELDS = frozenset({
 })
 
 #: The PATCH fields that are a placed row's DEFINITION's (ruling **R-BAL23**):
-#: what the item is called, what it is, and its two flags.  Taken out of the
-#: payload before the row loop for such a row and landed on the definition
-#: through :func:`definition_edit.apply_fields`, so the row's copies of the
-#: first two are written by the propagation that brings every row of the
-#: definition into line, and the flags -- which the row reads off its
-#: definition -- are written nowhere on the row at all.  DERIVED from
+#: what the item is called, what it is, and whether a companion sees it.
+#: Taken out of the payload before the row loop for such a row and landed on
+#: the definition through :func:`definition_edit.apply_fields`, so the row's
+#: copies of the first two are written by the propagation that brings every row
+#: of the definition into line, and the flag -- which the row reads off its
+#: definition -- is written nowhere on the row at all.  What happens to money
+#: left over is the item's too, and dated: :func:`_take_the_answer`.  DERIVED from
 #: :data:`definition_edit.EDITABLE_FIELDS` rather than spelled beside it, so
 #: a field this door pops is one that act ``apply_fields`` writes: the two it
 #: leaves out are the account and the type, which the popover does not
@@ -166,6 +173,38 @@ def _take_the_item_fields(
     if not rejoins and item.get("category_id") == txn.category_id:
         item.pop("category_id", None)
     return item
+
+
+def _take_the_answer(
+    txn: Transaction, data: dict, target_period: DerivedPeriod | None,
+) -> AnswerSave | None:
+    """Take a placed row's answer for money left over out of *data*.
+
+    Act 0 of :func:`_apply_field_updates` (step#6530).  It starts from the
+    paycheck the save leaves the row in, so an item with rows in earlier ones
+    keeps those as they were.  **The answer the card was drawn with states
+    nothing**, for the reason the row's own category does not
+    (:func:`_take_the_item_fields`): the card posts its dropdown on every save,
+    and a move into a paycheck where the item says otherwise would carry the
+    old paycheck's answer along with the row.
+
+    Args:
+        txn: The placed row being edited, before any write.
+        data: The PATCH payload; the answer leaves it.
+        target_period: The paycheck the payload names, or ``None`` where it
+            names none and the row stays in its own.
+
+    Returns:
+        The save, or ``None`` when the card states no new answer.
+    """
+    answer_id = data.pop(LEFTOVER_ANSWER_KEY, None)
+    if answer_id is None or answer_id == txn.leftover_answer_id:
+        return None
+    return AnswerSave(
+        answer_id=answer_id,
+        type_id=txn.template.transaction_type_id,
+        payday=txn.payday if target_period is None else target_period.start_date,
+    )
 
 
 def _place_the_date(
@@ -244,6 +283,99 @@ def _re_date_a_repeating_row(
         data["due_date"] = re_dated
 
 
+def _refuse_what_the_purchases_answer(txn: Transaction, data: dict):
+    """Act 7 of :func:`_apply_field_updates`: refuse a figure or an account typed over purchases.
+
+    Args:
+        txn: The row, every field written.
+        data: The PATCH payload.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when the save types neither.
+    """
+    if (
+        data.get("settled_amount") is not None
+        and transaction_service.settles_from_entries(txn)
+    ):
+        return _error_transaction_response(
+            txn.id,
+            "This row's actual comes from the purchases recorded against it, "
+            "so an amount typed here would be discarded. Record the purchase "
+            "instead, or correct one that is already there.",
+        )
+    tender_account_id = data.get("tender_account_id")
+    if (
+        tender_account_id is not None
+        and transaction_service.settles_from_entries(txn)
+        and tender_account_id != status_seam.tender_account_id_of(txn)
+    ):
+        return _error_transaction_response(
+            txn.id,
+            "This row's money is recorded as its purchases, each on its own "
+            "account, so a 'Paid from' account chosen here would be "
+            "discarded. Pick the account on the purchase instead.",
+        )
+    return None
+
+
+def _row_to_move(
+    txn: Transaction, data: dict, target_period: DerivedPeriod,
+    answered: AnswerSave | None,
+) -> RowToMove:
+    """Return a placed row as a period move finds it, read before any write.
+
+    Args:
+        txn: The placed row being moved.
+        data: The PATCH payload, read for a typed ``due_date``.
+        target_period: The paycheck it moves to.
+        answered: The answer for money left over this save states, if any: a card
+            counts a bill's row from its date and an envelope's never, and the row
+            is what its item says it is in the paycheck it moves to.
+    """
+    return RowToMove(
+        stated=data.get("due_date", txn.due_date),
+        held=txn.due_date,
+        source_start=txn.pay_period.start_date,
+        card_today=today_on_a_card(
+            txn.account,
+            is_envelope=(
+                txn.template.leftover_setting.is_envelope_on(target_period.start_date)
+                if answered is None
+                else ref_cache.leftover_answer_is_pooled(answered.answer_id)
+            ),
+        ),
+    )
+
+
+def _save_the_answer(
+    txn: Transaction, answered: AnswerSave | None, *,
+    held: bool, target_period: DerivedPeriod | None,
+):
+    """Store a placed row's new answer, and refuse a move that would hide purchases.
+
+    The end of act 2 of :func:`_apply_field_updates`, the row where the save
+    leaves it.
+
+    Args:
+        txn: The row being edited.
+        answered: What the save states of its item's money left over, if anything.
+        held: Whether the save MOVES an envelope holding purchases.
+        target_period: The paycheck it moves to.  Never ``None`` when *held*.
+
+    Returns:
+        A designed 400 response tuple, or ``None``.
+
+    Raises:
+        ValidationError: Where the answer itself would hide them.
+    """
+    if answered is not None:
+        save_answer(txn.template, answered)
+    if not held:
+        return None
+    refusal = move_refusal(txn, target_period.start_date)
+    return None if refusal is None else _error_transaction_response(txn.id, refusal)
+
+
 def _apply_field_updates(
     txn, data, *, amount_authored, period_changed, target_period,
 ):
@@ -271,7 +403,9 @@ def _apply_field_updates(
        ``data`` here (:func:`_take_the_item_fields`), so the row loop never
        writes a definition's field onto the row (nor, until task#3097, did
        the handler's posting pre-filter see a ``category_id`` the propagation
-       had already reconciled).
+       had already reconciled).  Its answer for money left over is taken out
+       beside them (:func:`_take_the_answer`, step#6530), and whether a move
+       takes an envelope holding purchases is read here, before it.
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
        ``settled_on`` are BOTH excluded and routed through the status verb
        instead: a bare ``setattr`` would assign the column but skip the
@@ -297,7 +431,14 @@ def _apply_field_updates(
        predicate) -- each a designed 400 where the index alone gave a bare
        *Invalid reference*.  Before act 3 and act 4 because both read the
        row's date -- the restate corrects the version it reads, and the
-       propagation re-declares the row at it.
+       propagation re-declares the row at it.  **Then the item's answer for
+       money left over** (``leftover_setting_service.save_answer``), here
+       because it asks which paychecks the item has rows in, so the row must
+       be where the save leaves it, and before the item's price and fields, so
+       the item's counter advances once.  It raises where the answer would
+       hide purchases, and a move into a paycheck whose answer would is
+       refused beside it (``move_refusal``, finding#6570), for a repeating
+       row too.
     3. **NEW -- a placed row's typed figure, the ONLY-row half**
        (rulings **R-BAL21** / **R-BAL29**; the fork is **R-BAL43**'s):
        ``one_off.restate_price`` corrects the version the row's due date
@@ -378,9 +519,7 @@ def _apply_field_updates(
        a period dropdown on every row and posts it whether or not it was
        touched; ``period_changed`` is computed by the caller BEFORE the loop
        rewrites ``pay_period_id``.
-    7. the derived-amount refusal, asked AFTER the loop so ``tracks_purchases``
-       reads the RESULTING row: picking "Unpaid until paid" in the
-       same save legitimately gives the row its own amount back.  **It reads
+    7. the derived-amount refusal, asked of the row as the save leaves it.  **It reads
        a LAZY relationship and therefore autoflushes**, which is why this
        whole helper is called from inside the caller's exception net rather
        than above it.
@@ -440,18 +579,10 @@ def _apply_field_updates(
         _take_the_item_fields(txn, data, rejoins=amount_authored and only_row)
         if placed else {}
     )
+    answered = _take_the_answer(txn, data, target_period) if placed else None
+    held = period_changed and txn.tracks_purchases and bool(txn.purchases)
     moving = (
-        RowToMove(
-            stated=data.get("due_date", txn.due_date),
-            held=txn.due_date,
-            source_start=txn.pay_period.start_date,
-            card_today=today_on_a_card(
-                txn.account,
-                is_envelope=ref_cache.leftover_answer_is_pooled(item.get(
-                    "leftover_answer_id", txn.template.leftover_answer_id,
-                )),
-            ),
-        )
+        _row_to_move(txn, data, target_period, answered)
         if placed and period_changed else None
     )
     if recurs and period_changed:
@@ -464,12 +595,12 @@ def _apply_field_updates(
         setattr(txn, field, value)
 
     # Act 2.
-    if placed:
-        refused = _place_the_date(
-            txn, data, moving=moving, target_period=target_period,
-        )
-        if refused is not None:
-            return refused
+    refused = (
+        _place_the_date(txn, data, moving=moving, target_period=target_period)
+        if placed else None
+    ) or _save_the_answer(txn, answered, held=held, target_period=target_period)
+    if refused is not None:
+        return refused
 
     # Act 3.  The value is never ``None`` here: ``estimated_amount`` is not
     # ``allow_none`` on any of the transaction schemas, so
@@ -501,26 +632,4 @@ def _apply_field_updates(
         txn.is_override = True
 
     # Act 7.
-    if (
-        data.get("settled_amount") is not None
-        and transaction_service.settles_from_entries(txn)
-    ):
-        return _error_transaction_response(
-            txn.id,
-            "This row's actual comes from the purchases recorded against it, "
-            "so an amount typed here would be discarded. Record the purchase "
-            "instead, or correct one that is already there.",
-        )
-    tender_account_id = data.get("tender_account_id")
-    if (
-        tender_account_id is not None
-        and transaction_service.settles_from_entries(txn)
-        and tender_account_id != status_seam.tender_account_id_of(txn)
-    ):
-        return _error_transaction_response(
-            txn.id,
-            "This row's money is recorded as its purchases, each on its own "
-            "account, so a 'Paid from' account chosen here would be "
-            "discarded. Pick the account on the purchase instead.",
-        )
-    return None
+    return _refuse_what_the_purchases_answer(txn, data)

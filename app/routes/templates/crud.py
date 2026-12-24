@@ -20,6 +20,7 @@ from flask_login import current_user
 
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transaction import Transaction
@@ -34,6 +35,7 @@ from app.services import (
     definition_delete,
     definition_edit,
     definition_unarchive,
+    leftover_setting_service,
     recurrence_engine,
     template_amount_service,
 )
@@ -43,6 +45,11 @@ from app.services.card_cash_back_item import is_a_cash_back_item
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.balance_predicates import is_projected_clause
 from app.routes.templates._instances import propagate_to_non_repeating_rows
+from app.routes.templates._leftover import (
+    LeftoverFormState,
+    edit_form_leftover,
+    stated_answer,
+)
 from app.routes.templates._validation import validate_template_form
 from app.routes._commit_helpers import (
     STALE_ACTION_MESSAGE,
@@ -61,6 +68,7 @@ from app.services.recurrence import RowsComeOn, cadences_without_a_card
 from app.services.recurring_definition import rows_an_edit_adds
 from app.routes._recurrence_conflict_chooser import RecurrenceConflictKind
 from app.routes._recurrence_regenerate import (
+    EditStarts,
     PreEditTemplateState,
     regenerate_or_conflict_chooser,
 )
@@ -138,6 +146,7 @@ def new_template():
         # the shared form never references an undefined value.
         amount_history_rows=[],
         form_amount=None,
+        leftover=LeftoverFormState(),
     )
 
 
@@ -339,6 +348,7 @@ def edit_template(template_id):
         # a salary profile's definition, the line naming the profile with
         # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
+        leftover=edit_form_leftover(template, pass_ctx.calendar(), today),
     )
 
 
@@ -353,6 +363,90 @@ _TXN_TEMPLATE_KIND = RecurrenceConflictKind(
     resolve_fn=recurrence_engine.resolve_conflicts,
     update_endpoint="templates.update_template",
 )
+
+
+def _write_the_fields(
+    template: TransactionTemplate, data: dict, pass_ctx: BalanceContext,
+    effective_from: date,
+) -> "Response | EditStarts":
+    """Check and write everything an edit states but its recurrence.
+
+    Three writes in one order, so the edit's flushes advance the item's
+    optimistic-lock counter once: what happens to money left over, the amount,
+    then the fields.
+
+    Args:
+        template: The item, its recurrence already written.
+        data: The schema-loaded payload, its recurrence, version and amount's day
+            taken out.
+        pass_ctx: The route's pre-write read pass, for the owner's schedule.
+        effective_from: The day the amount takes effect.
+
+    Returns:
+        The days the edit starts from, for the regeneration that follows; or the
+        redirect that refuses the edit, nothing of it saved.
+    """
+    # Read before the refusal's rollback expires the row.
+    template_id = template.id
+    invalid = validate_template_form(
+        data,
+        on_invalid=RedirectTarget(
+            "templates.edit_template", {"template_id": template.id},
+        ),
+        template=template,
+    )
+    if invalid is not None:
+        return invalid
+
+    # What happens to money left over, and the type it belongs to, from the
+    # paycheck the form names (step#6530).  Before the amount and the fields: its
+    # refusal reads the rows, and a read flushes whatever is already staged.
+    try:
+        answered = stated_answer(data, template, pass_ctx.calendar(), display_today())
+        if answered is not None:
+            leftover_setting_service.save_answer(template, answered)
+    except ValidationError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+        return redirect(url_for("templates.edit_template", template_id=template_id))
+
+    # State the amount as a change to the dated series (plan
+    # step X-au-a).  ``effective_from`` is the
+    # form's "Amount effective from" date, which also bounds the regeneration
+    # that follows -- ONE value, though the two apply it with different predicates: the
+    # series answers by a row's own DUE date and the sweep selects by its pay
+    # PERIOD's end.  **That divergence used to let an edit REWRITE a row whose
+    # due date preceded the date it states (finding N-247); plan step X-au-e
+    # dissolved it** -- the sweep writes a DECLARATION rather than a figure, so
+    # which rows it reaches decides nothing about money and every row resolves
+    # by its own due date whether the sweep touched it or not.  Absent from a
+    # partial update means the amount was not restated, and the series is
+    # untouched.
+    #
+    # **BEFORE the field loop, because that loop can FLUSH.**  A rename issues a
+    # bulk UPDATE over this template's instances, which autoflushes whatever is
+    # dirty; stating the amount afterwards would leave a second dirty write for
+    # the commit and bump the optimistic-lock counter twice for one edit.
+    if "amount" in data:
+        template_amount_service.set_amount(
+            template, data["amount"], effective_on=effective_from,
+        )
+
+    # Apply allowlisted field updates, propagating any rename to existing
+    # instances -- the ONE act both definition doors call since plan step
+    # balance:X-bi-7b (``definition_edit.apply_fields`` carries the rationale).
+    definition_edit.apply_fields(template, data)
+
+    # The rows from the earlier of the two days: a card counts a bill's row from
+    # its date and an envelope's never, so the rows of every paycheck whose answer
+    # changed are dated again.
+    return EditStarts(
+        rows=(
+            effective_from if answered is None
+            else min(effective_from, answered.payday)
+        ),
+        price=effective_from,
+    )
 
 
 @templates_bp.route("/templates/<int:template_id>", methods=["POST"])
@@ -492,44 +586,10 @@ def update_template(template_id):
         return redirect_response
     # pylint: enable=duplicate-code
 
-    # Validate account/category ownership + expense-only tracking on the
-    # resulting state.  Shared with create_template via _validate_template_form.
-    invalid = validate_template_form(
-        data,
-        on_invalid=RedirectTarget(
-            "templates.edit_template", {"template_id": template_id},
-        ),
-        template=template,
-    )
-    if invalid is not None:
-        return invalid
-
-    # State the amount as a change to the dated series (plan
-    # step X-au-a).  ``effective_from`` is the
-    # form's "Amount effective from" date, which also bounds the regeneration
-    # below -- ONE value, though the two apply it with different predicates: the
-    # series answers by a row's own DUE date and the sweep selects by its pay
-    # PERIOD's end.  **That divergence used to let an edit REWRITE a row whose
-    # due date preceded the date it states (finding N-247); plan step X-au-e
-    # dissolved it** -- the sweep writes a DECLARATION rather than a figure, so
-    # which rows it reaches decides nothing about money and every row resolves
-    # by its own due date whether the sweep touched it or not.  Absent from a
-    # partial update means the amount was not restated, and the series is
-    # untouched.
-    #
-    # **BEFORE the field loop, because that loop can FLUSH.**  A rename issues a
-    # bulk UPDATE over this template's instances, which autoflushes whatever is
-    # dirty; stating the amount afterwards would leave a second dirty write for
-    # the commit and bump the optimistic-lock counter twice for one edit.
-    if "amount" in data:
-        template_amount_service.set_amount(
-            template, data["amount"], effective_on=effective_from,
-        )
-
-    # Apply allowlisted field updates, propagating any rename to existing
-    # instances -- the ONE act both definition doors call since plan step
-    # balance:X-bi-7b (``definition_edit.apply_fields`` carries the rationale).
-    definition_edit.apply_fields(template, data)
+    # Everything else the form states, or the refusal of it.
+    starts = _write_the_fields(template, data, pass_ctx, effective_from)
+    if isinstance(starts, Response):
+        return starts
 
     # A definition that neither has nor had a rule does not regenerate at all
     # (the gate inside ``regenerate_or_conflict_chooser`` returns before
@@ -552,16 +612,16 @@ def update_template(template_id):
     # occurrence its books drop, or sitting inside the books of the account
     # it sits on, whatever field changed (rulings R-PC90 / R-PC91 / R-PC99),
     # which is refused first: the edit is whole now, and the regeneration
-    # (from ``effective_from``) is part of the state the save leaves, so the
+    # (from ``starts.rows``) is part of the state the save leaves, so the
     # refusal reads that pass's own preview of it.  The chooser's answers are
     # part of it too, so the refusal is handed in to be asked after them
     # (task#4809).
     diverted = regenerate_or_conflict_chooser(
-        template, before, effective_from, _TXN_TEMPLATE_KIND,
+        template, before, starts, _TXN_TEMPLATE_KIND,
         refuse=lambda: refuse_stranding_save(
             template, stranding,
             RedirectTarget("templates.edit_template", {"template_id": template_id}),
-            kind=_TXN_TEMPLATE_KIND, effective_from=effective_from,
+            kind=_TXN_TEMPLATE_KIND, effective_from=starts.rows,
         ),
     )
 

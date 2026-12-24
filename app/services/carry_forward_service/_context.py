@@ -256,7 +256,7 @@ def _build_carry_forward_context(source_period_id, target_period_id,
             # fell through to the discrete branch and moved WHOLE with its
             # entries until the family's cutover (``X-bi-7d-2``) minted
             # every one a definition.  It reaches the one accessor rather
-            # than restating ``template.is_envelope`` beside it (plan step
+            # than restating the definition's answer beside it (plan step
             # balance:X-bi-1, ruling R-IZ).
             envelope_txns.append(txn)
         else:
@@ -329,9 +329,9 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
     :func:`_classify_leftover_target` is for an envelope.  The date is
     ``one_off.due_date_after_move``'s: off a card rulings **R-BAL22** and **R-BAL33**,
     and on one **ruling#2976**, so one batch can hold first-day rows, rows keeping
-    their dates and rows taking today.  No row here is an envelope: the context sends
-    a definition's envelope to the rollover, so a card counts every one of them from
-    its date.
+    their dates and rows taking today.  No row here is an envelope where it is: the
+    context sends those to the rollover.  Its item can be one from the target paycheck on
+    (step#6530), and there no card counts it from its date.
 
     **Two refusals**, each a whole batch's.  The target already holds a row of the
     definition (``one_off.holds_a_row_in``, R-BAL24), found by 7b-3's adversarial
@@ -365,7 +365,12 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
                 stated=row.due_date,
                 held=row.due_date,
                 source_start=ctx.source_period.start_date,
-                card_today=today_on_a_card(row.account),
+                card_today=today_on_a_card(
+                    row.account,
+                    is_envelope=row.template.leftover_setting.is_envelope_on(
+                        ctx.target_period.start_date,
+                    ),
+                ),
             ),
             ctx.target_period,
         )

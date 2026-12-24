@@ -45,6 +45,7 @@ from app.services.recurrence import (
     RecurrenceGenerationError,
     RecurrenceResolutionError,
 )
+from app.utils.books_boundary import BooksDay
 from tests._test_helpers import (
     account_never_asserted,
     make_cadence_rule,
@@ -262,7 +263,7 @@ class TestAHiddenRowIsNamedAsTheArchivedDefinitions:
     def test_a_hidden_BILL_names_the_definition_and_the_unarchive(self):
         """The row is the ARCHIVED definition's, and unarchiving is the way to it."""
         row = StrandedRow(
-            name="Rent", books_day=date(2026, 3, 1), is_envelope=False,
+            name="Rent", compared=BooksDay(date(2026, 3, 1), ends_a_paycheck=False),
             is_hidden=True,
         )
 
@@ -282,7 +283,8 @@ class TestAHiddenRowIsNamedAsTheArchivedDefinitions:
     def test_a_hidden_ENVELOPE_names_its_paychecks_last_day(self):
         """An envelope compares its paycheck's last day, hidden or not (R-PC89)."""
         row = StrandedRow(
-            name="Groceries", books_day=date(2026, 3, 8), is_envelope=True,
+            name="Groceries",
+            compared=BooksDay(date(2026, 3, 8), ends_a_paycheck=True),
             is_hidden=True,
         )
 
@@ -294,7 +296,7 @@ class TestAHiddenRowIsNamedAsTheArchivedDefinitions:
     def test_a_LIVE_row_keeps_R_PC91s_words(self):
         """The live wording is the one ruled at R-PC91; R-PC93 adds, never rewrites."""
         row = StrandedRow(
-            name="Rent", books_day=date(2026, 3, 1), is_envelope=False,
+            name="Rent", compared=BooksDay(date(2026, 3, 1), ends_a_paycheck=False),
         )
 
         assert row.described() == '"Rent" is still projected and due 2026-03-01'

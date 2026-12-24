@@ -65,6 +65,7 @@ from app.services.recurrence import (
 )
 from app.services import recurrence_engine
 from app.services.recurring_definition import read_definition
+from app.utils.leftover import EnvelopePaychecks
 from tests._test_helpers import (
     make_cadence_rule,
     state_template_price,
@@ -292,7 +293,7 @@ class TestWhatTheBooksDrop:
             calendar,
         )
         bill = replace(every_paycheck, books_opened_on=date(2026, 4, 12))
-        envelope = replace(bill, is_envelope=True)
+        envelope = replace(bill, envelopes=EnvelopePaychecks(first=True))
 
         assert _dates(placements_below_the_books(bill, calendar)) == [
             date(2026, 3, 26), date(2026, 4, 9),
@@ -581,7 +582,8 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
             calendar,
         )
         return calendar, replace(
-            resolved, books_opened_on=books, is_envelope=is_envelope,
+            resolved, books_opened_on=books,
+            envelopes=EnvelopePaychecks(first=is_envelope),
         )
 
     def test_the_envelope_of_the_paycheck_the_books_open_inside_is_walked(self):
@@ -660,10 +662,11 @@ class TestTheEnvelopeFlagIsTheDefinitions:
             as_envelope = ctx.resolved_recurrence_of(envelope_rule)
             as_bill = ctx.resolved_recurrence_of(bill_rule)
 
-            assert as_envelope.is_envelope is True
-            assert as_bill.is_envelope is False
+            payday = seed_periods[3].start_date
+            assert as_envelope.envelopes.on(payday) is True
+            assert as_bill.envelopes.on(payday) is False
             assert as_envelope.books_opened_on == as_bill.books_opened_on == opened
-            assert replace(as_envelope, is_envelope=False) == as_bill
+            assert replace(as_envelope, envelopes=as_bill.envelopes) == as_bill
 
     def test_a_transfer_is_never_an_envelope(
         self, app, db, seed_user, seed_periods,
@@ -683,7 +686,9 @@ class TestTheEnvelopeFlagIsTheDefinitions:
                 from_account_id = seed_user["account"].id
                 to_account_id = seed_user["account"].id
 
-            assert ctx.resolved_for(spec, _Transfer()).is_envelope is False
+            assert ctx.resolved_for(spec, _Transfer()).envelopes == (
+                EnvelopePaychecks()
+            )
 
     def test_generation_writes_the_envelope_of_the_straddled_paycheck(
         self, app, db, seed_user, seed_periods,

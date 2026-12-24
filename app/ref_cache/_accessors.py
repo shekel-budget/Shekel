@@ -742,17 +742,9 @@ def leftover_answer_is_pooled(answer_id: int | None) -> bool:
 
     Returns:
         bool -- the row's flag, and False for an id no row carries.
-    """
-    return answer_id in pooled_leftover_answer_ids()
-
-
-def pooled_leftover_answer_ids() -> frozenset[int]:
-    """Return the ids of the answers under which an expense takes purchases.
-
-    For a query, which cannot ask :func:`leftover_answer_is_pooled` row by row.
 
     Raises:
         RuntimeError: If the cache has not been initialized.
     """
     require_init()
-    return frozenset(cache().pooled_leftover_answer_ids)
+    return answer_id in cache().pooled_leftover_answer_ids

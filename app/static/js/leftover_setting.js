@@ -1,4 +1,4 @@
-// What happens to money left over in an expense (step#6530): the two things
+// What happens to money left over in an expense (step#6530): the three things
 // its controls do in the page.  The markup is templates/_leftover_macros.html.
 //
 // Listeners are on the document, so a form swapped in by HTMX needs no setup.
@@ -28,9 +28,24 @@
     });
   }
 
+  // "Starting with" is asked once an answer other than this paycheck's is
+  // picked, or always where a later change is already set.  Turned off, its
+  // select posts nothing and the answer starts with this paycheck.
+  function syncStart(form) {
+    form.querySelectorAll("[data-leftover-start]").forEach(function(start) {
+      var picked = start.closest("[data-leftover-setting]")
+        .querySelector("input[type=radio]:checked");
+      var asked = "always" in start.dataset
+        || (picked !== null && picked.value !== start.dataset.inForce);
+      start.querySelector("select").disabled = !asked;
+      start.classList.toggle("d-none", !asked);
+    });
+  }
+
   function sync(form) {
     syncType(form);
     syncWords(form);
+    syncStart(form);
   }
 
   // In the capture phase, so the control is on or off before the recurring

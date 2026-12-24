@@ -152,6 +152,10 @@ class TemplateUpdateSchema(TemplateCreateSchema):
     # Likewise what happens to money left over.
     leftover_answer_is_required = False
 
+    # The paycheck that answer starts with.  Left out, it is the current one; the
+    # route refuses one the owner's schedule does not hold.
+    leftover_start_period_id = RowId()
+
     @validates_schema
     def validate_a_cadence_is_chosen(self, data, **kwargs):
         """Refuse CLEARING the cadence; an omitted unit leaves it alone.

@@ -6,7 +6,8 @@ that a Type of Income takes the choice off the screen AND out of the
 submission, that turning back to Expense brings the pick back, and that each of
 those acts re-fetches a repeating item's live preview with the answer it leaves
 (an envelope's paychecks are compared on their last day, a bill's on its due
-day, ruling R-PC89).
+day, ruling R-PC89).  And of a stored item, that "Starting with" is on the screen
+and in the submission only while another answer than today's is picked.
 """
 from urllib.parse import parse_qs, urlsplit
 
@@ -31,11 +32,19 @@ def _posted(page) -> list[str]:
     )
 
 
-def _shown(page) -> bool:
-    """Return whether the choice takes up space on the page."""
+def _posted_start(page) -> list[str]:
+    """Return every ``leftover_start_period_id`` the form would post now."""
     return page.evaluate(
-        """() => document.querySelector('[data-leftover-setting]')
-                 .getClientRects().length > 0"""
+        """() => new FormData(document.getElementById('recurrence_unit').form)
+                 .getAll('leftover_start_period_id')"""
+    )
+
+
+def _shown(page, selector: str = "[data-leftover-setting]") -> bool:
+    """Return whether *selector*, the choice by default, takes up space on the page."""
+    return page.evaluate(
+        """wanted => document.querySelector(wanted)
+                 .getClientRects().length > 0""", selector,
     )
 
 
@@ -95,3 +104,47 @@ def _drive_leftover_choice(page) -> None:
     stop()
     _check("and re-fetches the preview with it",
            _answers_asked(previews)[2:] == [[ids["Carries over"]]], str(previews))
+
+
+def _drive_leftover_start(page) -> None:
+    """Pick another answer on a stored item's form, and take it back.  Saves nothing.
+
+    Args:
+        page: The Playwright page.
+    """
+    print("\n=== transaction: money left over, starting with a paycheck ===")
+    stored = _sql(
+        "SELECT d.id, a.name FROM budget.transaction_templates d "
+        "JOIN ref.leftover_answers a ON a.id = d.leftover_answer_id "
+        "JOIN budget.recurrence_rules r ON r.transaction_template_id = d.id "
+        "WHERE a.is_pooled AND d.is_active AND NOT EXISTS ("
+        "  SELECT 1 FROM budget.leftover_answer_changes c "
+        "  WHERE c.transaction_template_id = d.id) "
+        "ORDER BY d.id LIMIT 1")
+    if not stored:
+        print("   SKIP  no stored envelope that has never changed its answer")
+        return
+    item_id, answer = stored[0].split("|")
+    page.goto(
+        f"{DEV_BASE_URL}/templates/{item_id}/edit", wait_until="domcontentloaded")
+    start = "[data-leftover-start]"
+    _check("a stored item opens without Starting with", not _shown(page, start))
+    _check("and posts no paycheck", _posted_start(page) == [], str(_posted_start(page)))
+
+    page.get_by_label("Unpaid until paid").check()
+    _settle(page)
+    current = _sql(
+        "SELECT p.id FROM budget.pay_periods p "
+        "JOIN budget.transaction_templates d ON d.user_id = p.user_id "
+        f"WHERE d.id = {item_id} AND p.start_date <= "
+        "  (now() AT TIME ZONE 'America/New_York')::date "
+        "ORDER BY p.start_date DESC LIMIT 1")
+    _check("another answer shows it", _shown(page, start))
+    _check("and posts the current paycheck", _posted_start(page) == current,
+           f"{_posted_start(page)} against {current}")
+
+    page.get_by_label(answer).check()
+    _settle(page)
+    _check("the answer it had hides it again", not _shown(page, start))
+    _check("and posts no paycheck again",
+           _posted_start(page) == [], str(_posted_start(page)))

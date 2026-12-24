@@ -557,13 +557,19 @@ def _placed_or_held(
         ``(row, created)`` -- the row, and whether this act placed it.
 
     Raises:
-        ValidationError: When the paycheck already holds a row of the
-            definition, a row of it answers the day the placed row would, or
-            the definition's account's books open after the line posted.
+        ValidationError: When the definition is a bill in that paycheck, the
+            paycheck already holds a row of it, a row of it answers the day the
+            placed row would, or its account's books open after the line posted.
     """
     already = act.minted.row_for(definition.id, period.period_id)
     if already is not None:
         return db.session.get(Transaction, already), False
+    if not definition.leftover_setting.is_envelope_on(period.start_date):
+        raise ValidationError(
+            f"{definition.name} takes no purchases in this pay period: its "
+            f"money left over is unpaid until paid.  Reload the page and pick "
+            f"another place.  Nothing was changed."
+        )
     scenario_id = require_baseline_scenario(act.scope.owner_id).id
     if holds_a_row_in(
         definition.id, scenario_id, period.period_id,

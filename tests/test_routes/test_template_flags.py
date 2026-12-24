@@ -25,6 +25,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     state_template_price,
     leftover_answer_for,
+    is_an_envelope,
 )
 from app.utils.leftover import CHOOSE_WHAT_HAPPENS, ONLY_AN_EXPENSE_HAS_LEFTOVERS
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -217,7 +218,7 @@ class TestCreateTemplateFlags:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Groceries",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
     def test_a_bill_takes_no_purchases(self, app, auth_client, seed_user):
         """An expense that is unpaid until paid takes none."""
@@ -232,7 +233,7 @@ class TestCreateTemplateFlags:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Rent Payment",
             ).one()
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_create_template_with_companion_visible(self, app, auth_client, seed_user):
         """POST /templates with companion_visible='on' sets flag to True."""
@@ -267,7 +268,7 @@ class TestCreateTemplateFlags:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Weekly Groceries",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is True
 
     def test_create_expense_tracking_allowed(self, app, auth_client, seed_user):
@@ -286,7 +287,7 @@ class TestCreateTemplateFlags:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Tracked Expense",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
     def test_create_tracking_rejected_on_income(self, app, auth_client, seed_user):
         """Income posted with an expense's answer is refused, and nothing stored."""
@@ -331,7 +332,7 @@ class TestUpdateTemplateFlags:
             assert b"updated" in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
     def test_update_toggle_companion_on(self, app, auth_client, seed_user):
         """POST /templates/<id> with companion='on' enables companion visibility."""
@@ -363,7 +364,7 @@ class TestUpdateTemplateFlags:
             template = _make_template(
                 seed_user, name="Both Flags", track=True, companion=True,
             )
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is True
 
             # The form's bill answer, and no companion box: unticked.
@@ -376,7 +377,7 @@ class TestUpdateTemplateFlags:
             assert b"updated" in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
             assert template.companion_visible is False
 
     def test_an_edit_that_says_nothing_of_it_leaves_it_alone(
@@ -414,7 +415,7 @@ class TestUpdateTemplateFlags:
             assert resp.status_code == 200
 
             db.session.refresh(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
 
 
 # ── Expense-Only Validation Tests ────────────────────────────────────
@@ -442,7 +443,7 @@ class TestTrackingExpenseOnlyValidation:
             assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_update_expense_tracking_change_type_income_rejected(
         self, app, auth_client, seed_user,
@@ -470,7 +471,7 @@ class TestTrackingExpenseOnlyValidation:
 
             # Original values should be unchanged.
             db.session.refresh(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             expense_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Expense").one()
@@ -511,7 +512,7 @@ class TestTrackingExpenseOnlyValidation:
 
             # The rejection short-circuits before any field is applied.
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_update_change_type_income_and_disable_tracking_succeeds(
         self, app, auth_client, seed_user,
@@ -537,7 +538,7 @@ class TestTrackingExpenseOnlyValidation:
             assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() not in resp.data
 
             db.session.refresh(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
             income_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Income").one()
@@ -585,7 +586,7 @@ class TestTrackingExpenseOnlyValidation:
                 name="Visible Income",
             ).one()
             assert template.companion_visible is True
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
 
     def test_tracking_and_companion_independent(self, app, auth_client, seed_user):
         """track=True with companion=False succeeds -- flags are independent."""
@@ -603,7 +604,7 @@ class TestTrackingExpenseOnlyValidation:
             template = db.session.query(TransactionTemplate).filter_by(
                 name="Track Only",
             ).one()
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is False
 
 

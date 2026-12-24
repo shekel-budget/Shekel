@@ -498,7 +498,7 @@ class TestTheOpeningIsRestated:
         assert first_row_an_opening_strands(the_card.id, _JAN_21, calendar) is None
         stranded = first_row_an_opening_strands(the_card.id, _JAN_22, calendar)
         assert stranded is not None
-        assert stranded.books_day == _JAN_22
+        assert stranded.compared.day == _JAN_22
 
     def test_the_door_takes_jan_21_and_refuses_jan_22_by_the_rows_own_day(
         self, on_jan_22, auth_client, seed_user, seed_periods,

@@ -320,13 +320,15 @@ Today the app takes it to be in the balance without asking (`app/services/balanc
 Each change to a screen goes through an audit and mockups before it is built. This is what the
 design settles.
 
-- **One grid row is one definition.** A name is used once for each owner, direction, account and
-  category, compared without case or outer spaces, and a unique index holds it. The same names are
-  merged first, never across accounts. The account is the one the item is on now. A definition with
-  no category stays outside the index. Today a repeating item is one row by its definition and a
-  one-off is another by its name (`app/services/grid_view_service.py`, `build_row_keys`). Some of
-  the sets to merge hold a bill and an envelope: the merged item's dated setting says which it was
-  in each paycheck. So the setting is built before the merge.
+- **One grid row is one definition**, if the owner agrees: ruling#503 keeps a repeating item and a
+  one-time item apart, and question#6553 asks them. step#6532 waits for the answer. A name is used
+  once for each owner, direction, account and category, compared without case or outer spaces, and a
+  unique index holds it. The same names are merged first, never across accounts. The account is the
+  one the item is on now. A definition with no category stays outside the index. Today a repeating
+  item is one row by its definition and a one-off is another by its name
+  (`app/services/grid_view_service.py`, `build_row_keys`). Some of the sets to merge hold a bill and
+  an envelope: the merged item's dated setting says which it was in each paycheck. So the setting is
+  built before the merge.
 - **Two one-time items of one name on one day are one plan with two payments.** The database keeps
   one per date (ruling#6442), and a second charge for one thing is a second payment, so the merge
   waits until a bill takes two (step#6239). Adding one offers to add to the one already there. On

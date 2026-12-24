@@ -8,8 +8,8 @@ parity test (task#2527) and the production run (task#2528), and the one read
 X-ew's second leaf (step#2515) moved every report onto before
 task#3133 deleted the writers.  The kinds of line:
 
-* **the movement lines**: each dated, non-card movement under a contributing
-  parent books its cash leg on the account its money moved through and its
+* **the movement lines**: each dated movement, whatever its parent's state
+  (step#6230), books its cash leg on the account its money moved through and its
   counter leg on its parent's category line or the owner's Transfers in
   transit (:func:`._movements.purchase_target`), budgeted in its PARENT's
   paycheck on its own bank day -- the owner's budgeting choice, which ruling

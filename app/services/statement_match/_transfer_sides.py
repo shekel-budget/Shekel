@@ -32,7 +32,6 @@ from typing import TYPE_CHECKING
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_legs
-from app.utils.balance_predicates import balance_contributing_clause
 
 from ._leg_valuation import leg_candidate, matched_elsewhere, offered_legs
 from ._settle_price import settle_prices
@@ -178,8 +177,8 @@ def _leg_settlement_candidates(
     off the TRANSFER:
 
     * the MOVEMENT is on this account (a transfer's is on its own side's);
-    * the transfer CONTRIBUTES and is live, and is filed in one of the
-      OWNER's saved periods.
+    * the transfer is filed in one of the OWNER's saved periods.  Its STATE
+      is not asked, as the row arm does not ask its row's (step#6230).
 
     One side is offered once: only a settled transfer holds records
     (:mod:`app.side_band_infrastructure`), and a side of a still-Projected one
@@ -201,7 +200,6 @@ def _leg_settlement_candidates(
     legs = transfer_legs.recorded_transfer_legs(
         TransactionEntry.account_id == account_id,
         Transfer.user_id == calendar.user_id,
-        balance_contributing_clause(Transfer),
         Transfer.pay_period_id.in_(period_ids),
     )
     matched = matched_elsewhere(account_id, (leg.transfer.id for leg in legs))

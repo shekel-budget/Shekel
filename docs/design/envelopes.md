@@ -216,8 +216,9 @@ archived, has statements covering each day of the paycheck **and the 4 days afte
   `covered_runs`), so removing an import, or one line, brings the hold back by itself.
 - An account with no statements is not waited for, nor is a day before an account's first covered
   one. With no statements at all, the paycheck's last day decides.
-- The 4 is one named constant: the most days seen between a swipe and its posting, measured
-  2026-12-23. A slower one still corrects every figure when it arrives.
+- The 4 is one named constant: the most days from the day a line says the money was spent to the day
+  it posted, over the 316 checking lines that say one (3 over the card's 162), measured 2026-12-23.
+  A slower one still corrects every figure when it arrives.
 - The item says what it waits for, and on which account: "held until a statement of the card covers
   Dec 8". A card that is still used and no longer imported is waited for, since a charge on it could
   not be known. Finish ends that wait for one paycheck, and archiving the card ends it for all.
@@ -260,7 +261,9 @@ that is not cancelled:
 1. the item's own plan in the paycheck holding the day it was made (the earliest due, if two);
 2. its latest earlier plan;
 3. its earliest later plan;
-4. a new `$0.00` plan in that paycheck, only for an item with no plan at all.
+4. a new `$0.00` plan in that paycheck, only for an item with no plan that is not cancelled. Where
+   the one-per-date rule (section 9) leaves no room beside a cancelled one, the line waits for the
+   owner.
 
 Which of two plans it names changes no figure until the owner moves one of the two, since section 5
 says where it counts and what is left is one figure for the item.
@@ -343,7 +346,7 @@ design settles.
 | reader | today |
 |---|---|
 | the grid and its subtotals | the plan's pay period (`balance_at/_item_cash.py`, `_cash_periods.py`) |
-| what is still due, on the dashboard | unpaid items of the current paycheck only (`dashboard_service/_pulse.py`) |
+| what is still due, on the dashboard | unpaid items by the plan's pay period, the current paycheck's and the next one's (`dashboard_service/_pulse.py`) |
 | the Spending report | settled items only, so an open envelope's purchases are missing (`spending_analysis.py`) |
 | matching a bank line | an unpaid plan is looked for near the days of its own paycheck (`statement_match/_subjects.py`) |
 | the reconcile list, the companion's page | the plan's pay period |
@@ -405,19 +408,23 @@ to come would change, the owner sees it first.
 
 - of 28 repeating envelopes closed with money left since May, 14 went back by Paid and 14 forward by
   Carry Forward, and nothing on the envelope says which was meant;
-- of 12 items Carry Forward moved on a payday and that were later paid, section 5 names the same
-  paycheck for 7. For the other 5 the bank dates the payment before that payday;
+- of 11 bills, deposits and transfers moved on or after a payday and later paid, section 5 names the
+  same paycheck for 7. For the other 4 the bank dates the payment before that payday;
 - all 15 bills and deposits that came in below their plan were finished by their one payment;
-- **the changeover was replayed on all 353 envelope rows, and section 4's rule gives today's plan
-  and today's money left in 336 of 337 paycheck cells.** The one that differs is the old cell of an
-  item moved two paychecks on, whose plan is now drawn only where it was moved to. With the carries
-  left out 22 cells differ, and with Finish left out 32. With the double names merged first it gives
-  the same 336 of 337;
+- the changeover was replayed on all 353 envelope rows, and section 4's rule gives today's plan and
+  today's money left in 336 of 337 paycheck cells.
+  **Only 14 of those cells hold money carried in or a moved item, and 13 of the 14 agree.** The
+  other is the old cell of an item moved two paychecks on, whose plan is now drawn only where it was
+  moved to. With the carries left out 22 cells differ, and with Finish left out 32. With the double
+  names merged first it gives the same 336 of 337;
+- of 46 recorded transfers, none would count in a later paycheck than today;
 - of 132 definitions with a category, 41 are in 16 sets of one name, and 4 of those sets hold a bill
   and an envelope.
 
-That replay is a script outside the app, with today's rule written again in it. The example in
-section 4 is arithmetic.
+That replay is a script outside the app, with today's rule written again in it. It writes Finish and
+"carries over" wherever today's rows show one, and places each purchase in the paycheck it is in
+today, so it tried neither the owner's settings nor section 5. The example in section 4 is
+arithmetic. Decisions 14 and 19 were run in a script of section 4's rule alone, on made-up items.
 
 **Not proved, and for the steps that build it:**
 

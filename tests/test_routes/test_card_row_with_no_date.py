@@ -27,7 +27,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from tests._events import events_of
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, leftover_answer_for
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
     _payoff,
@@ -128,12 +128,11 @@ def _add_bill(  # pylint: disable=too-many-arguments
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": period.id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(is_envelope=envelope),
         "scenario_id": seed_user["scenario"].id,
     }
     if typed is not None:
         form["due_date"] = typed.isoformat()
-    if envelope:
-        form["is_envelope"] = "on"
     response = client.post(door, data=form)
     assert response.status_code == 201, response.data[:400]
     return db.session.query(Transaction).filter_by(name="Groceries").one()

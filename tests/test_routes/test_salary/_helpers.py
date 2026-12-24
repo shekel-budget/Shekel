@@ -27,6 +27,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     open_owner_calendar,
     start_test_pay_list,
+    leftover_answer_for,
 )
 
 
@@ -51,6 +52,7 @@ def _create_profile(seed_user):
         account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Day Job",
         is_active=True,
     )
@@ -128,6 +130,7 @@ def _create_other_user_profile():
         account_id=account.id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Other Job",
         is_active=True,
     )
@@ -359,6 +362,7 @@ def _create_second_user_salary_profile(second_user_data):
         account_id=second_user_data["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Other Job",
         is_active=True,
     )
@@ -410,6 +414,7 @@ def _create_inactive_profile(seed_user, name="Old Job"):
         account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name=name,
         is_active=False,
     )

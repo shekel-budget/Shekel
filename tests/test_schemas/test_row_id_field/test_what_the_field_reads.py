@@ -7,6 +7,7 @@ from marshmallow import ValidationError, fields
 
 from app.schemas.validation._helpers import RowId
 from app.schemas.validation.transactions import TransactionCreateSchema
+from tests._test_helpers import leftover_answer_for
 
 
 class TestTheFieldRefusesWhatIntegerAccepted:
@@ -155,6 +156,7 @@ class TestTheFieldIsWiredIntoRealSchemas:
             "scenario_id": "1",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "name": "Test",
             "estimated_amount": "10.00",
         })
@@ -172,6 +174,7 @@ class TestTheFieldIsWiredIntoRealSchemas:
             "scenario_id": "1",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "name": "Test",
             "estimated_amount": "10.00",
         })

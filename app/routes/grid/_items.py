@@ -89,17 +89,16 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     (task#4569, ruling#4121 and ruling#4123): a row's ``template``,
     joined (the row keys read its name and whether it recurs,
     ``grid_view_service.build_row_keys``, and its rule rides the template's
-    own joined load), and its ``entries`` (the settled map reads
+    own joined load), its ``entries`` (the settled map reads
     a row's record, the entry sums its purchases, the phone card's purchase
-    list every one of them).  A transfer's reads are its
+    list every one of them), and its ``pay_period``, joined, whose first day says
+    which answer for money left over an item with a dated change reads
+    (``Transaction.payday``, step#6530).  A transfer's reads are its
     own columns and its ``lazy="joined"`` endpoints, status and category, so
     it takes none.  What pricing reads -- a definition's price series and
     salary link, a transfer's definition and period -- the amount model's
     set doors load themselves.  Until that task this applied the valuation's
-    whole option set beside the rows' period: a second home of the doors'
-    load, and a period no reader of this page reads (finding BAL-477's
-    census: the cells caption a due date off the paycheck window since
-    pay-calendar plan step C4-a-1, and nothing else reads the relationship).
+    whole option set, a second home of the doors' load.
 
     Returns:
         This render's plan items: the rows, then the transfer sides.
@@ -120,6 +119,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
         ),
         (
             joinedload(Transaction.template),
+            joinedload(Transaction.pay_period),
             selectinload(Transaction.entries),
         ),
         (),

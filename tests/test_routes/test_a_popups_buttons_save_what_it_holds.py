@@ -39,6 +39,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_transfer,
     open_books_before_the_first_assertion,
+    leftover_answer_for,
 )
 
 
@@ -165,7 +166,8 @@ class TestPaidOnABill:
             bills_popup(auth_client, bill), "Paid",
             tender_account_id=str(savings.id), notes="by phone", due_date=due.isoformat(),
             name="Water and sewer", category_id=str(rent.id),
-            is_envelope=["true", "false"], companion_visible=["true", "false"],
+            leftover_answer_id=str(leftover_answer_for(is_envelope=True)),
+            companion_visible=["true", "false"],
         ).send(auth_client)
 
         assert response.status_code == 200
@@ -364,15 +366,21 @@ class TestCreditOnABill:
         )
 
     @pytest.mark.parametrize("typed, refused", [
-        ({"estimated_amount": "0.00"}, "Water is $0.00, so there is nothing to put on the card"),
-        ({"is_envelope": ["true", "false"]}, "uses individual purchase tracking"),
-    ])
+        (
+            lambda: {"estimated_amount": "0.00"},
+            "Water is $0.00, so there is nothing to put on the card",
+        ),
+        (
+            lambda: {"leftover_answer_id": str(leftover_answer_for(is_envelope=True))},
+            "uses individual purchase tracking",
+        ),
+    ], ids=("nothing to put", "made an envelope"))
     def test_a_box_the_card_cannot_take_is_refused_and_nothing_saved(
         self, auth_client, bought, typed, refused,
     ):
         """``$0.00`` typed, or its purchases tracked, beside a note: said, and none of it kept."""
         response = press(
-            bills_popup(auth_client, bought), "Credit", notes="by phone", **typed,
+            bills_popup(auth_client, bought), "Credit", notes="by phone", **typed(),
         ).send(auth_client)
 
         assert response.status_code == 400

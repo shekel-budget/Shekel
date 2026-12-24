@@ -27,6 +27,7 @@ from tests._test_helpers import (
     settlement_if_settling,
     start_test_pay_list,
     state_template_price,
+    leftover_answer_for,
 )
 from app.services.amount_ownership import state_own_amount
 
@@ -56,6 +57,7 @@ class TestRecurrenceGeneration:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring',
         )
         db.session.add(template)
@@ -296,6 +298,7 @@ class TestGenerateForTemplate:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring',
         )
         db.session.add(template)
@@ -721,6 +724,7 @@ class TestThePlacedPeriodsBound:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Car Payment"].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name="Bounded Bill",
         )
         db.session.add(template)
@@ -796,6 +800,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
                 account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                leftover_answer_id=leftover_answer_for(),
                 name="Paycheck",
             )
             db.session.add(template)
@@ -839,6 +844,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
                 account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                leftover_answer_id=leftover_answer_for(),
                 name="Rent",
             )
             db.session.add(template)

@@ -55,6 +55,8 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     resolved_amount,
     run_migration_callable,
+    with_the_envelope_flag_back,
+    is_an_envelope,
 )
 from tests.test_models._default_amount_drop import (
     step_down_through_the_default_amount_drop,
@@ -72,8 +74,8 @@ _PRIOR_TEMPLATE_KEY = "transactions_template_id_fkey"
 
 
 def _run(step):
-    """Run a migration step against this test's clone."""
-    run_migration_callable(step, db.session)
+    """Run a migration step against this test's clone, the definitions' yes or no back."""
+    run_migration_callable(with_the_envelope_flag_back(step), db.session)
 
 
 def _conn():
@@ -305,7 +307,7 @@ class TestTheCutoverMintsADefinitionPerBareRow:
                 assert (definition.name, _copy(definition.id)) == (
                     name, Decimal(plan),
                 ), key
-                assert (definition.is_envelope, definition.companion_visible) == (
+                assert (is_an_envelope(definition), definition.companion_visible) == (
                     envelope, companion,
                 ), key
                 assert (row.tracks_purchases, row.visible_to_companion) == (

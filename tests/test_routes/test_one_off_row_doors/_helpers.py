@@ -10,7 +10,12 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services.one_off import OneOffToPlace, place_one_off
 from werkzeug.datastructures import MultiDict
-from tests._test_helpers import derived_span, generate_row_of, make_expense_template
+from tests._test_helpers import (
+    derived_span,
+    generate_row_of,
+    make_expense_template,
+    leftover_answer_for,
+)
 from tests.test_routes._statement_forms import form_fields
 
 
@@ -33,7 +38,8 @@ def _one_off(seed_user, seed_periods_today):
 
 
 def _placed(seed_user, period, *, due_date=None, name="Kayla's Kindle",
-            amount="162.25", category_key="Groceries", **flags):
+            amount="162.25", category_key="Groceries", is_envelope=False,
+            **flags):
     """Place a one-off in *period* through the one producer (leaf 7b-1)."""
     row = place_one_off(
         OneOffToPlace(
@@ -43,6 +49,7 @@ def _placed(seed_user, period, *, due_date=None, name="Kayla's Kindle",
             name=name,
             amount=Decimal(amount),
             category_id=seed_user["categories"][category_key].id,
+            leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
             **flags,
         ),
         derived_span(period),

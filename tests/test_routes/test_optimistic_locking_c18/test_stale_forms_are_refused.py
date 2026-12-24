@@ -32,6 +32,7 @@ from ._helpers import (
     _make_transfer,
     _make_transfer_template,
 )
+from tests._test_helpers import leftover_answer_for
 
 
 # ═════════════════════════════════════════════════════════════════════
@@ -342,6 +343,7 @@ class TestTransactionTemplateStaleFormPrevention:
                     "amount": "150.00",
                     "category_id": str(cat.id),
                     "transaction_type_id": str(expense_type.id),
+                    "leftover_answer_id": leftover_answer_for(),
                     "account_id": str(seed_user["account"].id),
                     "version_id": str(v0),
                 },
@@ -386,6 +388,7 @@ class TestTransactionTemplateStaleFormPrevention:
                     "amount": "999.99",
                     "category_id": str(cat.id),
                     "transaction_type_id": str(expense_type.id),
+                    "leftover_answer_id": leftover_answer_for(),
                     "account_id": str(seed_user["account"].id),
                     "version_id": str(stale),
                 },

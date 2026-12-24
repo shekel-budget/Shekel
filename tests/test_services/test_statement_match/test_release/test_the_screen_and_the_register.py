@@ -18,7 +18,7 @@ from app.services import entry_service, statement_match, status_seam, transactio
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services.statement_match import RowKind
 
-from tests._test_helpers import an_entered_day, typed
+from tests._test_helpers import an_entered_day, typed, leftover_answer_for
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -191,7 +191,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         # The flag lives on the DEFINITION since the container is a placed
         # row of one (balance:X-bi-7b: leaf 7b-1 minted it, leaf 7b-2 landed
         # the popover's control there), which is the act the card performs.
-        envelope.template.is_envelope = False
+        envelope.template.leftover_answer_id = leftover_answer_for()
         db.session.flush()
         with pytest.raises(ValidationError, match="takes its figure from the purchases"):
             transaction_service.apply_requested_status(

@@ -52,7 +52,12 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.one_off import place_row_of
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
-from tests._test_helpers import make_every_period_rule, rhythm_of, state_template_price
+from tests._test_helpers import (
+    make_every_period_rule,
+    rhythm_of,
+    state_template_price,
+    leftover_answer_for,
+)
 
 # A 2-year horizon of biweekly paychecks.
 PERIOD_COUNT = 52
@@ -157,6 +162,7 @@ def _repeating_template(owner):
         account_id=owner["account"].id,
         category_id=owner["category"].id,
         transaction_type_id=expense_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Benchmark Expense",
     )
     db.session.add(template)
@@ -179,6 +185,7 @@ def _rule_less_definition(owner, *, name):
         account_id=owner["account"].id,
         category_id=owner["category"].id,
         transaction_type_id=expense_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db.session.add(template)

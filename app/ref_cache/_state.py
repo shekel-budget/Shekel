@@ -42,6 +42,7 @@ from app.enums import (
     CompoundingFrequencyEnum,
     FilingStatusEnum,
     InterestAccrualConventionEnum,
+    LeftoverAnswerEnum,
     PaycheckLineKindEnum,
     EmployerContributionTypeEnum,
     GoalModeEnum,
@@ -81,7 +82,9 @@ class _RefState:
     presentation metadata; ``recurrence_unit_months`` maps each recurrence
     unit measured in months to its span, and ``recurrence_day_of_month_units``
     holds the units whose row says ``has_day_of_month`` (step#2302,
-    ruling#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
+    ruling#2748); ``pooled_leftover_answer_ids`` holds the ids of the answers
+    for money left over whose row says ``is_pooled`` (step#6530);
+    ``enum_members`` is the INVERSE of ``enum_ids``, so a
     reader holding a stored ``*_id`` resolves its member in one lookup rather
     than scanning the enum.  Written once at startup (re-written in tests) and
     read-only thereafter via the accessor functions below.
@@ -103,6 +106,7 @@ class _RefState:
     acct_type_meta: dict[int, _AcctTypeMeta] = field(default_factory=dict)
     recurrence_unit_months: dict[Enum, int] = field(default_factory=dict)
     recurrence_day_of_month_units: set[Enum] = field(default_factory=set)
+    pooled_leftover_answer_ids: set[int] = field(default_factory=set)
     initialized: bool = False
 
 
@@ -247,6 +251,7 @@ def _build_ref_specs(ref_models) -> list[_RefSpec]:
         _RefSpec(WithholdingKindEnum, ref_models.WithholdingKind),
         _RefSpec(FilingStatusEnum, ref_models.FilingStatus),
         _RefSpec(CardPaymentModeEnum, ref_models.CardPaymentMode),
+        _RefSpec(LeftoverAnswerEnum, ref_models.LeftoverAnswer),
     ]
 
 
@@ -309,6 +314,14 @@ def _load_row_meta(
             if row.has_day_of_month:
                 _cache.recurrence_day_of_month_units.add(member)
 
+    # Which answers for money left over pool it (step#6530), off the one column
+    # that says so, by id: what a definition stores.
+    if "leftover_answers" not in unavailable:
+        _cache.pooled_leftover_answer_ids.update(
+            row.id for row in db_session.query(ref_models.LeftoverAnswer).all()
+            if row.is_pooled
+        )
+
 
 def init(db_session):
     """Load all reference table IDs into the in-memory cache.
@@ -353,6 +366,7 @@ def init(db_session):
     _cache.acct_type_meta.clear()
     _cache.recurrence_unit_months.clear()
     _cache.recurrence_day_of_month_units.clear()
+    _cache.pooled_leftover_answer_ids.clear()
     for spec in specs:
         _cache.enum_ids[spec.enum] = {}
         _cache.enum_members[spec.enum] = {}

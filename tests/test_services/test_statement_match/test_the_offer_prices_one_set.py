@@ -28,6 +28,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_expense_template,
     state_template_price,
+    leftover_answer_for,
 )
 
 from ._builders import a_basis
@@ -52,6 +53,7 @@ def _an_unpriced_bill(seed_user, period):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Never Stated",
     )
     db.session.add(template)

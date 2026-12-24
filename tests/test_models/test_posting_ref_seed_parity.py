@@ -100,6 +100,7 @@ from app.enums import (
     BusinessDayShiftEnum,
     CardPaymentModeEnum,
     InterestAccrualConventionEnum,
+    LeftoverAnswerEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
     StatementSourceEnum,
@@ -130,6 +131,7 @@ _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (WithholdingKindEnum, "ref.withholding_kinds"),
     (CardPaymentModeEnum, "ref.card_payment_modes"),
     (InterestAccrualConventionEnum, "ref.interest_accrual_conventions"),
+    (LeftoverAnswerEnum, "ref.leftover_answers"),
 )
 
 
@@ -149,6 +151,7 @@ _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (WithholdingKindEnum, "WithholdingKind"),
     (CardPaymentModeEnum, "CardPaymentMode"),
     (InterestAccrualConventionEnum, "InterestAccrualConvention"),
+    (LeftoverAnswerEnum, "LeftoverAnswer"),
 )
 
 

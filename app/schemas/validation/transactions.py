@@ -16,9 +16,14 @@ from app.schemas.validation._helpers import (
     _NON_NEGATIVE_MONETARY,
     _normalize_empty_inputs,
     _without_the_undone_payment,
-    _reject_envelope_on_income,
     reject_figure_without_its_rendered_companion,
     reject_undo_without_its_version,
+)
+from app.schemas.validation._leftover import (
+    PAYCHECK_ANSWER_KEY,
+    LeftoverAnswerField,
+    LeftoverAnswerFieldsMixin,
+    PaycheckAnswerField,
 )
 
 
@@ -110,6 +115,14 @@ class TransactionUpdateSchema(BaseSchema):
         """
         reject_figure_without_its_rendered_companion(data, "credit_on")
 
+    @validates_schema
+    def reject_an_answer_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a paycheck's own answer with no rendered companion, by the same rule.
+
+        Alone it cannot be told from the button the card drew pressed (step#6530).
+        """
+        reject_figure_without_its_rendered_companion(data, PAYCHECK_ANSWER_KEY)
+
     # WHAT MOVED, and the ONLY thing this door may do with one is hand it to a
     # SETTLE arriving in the same request (plan step X-au-c3).  A figure without
     # a settling status is refused by
@@ -195,30 +208,36 @@ class TransactionUpdateSchema(BaseSchema):
     credit_on = fields.Date()
     credit_on_as_rendered = fields.Date()
     credit_card_account_id = RowId()
+    # What ONE paycheck does with this envelope's money left over (step#6530),
+    # and the answer the card was drawn with: one of the two buttons is always
+    # pressed, so an answer alone says only that they were drawn.
+    paycheck_leftover_answer_id = PaycheckAnswerField()
+    paycheck_leftover_answer_id_as_rendered = PaycheckAnswerField()
+
     version_id = RowId(validate=validate.Range(min=1))
 
 
 class TransactionItemUpdateSchema(TransactionUpdateSchema):
-    """The row's fields plus the flags of the ITEM the row is.
+    """The row's fields plus the settings of the ITEM the row is.
 
     Loaded by the PATCH door for a PLACED row alone -- a rule-less
-    definition's, whose tracking / visibility flags are the definition's and
-    land there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**,
+    definition's, whose answer for money left over and visibility flag are the
+    definition's and land there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**,
     **R-BAL36**).  Until the family's cutover (``balance:X-bi-7d-2``, ruling
     **R-BAL73**) it was loaded for every non-recurring row: a legacy
     link-less one-off stated its flags in cells of its own.  Those cells are
     gone, and every row names a definition (``Transaction.recurs`` says
     why), so every other row is a recurring definition's and loads the row
-    schema, which declares no flag.
+    schema, which declares neither.
 
-    The flags carry deliberately NO load_default: the quick-edit and inline
-    PATCH forms render no flag control, and without a default a PATCH that
-    omits them leaves the flags untouched, so a quick-edit cannot silently
-    clear them.  The popover uses a checkbox + hidden "false" field so an
-    explicit true/false is always submitted when the controls are present.
+    Both carry deliberately NO load_default: the quick-edit and inline
+    PATCH forms render no control for them, and without a default a PATCH that
+    omits them leaves them untouched, so a quick-edit cannot silently
+    clear them.  The popover's visibility checkbox has a hidden "false" beside
+    it, so an explicit true or false is always submitted where it is drawn.
     """
 
-    is_envelope = fields.Boolean()
+    leftover_answer_id = LeftoverAnswerField()
     companion_visible = fields.Boolean()
     # The DEFINITION's optimistic-locking counter, rendered by the card for a
     # placed row (whose price, name, category and flags live there) and
@@ -229,16 +248,17 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     template_version_id = RowId(validate=validate.Range(min=1))
 
 
-class TransactionCreateSchema(BaseSchema):
+class TransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
     """Validates POST data for creating a ONE-OFF from the Add Transaction modal.
 
     A one-off is a rule-less DEFINITION plus its placed row since plan step
     ``balance:X-bi-7b`` (ruling **R-BAL20**), so this schema validates the
     inputs to BOTH: what the definition says (``name``, the figure, the
-    category, the type, the two flags) and where its row goes (the account,
-    the paycheck, the scenario, an optional due date and note).  The route
-    hands the first set to ``one_off.OneOffToPlace`` and the second to the
-    producer's placing arguments.
+    category, the type, what happens to money left over, whether a companion
+    sees it) and where its row goes (the account, the paycheck, the scenario,
+    an optional due date and note).  The route hands the first set to
+    ``one_off.OneOffToPlace`` and the second to the producer's placing
+    arguments.
     """
 
     name = fields.String(required=True, validate=validate.Length(min=1, max=200))
@@ -260,24 +280,13 @@ class TransactionCreateSchema(BaseSchema):
     # Projected, then marking it done.
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
     due_date = fields.Date(allow_none=True)
-    # The DEFINITION's tracking / visibility flags (plan step
-    # ``balance:X-bi-7b``): the one-off's definition carries them and every
-    # row it places reads them from there; the row's own cells are never
-    # written by a create.  load_default=False so a create that omits them
-    # (the modal's unticked boxes) defaults to off, which is the correct
-    # baseline for a brand-new plan item.
-    is_envelope = fields.Boolean(load_default=False)
+    # The DEFINITION's visibility flag (plan step ``balance:X-bi-7b``), which
+    # the row it places reads from there.  load_default=False so an unticked
+    # box, which posts nothing, is off.
     companion_visible = fields.Boolean(load_default=False)
 
-    @validates_schema
-    def validate_envelope_only_on_expense(self, data, **kwargs):
-        """Reject ``is_envelope=True`` on an income one-off's definition."""
-        _reject_envelope_on_income(
-            data, "Purchase tracking is only available for expenses."
-        )
 
-
-class InlineTransactionCreateSchema(BaseSchema):
+class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
     """Validates POST data for creating a ONE-OFF from a grid cell.
 
     The same definition-plus-row split :class:`TransactionCreateSchema`
@@ -305,23 +314,14 @@ class InlineTransactionCreateSchema(BaseSchema):
     # submitted status is dropped by ``unknown=EXCLUDE``; the route assigns
     # Projected and the status seam owns every later transition.
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
-    # The DEFINITION's tracking / visibility flags, as on
-    # :class:`TransactionCreateSchema`.  load_default=False so the
-    # quick-create form (which omits these controls) defaults to off.
-    is_envelope = fields.Boolean(load_default=False)
+    # The DEFINITION's visibility flag, as on :class:`TransactionCreateSchema`:
+    # off from the quick-create form, which has no box for it.
     companion_visible = fields.Boolean(load_default=False)
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
-
-    @validates_schema
-    def validate_envelope_only_on_expense(self, data, **kwargs):
-        """Reject ``is_envelope=True`` on an income one-off's definition."""
-        _reject_envelope_on_income(
-            data, "Purchase tracking is only available for expenses."
-        )
 
 
 class MarkDoneSchema(BaseSchema):

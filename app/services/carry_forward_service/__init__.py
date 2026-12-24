@@ -3,10 +3,12 @@ Shekel Budget App -- Carry Forward Service
 
 Processes the user's "Carry Forward Unpaid" action on a past pay period
 (scope doc section 4.6).  Splits the source period's projected
-transactions into three categories and applies the right semantic to
+transactions into four categories and applies the right semantic to
 each:
 
-  * **Envelope-tracked templates** (``template.is_envelope = True``) --
+  * **Envelopes that carry over** (``Transaction.tracks_purchases``, the row's item
+    read for the paycheck the row is in, and ``Transaction.leftover_outcome_id``,
+    the owner's choice for that paycheck or else the item's setting) --
     settle the source row at ``sum(entries)`` and LINK it to the row its
     unspent budget rolls into (``Transaction.rolled_into``, plan step
     ``balance:X-ax``, **ruling#3973**): an existing mutable row, the
@@ -23,6 +25,13 @@ each:
     `$0.00`, wherever the carry would otherwise create a row
     (**ruling#4902**), so a spent envelope is followed by one empty row and not
     by one more each payday.
+
+    **Where the item is a bill in the target paycheck**, the money waits there on
+    a line of its own beside the bill and is never added to it (step#6530).
+
+  * **Envelopes whose money goes back to checking** (step#6530) -- settle the
+    source row at ``sum(entries)`` and link it to nothing, so what it did not
+    spend is in no plan.  Nothing is asked of the target paycheck.
 
   * **Discrete rows** (everything that is not a recurring envelope) -- the
     pre-existing 33cd21e behaviour: relocate the row to the target period
@@ -52,9 +61,10 @@ be blocked.  The carry-forward modal route renders this preview so
 the user can confirm before any database writes happen (Phase 5 of
 ``docs/carry-forward-aftermath-implementation-plan.md``).
 
-This package keeps the shared period-validate + three-way partition in
+This package keeps the shared period-validate + four-way partition in
 ``_context``, the read-only preview vocabulary, DTOs, and plan builders
-in ``_preview``, and the mutating execution in ``_execute``.  The public
+in ``_preview``, and the mutating execution in ``_execute``, whose branch for
+the rows that move whole is ``_discrete``.  The public
 surface (the two entry points, the ``CarryForwardPlan`` / ``CarryForwardPreview``
 DTOs, and the ``PLAN_KIND_*`` / ``BLOCK_*`` constants) is re-exported
 here so ``from app.services import carry_forward_service`` and every
@@ -71,6 +81,7 @@ from ._preview import (
     PLAN_KIND_EMPTY_ENVELOPE,
     PLAN_KIND_ENVELOPE,
     PLAN_KIND_PAYOFF,
+    PLAN_KIND_RETURNING,
     PLAN_KIND_TRANSFER,
     CarryForwardPlan,
     CarryForwardPreview,
@@ -84,6 +95,7 @@ __all__ = [
     "CarryForwardPreview",
     "PLAN_KIND_ENVELOPE",
     "PLAN_KIND_EMPTY_ENVELOPE",
+    "PLAN_KIND_RETURNING",
     "PLAN_KIND_DISCRETE",
     "PLAN_KIND_TRANSFER",
     "PLAN_KIND_PAYOFF",

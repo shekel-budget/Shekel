@@ -801,6 +801,24 @@ def day_label(value: date) -> str:
     return value.strftime("%m/%d")
 
 
+def day_with_year_if_not_this(value: date) -> str:
+    """Return *value* in words, its year only where it is not this year (``"Dec 17"``).
+
+    How a sentence or a list of paychecks names one: ``Dec 17``, and
+    ``Jan 14, 2027`` while it is still 2026.
+
+    Args:
+        value: Any date.
+
+    Returns:
+        ``Mon D``, or ``Mon D, YYYY``.
+    """
+    in_words = f"{value:%b} {value.day}"
+    if value.year == display_today().year:
+        return in_words
+    return f"{in_words}, {value.year}"
+
+
 def day_pair_labels(first: date, second: date) -> tuple[str, str]:
     """Return two days' NARROW labels, with their years where the years differ.
 

@@ -60,6 +60,7 @@ from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
@@ -117,6 +118,7 @@ def _transaction_template_with_rows(seed_user):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Streaming",
     )
     db.session.add(template)
@@ -170,6 +172,7 @@ def _archived_transaction_never_generated(seed_user):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Streaming",
     )
     db.session.add(template)

@@ -31,6 +31,7 @@ from tests._test_helpers import (
     one_off_row_of,
     register_form_data,
     start_test_pay_list,
+    leftover_answer_for,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -230,6 +231,7 @@ class TestXSSPrevention:
                 "category_id": category.id,
                 "account_id": seed_user["account"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 **cadence_payload(),
             })
 
@@ -464,6 +466,7 @@ class TestXSSPrevention:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": category.id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
 
@@ -643,6 +646,7 @@ class TestXSSPrevention:
                 "category_id": category.id,
                 "account_id": seed_user["account"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 **cadence_payload(),
             })
 

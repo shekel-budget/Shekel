@@ -161,11 +161,12 @@ function initRecurrenceForm() {
   // account, the transfer form's source -- read by name so the preview and
   // its change listeners list them once (plan step pay_calendar:C18-a).
   var SOURCE_ACCOUNT_FIELDS = ['account_id', 'from_account_id'];
-  // The transaction form's envelope box (ruling R-PC89): an envelope's row
-  // is compared with the books on its paycheck's LAST day, a bill's on its
-  // due day, so the box decides which dates saving would generate.  Absent
-  // on the transfer form -- a transfer is never an envelope.
-  var envelopeBox = document.getElementById('is_envelope');
+  // What the transaction form says happens to money left over (ruling R-PC89,
+  // step#6530): a row that takes purchases is compared with the books on its
+  // paycheck's LAST day, a bill's on its due day, so the answer decides which
+  // dates saving would generate.  None on the transfer form, and turned off
+  // with its fieldset for income (leftover_setting.js).
+  var LEFTOVER_ANSWERS = 'input[name="leftover_answer_id"]';
 
   // The one question ``starts_on`` cannot answer: how it is READ.  A date
   // that is its own month's LAST day in a month shorter than 31 days could
@@ -836,7 +837,8 @@ function initRecurrenceForm() {
       var el = document.getElementById(field);
       if (el && el.value) params.set(field, el.value);
     });
-    if (envelopeBox && envelopeBox.checked) params.set('is_envelope', '1');
+    var leftover = document.querySelector(LEFTOVER_ANSWERS + ':checked:enabled');
+    if (leftover) params.set('leftover_answer_id', leftover.value);
 
     // Abort any preview still in flight, then reject non-2xx so a 4xx/5xx or
     // session-expiry login page is never injected as if it were the dates.
@@ -878,13 +880,17 @@ function initRecurrenceForm() {
   if (destinationSelect) {
     destinationSelect.addEventListener('change', toggleFields);
   }
-  // The source accounts and the envelope box re-preview too (plan step
-  // pay_calendar:C18-a): the books floor the endpoint bounds by is theirs,
-  // and the box picks which of a row's days it is compared on.
-  ['repeats_on', 'max_per_month', 'end_date',
-   'max_occurrences', 'is_envelope'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
+  // The source accounts and the answer for money left over re-preview too
+  // (plan step pay_calendar:C18-a): the books floor the endpoint bounds by is
+  // theirs, and the answer picks which of a row's days it is compared on.  So
+  // does the Type, which turns the answer off for income.
+  ['repeats_on', 'max_per_month', 'end_date', 'max_occurrences',
+   'transaction_type_id'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('change', fetchPreview);
+  });
+  document.querySelectorAll(LEFTOVER_ANSWERS).forEach(function(el) {
+    el.addEventListener('change', fetchPreview);
   });
   // The first occurrence re-links the "repeating on" control before it
   // previews: which readings that date allows, and in which words, are

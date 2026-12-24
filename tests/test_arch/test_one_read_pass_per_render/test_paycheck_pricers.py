@@ -15,6 +15,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_every_period_rule,
     make_recurring_raise,
+    leftover_answer_for,
 )
 
 from ._helpers import _CALENDAR_DOOR, _seed_projecting_account
@@ -197,6 +198,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             account_id=seed_user["account"].id,
             category_id=next(iter(seed_user["categories"].values())).id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            leftover_answer_id=leftover_answer_for(),
             name="Paycheck",
         )
         db.session.add(template)

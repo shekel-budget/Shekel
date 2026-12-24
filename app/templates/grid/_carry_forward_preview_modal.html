@@ -1,4 +1,5 @@
 {% from "_money_macros.html" import money %}
+{% from "_leftover_macros.html" import leftover_tag %}
 {# Carry-Forward Preview Modal (Phase 5)
 
    HTMX partial: rendered into ``#modal-mount`` by the
@@ -94,8 +95,9 @@
                   <div class="flex-grow-1">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                       <strong>{{ plan.item.name }}</strong>
-                      {% if plan.kind in ("envelope", "empty_envelope") %}
+                      {% if plan.kind in ("envelope", "empty_envelope", "returning_envelope") %}
                         <span class="badge text-bg-info">Envelope</span>
+                        {{ leftover_tag(plan.item) }}
                       {% elif plan.kind == "discrete" %}
                         <span class="badge text-bg-secondary">Discrete</span>
                       {% elif plan.kind == "transfer" %}
@@ -112,7 +114,27 @@
 
                     {# Action label -- per-kind branch. #}
                     <div class="small text-body-secondary mt-1">
-                      {% if plan.kind == "envelope" %}
+                      {% if plan.kind == "returning_envelope" %}
+                        {# It closes here and asks nothing of the next paycheck
+                           (step#6530). #}
+                        {% if plan.leftover > 0 and not plan.item.purchases %}
+                          Nothing was spent, so close it at
+                          <strong>{{ money(plan.entries_sum) }}</strong>. The
+                          <strong>{{ money(plan.leftover) }}</strong>
+                          stays in checking. Nothing is carried.
+                        {% else %}
+                          Close it at the
+                          <strong>{{ money(plan.entries_sum) }}</strong>
+                          you spent.
+                          {% if plan.leftover > 0 %}
+                          The other
+                          <strong>{{ money(plan.leftover) }}</strong>
+                          stays in checking. Nothing is carried.
+                          {% else %}
+                          Nothing is left.
+                          {% endif %}
+                        {% endif %}
+                      {% elif plan.kind == "envelope" %}
                         {% if plan.leftover and plan.leftover > 0 %}
                           {% if plan.target_will_be_generated %}
                             {% if plan.target_estimated_before and plan.target_estimated_before > 0 %}
@@ -151,6 +173,10 @@
                             and roll
                             <strong>{{ money(plan.leftover) }}</strong>
                             forward.
+                          {% endif %}
+                          {% if plan.beside_a_bill %}
+                            It is a bill in {{ current_period.label }}, so this
+                            waits there on a line of its own, beside the bill.
                           {% endif %}
                         {% else %}
                           {{ 'Would settle' if plan.blocked else 'Settle' }} source at
@@ -226,15 +252,19 @@
           {# Summary line.  Pluralised conditionally and matched to
              the service's same-name properties.  Only counts
              actionable plans -- blocked rows are not in any of the
-             counts.  Card payments are counted only where there are some,
-             and empty envelopes only when there is one: most carries hold
-             none. #}
+             counts.  Card payments, and envelopes that carry nothing, are
+             counted only where there are some, and empty envelopes only
+             when there is one: most carries hold none. #}
           <div class="small text-body-secondary">
             <i class="bi bi-info-circle"></i>
             Summary:
+            {% if preview.returning_count %}
+            <strong>{{ preview.returning_count }}</strong>
+            {{ 'envelope closes' if preview.returning_count == 1 else 'envelopes close' }}
+            and nothing is carried,
+            {% endif %}
             <strong>{{ preview.envelope_count }}</strong>
-            envelope{{ '' if preview.envelope_count == 1 else 's' }}
-            settle and roll,
+            {{ 'envelope settles and rolls' if preview.envelope_count == 1 else 'envelopes settle and roll' }},
             {% if preview.moved_envelope_count > 0 %}
             <strong>{{ preview.moved_envelope_count }}</strong>
             empty envelope{{ '' if preview.moved_envelope_count == 1 else 's' }}

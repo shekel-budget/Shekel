@@ -24,6 +24,7 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     resolved_amount,
     rhythm_of,
+    leftover_answer_for,
 )
 
 
@@ -255,6 +256,7 @@ class TestCreateOwnership:
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": other["period"].id,  # Other user's period
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
                 "account_id": str(seed_user["account"].id),
             })
@@ -271,6 +273,7 @@ class TestCreateOwnership:
                 "category_id": other["category"].id,  # Other user's category
                 "pay_period_id": seed_periods_today[0].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
                 "account_id": str(seed_user["account"].id),
             })
@@ -288,6 +291,7 @@ class TestCreateOwnership:
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": other["period"].id,  # Other user's period
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
                 "account_id": str(seed_user["account"].id),
             })
@@ -317,6 +321,7 @@ class TestCreateOwnership:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": other["category"].id,  # Other user's category
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert resp.status_code == 404
@@ -345,6 +350,7 @@ class TestCreateOwnership:
                 "scenario_id": other["scenario"].id,  # Other user's scenario
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert resp.status_code == 404
@@ -370,6 +376,7 @@ class TestCreateOwnership:
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": seed_periods_today[0].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": other["scenario"].id,  # Other user's scenario
                 "account_id": str(seed_user["account"].id),
             })
@@ -399,6 +406,7 @@ class TestCreateOwnership:
                 "scenario_id": 999999,  # Nonexistent
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert resp.status_code == 404
@@ -419,6 +427,7 @@ class TestCreateOwnership:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert resp.status_code == 404
@@ -456,6 +465,7 @@ class TestCreateOwnership:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": 999999,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert resp.status_code == 404
@@ -480,6 +490,7 @@ class TestCreateOwnership:
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": 999999,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
                 "account_id": str(seed_user["account"].id),
             })

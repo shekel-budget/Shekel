@@ -139,10 +139,7 @@ class TestDashboardPulseRendering:
                 category_key="Groceries", is_envelope=True,
             )
             envelope = generate_row_of(template, cur)
-            bought(
-                envelope, Decimal("130.00"), cur.start_date + timedelta(days=1),
-                description="overspend",
-            )
+            bought(envelope, Decimal("130.00"), cur.start_date, description="overspend")
 
             # Projected transfer-out from checking -> savings, $200.00.
             savings_type = (
@@ -239,10 +236,7 @@ class TestDashboardPulseRendering:
                 category_key="Groceries", is_envelope=True,
             )
             tracked = generate_row_of(template, cur)
-            bought(
-                tracked, Decimal("200.00"), cur.start_date + timedelta(days=1),
-                description="groceries",
-            )
+            bought(tracked, Decimal("200.00"), cur.start_date, description="groceries")
             db.session.commit()
 
             resp = auth_client.get("/dashboard")

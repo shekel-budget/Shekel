@@ -21,13 +21,12 @@ from app.services import (
     transaction_service,
 )
 from app.exceptions import NotFoundError, ValidationError
+from tests._events import paid
 from tests._test_helpers import (
-    cover_bare_settled_row,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
     rhythm_of,
-    settle_day_columns,
 )
 
 
@@ -126,7 +125,6 @@ class TestCarryForward:
     def test_carry_forward_skips_done_items(self, app, db, seed_user, seed_periods):
         """Carry forward does NOT move done/received items."""
         with app.app_context():
-            done = db.session.query(Status).filter_by(name="Paid").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             # One projected, one done.
@@ -150,14 +148,8 @@ class TestCarryForward:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Rent"].id,
             )
-            t2.status_id = done.id
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            for _column, _value in settle_day_columns(seed_periods[0].start_date).items():
-                setattr(t2, _column, _value)
             db.session.add_all([t1, t2])
-            db.session.flush()
-            cover_bare_settled_row(db.session, t2, Decimal("500.00"))
+            paid(t2, on=seed_periods[0].start_date, amount=Decimal("500.00"))
 
             count = carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
@@ -252,7 +244,6 @@ class TestCarryForward:
     def test_carry_forward_skips_received_items(self, app, db, seed_user, seed_periods):
         """Received income items stay in the source period and are not carried forward."""
         with app.app_context():
-            received = db.session.query(Status).filter_by(name="Received").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
 
@@ -277,14 +268,8 @@ class TestCarryForward:
                 transaction_type_id=income_type.id,
                 category_id=seed_user["categories"]["Salary"].id,
             )
-            t2.status_id = received.id
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            for _column, _value in settle_day_columns(seed_periods[0].start_date).items():
-                setattr(t2, _column, _value)
             db.session.add_all([t1, t2])
-            db.session.flush()
-            cover_bare_settled_row(db.session, t2, Decimal("2000.00"))
+            paid(t2, on=seed_periods[0].start_date, amount=Decimal("2000.00"))
 
             count = carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,

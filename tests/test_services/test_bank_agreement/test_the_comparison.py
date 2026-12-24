@@ -50,7 +50,7 @@ class TestATrueUpCannotHideADisagreement:
                        (date(2026, 3, 4), "-25.00")],
             )
             _settled(
-                db, seed_user, seed_periods[4], "Card payback", "100.00",
+                seed_user, seed_periods[4], "Card payback", "100.00",
                 date(2026, 3, 3),
             )
             append_balance_assertion(
@@ -85,7 +85,7 @@ class TestATrueUpCannotHideADisagreement:
                        (date(2026, 3, 4), "-25.00")],
             )
             _settled(
-                db, seed_user, seed_periods[4], "Card payback", "100.00",
+                seed_user, seed_periods[4], "Card payback", "100.00",
                 date(2026, 3, 3),
             )
             append_balance_assertion(
@@ -143,7 +143,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             _settled(
-                db, seed_user, seed_periods[4], "Groceries", "40.00",
+                seed_user, seed_periods[4], "Groceries", "40.00",
                 date(2026, 3, 3),
             )
             db.session.commit()
@@ -445,13 +445,13 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
             _settled(
-                db, seed_user, seed_periods[0], "Groceries", "40.00", first,
+                seed_user, seed_periods[0], "Groceries", "40.00", first,
             )
             _settled(
-                db, seed_user, seed_periods[0], "Coffee", "10.00", second,
+                seed_user, seed_periods[0], "Coffee", "10.00", second,
             )
             later = second + timedelta(days=5)
-            _settled(db, seed_user, seed_periods[0], "Lunch", "12.00", later)
+            _settled(seed_user, seed_periods[0], "Lunch", "12.00", later)
             db.session.commit()
 
             agreement = _agreement(seed_user)

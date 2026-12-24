@@ -7,25 +7,21 @@ import pytest
 
 from app import ref_cache
 from app.services.cash_ledger import settled_cash_facts, walk_cash_ledger
-from app.services import transaction_service
 from app.services.row_valuation import purchases_total, settled_figure
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
+from tests._events import bought, paid
 from tests._ledger_reads import budgeted_nets_by_day
 from tests._test_helpers import (
     add_txn,
-    an_entered_day,
     create_savings_account,
     create_settled_cash_transaction,
     create_settled_transfer,
-    figure_source_columns,
     freeze_today,
     one_off_row_of,
-    settle_day_columns,
 )
-from app.services.settle_day import record_settle_day
 
 from ._helpers import _instant, _opened_at, _money_facts, _running_balance
 
@@ -131,7 +127,6 @@ class TestSourceFactValuation:
         owner finished the envelope to the day the money actually left, which
         is the whole point of the step.
         """
-        from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
         from tests._test_helpers import create_account_of_type, create_envelope_txn  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -144,20 +139,13 @@ class TestSourceFactValuation:
         txn = create_envelope_txn(
             seed_user, db.session, period, "Groceries", Decimal("200.00"),
         )
-        for amount, account_id, day in (
-            (Decimal("120.00"), txn.account_id, date(2026, 1, 5)),
-            (Decimal("80.00"), card.id, date(2026, 1, 6)),
+        for amount, paid_from, day in (
+            (Decimal("120.00"), account, date(2026, 1, 5)),
+            (Decimal("80.00"), card, date(2026, 1, 6)),
         ):
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=amount,
-                description="purchase",
-                purchased_on=day,
-                **settle_day_columns(day),
-            ))
-        db.session.flush()
+            bought(
+                txn, amount, day, account=paid_from, bank_day=day, description="purchase",
+            )
         # Settled through PRODUCTION's own verb rather than hand-set: the
         # ``recorded - credit`` formula collapses to the debit-only outflow
         # ONLY because a settled envelope is worth ALL of its entries, so a
@@ -166,10 +154,9 @@ class TestSourceFactValuation:
         # the ``purchases`` basis, which stores no figure at all (plan step
         # X-au-c3) -- the row's own entries state it, and the accessor is what
         # reads it back.
-        transaction_service.settle_transaction(txn)
+        paid(txn, on=date(2026, 2, 1))
         assert settled_figure(txn) == Decimal("200.00")
         assert purchases_total(list(txn.entries)) == Decimal("200.00")
-        record_settle_day(txn, an_entered_day(date(2026, 2, 1)))
         db.session.commit()
 
         [purchase_fact] = settled_cash_facts(account.id, scenario.id)

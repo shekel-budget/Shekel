@@ -48,17 +48,16 @@ from decimal import Decimal
 import pytest
 
 from app.enums import StatusEnum
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
-    figure_source_columns,
     freeze_today,
     last_covered_day,
     mark_purchase_settled,
+    purchase_row,
     settle_instant_on,
 )
 
@@ -290,15 +289,9 @@ class TestDailySeriesEdges:
                 db.session, seed_user, seed_periods[6], "Groceries", "500.00",
                 due_date=date(2026, 4, 5), is_envelope=True,
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("300.00"),
-                description="Confirmed purchase",
-                purchased_on=date(2026, 3, 19),
+            entry = purchase_row(
+                txn, Decimal("300.00"), date(2026, 3, 19), description="Confirmed purchase",
             )
-            db.session.add(entry)
             # The user read their bank balance on Mar 19 and it still showed
             # $1,000.00 -- no settled row has moved the account, so this
             # assertion books nothing.

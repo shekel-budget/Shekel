@@ -13,7 +13,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import cash_ledger, reconcile_service
 from app.services.pay_calendar import calendar_for
-from tests._test_helpers import outstanding_set_of
+from tests._test_helpers import outstanding_set_of, purchase_row
 from tests._test_helpers import (
     figure_source_columns,
     generate_row_of,
@@ -26,29 +26,35 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import MONTHLY
 
 
-def _make_entry(transaction, user, amount="50.00", description="Kroger",
-                purchased_on=None, account_id=None, entry_id=None):
-    """Create an entry directly via ORM (bypasses service validation).
+def _make_entry(transaction, amount="50.00", description="Kroger",
+                purchased_on=date(2026, 1, 5), account=None):
+    """Record a purchase and return its stored row.
 
-    The twin of ``test_entry_service``'s helper, carried with the tests that
-    use it rather than imported across test modules: it exists to build a row
-    WITHOUT the service under test, so a shared version would couple two
-    modules' fixtures to one shape for no gain.  *account_id* is the account
-    the purchase's money moved through (plan step ``credit_card:CC-5-2``);
-    the row's own when omitted, which is every case but the card swipe.
-    *entry_id* is for a case that writes purchases out of the order their ids
-    say they were entered in; the sequence's next when omitted.
+    *account* is the account the purchase's money moved through (plan step
+    ``credit_card:CC-5-2``); the row's own when omitted, which is every case but
+    the card swipe.
+    """
+    return purchase_row(
+        transaction, Decimal(amount), purchased_on, account=account, description=description,
+    )
+
+
+def _numbered_purchase(transaction, entry_id, amount, purchased_on):
+    """Write a purchase under the id a case chooses, which no door of the app does.
+
+    For the cases that store two purchases of one day in the opposite order to their
+    ids, so that a list in id order is one the code sorted.
     """
     entry = TransactionEntry(
         **figure_source_columns(),
         id=entry_id,
         transaction_id=transaction.id,
-        account_id=transaction.account_id if account_id is None else account_id,
+        account_id=transaction.account_id,
         owner_id=transaction.user_id,
-        user_id=user.id,
+        user_id=transaction.user_id,
         amount=Decimal(amount),
-        description=description,
-        purchased_on=purchased_on or date(2026, 1, 5),
+        description="Kroger",
+        purchased_on=purchased_on,
     )
     db.session.add(entry)
     db.session.flush()
@@ -127,13 +133,9 @@ _BEFORE_THE_STATEMENT = date(2026, 1, 5)
 _AFTER_THE_STATEMENT = date(2026, 1, 12)
 
 
-def _outstanding_debit(txn, seed_user, amount="50.00",
-                       purchased_on=_BEFORE_THE_STATEMENT, entry_id=None):
-    """Attach one debit purchase with NO recorded posting day."""
-    return _make_entry(
-        txn, seed_user["user"], amount=amount,
-        description="Kroger", purchased_on=purchased_on, entry_id=entry_id,
-    )
+def _outstanding_debit(txn, amount="50.00", purchased_on=_BEFORE_THE_STATEMENT):
+    """Record one debit purchase with NO recorded posting day."""
+    return _make_entry(txn, amount=amount, purchased_on=purchased_on)
 
 
 def _transaction_arm_bill(seed_user, period, *, name="Electricity", amount="180.00",

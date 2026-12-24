@@ -5,23 +5,18 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.exceptions import ValidationError
-from app import ref_cache
-from app.enums import StatusEnum
 from app.services import cash_ledger, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from tests._events import paid, planted
 from tests._test_helpers import (
     typed,
     an_entered_day,
-    figure_source_columns,
     purchases_of,
-    settle_day_columns,
-    settlement_if_settling,
 )
 
 from ._helpers import _make_entry
@@ -62,14 +57,8 @@ class TestASettledRowMayStillGAINAPurchase:
 
     @staticmethod
     def _close(txn):
-        """Move *txn* Projected -> Paid through the real seam."""
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.DONE),
-            settlement=settlement_if_settling(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-            ),
-        )
-        db.session.flush()
+        """Mark *txn* Paid."""
+        paid(txn)
 
     def test_a_purchases_basis_close_ADMITS_a_new_purchase(
         self, app, db, seed_user, seed_entry_template,
@@ -90,7 +79,7 @@ class TestASettledRowMayStillGAINAPurchase:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            _make_entry(txn, seed_user["user"], amount="50.00")
+            _make_entry(txn, amount="50.00")
             self._close(txn)
             assert txn.covering_movements == []
             recorded_before = settled_figure(txn)
@@ -135,7 +124,7 @@ class TestASettledRowMayStillGAINAPurchase:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            held = _make_entry(txn, seed_user["user"], amount="50.00")
+            held = _make_entry(txn, amount="50.00")
             self._close(txn)
             account_id, scenario_id = txn.account_id, txn.scenario_id
             assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0.00")
@@ -256,7 +245,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert entry_service.closed_purchases_refusal(txn) is None
 
     def test_the_state_the_refusal_prevents_publishes_a_DOUBLE_COUNT(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """The guard's firing control, built the only way it can be reached.
 
@@ -301,15 +290,11 @@ class TestASettledRowMayStillGAINAPurchase:
             )
 
             # PAST the door on purpose -- see the docstring.
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("600.00"), description="BJs",
-                purchased_on=display_today(), **settle_day_columns(display_today()),
+            planted(
+                txn, Decimal("600.00"), display_today(), bank_day=display_today(),
+                description="BJs",
+                reason="the app adds no purchase to a bill paid at a fixed figure",
             )
-            db.session.add(entry)
-            db.session.flush()
             db.session.expire(txn)
 
             # The family now moves `$1,100.00` for a `$500.00` close, and the
@@ -347,7 +332,7 @@ class TestASettledRowMayStillGAINAPurchase:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            _make_entry(txn, seed_user["user"], amount="50.00")
+            _make_entry(txn, amount="50.00")
             self._close(txn)
 
             entry_service.create_entry(

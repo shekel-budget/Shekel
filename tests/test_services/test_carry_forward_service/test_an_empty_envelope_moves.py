@@ -86,7 +86,7 @@ def _spent_then_carried(seed_user, seed_periods, *purchases):
     spent = generate_row_of(template, seed_periods[0])
     _fires_in_no_seed_paycheck(template)
     for amount in purchases or ("60.00", "40.00"):
-        _add_entry(spent, seed_user, amount)
+        _add_entry(spent, amount)
     db.session.commit()
     _carry(seed_user, seed_periods[0], seed_periods[1])
     return spent, spent.rolled_into
@@ -208,7 +208,7 @@ class TestARowHoldingAnythingStillCloses:
         """A `$5.00` purchase on the empty row is that paycheck's: it closes at `$5.00`."""
         with app.app_context():
             _, bought = _spent_then_carried(seed_user, seed_periods)
-            _add_entry(bought, seed_user, "5.00")
+            _add_entry(bought, "5.00")
             db.session.commit()
             assert _plan_of(bought) == Decimal("0.00")
 
@@ -255,8 +255,8 @@ class TestItMovesOnlyWhereARowWouldBeCreated:
             spent = generate_row_of(template, seed_periods[0])
             following = generate_row_of(template, seed_periods[2])
             _fires_in_no_seed_paycheck(template)
-            _add_entry(spent, seed_user, "60.00")
-            errant = _add_entry(spent, seed_user, "40.00")
+            _add_entry(spent, "60.00")
+            errant = _add_entry(spent, "40.00")
             db.session.commit()
             _carry(seed_user, seed_periods[0], seed_periods[1])
             empty = spent.rolled_into
@@ -331,7 +331,7 @@ class TestAnotherEnvelopeOfTheSameDefinition:
             rows = _two_in_one_paycheck(seed_user, seed_periods)
             empty, spending = rows if empty_first else reversed(rows)
             repriced_by_the_owner(empty, "0.00")
-            _add_entry(spending, seed_user, "30.00")
+            _add_entry(spending, "30.00")
             db.session.commit()
 
             plans = {
@@ -479,7 +479,7 @@ class TestAnEnvelopeWithNoCadence:
         template = _create_envelope_template(seed_user, name="Kindle")
         spent = generate_row_of(template, seed_periods[0])
         template.recurrence_rule = None
-        _add_entry(spent, seed_user, "100.00")
+        _add_entry(spent, "100.00")
         db.session.commit()
         _carry(seed_user, seed_periods[0], seed_periods[1])
         return spent, spent.rolled_into
@@ -579,7 +579,7 @@ class TestAnEnvelopeWithNoCadence:
             spent = generate_row_of(template, seed_periods[0])
             closed = generate_row_of(template, seed_periods[2])
             template.recurrence_rule = None
-            _add_entry(spent, seed_user, "100.00")
+            _add_entry(spent, "100.00")
             transaction_service.settle_transaction(closed)
             db.session.commit()
             _carry(seed_user, seed_periods[0], seed_periods[1])

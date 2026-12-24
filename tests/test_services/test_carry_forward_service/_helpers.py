@@ -9,14 +9,13 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import Status
-from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_service
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
-    figure_source_columns,
     make_cadence_rule,
     make_expense_template,
+    purchase_row,
     resolved_amount,
 )
 from tests.oracles.recurrence_baseline import ANNUAL
@@ -197,23 +196,12 @@ def _assert_rolled_into(target, total, *sources, own=None):
         assert target.is_override is True
 
 
-def _add_entry(txn, seed_user, amount, *, description="Test purchase",
-               account_id=None):
-    """Attach a TransactionEntry to *txn* and flush.
+def _add_entry(txn, amount, *, description="Test purchase", account=None):
+    """Record a purchase on *txn* and return its stored row.
 
-    *account_id* is the account the purchase's money moved on, the row's
-    when ``None``; a card's puts it on the card.
+    *account* is the account the purchase's money moved on, the row's
+    when ``None``; a card puts it on the card.
     """
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id,
-        account_id=txn.account_id if account_id is None else account_id,
-        owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=Decimal(amount),
-        description=description,
-        purchased_on=date(2026, 1, 5),
+    return purchase_row(
+        txn, Decimal(amount), date(2026, 1, 5), account=account, description=description,
     )
-    db.session.add(entry)
-    db.session.flush()
-    return entry

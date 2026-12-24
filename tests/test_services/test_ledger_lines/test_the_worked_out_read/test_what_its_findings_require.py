@@ -31,13 +31,12 @@ from app.services.ledger_lines import (
     loan_key,
     transit_key,
 )
-from app.services.settle_day import record_settle_day
 from app.services.transfer_legs import transfer_sides
+from tests._events import planted
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_settled_transfer,
-    figure_source_columns,
     generate_row_of,
     insert_origination_rate,
     make_expense_template,
@@ -485,16 +484,11 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             assert close.amount == Decimal("163.95")
             with pytest.raises(ValidationError, match="records a fixed figure"):
                 _purchase(seed_user, envelope, "367.62")
-            past_the_door = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=envelope.id, account_id=checking.id,
-                owner_id=envelope.user_id, user_id=envelope.user_id,
-                amount=Decimal("367.62"), description="Past the door",
-                purchased_on=_TODAY,
+            planted(
+                envelope, Decimal("367.62"), _TODAY, bank_day=_TODAY,
+                description="Past the door",
+                reason="the app adds no purchase to a bill paid at a fixed figure",
             )
-            record_settle_day(past_the_door, an_entered_day(_TODAY))
-            _db.session.add(past_the_door)
-            _db.session.flush()
 
             groceries = category_key(
                 seed_user["categories"]["Groceries"].id,

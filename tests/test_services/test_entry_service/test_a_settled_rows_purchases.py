@@ -2,21 +2,20 @@
 settled guards its own precondition.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
-from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.exceptions import ValidationError
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
-from app.services import status_seam
+from app.enums import MovementFigureSourceEnum
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from tests._events import paid, planted
 from tests._test_helpers import (
     typed,
     account_never_asserted,
@@ -24,7 +23,6 @@ from tests._test_helpers import (
     purchases_of,
     reassert_balance_on,
     settle_instant_on,
-    settlement_if_settling,
 )
 from tests._test_helpers import mark_purchase_settled
 
@@ -73,7 +71,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
                 settle_instant_on(seed_periods[0].start_date),
             )
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
+            entry = _outstanding_debit(txn)
             db.session.commit()
             too_late = seed_periods[0].start_date + timedelta(days=7)
 
@@ -104,7 +102,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
+            entry = _outstanding_debit(txn)
             # **Built rather than emptied** (plan step X-f3c-2c): an assertion
             # is append-only at the database tier, so an account that has
             # asserted nothing is one the assertion factory never touched.  The
@@ -139,9 +137,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
                 settle_instant_on(seed_periods[0].start_date),
             )
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(
-                txn, seed_user, purchased_on=seed_periods[0].start_date,
-            )
+            entry = _outstanding_debit(txn, purchased_on=seed_periods[0].start_date)
             db.session.commit()
 
             mark_purchase_settled(db.session, seed_user["account"], entry)
@@ -175,12 +171,8 @@ class TestASettledRowsPurchasesFollowItsFigure:
 
     @staticmethod
     def _close(txn):
-        """Move *txn* Projected -> Paid through the real seam."""
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.DONE),
-            settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-        )
-        db.session.flush()
+        """Mark *txn* Paid."""
+        paid(txn)
 
     def test_a_typed_re_price_moves_the_rows_figure(
         self, app, db, seed_user, seed_entry_template,
@@ -193,7 +185,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
             self._close(txn)
             assert settled_figure(txn) == Decimal("50.00")
 
@@ -230,7 +222,10 @@ class TestASettledRowsPurchasesFollowItsFigure:
             )
             self._close(txn)
             assert settled_figure(txn) == Decimal("500.00")
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = db.session.get(TransactionEntry, planted(
+                txn, Decimal("50.00"), date(2026, 1, 5), description="Kroger",
+                reason="the app adds no purchase to a bill paid at a fixed figure",
+            ).ref)
 
             with pytest.raises(ValidationError, match="records a fixed figure"):
                 entry_service.update_entry(
@@ -263,7 +258,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
             self._close(txn)
             entry_id = entry.id
 
@@ -329,7 +324,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
             self._close(txn)
             recorded_before = settled_figure(txn)
             posted_on = display_today()
@@ -364,7 +359,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
             self._close(txn)
             posted_on = display_today()
 
@@ -395,9 +390,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
                 Transaction, seed_entry_template["transaction"].id,
             )
             made_on = display_today() - timedelta(days=5)
-            entry = _make_entry(
-                txn, seed_user["user"], amount="50.00", purchased_on=made_on,
-            )
+            entry = _make_entry(txn, amount="50.00", purchased_on=made_on)
             self._close(txn)
             recorded_before = settled_figure(txn)
 
@@ -419,7 +412,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
             self._close(txn)
             recorded_before = settled_figure(txn)
 

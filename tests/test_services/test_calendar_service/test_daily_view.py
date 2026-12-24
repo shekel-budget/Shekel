@@ -5,12 +5,12 @@ chain.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 
-from app.services import calendar_service, status_seam
-from tests._events import bought
-from tests._test_helpers import add_txn, create_envelope_txn, settlement_if_settling
+from app.services import calendar_service
+from tests._test_helpers import (
+    add_txn,
+    create_spent_envelope,
+)
 from app.services.calendar_service import DailyView
 
 
@@ -190,21 +190,6 @@ class TestARefundedDayOnTheRealCalendar:
     is the hazard a fold tested only on hand-built records always has.
     """
 
-    def _settled_envelope(self, db, seed_user, period, name, amounts):
-        """Settle an envelope worth exactly the entries handed to it."""
-        txn = create_envelope_txn(
-            seed_user, db.session, period, name, Decimal("0.00"),
-        )
-        for amount in amounts:
-            bought(txn, Decimal(amount), period.start_date)
-        done = ref_cache.status_id(StatusEnum.DONE)
-        status_seam.apply_status_change(
-            txn, done,
-            settlement=settlement_if_settling(txn, done),
-        )
-        db.session.flush()
-        return txn
-
     def test_a_refund_dominated_envelope_reaches_the_fold_NEGATIVE(
         self, app, seed_user, seed_periods, db,
     ):
@@ -215,8 +200,8 @@ class TestARefundedDayOnTheRealCalendar:
         while the defect had merely moved upstream.
         """
         with app.app_context():
-            self._settled_envelope(
-                db, seed_user, seed_periods[0], "Amazon", ["-86.67"],
+            create_spent_envelope(
+                seed_user, db.session, seed_periods[0], "Amazon", ["-86.67"],
             )
             db.session.commit()
 
@@ -252,8 +237,8 @@ class TestARefundedDayOnTheRealCalendar:
         would pass with the defect restored.
         """
         with app.app_context():
-            self._settled_envelope(
-                db, seed_user, seed_periods[0], "Groceries",
+            create_spent_envelope(
+                seed_user, db.session, seed_periods[0], "Groceries",
                 ["100.00", "-30.00"],
             )
             db.session.commit()

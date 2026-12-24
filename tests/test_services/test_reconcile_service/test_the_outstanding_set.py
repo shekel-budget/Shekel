@@ -5,17 +5,14 @@ the tally, and a scope that is the calendar's rather than the tables'.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import account_service, reconcile_service, status_seam
+from app.services import account_service, reconcile_service
 from app.services.pay_calendar import PayCalendar, calendar_for
-from tests._events import event, shown
-from tests._test_helpers import outstanding_set_of
+from tests._events import event, paid, shown
+from tests._test_helpers import outstanding_set_of, purchase_row
 from tests._test_helpers import (
-    an_entered_day,
     cancelled_by_hand,
     create_account_of_type,
     generate_row_of,
@@ -23,12 +20,11 @@ from tests._test_helpers import (
     one_off_row_of,
     record_paydays_across_a_hole,
     rhythm_of,
-    settlement_if_settling,
 )
-from app.services.settle_day import record_settle_day
 
 from ._helpers import (
     _make_entry,
+    _numbered_purchase,
     _OBSERVED_ON,
     _statement,
     _reconciled,
@@ -97,7 +93,7 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
+            entry = _outstanding_debit(txn)
             db.session.commit()
             statement = _statement(seed_user["account"].id)
 
@@ -121,7 +117,7 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
+            entry = _outstanding_debit(txn)
             db.session.commit()
 
             assert self._listed(seed_user) == [entry.id]
@@ -143,8 +139,10 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
-            record_settle_day(entry, an_entered_day(_BEFORE_THE_STATEMENT))
+            entry = purchase_row(
+                txn, Decimal("50.00"), _BEFORE_THE_STATEMENT,
+                bank_day=_BEFORE_THE_STATEMENT, description="Kroger",
+            )
             db.session.commit()
 
             assert self._listed(seed_user) == []
@@ -169,9 +167,7 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(
-                txn, seed_user, purchased_on=_AFTER_THE_STATEMENT,
-            )
+            entry = _outstanding_debit(txn, purchased_on=_AFTER_THE_STATEMENT)
             db.session.commit()
 
             assert self._listed(seed_user) == []
@@ -208,16 +204,12 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
+            entry = _outstanding_debit(txn)
             # Re-fetch against the live session: the fixture object is
             # loaded upstream and an assignment on a stale instance is not
             # reliably marked dirty for the next flush (the same reason
             # ``test_anchor_service`` re-gets its account).
-            status_seam.apply_status_change(
-                db.session.get(Transaction, txn.id),
-                ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(db.session.get(Transaction, txn.id), ref_cache.status_id(StatusEnum.DONE)),
-            )
+            paid(db.session.get(Transaction, txn.id))
             db.session.commit()
 
             assert self._listed(seed_user) == [entry.id]
@@ -242,7 +234,7 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
+            entry = _outstanding_debit(txn)
             cancelled_by_hand(db.session, txn)
 
             assert self._listed(seed_user) == [entry.id]
@@ -291,7 +283,7 @@ class TestTheOutstandingSet:
                 is_envelope=True,
             )
             db.session.flush()
-            entry_b = _outstanding_debit(txn_b, seed_user)
+            entry_b = _outstanding_debit(txn_b)
             db.session.commit()
 
             assert self._listed(seed_user) == []
@@ -328,8 +320,7 @@ class TestTheOutstandingSet:
             txn = seed_entry_template["transaction"]
             assert txn.account_id == seed_user["account"].id
             swipe = _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                purchased_on=_BEFORE_THE_STATEMENT, account_id=card.id,
+                txn, amount="60.00", purchased_on=_BEFORE_THE_STATEMENT, account=card,
             )
             db.session.commit()
 
@@ -390,8 +381,8 @@ class TestTheOutstandingSet:
             )
             db.session.flush()
             other_entry = _make_entry(
-                other_txn, seed_second_user["user"], amount="50.00",
-                description="Theirs", purchased_on=_BEFORE_THE_STATEMENT,
+                other_txn,
+                amount="50.00", description="Theirs", purchased_on=_BEFORE_THE_STATEMENT,
             )
             db.session.commit()
 
@@ -439,11 +430,8 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            good = _outstanding_debit(txn, seed_user, amount="20.00")
-            forged = _outstanding_debit(
-                txn, seed_user, amount="30.00",
-                purchased_on=_AFTER_THE_STATEMENT,
-            )
+            good = _outstanding_debit(txn, amount="20.00")
+            forged = _outstanding_debit(txn, amount="30.00", purchased_on=_AFTER_THE_STATEMENT)
             db.session.commit()
 
             assert self._reconcile(seed_user, [good.id, forged.id]) == 1
@@ -468,7 +456,7 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user)
+            entry = _outstanding_debit(txn)
             db.session.commit()
 
             assert self._reconcile(seed_user, []) == 0
@@ -492,18 +480,9 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entered_last = _outstanding_debit(
-                txn, seed_user, amount="20.00",
-                purchased_on=date(2026, 1, 7), entry_id=900_002,
-            )
-            first = _outstanding_debit(
-                txn, seed_user, amount="30.00",
-                purchased_on=date(2026, 1, 3),
-            )
-            entered_first = _outstanding_debit(
-                txn, seed_user, amount="40.00",
-                purchased_on=date(2026, 1, 7), entry_id=900_001,
-            )
+            entered_last = _numbered_purchase(txn, 900_002, "20.00", date(2026, 1, 7))
+            first = _outstanding_debit(txn, amount="30.00", purchased_on=date(2026, 1, 3))
+            entered_first = _numbered_purchase(txn, 900_001, "40.00", date(2026, 1, 7))
             db.session.commit()
 
             assert self._listed(seed_user) == [
@@ -541,8 +520,8 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
         """`$120.00` out and `-$45.00` back: two rows, `$75.00` net."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            charge = _outstanding_debit(txn, seed_user, amount="120.00")
-            refund = _outstanding_debit(txn, seed_user, amount="-45.00")
+            charge = _outstanding_debit(txn, amount="120.00")
+            refund = _outstanding_debit(txn, amount="-45.00")
             db.session.commit()
 
             offered = outstanding_set_of(_reconciled(seed_user))
@@ -569,7 +548,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _outstanding_debit(txn, seed_user, amount="-45.00")
+            entry = _outstanding_debit(txn, amount="-45.00")
             shown(event(entry.id), Decimal("45.00"), _BEFORE_THE_STATEMENT)
             db.session.commit()
 
@@ -751,7 +730,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
             later = self._bill(
                 seed_user, seed_periods[1], "Spending money", is_envelope=True,
             )
-            _make_entry(later, seed_user["user"], amount="30.00")
+            _make_entry(later, amount="30.00")
             db.session.commit()
 
             groups = outstanding_set_of(

@@ -2,16 +2,17 @@
 human corrections, the sections and their order, and one amount basis.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from app.models.transaction import Transaction
 from app.services import account_service, cash_ledger, reconcile_service, status_seam
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
+from tests._events import bought
 from tests._test_helpers import outstanding_set_of
-from tests._test_helpers import an_entered_day, count_amount_bases, create_account_of_type
+from tests._test_helpers import count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day
 
 from ._helpers import (
     _make_entry,
@@ -63,16 +64,12 @@ class TestTheCashFigureBesideTheBookedOne:
                 anchor_balance=Decimal("-500.00"),
             )
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                description="Target", account_id=card.id,
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00", description="Target", account=card)
+            bought(
+                txn, Decimal("25.00"), date(2026, 1, 5), account=card,
+                bank_day=_OBSERVED_ON, description="Shell",
             )
-            posted_on_the_card = _make_entry(
-                txn, seed_user["user"], amount="25.00",
-                description="Shell", account_id=card.id,
-            )
-            record_settle_day(posted_on_the_card, an_entered_day(_OBSERVED_ON))
             db.session.commit()
 
             offer = self._offered(seed_user)[txn.id]
@@ -94,7 +91,7 @@ class TestTheCashFigureBesideTheBookedOne:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             assert self._offered(seed_user)[txn.id].cash_amount is None
@@ -155,11 +152,8 @@ class TestTheCashFigureBesideTheBookedOne:
                 anchor_balance=Decimal("-500.00"),
             )
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                description="Amazon", account_id=card.id,
-            )
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00", description="Amazon", account=card)
             db.session.commit()
 
             offered_cash = self._offered(seed_user)[txn.id].cash_amount
@@ -228,7 +222,7 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             with caplog.at_level("INFO"):
@@ -252,7 +246,7 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             with caplog.at_level("INFO"):
@@ -426,7 +420,7 @@ class TestTheSectionsAndTheOrder:
         """
         with app.app_context():
             envelope = seed_entry_template["transaction"]
-            _make_entry(envelope, seed_user["user"], amount="40.00")
+            _make_entry(envelope, amount="40.00")
             bill = self._bill(seed_user, seed_periods[0], name="Electricity")
             db.session.commit()
 

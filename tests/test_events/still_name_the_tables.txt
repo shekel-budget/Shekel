@@ -212,8 +212,6 @@ tests/test_services/test_amount_source/test_the_doors_load_what_was_carried_in.p
 tests/test_services/test_anchor_service/_helpers.py
 tests/test_services/test_anchor_service/test_the_cash_true_up.py
 tests/test_services/test_anchor_settle_partition.py
-tests/test_services/test_archiving_a_salary_profile.py
-tests/test_services/test_bank_agreement/_helpers.py
 tests/test_services/test_bank_agreement/test_the_drill_down.py
 tests/test_services/test_books_boundary/_helpers.py
 tests/test_services/test_books_boundary/test_a_loan_opens_on_its_origination.py
@@ -269,7 +267,6 @@ tests/test_services/test_covering_movement/test_who_wrote_the_figure.py
 tests/test_services/test_credit_puts_the_row_on_the_card.py
 tests/test_services/test_credit_workflow.py
 tests/test_services/test_daily_balance_series.py
-tests/test_services/test_dashboard_service.py
 tests/test_services/test_each_side_keeps_its_own_day.py
 tests/test_services/test_entry_service/_helpers.py
 tests/test_services/test_entry_service/test_a_settled_row_gaining_a_purchase.py
@@ -313,14 +310,11 @@ tests/test_services/test_reconcile_service/test_the_transaction_arm.py
 tests/test_services/test_reconcile_service/test_the_transfer_arm.py
 tests/test_services/test_reconcile_transfer_legs.py
 tests/test_services/test_recurrence_engine/test_occurrence.py
-tests/test_services/test_recurrence_engine/test_regenerate_conflicts.py
 tests/test_services/test_recurrence_engine/test_regenerate_retention.py
 tests/test_services/test_retirement_dashboard_service/_helpers.py
-tests/test_services/test_savings_dashboard_service/_helpers.py
 tests/test_services/test_service_log_events/test_the_row_events.py
 tests/test_services/test_spending_report_service/test_the_breakdown.py
 tests/test_services/test_spending_report_service/test_the_scope_and_the_cash_flow_set.py: reads one side of a transfer as the app works it out, which carries a settled_on
-tests/test_services/test_spending_report_service/test_the_surprises.py
 tests/test_services/test_statement_import/test_record/test_the_ordinary_import.py
 tests/test_services/test_statement_import/test_remove_line.py
 tests/test_services/test_statement_import/test_undo.py

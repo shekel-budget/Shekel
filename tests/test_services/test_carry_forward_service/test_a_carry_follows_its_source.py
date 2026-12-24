@@ -83,7 +83,7 @@ def _carried(seed_user, seed_periods, *purchases):
     template = _create_envelope_template(seed_user)
     source = generate_row_of(template, seed_periods[0])
     target = generate_row_of(template, seed_periods[1])
-    entries = [_add_entry(source, seed_user, amount) for amount in purchases]
+    entries = [_add_entry(source, amount) for amount in purchases]
     db.session.commit()
     _carry(seed_user, seed_periods[0], seed_periods[1])
     return source, target, entries
@@ -140,7 +140,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            purchase = _add_entry(source, seed_user, "57.96")
+            purchase = _add_entry(source, "57.96")
             db.session.commit()
             _carry(seed_user, seed_periods[0], seed_periods[1])
             _assert_rolled_into(target, "942.04", source)
@@ -218,7 +218,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         with app.app_context():
             first, second, _ = _carried(seed_user, seed_periods, "65.00")
             third = generate_row_of(first.template, seed_periods[2])
-            _add_entry(second, seed_user, "50.00")
+            _add_entry(second, "50.00")
             db.session.commit()
             _carry(seed_user, seed_periods[1], seed_periods[2])
             _assert_rolled_into(third, "185.00", second)
@@ -287,8 +287,8 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             _fires_in_no_seed_paycheck(template)
-            _add_entry(source, seed_user, "60.00")
-            errant = _add_entry(source, seed_user, "40.00")
+            _add_entry(source, "60.00")
+            errant = _add_entry(source, "40.00")
             db.session.commit()
 
             [plan] = _preview(seed_user, seed_periods[0], seed_periods[1]).plans
@@ -321,8 +321,8 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             template.recurrence_rule = None
-            _add_entry(source, seed_user, "100.00")
-            _add_entry(sibling, seed_user, "5.00")
+            _add_entry(source, "100.00")
+            _add_entry(sibling, "5.00")
             transaction_service.settle_transaction(sibling)
             db.session.commit()
 
@@ -394,7 +394,7 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
         sources = _rows_in(template, source_period)
         assert len(sources) == 2, "fixture: two envelopes in one paycheck"
         for source, spent in zip(sources, ("30.00", "50.00")):
-            _add_entry(source, seed_user, spent)
+            _add_entry(source, spent)
         db.session.commit()
         target_period = (
             db.session.query(PayPeriod)

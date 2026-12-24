@@ -38,6 +38,17 @@ everything with a person or a judgment in it is here.
   left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`
   (CLAUDE.md, Multi-session operation): step 8 alone moves it, and step 11 runs its
   `deploy/verify_prod_deploy.sh`.
+- **Each answer of Josh's goes into `$R/answers.txt` before anything is done on it**: his words
+  exactly, with the step, the time, what he was asked and, for an approval, the cut. After a
+  compaction, or in a resumed run, an approval counts only as that file holds it: one that is not
+  there is asked again, never remembered. His word to release needs no line: `current.sh` exists
+  because he gave it.
+- **A compaction is not a stop here either** (ruling#6542), but only the first part of this skill
+  comes back after one. Invoke `/release` again, read `current.sh`, `answers.txt` and what else `$R`
+  holds, and go on at the step they show; the start block below is not run again. Before an act
+  that changes anything outside `$R` (a push, an enqueue, an install, a host step, a deploy), read
+  whether it already happened, in its output file and in the thing it changes: one that did is not
+  done again.
 - **Production changes by two commands**, `sudo shekel-install` and `sudo shekel-deploy`
   (`docs/runbook/2_deployment.md` 2.1), which a session runs only on Josh's word: his "release" for
   step 4's dump, his approval at step 5 for the rest. The `sudo` rule asks no password for either.
@@ -152,7 +163,7 @@ what `main` holds beyond production:
 - A release whose record ends at "Not now" at step 10: resume it at step 9 by copying its record's
   `current.sh` back.
 - The start block refused with `an unfinished run`: a run that never reached step 13 (a lost
-  session, say) still holds `current.sh`. Read its record folder and Josh's last answer, then
+  session, say) still holds `current.sh`. Read its record folder, `answers.txt` first, then
   resume it at its next step, or end it by step 13. Never delete the file.
 - A release whose deploy rolled back or refused (step 11): STOP and tell Josh; it is never re-run
   from here.
@@ -800,8 +811,8 @@ table and column, and each verdict with its exit (plan, the row comparison, each
 each queue run, the build, each host step, the install, the dry run, the deploy, verify, main's CI,
 the census);
 a run that ended early says where and why, and names what it left open. Beside it:
-`main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
-`dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
+`answers.txt`, `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`,
+`dump.txt`, `dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
 `before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`

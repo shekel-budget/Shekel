@@ -87,7 +87,7 @@ tests/test_models/test_entry_and_companion_schema.py
 tests/test_models/test_filed_at_import_migration.py
 tests/test_models/test_movement_figure_source.py: tests the migration that told who stated a figure by how its day is known
 tests/test_models/test_one_definition_cutover.py
-tests/test_models/test_posting_ref_seed_parity.py: holds the kinds of settle day, among other enums, to the rows of their table
+tests/test_models/test_posting_ref_seed_parity.py: holds the kinds of settle day, among other enums, to the lists their table is filled from
 tests/test_models/test_settle_day_basis.py: tests the kinds of settle day, their table, and the columns that hold a day and its kind
 tests/test_models/test_settlement_record.py
 tests/test_models/test_statement_import_schema.py
@@ -361,7 +361,7 @@ tests/test_services/test_statement_match/test_create/test_recording_adds_the_mov
 tests/test_services/test_statement_match/test_create/test_the_new_envelope_arm.py
 tests/test_services/test_statement_match/test_create/test_what_the_door_refuses.py
 tests/test_services/test_statement_match/test_create/test_what_the_screen_offers.py
-tests/test_services/test_statement_match/test_dating.py: gives the match page's own rule a day of each kind, and stores no row
+tests/test_services/test_statement_match/test_dating.py: gives the match page's own rule a day of three kinds, and stores no row
 tests/test_services/test_statement_match/test_directory/_helpers.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_directory/test_what_a_row_says.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_directory/test_what_the_directory_reads.py: reads the match page's list of merchants, whose field is also called entries

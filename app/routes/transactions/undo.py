@@ -24,7 +24,7 @@ from app.routes.transactions._helpers import (
     _stale_transaction_response,
     _undo_payment_schema,
 )
-from app.routes.transactions._press import _refused_press
+from app.routes.transactions._press import _refused
 from app.services import transaction_service
 from app.services.match_press import Press
 from app.utils.auth_helpers import require_owner
@@ -73,7 +73,7 @@ def undo_payment(txn_id):
         logger.info("Stale-data conflict on undo_payment id=%d", txn_id)
         return _stale_transaction_response(txn_id)
     except ValidationError as exc:
-        return _refused_press(txn_id, exc, posted)
+        return _refused(txn_id, exc, posted)
     logger.info(
         "user_id=%d undid the payment of transaction %d", current_user.id, txn_id,
     )

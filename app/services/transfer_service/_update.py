@@ -493,8 +493,9 @@ def _apply_transfer_updates(
     # resolution is itself the submitted ``pay_period_id``'s ownership check
     # -- an id another owner holds is absent from the calendar, one answer for
     # "no such period" and "not yours".  Resolved exactly when one of the
-    # three installment-relevant fields is named (which includes every move),
-    # the guard's own trigger; ``None`` otherwise, and read by nothing.  Until
+    # three installment-relevant fields is named (which includes every move);
+    # ``None`` otherwise, and read by nothing, the guard asking only of a
+    # field that changes.  Until
     # this leaf the guard and :func:`_reject_unowned_references` each derived
     # the calendar for it -- the second walk C13-b measured at two statements
     # and left; a third reader is what made one producer worth the change.

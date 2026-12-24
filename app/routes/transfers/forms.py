@@ -145,8 +145,8 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         The rendered ``transfers/_transfer_full_edit.html``.
     """
     statuses = db.session.query(Status).all()
-    # The transfer's own category too when it has since been archived: the
-    # select's first option is "None", so an untouched Save would clear it.
+    # Its own category too when that is archived: the browser posts "None" for a
+    # category the list lacks, and every button of the popup saves the list.
     categories = category_service.list_categories_for_edit(
         current_user.id, xfer.category,
     )

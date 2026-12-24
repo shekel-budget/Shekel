@@ -17,6 +17,7 @@ here because it is the former, and that module subclasses it twice."""
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from enum import Enum
 
 from marshmallow import (
     Schema,
@@ -539,6 +540,19 @@ class ShownIds(fields.Field):
         return frozenset(ids)
 
 
+class PopupAct(Enum):
+    """What a full-edit popup's button asks for beside saving its boxes (step#5160).
+
+    Each member's value is what the button posts.  Save asks for nothing more
+    and posts none.  ``routes._popup_act`` is the one reader.
+    """
+
+    #: Paid on a bill or a transfer, Received on money coming in.
+    PAID = "paid"
+    #: Credit, on a bill alone: the row goes on a credit card.
+    CREDIT = "credit"
+
+
 class ShownLinesSchema(BaseSchema):
     """A press that posts nothing but the lines its page named.
 
@@ -613,7 +627,9 @@ def reject_figure_without_its_rendered_companion(data, field):
 
     Ruling **R-JR** (developer, 2026-09-03, second sitting), shared by the
     transaction and transfer update schemas so the two doors cannot come to
-    disagree about what a well-formed money payload is.
+    disagree about what a well-formed money payload is.  The bill popup's day
+    beside Credit is held to it too (step#5160): a day is posted whether or not
+    anybody touched it, exactly as a figure is.
 
     **A figure alone is not a statement about authorship.**  An HTML form posts
     every control it renders, so a submitted amount says only that a box
@@ -639,8 +655,8 @@ def reject_figure_without_its_rendered_companion(data, field):
 
     Args:
         data: The deserialized schema payload.
-        field: The money field's name (``"amount"``,
-            ``"estimated_amount"``).  The companion's name is derived from it,
+        field: The field's name (``"amount"``, ``"estimated_amount"``,
+            ``"credit_on"``).  The companion's name is derived from it,
             so a caller cannot pair the wrong two keys.
 
     Raises:

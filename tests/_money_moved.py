@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from tests._cards import add_card_with_its_payoff
+from tests._form_controls import press
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
@@ -75,9 +76,18 @@ class World:
         })
 
     def paid(self, row, account=None) -> None:
-        """Press Paid (or Received) on *row*, from *account* when one is named."""
-        tender = {} if account is None else {"tender_account_id": str(account.id)}
-        self.post(f"/transactions/{row.id}/mark-done", **tender)
+        """Mark *row* paid: the cell's one click, or its popup's Paid (Received) from *account*.
+
+        Only the popup names an account, in its "Paid from" ("Received into") box.
+        """
+        if account is None:
+            self.post(f"/transactions/{row.id}/mark-done")
+            return
+        page = self.client.get(f"/transactions/{row.id}/full-edit").get_data(as_text=True)
+        response = press(
+            page, "Received" if row.is_income else "Paid", tender_account_id=str(account.id),
+        ).send(self.client)
+        assert response.status_code == 200, response.get_data(as_text=True)[:500]
 
     def undo(self, row) -> None:
         """Set a paid *row* back to Projected through the edit door.

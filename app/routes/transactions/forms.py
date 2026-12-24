@@ -55,6 +55,7 @@ from app.routes._render_helpers import (
 )
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
+    _changed_day_records_nothing,
     _get_owned_transaction,
     _resolve_owned_fks,
     _resolve_owned_period,
@@ -270,6 +271,10 @@ def render_full_edit(txn, *, page_refusal):
         # (``credit_cards``, the producer the press itself asks).
         credit_offered=transaction_service.credit_offered(txn, credit_cards),
         credit_on=transaction_service.credit_day(txn),
+        # What that box says when the day in it is changed and Save would leave
+        # the bill unpaid: the door's own sentence, for the script to hold the
+        # press with (step#5160).
+        changed_day_records_nothing=_changed_day_records_nothing(txn),
         credit_cards=credit_cards,
         # See ``get_quick_edit`` for why the Estimated field is primed with the
         # RESOLVED amount rather than the column, and why it is a MAP.

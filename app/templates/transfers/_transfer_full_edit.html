@@ -30,6 +30,9 @@
 #}
 {% set locked = xfer.status and xfer.status.is_immutable %}
 {% set target_id = leg_dom_id(xfer.id, leg_account_id) if leg_account_id else "xfer-cell-" ~ xfer.id %}
+{#- **One form, and Paid is a submit of it** (step#5160): the bill card,
+    `grid/_transaction_full_edit.html`, states the rule. -#}
+{% set form_id = "xfer-edit-" ~ xfer.id %}
 {#- The root's id is what a press refused as out of date redraws (ruling
     R-CC128, "Redraw all"); `card_id` is the route's one spelling of it. -#}
 <div class="txn-full-edit-content" id="{{ card_id }}">
@@ -48,9 +51,10 @@
   {% include "transfers/_transfer_full_edit_paid.html" %}
   {% else %}
   <form hx-patch="{{ url_for('transfers.update_transfer', xfer_id=xfer.id) }}"
+        id="{{ form_id }}"
         hx-target="#{{ target_id }}"
         hx-swap="innerHTML"
-        hx-disabled-elt="find button[type=submit]">
+        hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 
     {# Optimistic-locking pin: handler compares against
        xfer.version_id and short-circuits with 409 when the form is
@@ -254,14 +258,13 @@
     </div>
   </form>
 
-  {# Quick status actions #}
+  {# Quick status actions.  Paid saves the boxes, then settles the transfer.
+     It stands AFTER Save, so Enter in a box, which presses the first submit of
+     the form in the page, still means Save. #}
   <div class="d-flex gap-1 flex-wrap">
     {% if xfer.status_id == STATUS_PROJECTED %}
-    <button type="button" class="btn btn-xs btn-success flex-grow-1"
-            hx-post="{{ url_for('transfers.mark_done', xfer_id=xfer.id) }}"
-            hx-target="#{{ target_id }}" hx-swap="innerHTML"
-            {% if leg_account_id %}hx-vals='{"leg_account_id": "{{ leg_account_id }}"}'{% endif %}
-            hx-disabled-elt="this"
+    <button type="submit" form="{{ form_id }}" name="act" value="paid"
+            class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as paid">
       <i class="bi bi-check-circle"></i> Paid
     </button>

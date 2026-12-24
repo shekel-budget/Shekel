@@ -26,7 +26,6 @@ from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.schemas.validation import (
-    CreditPressSchema,
     MarkDoneSchema,
     TransactionDeleteSchema,
     TransactionItemUpdateSchema,
@@ -113,9 +112,6 @@ _mark_done_schema = MarkDoneSchema()
 # purchases its dialog named (plan step ``credit_card:CC-5-4a-5``, rulings
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
-
-# The Credit press's form (task#3056): the day and the card the popover shows.
-_credit_press_schema = CreditPressSchema()
 
 # The Undo button's: the version of the row its page drew, and the bank lines
 # its dialog named (task#6502).
@@ -325,6 +321,29 @@ def _row_gone_is_not_found(_exc):
         ``("Not found", 404)``.
     """
     return "Not found", 404
+
+
+def _changed_day_records_nothing(txn):
+    """Return the sentence for a day changed beside Credit that no payment takes.
+
+    step#5160's Decision: a day changed under "Money moved on" is the
+    payment's, and a Save that leaves the bill unpaid records none.  Said in
+    two places from here, so they cannot come to differ: on the popup's day
+    box, where ``static/js/grid_edit.js`` holds the press with the popup open,
+    and in the door's refusal of one that was sent all the same
+    (:func:`._gates._place_a_day_changed_beside_credit`).
+
+    Args:
+        txn: The bill the popup is open on.
+
+    Returns:
+        The sentence, naming the bill and what to press.
+    """
+    return (
+        f'{txn.name} is not being marked paid, so the new day under "Money '
+        'moved on" has nothing to record. Press Paid or Credit to record the '
+        "payment on that day, or put the day back as it was and press Save."
+    )
 
 
 def _deleted_row_change_refusal(gone):

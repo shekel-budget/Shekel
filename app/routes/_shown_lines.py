@@ -16,9 +16,11 @@ emptiness is itself a statement: *"A button with no warning sends nothing"*.
 A request WITHOUT the field came from a surface that renders no caption at
 all, and it named nothing either.
 
-**No press that SETTLES posts it** (step#6229): Paid, Received, Credit, the
-reconcile list's tick and carry-forward's Confirm act on an unpaid item, an
-unpaid item holds no payment, and so none of them can free a line.
+**No press that SETTLES can free a line** (step#6229): Paid, Received, Credit,
+the reconcile list's tick and carry-forward's Confirm act on an unpaid item,
+and an unpaid item holds no payment.  A popover's Paid, Received and Credit
+post the field all the same, being submits of its form (step#5160), always
+empty; the one-clicks post none.
 
 **At the transaction and transfer doors only a full-edit popover posts the
 field, so there its presence also says WHERE a refusal is answered**: a
@@ -71,8 +73,8 @@ def read_posted(data: dict) -> Posted:
     Returns:
         The :class:`Posted`: ``Shown`` over the posted ids -- none, for the
         empty value ``ShownIds`` loads as ``None`` -- from a page that posts
-        the field, and :data:`~app.services.match_press.NOTHING_SHOWN` from
-        any other surface.
+        the field, or :data:`~app.services.match_press.NOTHING_SHOWN` from any
+        other surface.
     """
     if SHOWN_LINES_FIELD not in data:
         return Posted(shown=NOTHING_SHOWN, from_popover=False)

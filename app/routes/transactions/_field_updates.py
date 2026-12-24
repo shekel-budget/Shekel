@@ -32,7 +32,12 @@ does not commit.
 """
 
 from app.models.transaction import Transaction
-from app.services import definition_delete, definition_edit, transaction_service
+from app.services import (
+    definition_delete,
+    definition_edit,
+    status_seam,
+    transaction_service,
+)
 from app.services.amount_ownership import state_own_amount
 from app.services.card_today import today_on_a_card
 from app.services.one_off import (
@@ -129,24 +134,35 @@ def _re_files_the_row(txn, data) -> bool:
     )
 
 
-def _take_the_items_fields(txn: Transaction, data: dict) -> dict:
-    """Take a placed row's ITEM fields out of *data*: what the edit says of its definition.
+def _take_the_item_fields(
+    txn: Transaction, data: dict, *, rejoins: bool,
+) -> dict:
+    """Take a placed row's ITEM fields out of *data*, and return those it states.
 
-    Act 0 of :func:`_apply_field_updates`.  **A category the row already has is
-    dropped**, because the card posts its select on every save and it shows the
-    ROW's category: a paid row filed before the item was re-filed posts its own
-    old one back beside a changed note, and landed on the definition it would
-    have put the whole item back under it (step#6229).
+    Act 0 of :func:`_apply_field_updates`.  **A category posted as the row
+    already holds it states nothing about the item** (step#5160, step#6229).
+    The popover preselects the ROW's category, and a row filed before its item
+    was re-filed can hold another than the item's.  Paid, Credit or Save on that
+    row then posts the category it was drawn with, and written to the item it
+    put the item and its other rows back to the old one.  The category is the
+    one item field that can differ so: a rename reaches every row, and the two
+    flags are read off the item.
+
+    *rejoins* is the save that prices the row by its item again (act 3 of
+    :func:`_apply_field_updates`).  Act 4 then copies the item's category onto
+    the row, so the item is given the one the row is drawn with, or the row
+    would change category with no word.
 
     Args:
-        txn: The placed row, before any write.
-        data: The PATCH payload; every :data:`_ITEM_FIELDS` key is removed.
+        txn: The placed row being edited, before any write.
+        data: The PATCH payload; every :data:`_ITEM_FIELDS` key leaves it.
+        rejoins: Whether act 3 restates the item's price from this row.
 
     Returns:
-        The fields to write to the definition.
+        The fields to write to the item, empty when the save states none.
     """
     item = {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
-    if item.get("category_id") == txn.category_id:
+    if not rejoins and item.get("category_id") == txn.category_id:
         item.pop("category_id", None)
     return item
 
@@ -251,11 +267,10 @@ def _apply_field_updates(
        card counts this row from its date, by the flag the save leaves it
        with (**ruling#2976**).  NEW: for a
        placed row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
-       ``data`` here, a category the row already has dropped among them, so
-       the row loop never writes a definition's field
-       onto the row (nor, until task#3097, did the handler's
-       posting pre-filter see a ``category_id`` the propagation had already
-       reconciled).
+       ``data`` here (:func:`_take_the_item_fields`), so the row loop never
+       writes a definition's field onto the row (nor, until task#3097, did
+       the handler's posting pre-filter see a ``category_id`` the propagation
+       had already reconciled).
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
        ``settled_on`` are BOTH excluded and routed through the status verb
        instead: a bare ``setattr`` would assign the column but skip the
@@ -383,7 +398,13 @@ def _apply_field_updates(
     records its money as its purchases, each on its own account, so there is
     no ONE payment to book elsewhere -- the settle verb's entries branch would
     ignore the tender as it ignores the figure, and the popover renders no
-    picker for the row (the same ``amount_correctable`` gate).
+    picker for the row (the same ``amount_correctable`` gate).  **An UNTOUCHED
+    picker is no choice, so it is let through** (step#5160): the popover is not
+    redrawn when a purchase is added in it, so its Save and its Paid still post
+    the account it was drawn with, and refusing that echo refused every press
+    on the open card.  The echo is the tender the row records
+    (``status_seam.tender_account_id_of``, what the picker is preselected from),
+    which both arms of the status verb drop.
 
     A refused call has already staged the ``setattr`` loop's mutations;
     ``_error_transaction_response`` rolls them back, exactly as the settle-day
@@ -414,7 +435,10 @@ def _apply_field_updates(
     recurs = txn.recurs
     placed = txn.is_placed
     only_row = placed and definition_delete.is_last_row_of_its_definition(txn)
-    item = _take_the_items_fields(txn, data) if placed else {}
+    item = (
+        _take_the_item_fields(txn, data, rejoins=amount_authored and only_row)
+        if placed else {}
+    )
     moving = (
         RowToMove(
             stated=data.get("due_date", txn.due_date),
@@ -484,9 +508,11 @@ def _apply_field_updates(
             "so an amount typed here would be discarded. Record the purchase "
             "instead, or correct one that is already there.",
         )
+    tender_account_id = data.get("tender_account_id")
     if (
-        data.get("tender_account_id") is not None
+        tender_account_id is not None
         and transaction_service.settles_from_entries(txn)
+        and tender_account_id != status_seam.tender_account_id_of(txn)
     ):
         return _error_transaction_response(
             txn.id,

@@ -7,7 +7,7 @@ under the row may have moved through (ruling#3227, which replaced
 cash, never a card; on money coming in, "Received into", the cards after the
 cash, ruling#3310; drawn only when there is a choice, **R-CC34**),
 preselected from what the row RECORDS (**R-CC42**); its Paid / Received
-buttons carry the picker into ``mark_done`` by ``hx-include``, and its Save
+buttons and its Save are submits of the one form it is in (step#5160), so each
 carries it through the PATCH door.  What is graded here is what the template
 EMITS -- a route test posts what a browser would -- and what each door does
 with it: a settle on another cash account, a refund received onto the card, a
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from html import unescape
 
 import pytest
 
@@ -37,6 +38,7 @@ from app.services import entry_service, status_seam
 from app.services.transaction_service import mark_as_credit, settle_transaction
 from app.utils.dates import display_today
 from tests._cards import add_savings
+from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -53,6 +55,7 @@ _OPTION = re.compile(r'<option value="(\d+)"( selected)?>([^<]*)</option>')
 
 
 def _card(seed_user, name="Rewards Card"):
+    """A credit card owed ``$500.00``."""
     return create_account_of_type(
         seed_user, db.session, "Credit Card", name,
         anchor_balance=Decimal("-500.00"),
@@ -83,6 +86,7 @@ def _bill(seed_user, period, *, is_envelope=False, companion_visible=False,
 
 
 def _popover(auth_client, txn_id):
+    """The row's popover, as the page draws it."""
     response = auth_client.get(f"/transactions/{txn_id}/full-edit")
     assert response.status_code == 200
     return response.data.decode()
@@ -99,13 +103,9 @@ def _picker(html):
     ]
 
 
-def _paid_button_includes(html, txn_id):
-    """Whether the Paid / Received button carries the picker by ``hx-include``."""
-    buttons = re.findall(
-        r'<button[^>]*hx-post="[^"]*/mark-done"[^>]*>', html, re.S,
-    )
-    assert buttons, "the popover renders no mark-done button"
-    return all(f'hx-include="#tender-{txn_id}"' in b for b in buttons)
+def _paid_posts_the_picker(html, says="Paid"):
+    """Whether pressing Paid (or Received) sends the picker, once, as drawn."""
+    return len(press(html, says).posted.get("tender_account_id", [])) == 1
 
 
 def _form_fields(html):
@@ -121,6 +121,7 @@ def _form_fields(html):
 
 
 def _movement(txn_id):
+    """The row's one payment, read fresh."""
     txn = db.session.get(Transaction, txn_id)
     db.session.expire(txn)
     movements = txn.covering_movements
@@ -131,7 +132,7 @@ def _movement(txn_id):
 class TestThePickerRendersOnlyWhereThereIsAChoice:
     """ruling#3227 / ruling#3310 / R-CC34: the list, drawn only when it holds more than one."""
 
-    def test_no_card_means_no_picker_and_no_hx_include(
+    def test_no_card_means_no_picker_and_none_posted(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An owner with no card: the popover carries no picker anywhere (byte-identical)."""
@@ -140,7 +141,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             html = _popover(auth_client, txn.id)
             assert _picker(html) is None
             assert "tender_account_id" not in html
-            assert "hx-include" not in html
+            assert not _paid_posts_the_picker(html)
 
     def test_a_card_alone_draws_no_picker_on_a_bill(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -156,7 +157,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
     def test_a_projected_bill_offers_its_own_account_then_the_cash_never_the_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Checking selected, Savings second, the card not at all; Paid includes the picker."""
+        """Checking selected, Savings second, the card not at all; Paid posts the picker."""
         with app.app_context():
             checking = seed_user["account"]
             _card(seed_user)
@@ -167,7 +168,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
                 (checking.id, True, checking.name),
                 (savings.id, False, savings.name),
             ]
-            assert _paid_button_includes(html, txn.id)
+            assert _paid_posts_the_picker(html)
             assert "Paid from" in html
 
     def test_money_coming_in_offers_the_cash_and_the_cards(
@@ -185,7 +186,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
                 (card.id, False, card.name),
                 (savings.id, False, savings.name),
             ]
-            assert _paid_button_includes(html, txn.id)
+            assert _paid_posts_the_picker(html, "Received")
             assert "Received into" in html
 
     def test_a_bill_paid_from_savings_preselects_savings(
@@ -329,7 +330,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             db.session.commit()
             html = _popover(auth_client, txn.id)
             assert _picker(html) is None
-            assert not _paid_button_includes(html, txn.id)
+            assert not _paid_posts_the_picker(html)
 
     def test_a_cancelled_row_renders_no_picker(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -344,8 +345,8 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             assert _picker(html) is None
 
 
-class TestMarkDoneTakesTheTender:
-    """The Paid button's door, posted as ``hx-include`` would."""
+class TestThePopoversPaidTakesTheTender:
+    """Paid and Received, submits of the popover's form: its picker goes with them."""
 
     def test_the_picker_settles_the_bill_on_savings(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -354,10 +355,9 @@ class TestMarkDoneTakesTheTender:
         with app.app_context():
             savings = add_savings(seed_user)
             txn = _bill(seed_user, seed_periods_today[4])
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={"tender_account_id": str(savings.id)},
-            )
+            response = press(
+                _popover(auth_client, txn.id), "Paid", tender_account_id=str(savings.id),
+            ).send(auth_client)
             assert response.status_code == 200
             movement = _movement(txn.id)
             assert movement.account_id == savings.id
@@ -374,10 +374,9 @@ class TestMarkDoneTakesTheTender:
         with app.app_context():
             card = _card(seed_user)
             txn = _bill(seed_user, seed_periods_today[4])
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={"tender_account_id": str(card.id)},
-            )
+            asked = press(_popover(auth_client, txn.id), "Paid")
+            asked.posted["tender_account_id"] = [str(card.id)]
+            response = asked.send(auth_client)
             assert response.status_code == 400
             assert b"is a credit card, so a payment cannot be paid from it" in response.data
             db.session.expire_all()
@@ -392,10 +391,9 @@ class TestMarkDoneTakesTheTender:
         with app.app_context():
             card = _card(seed_user)
             txn = _refund(seed_user, seed_periods_today[4])
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={"tender_account_id": str(card.id)},
-            )
+            response = press(
+                _popover(auth_client, txn.id), "Received", tender_account_id=str(card.id),
+            ).send(auth_client)
             assert response.status_code == 200
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
@@ -403,17 +401,6 @@ class TestMarkDoneTakesTheTender:
             movement = _movement(txn.id)
             assert movement.account_id == card.id
             assert movement.amount == Decimal("25.00")
-
-    def test_a_click_with_no_picker_settles_on_the_rows_account(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The cell's checkmark and the mobile card: nothing posted, the row's own account."""
-        with app.app_context():
-            add_savings(seed_user)
-            txn = _bill(seed_user, seed_periods_today[4])
-            response = auth_client.post(f"/transactions/{txn.id}/mark-done")
-            assert response.status_code == 200
-            assert _movement(txn.id).account_id == txn.account_id
 
     def test_a_foreign_account_is_a_404_fragment(
         self, app, auth_client, seed_user, seed_periods_today, second_user,
@@ -426,10 +413,9 @@ class TestMarkDoneTakesTheTender:
             )
             db.session.commit()
             txn = _bill(seed_user, seed_periods_today[4])
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={"tender_account_id": str(theirs.id)},
-            )
+            asked = press(_popover(auth_client, txn.id), "Paid")
+            asked.posted["tender_account_id"] = [str(theirs.id)]
+            response = asked.send(auth_client)
             assert response.status_code == 404
             assert b"Account not found." in response.data
             db.session.expire_all()
@@ -448,19 +434,37 @@ class TestMarkDoneTakesTheTender:
             )
             db.session.commit()
             txn = _bill(seed_user, seed_periods_today[4])
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={"tender_account_id": str(retirement.id)},
-            )
+            asked = press(_popover(auth_client, txn.id), "Paid")
+            asked.posted["tender_account_id"] = [str(retirement.id)]
+            response = asked.send(auth_client)
             assert response.status_code == 400
             assert b"not an account a payment can be paid from" in response.data
             db.session.expire_all()
             assert db.session.get(Transaction, txn.id).covering_movements == []
 
-    def test_a_companion_settles_the_owners_bill_on_the_owners_savings(
+
+class TestTheOneClickNamesNoAccount:
+    """Mark Paid's own door, the cell's tick and the phone card's: the row's own account."""
+
+    def test_the_owners_click_settles_on_the_rows_account(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Nothing posted, with Savings there to pick: the payment is on checking."""
+        with app.app_context():
+            add_savings(seed_user)
+            txn = _bill(seed_user, seed_periods_today[4])
+            response = auth_client.post(f"/transactions/{txn.id}/mark-done")
+            assert response.status_code == 200
+            assert _movement(txn.id).account_id == txn.account_id
+
+    def test_a_companion_naming_the_owners_savings_is_not_read(
         self, app, seed_user, seed_periods_today, companion_client,
     ):
-        """Ruling R-CC11: the gate is the ROW's owner's list, so the owner's Savings is admitted."""
+        """The phone card's own fields and a crafted account: paid from checking all the same.
+
+        No page a companion opens names an account for a bill, and since step#5160 the
+        door reads none.  It booked this one on the owner's Savings.
+        """
         with app.app_context():
             savings = add_savings(seed_user)
             txn = _bill(
@@ -476,7 +480,7 @@ class TestMarkDoneTakesTheTender:
             )
             assert response.status_code == 200
             movement = _movement(txn.id)
-            assert movement.account_id == savings.id
+            assert movement.account_id == txn.account_id
             assert movement.owner_id == seed_user["user"].id
 
 
@@ -623,8 +627,9 @@ class TestThePatchDoorTakesTheTender:
             payload["tender_account_id"] = str(checking.id)
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
             assert response.status_code == 400
-            assert b"is not settling, so a &#39;Paid from&#39; account" in response.data \
-                or b"is not settling, so a 'Paid from' account" in response.data
+            assert "is not settling, so a 'Paid from' account" in (
+                unescape(response.get_data(as_text=True))
+            )
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.DONE)
@@ -633,6 +638,7 @@ class TestThePatchDoorTakesTheTender:
     def test_a_foreign_account_through_the_patch_door_is_a_404(
         self, app, auth_client, seed_user, seed_periods_today, second_user,
     ):
+        """Another owner's account named at Save answers "not found"."""
         with app.app_context():
             theirs = create_account_of_type(
                 second_user, db.session, "Credit Card", "Their Card",

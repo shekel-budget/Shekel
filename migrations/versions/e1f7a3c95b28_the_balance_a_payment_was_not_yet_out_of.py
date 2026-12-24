@@ -1,7 +1,7 @@
 """the balance a payment was not yet out of
 
 Revision ID: e1f7a3c95b28
-Revises: a3e58c0d7b16
+Revises: d4b7e1a90c36
 Create Date: 2026-12-24
 
 step#6528, task#6765 (**ruling#6763**)::
@@ -34,7 +34,7 @@ import sqlalchemy as sa
 
 # Revision identifiers, used by Alembic.
 revision = 'e1f7a3c95b28'
-down_revision = 'a3e58c0d7b16'
+down_revision = 'd4b7e1a90c36'
 branch_labels = None
 depends_on = None
 

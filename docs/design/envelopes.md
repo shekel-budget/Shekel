@@ -3,7 +3,7 @@
 An **envelope** is money planned for one thing in one paycheck. This document says how an envelope
 fills, what ends it, where the money left over goes, and how an unpaid item comes to be in the
 current paycheck. **It describes the end, not today's code**: where it says "today" it means what it
-replaces. It answers P-4 of `docs/audits/bank_import_redesign/README.md`, and nothing in it is
+replaces. It answers P-4 of `docs/audits/bank_import_redesign/README.md`. Section 10 says what is
 built.
 
 It rests on the owner's rulings of 2026-12-23 (ruling#6446, ruling#6448, ruling#6458, ruling#6503,
@@ -51,7 +51,7 @@ balance.
 
 | fact | its one home |
 |---|---|
-| what normally happens to an expense's leftover money | a dated series on the definition, beside its price series; each entry names the paycheck it starts from, and the first names none |
+| what normally happens to an expense's leftover money | a dated series on the definition, beside its price series: the first answer, and each change dated on the first day of the paycheck it starts from |
 | the owner's choice for one paycheck | the item in that paycheck: definition, scenario and pay period. It says "back to checking" or "carries over"; empty means "the setting" |
 | Finish, on an expense that carries over or goes back | the same row as that choice, as a fact of its own |
 | the paycheck an item is planned for | the plan's pay period, written when it is planned and by the owner's own move, and by nothing else. Empty on a transfer made from a bank line, which nobody planned, until the owner moves it |
@@ -73,9 +73,13 @@ choice would come back to life after the setting changed (Decision 4 has the fig
 Gas from "back to checking" to "carries over" would bring back what every past paycheck of Gas had
 left.
 
-**Both name a paycheck, and a schedule change re-creates future paychecks.** So a change that would
-drop a setting's entry or a choice asks first, as it does today for a row the owner moved
-(`app/services/pay_period_gates.py`, `count_discardable_items`).
+**A change of the setting is kept by its date, not by a paycheck.** A paycheck reads the latest
+change dated on or before its own first day, so a schedule change that re-creates future paychecks
+drops none of them.
+
+**The choice names a paycheck, so it goes with it.** A schedule change that would drop one asks
+first, as it does for a row the owner moved (`app/services/pay_period_gates.py`,
+`count_discardable_items`).
 
 **Only expenses have the setting.** Income and transfers are always unpaid until paid, a transfer
 with no definition included.
@@ -376,10 +380,19 @@ design settles.
 
 **Starting values**, which the owner changes whenever they like (ruling#6448): Gas and Groceries go
 back to checking, every other envelope carries over, which is what Carry Forward does with it today,
-and a bill is unpaid until paid. What the form for a new expense opens on comes with its mockups.
+and a bill is unpaid until paid. The form for a new expense opens with none of the three picked, and
+is not saved until one is (ruling#6635).
 
-**What is recorded does not move.** The migration writes `counts_in` on every recorded share of an
-envelope, because 3 of 579 recorded amounts would otherwise count a paycheck later (2026-12-23).
+**Built by step#6530**, while Carry Forward Unpaid still moves the money: the setting and its dated
+changes (`transaction_templates.leftover_answer_id`, `leftover_answer_changes`), the choice for one
+paycheck (`paycheck_leftover_choices`), and their screens. Carry Forward asks the choice, else the
+setting: an expense set to go back closes at what was spent and carries nothing. In a paycheck where
+the expense is a bill, money carried in waits on a line of its own beside the bill (Decision 14).
+`is_envelope` is gone; whether a row takes purchases is asked of the setting for its paycheck.
+
+**What is recorded does not move.** The migration of step#6237 writes `counts_in` on every recorded
+share of an envelope, because 3 of 579 recorded amounts would otherwise count a paycheck later
+(2026-12-23).
 
 **The carries already made become the facts section 4 reads**, once the double names are merged,
 since what is left is pooled by definition:

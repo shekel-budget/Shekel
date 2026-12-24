@@ -223,7 +223,7 @@ def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
 
     Returns a dict with keys is_tracked, entry_total, entry_count,
     entry_remaining, and entry_over_budget.  When the transaction is
-    not entry-capable (no template with is_envelope) or has no
+    not entry-capable (its item takes no purchases in its paycheck) or has no
     recorded entries, the progress fields are None/0/False and the
     dashboard template falls back to the standard amount display.
     Otherwise returns the debit+credit sum, the remaining budget,

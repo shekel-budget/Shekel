@@ -195,7 +195,7 @@ class RecurrenceMemosMixin:
                 occurrence by the day a row nobody wrote would have had.
 
         Returns:
-            The resolved value with ``books_opened_on``, ``is_envelope``,
+            The resolved value with ``books_opened_on``, ``envelopes``,
             ``due_dates`` and ``card_days`` set, or ``None`` when the owner has
             no pay periods.
 

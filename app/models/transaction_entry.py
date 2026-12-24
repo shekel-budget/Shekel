@@ -2,9 +2,9 @@
 Shekel Budget App -- Transaction Entry Model (budget schema)
 
 An individual purchase recorded against a parent transaction.
-Entry-capable transactions (those whose template has
-is_envelope=True) accumulate entries that determine the remaining
-budget and the checking balance impact.
+Entry-capable transactions (``Transaction.tracks_purchases``: money left over
+in them goes back to checking or carries over) accumulate entries that determine
+the remaining budget and the checking balance impact.
 """
 
 from sqlalchemy.orm import InstrumentedAttribute
@@ -177,8 +177,8 @@ class TransactionEntry(
     and its day pair and statement link the row's own assertion.  The
     status seam is its ONE writer (``status_seam._covering``), and
     ``covers_settlement`` is how the seam finds its own mirror again: a
-    settled row may legitimately hold BOTH -- *Track individual purchases*
-    unticked on a settled envelope and a figure typed over it leaves a
+    settled row may legitimately hold BOTH -- a settled envelope whose
+    expense was then made a bill, with a figure typed over it, left a
     stored-figure row holding real purchases -- so which entry is the record
     is a stored fact of the movement, never a derivation over the row.
     **It exists only while its parent is paid, and always has a day**

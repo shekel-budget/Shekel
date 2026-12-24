@@ -13,6 +13,7 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
     resolved_amount,
+    leftover_answer_for,
 )
 
 from app.extensions import db
@@ -344,5 +345,6 @@ class TestNumericEdgeCases:
                 "scenario_id": str(seed_user["scenario"].id),
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(expense_type.id),
+                "leftover_answer_id": leftover_answer_for(),
             })
             assert "estimated_amount" in errors

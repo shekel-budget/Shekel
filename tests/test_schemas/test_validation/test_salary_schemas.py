@@ -24,7 +24,12 @@ from app.schemas.validation.retirement import errors_by_rail_control
 from app.services import paycheck_line_kinds
 from app.services.recurrence import UNSET, EndsOnDate
 from tests._stub_period import stub_period_on
-from tests._test_helpers import EMPTY_TAX_LAW, cadence_payload, made_up_law
+from tests._test_helpers import (
+    EMPTY_TAX_LAW,
+    cadence_payload,
+    made_up_law,
+    leftover_answer_for,
+)
 
 
 # ── SalaryProfileCreateSchema ────────────────────────────────────────
@@ -279,7 +284,8 @@ class TestDeductionCreateSchema:
         with pytest.raises(ValidationError) as exc:
             TemplateCreateSchema().load({
                 "name": "Rent", "account_id": "1", "category_id": "1",
-                "transaction_type_id": "1", "amount": "100.00",
+                "transaction_type_id": "1",
+                "leftover_answer_id": leftover_answer_for(), "amount": "100.00",
                 **cadence_payload(
                     unit=RecurrenceUnitEnum.MONTH,
                     placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,

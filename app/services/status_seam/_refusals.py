@@ -317,7 +317,7 @@ def reject_stated_figure_over_purchases(
     is refused at the seam, where every door that hands over a record
     arrives, rather than admitted and reconciled: to change what such a row
     cost, correct or add a purchase.  The one door that could reach it --
-    *Track individual purchases* unticked on a settled envelope, then the
+    a settled envelope's expense made a bill, then the
     Actual box -- now meets this sentence; 0 such rows existed on production
     when the refusal went in (measured 2026-09-18 on the 12:34 restore).
 

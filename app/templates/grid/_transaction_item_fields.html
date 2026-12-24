@@ -3,9 +3,12 @@
    **A ONE-OFF is a rule-less definition plus its placed row, and this
    card is its whole lifecycle** (plan step balance:X-bi-7b, rulings
    R-BAL20 / R-BAL23; the controls R-BAL36): its name, category and
-   two flags are the DEFINITION's, so for a PLACED row
+   visibility flag are the DEFINITION's, so for a PLACED row
    (``txn.is_placed``) they render here and the PATCH door lands them
-   on the definition and brings its rows into line.  A rename or a
+   on the definition and brings its rows into line.  What happens to
+   its money left over is the definition's too, and has a file of its
+   own, ``_transaction_leftover_field.html``: the planned card shows it
+   above More options (ruling#6635).  A rename or a
    re-category moves the row to another grid row (R-BAL34), which the
    door answers with a full ``gridRefresh``.  The category select
    offers no way to UN-categorise: a placeholder posting the empty
@@ -13,15 +16,15 @@
    row that has none (the bank door's row for money it could not
    categorise, R-FN).
 
-   The two checkboxes render for a PLACED row alone (ruling R-BAL73,
+   The checkbox renders for a PLACED row alone (ruling R-BAL73,
    plan step balance:X-bi-7d-2).  A recurring definition's row reads
-   its flags off the definition and renders no control, and the PATCH
+   its flag off the definition and renders no control, and the PATCH
    door loads a schema that declares none for it (BAL-484's writer is
    gone).
-   Until the cutover a legacy link-less row stated its flags in cells
+   Until the cutover a legacy link-less row stated its flag in a cell
    of its own and the predicate was ``not txn.recurs``.
 
-   Each checkbox is followed by a hidden "false" input so an explicit
+   The checkbox is followed by a hidden "false" input so an explicit
    value is always submitted: werkzeug's MultiDict keeps the FIRST
    value, so a checked box yields "true" (checkbox first) and an
    unchecked box yields only the hidden "false".  This lets the item
@@ -53,17 +56,6 @@
   <div class="form-text">Files all of this card's cash back, past and to come.</div>
   {% endif %}
 </div>
-{% if txn.is_expense and not is_cash_back %}
-<div class="form-check mb-2">
-  <input type="checkbox" class="form-check-input" id="is_envelope"
-         name="is_envelope" value="true"
-         {{ 'checked' if txn.tracks_purchases else '' }}>
-  <input type="hidden" name="is_envelope" value="false">
-  <label class="form-check-label small" for="is_envelope">
-    Track individual purchases
-  </label>
-</div>
-{% endif %}
 <div class="form-check mb-2">
   <input type="checkbox" class="form-check-input" id="companion_visible"
          name="companion_visible" value="true"

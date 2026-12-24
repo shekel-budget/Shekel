@@ -12,7 +12,12 @@ from app.models.ref import TransactionType
 from app.models.savings_goal import SavingsGoal
 from app.models.transaction_template import TransactionTemplate
 from app.services import transfer_service
-from tests._test_helpers import create_account_of_type, create_transfer, make_transfer_template
+from tests._test_helpers import (
+    create_account_of_type,
+    create_transfer,
+    make_transfer_template,
+    leftover_answer_for,
+)
 from scripts.integrity_check import CheckResult, check_orphaned_records
 
 
@@ -140,6 +145,7 @@ class TestOrphanDetection:
             account_id=seed_user["account"].id,
             category_id=category.id,
             transaction_type_id=txn_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name="Orphaned Template",
         )
         db.session.add(orphan_template)

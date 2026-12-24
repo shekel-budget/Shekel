@@ -38,6 +38,7 @@ Services-boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
 from datetime import date
+from decimal import Decimal
 from typing import NamedTuple
 
 from sqlalchemy import (
@@ -54,6 +55,23 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from app.extensions import db
+
+
+def plans_nothing(row) -> bool:
+    """Whether *row* only holds money carried into it, and plans none of its own.
+
+    It answers no occurrence and states `$0.00` as its own amount: the row
+    ``carry_forward_service`` makes for an envelope's money left over to wait on
+    (step#6530's Decisions).  So it stands in for no row of its definition's rule,
+    and the definition has no price to give it.
+
+    Args:
+        row: The Transaction or Transfer.
+
+    Returns:
+        ``True`` when both hold.
+    """
+    return row.occurs_on is None and row.amount_ownership.figure == Decimal("0")
 
 
 class OccurrenceClaims(NamedTuple):
@@ -78,11 +96,16 @@ class OccurrenceClaims(NamedTuple):
     means "this row answers no occurrence" (see ``Transaction.occurs_on``).
     Such a row cannot be compared against an occurrence at all, so the only
     claim it can make is the pre-R17 one: it holds the paycheck it sits in.
-    ``carry_forward_service._execute`` creates them, rolling an unspent
-    envelope forward; the one-time transfer, whose template has no rule, was
-    a second writer until plan step ``balance:X-ci-1`` dated its birth (ruling
+    The one-time transfer, whose template has no rule, was
+    a writer of them until plan step ``balance:X-ci-1`` dated its birth (ruling
     **R-BAL94**), and the ones born before it still stand.  The backfill
     deliberately leaves NULL every row no occurrence claims.
+
+    **One such row claims nothing: the one that states** `$0.00` **of its own**
+    (:func:`plans_nothing`, step#6530's Decision).  Read as holding the
+    paycheck, it lost the bill beside it: with `$47.90` waiting beside a
+    `$100.00` bill, moving the bill from the 5th to the 8th took the old row out
+    and refused the new one.
 
     **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
     unarchive door restores a template's soft-deleted rows and then generates.
@@ -96,7 +119,8 @@ class OccurrenceClaims(NamedTuple):
     Attributes:
         answered: The ``occurs_on`` values this template's rows already hold.
         held_undated: The ``budget.pay_periods.id`` values held by rows that
-            answer no occurrence, which therefore claim their paycheck whole.
+            answer no occurrence and plan money of their own, which therefore
+            claim their paycheck whole.
     """
 
     answered: frozenset
@@ -123,7 +147,8 @@ class OccurrenceClaims(NamedTuple):
                 row.occurs_on for row in rows if row.occurs_on is not None
             ),
             held_undated=frozenset(
-                row.pay_period_id for row in rows if row.occurs_on is None
+                row.pay_period_id for row in rows
+                if row.occurs_on is None and not plans_nothing(row)
             ),
         )
 
@@ -140,7 +165,7 @@ class OccurrenceClaims(NamedTuple):
 
         Returns:
             True when some existing row already answers this occurrence, or
-            holds its paycheck without answering any occurrence.
+            plans money in its paycheck without answering any occurrence.
         """
         return (
             placement.occurrence in self.answered
@@ -225,7 +250,8 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
 
     Returns:
         One list per ask, in the order given: every row that claims one of that
-        ask's occurrences -- to be read through :meth:`OccurrenceClaims.over`,
+        ask's occurrences, and an undated one that plans nothing, which claims
+        none -- to be read through :meth:`OccurrenceClaims.over`,
         which is the one statement of what a claim IS.  **Rows rather than the
         claims themselves**, because the maintain pass subtracts what it is
         about to retire before reading them, and subtracting a claim is not
@@ -405,7 +431,8 @@ def occurrences_to_write_each(asks: "list[ClaimAsk]") -> "list[list]":
     A row is created for an occurrence NOTHING already answers
     (:class:`OccurrenceClaims`): not a live row, not an overridden one, not a
     soft-deleted tombstone, and in whatever paycheck that row now sits in.  A
-    row that answers no occurrence at all holds its whole paycheck instead.
+    row that answers no occurrence at all holds its whole paycheck instead,
+    unless it states `$0.00` of its own (:class:`OccurrenceClaims`).
 
     **A pay period may appear more than once in an answer.**  At a pay cadence
     of 30 days or more a monthly bill legitimately falls inside one paycheck

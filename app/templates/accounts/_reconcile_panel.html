@@ -68,9 +68,9 @@
 
    It was two, and the duplicate honoured ``is_correctable`` in only one of
    them: the nested arm printed a static figure unconditionally, so a row that
-   carries purchases AND is correctable -- reachable, because a template's
-   ``is_envelope`` can be turned off after its instances hold entries -- lost
-   its correction box silently.  A rule enforced in one of two copies is the
+   carries purchases AND is correctable lost its correction box silently.  An
+   item could then stop taking purchases under rows that held some, which
+   step#6530 refuses.  A rule enforced in one of two copies is the
    shape ruling R-FB's box exists to make reliable.
 
    ``period`` is passed only by the CHILDLESS arm, where this row IS the

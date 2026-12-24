@@ -16,8 +16,9 @@ is open and it is not On hold. `lane`, the one word Josh starts a session with, 
 run, after what an alert filed and before the goals.
 
 Josh may drag a row anywhere, and his place wins; what that row needs moves up with it
-(ruling#6353). A step in the Backlog is handed out only when a step above needs it, and one On hold
-never.
+(ruling#6353). A step that decides again what he reopened comes first in its goal, before the rows
+he placed, until he places one above it (step#5782). A step in the Backlog is handed out only when a
+step above needs it, and one On hold never.
 
 So a session filing a step says two things: the goal it serves, and what it waits on.
 

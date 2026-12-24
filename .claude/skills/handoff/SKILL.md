@@ -81,7 +81,8 @@ pieces (a piece added or split is a task: `/charter` item 4), or the next sessio
 (`/charter` item 0). A decision made at the build is recorded on the card by `quill decide`
 (CLAUDE.md rule 8), for the review to grade; a ruling is a card. Nothing in it asks Josh for
 anything: a question of rule 8's four kinds is asked before the stop, as `/design-forks` says,
-and one he has not answered blocks its step (`/design-forks` item 7).
+and one he has not answered blocks its step (`/design-forks` item 8), and a step he does by hand is
+recorded by `quill by-hand` (CLAUDE.md, Multi-session operation).
 `quill note` refuses a note over 2,000 characters (ruling#1922).
 
 ## 4. The check
@@ -126,7 +127,8 @@ posted, so no session follows its stale section 0:
 
 ## 6. Memory
 
-A stop writes no status into memory (ruling#5458). The card, the task the next session resumes
+A stop writes no status into memory (ruling#5458), nor a step Josh is to do by hand (ruling#5471):
+that is `quill by-hand`'s. The card, the task the next session resumes
 and where the work stands are the tracker's and git's, and the alert carries `Resume task#T`. The
 memory index is loaded into every session within a fixed byte budget, and a status kept there goes
 stale when the card lands. An indexed entry in

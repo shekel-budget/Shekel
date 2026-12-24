@@ -11,8 +11,9 @@
    takes effect.  That date used to be a transient "Regenerate effective from"
    box: it bounded one delete-and-recreate sweep and was then thrown away, so
    the app could never say what a definition cost last March.  It is now STORED
-   as a version of the amount, and still bounds the same sweep, so the date a
-   price starts and the entries this edit rebuilds are one value.
+   as a version of the amount, and is where the account, category and type an
+   edit changes take effect.  The schedule is worked out from today instead
+   (``generation_schedule.an_edits_reach``).
 
    ``amount_history`` shows that stored series and changes nothing in it: an
    amount is stated in the Amount box alone (step#5313).  Every cell is

@@ -144,7 +144,7 @@ class _EditPass(NamedTuple):
     Attributes:
         schedule: Its :class:`~app.services.generation_schedule.GenerationSchedule`, told the
             day the edit takes effect.
-        reach: The first day whose paycheck it writes into
+        reach: The first day whose paycheck it adds rows to and removes them from
             (:func:`~app.services.generation_schedule.an_edits_reach`), which every act of
             the pass is bounded by: its preview, the answers and the regeneration.
     """
@@ -524,7 +524,7 @@ def regenerate_or_conflict_chooser(
     "Does not repeat" therefore left every future instance the deleted rule
     had already generated sitting on the grid.  The gate is now "the template
     IS or WAS recurring", and on a cleared recurrence the regeneration deletes
-    the untouched projected DATED rows from ``effective_from`` forward and
+    the untouched projected DATED rows from today, or a later day typed, forward and
     generates nothing, because there is no rule left to generate from.  **A row
     left over from an ended paycheck survives that sweep**
     (**ruling#4960**, task#5092): it is still owed, and it takes the rest of

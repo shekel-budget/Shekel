@@ -228,8 +228,9 @@ class RowDating:
             row: The row, before any write.
             period: The paycheck the rule funds its occurrence in, which is not the one
                 it sits in when its owner moved it.  ``None`` for a row left over from an
-                ended paycheck on a date the rule names no more, and for one its line's
-                new dates leave on the day it has
+                ended paycheck on a date the rule names no more, one that sits in a
+                paycheck the pass cannot fill, and one its line's new dates leave on the
+                day it has
                 (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): it
                 is still owed for the day it was due, so its own date stands
                 (:meth:`_its_own_day`), and with it the price on that date.

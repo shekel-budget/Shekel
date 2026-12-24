@@ -182,8 +182,8 @@ class NamedOccurrences(NamedTuple):
             ``.period.period_id``.  The only ones a row is CREATED for.
         kept: ``{row id: the paycheck the rule funds its occurrence in}`` for every
             row the pass keeps, the occurrence asked by the row's place in its
-            schedule's line, and ``None`` for one the rule names no occurrence
-            for, which is left over and keeps its own date
+            schedule's line, and ``None`` for one that keeps its own date: left over,
+            the rule naming no occurrence for it, or in a paycheck the pass cannot fill
             (``recurrence_engine._pass`` says which rows are
             here and why).  One mapping, read by the decision (a dated row not in it is
             retired) and by the dates derived for each row, so no row is kept without
@@ -658,8 +658,7 @@ def rows_re_dated(claimants, dates) -> "list[ReDatedRow]":
     """Return each of *claimants* its line moves to a new date, with where it goes.
 
     **Asked of the claimants, which no paycheck bounds, and not of the pass's own
-    window** (step#5216): that window opens at the form's "Amount effective from" day,
-    which can be later than a row that moves, and a row left unpaid in an ended
+    window** (step#5216): that window opens today, and a row left unpaid in an ended
     paycheck moves too.  Every row holding one of the line's places is a claimant.
 
     **The pass that fills a new paycheck asks it too**, of the rows holding the places it
@@ -716,7 +715,8 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
     precisely because the rule NO LONGER names its period, so the rows offered
     here have to include the periods the plan does not.  They do, by
     construction -- the plan is this same window intersected with the periods
-    the rule names, under the same bound.  A superset rather than a strict one:
+    the rule names, under the same bound or a later one
+    (``GenerationSchedule.rows_read_from``).  A superset rather than a strict one:
     where the rule names every period of the window the two sets are EQUAL,
     which is the ordinary case for an every-paycheck template and the case in
     which nothing is retired.  Both live callers pass a whole-schedule window,

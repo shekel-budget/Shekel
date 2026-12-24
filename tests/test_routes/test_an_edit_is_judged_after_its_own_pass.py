@@ -31,8 +31,9 @@ rewritten, asking a retired row, or naming the books of the account a
 rewritten row leaves.
 
 Dates are the fixed ``seed_periods`` calendar (paychecks from 2026-01-02,
-every 14 days), so the effective date each save states picks the window:
-02-27..03-12 is the fifth paycheck, 03-13..03-26 the sixth.  Every POST
+every 14 days), so the effective date each save states picks the rows that take the account:
+02-27..03-12 is the fifth paycheck, 03-13..03-26 the sixth.  A row is dated again from today
+on (step#5216's task#6722), so a case that dates one holds the clock.  Every POST
 carries what the edit form renders, the envelope box only when ticked.
 """
 
@@ -116,12 +117,13 @@ def _untick_and_move_to(template, account, effective_from):
     return payload
 
 
+@pytest.mark.usefixtures("seed_periods")
 class TestTheEnvelopeUntickedAndMoved:
     """The measured regression and its control: one edit, two effective dates."""
 
     def test_one_save_the_pass_moves_off_the_books_is_saved(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """From 02-27 the pass moves the 02-27 row onto Early books, whose books open before it.
 
         Judged as stored it was a bill due 02-27 on Envelope books, inside
@@ -151,8 +153,8 @@ class TestTheEnvelopeUntickedAndMoved:
             ]
 
     def test_the_same_save_from_the_next_paycheck_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """From 03-13 no pass reaches the 02-27 row: a bill left on Envelope books, inside them.
 
         The edit door's own-day question is KEPT for the rows the save
@@ -178,8 +180,8 @@ class TestTheEnvelopeUntickedAndMoved:
             assert saved.account_id == account.id
 
     def test_a_row_the_pass_keeps_as_a_conflict_is_judged_as_stored(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """The owner re-priced the 02-27 row, so the pass keeps it where it is: refused.
 
         An overridden row is a conflict the regeneration does not rewrite,
@@ -210,12 +212,20 @@ class TestTheEnvelopeUntickedAndMoved:
             assert saved.account_id == account.id
 
 
+@pytest.fixture(name="on_mar_2")
+def _on_mar_2():
+    """Today is Mar 2, inside the fifth paycheck and after books that open Mar 1."""
+    with _held_at(date(2026, 3, 2)):
+        yield
+
+
+@pytest.mark.usefixtures("on_mar_2", "seed_periods")
 class TestTheEnvelopeUntickedAndReFunded:
     """The rewrite's DUE DAY is judged too: the one save that still re-dates a kept row."""
 
     def test_one_save_the_pass_re_dates_past_the_books_is_saved(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """From 02-27 the pass re-dates the 03-01 row onto 03-13, outside books opening 03-01.
 
         A monthly envelope scheduled 03-01, funded from the paycheck
@@ -261,13 +271,13 @@ def _on_feb_28():
         yield
 
 
-@pytest.mark.usefixtures("on_feb_28")
+@pytest.mark.usefixtures("on_feb_28", "seed_periods")
 class TestARowThePassMovesToAnotherDay:
     """A row the save's own regeneration re-dates is asked about where it goes (R-PC92)."""
 
     def test_unticking_and_moving_the_day_moves_the_row_and_saves(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """Next due 02-28: the pass moves the 02-27 row there, outside its books.
 
         Judged as stored, the row was a bill due 02-27 inside the books
@@ -294,8 +304,8 @@ class TestARowThePassMovesToAnotherDay:
             ]
 
     def test_a_next_due_date_for_the_month_after_leaves_it_and_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """Next due 03-03 is March's bill, so February's stays on 02-27 (ruling#5860).
 
         Unticked, it is a bill due the day its own books open: counted there, it
@@ -331,7 +341,7 @@ class TestARowTheRewriteLeavesInItsPaycheck:
 
     def test_an_envelope_moved_into_an_early_paycheck_is_refused_on_its_new_books(
         self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    ):
         """Onto books opening 03-12, the row the owner moved into 02-27..03-12 sits inside them.
 
         The state is the one a grid move leaves once the conflict chooser's
@@ -415,12 +425,13 @@ def _sweep_inside_its_source_books(seed_user):
     return template, _account_opened_early(seed_user, name="New source")
 
 
+@pytest.mark.usefixtures("seed_periods")
 class TestTheTransferDoor:
     """The transfer edit door reads the transfer engine's preview."""
 
     def test_moving_every_row_off_the_books_is_saved(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """From the first paycheck the pass moves every sweep onto New source: saved."""
         with app.app_context():
             template, new_source = _sweep_inside_its_source_books(seed_user)
@@ -445,8 +456,8 @@ class TestTheTransferDoor:
             } == {new_source.id}
 
     def test_rows_the_pass_does_not_reach_are_refused_where_they_sit(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """From 02-27 the sweeps due 01-02 to 02-13 stay on Old source, inside its books."""
         with app.app_context():
             template, new_source = _sweep_inside_its_source_books(seed_user)

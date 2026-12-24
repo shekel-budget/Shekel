@@ -356,9 +356,8 @@ def _stranded_by(
         its regeneration rewrites as rewritten, one it deletes not at all
         (the first question still asks that one: R-PC90's loss).  The first asks
         nothing of a row that regeneration KEEPS though its schedule drops it,
-        one left over from an ended paycheck (**ruling#4960**): this save
-        does not delete it, and a later one whose typed date reaches its
-        paycheck is graded itself, so only where it sits can refuse this one.
+        one left over from an ended paycheck (**ruling#4960**): no save
+        deletes it, so only where it sits can refuse this one.
     """
     table_order, model, template_fk = rows_of(walk.definition)
     planned = _planned_rows(model, template_fk, walk)

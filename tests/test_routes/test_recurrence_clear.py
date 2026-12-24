@@ -33,9 +33,9 @@ The properties pinned here, because getting one right at the cost of another is
 the failure mode:
 
 1. the rule is DETACHED and DELETED (a detached rule is finding **F-6**'s leak);
-2. the future auto-generated rows are swept from the edit's effective date,
-   while settled, soft-deleted and hand-edited rows inside that same window
-   survive;
+2. the future auto-generated rows are swept from the edit's effective date, or
+   from today where that has passed, while settled, soft-deleted and hand-edited
+   rows inside that same window survive;
 3. a template that NEVER recurred is untouched -- a RULE-LESS transfer
    template's single Transfer is an ordinary auto-generated row, so a sweep
    gated only on "has no rule now" would delete it on a rename;
@@ -49,8 +49,12 @@ the failure mode:
 The transfer half is covered too: the same helpers serve both kinds, and plan
 step R2e-3 points the transfer form's null option at this exact path when it
 retires the ``Once`` pattern.
+
+**Today is Jan 30, the third payday, in every case**: a save works a schedule out from today
+(step#5216's task#6722), so on a day past the seeded paychecks no sweep reaches a row.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -92,6 +96,14 @@ from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes._repeats_on_page import form_as_posted
+from tests.test_routes.test_card_row_with_no_date import _held_at
+
+
+@pytest.fixture(name="on_jan_30", autouse=True)
+def _on_jan_30():
+    """Today is Jan 30: the 3rd to 10th seeded paychecks are open and the first two are over."""
+    with _held_at(date(2026, 1, 30)):
+        yield
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -550,7 +562,7 @@ class TestClearingATransferTemplatesRecurrence:
         assert all(xfer.is_deleted is False for xfer in survivors)
 
     def test_every_transfer_kept_loses_its_place_a_paid_and_a_deleted_one_too(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A definition with no schedule holds no place (step#5216).
 
@@ -605,7 +617,7 @@ class TestClearingATransferTemplatesRecurrence:
         }
 
     def test_a_schedule_added_again_owes_each_paycheck_once(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Every paycheck from the 3rd again: each owed once, none dropped.
 

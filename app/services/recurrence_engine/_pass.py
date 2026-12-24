@@ -278,13 +278,17 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
     create arm reads ask too, so a row this keeps is never written beside.  A
     dated row with no place is off the schedule, whatever dates the rule names
     (:mod:`app.services.line_start`), and only the last of these reasons keeps
-    one.  A dated row is kept for one of five reasons, asked in this order:
+    one.  A dated row is kept for one of six reasons, asked in this order:
 
     * **its line leaves it on its own day**
       (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): the line's
       dates changed and this occurrence keeps the one it had (**ruling#5204**);
     * **its line moves it** (:meth:`~app.services._line_dates.LineDates.moves`), to a
       date the definition's books may hold, which the rule then names in no paycheck;
+    * **it sits in a paycheck the pass cannot fill**
+      (:meth:`~app.services.generation_schedule.GenerationSchedule.sits_out_of_reach`),
+      read because the save's account, category and type reach back to it (task#6722): it
+      stays on its own date;
     * **the rule names its occurrence in a paycheck this pass writes into**: the
       row is the one the pass would write;
     * **the rule names it out of the pass's reach**
@@ -328,6 +332,8 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
             kept[row.id] = None
         elif moving is not None:
             kept[row.id] = moving.period
+        elif schedule.sits_out_of_reach(row, effective_from):
+            kept[row.id] = None
         elif key in funded_in:
             own = funded_in[key]
             kept[row.id] = (
@@ -551,13 +557,15 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
         template, schedule, scenario_id, effective_from,
         block_message=acts.reporting.block_message,
     )
-    # The two reads take the SAME bound and the same window, and the second's
-    # answer is a SUPERSET of the first's -- it is the window, where the plan is
-    # the window intersected with the occurrences the rule names.  That is what
-    # makes the RETIRE branch reachable at all.  Equal, not strictly wider, when
-    # the rule names every period of the window, which is the ordinary case.
+    # The two reads take the same window, and the second's answer is a SUPERSET of
+    # the first's -- it is the window, where the plan is the window intersected
+    # with the occurrences the rule names.  That is what makes the RETIRE branch
+    # reachable at all.  Equal, not strictly wider, when the rule names every
+    # period of the window, which is the ordinary case.  A save dated in the past
+    # reads rows from before the plan's bound too, and ``_named_by`` keeps them.
     existing = rows_this_pass_may_maintain(
-        row_selector_for(template, scenario_id), schedule, effective_from,
+        row_selector_for(template, scenario_id), schedule,
+        schedule.rows_read_from(effective_from),
     )
     named = _named_by(template, plan, existing, schedule, effective_from)
     work = classify_maintain_work(
@@ -697,8 +705,10 @@ def regenerate_definition(
             their whole pay-period schedule plus the window this pass may write
             into.
         scenario_id: The scenario being maintained.
-        effective_from: Only rows whose pay period ends on or after this date
-            are considered.  ``None`` applies no lower bound.
+        effective_from: Rows are added to and removed from pay periods that end on or
+            after this date alone; one in an earlier period takes the save's account,
+            category and type where they reach it
+            (``GenerationSchedule.rows_read_from``).  ``None`` applies no lower bound.
 
     Returns:
         The rows this pass CREATED.  Rows it updated are not in it, so the

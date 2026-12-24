@@ -33,11 +33,14 @@ class PaycheckLeftoverChoice(TimestampMixin, db.Model):
     Columns:
 
       ``user_id``                 -- the owner, held equal to the item's and the
-          paycheck's by the two composite keys, so no choice joins two owners.
+          paycheck's by the two composite keys, so no choice joins one owner's
+          item to another's paycheck.
       ``transaction_template_id`` -- the item.
       ``transaction_type_id``     -- the item's own type, held equal by the
           composite key, so the pair of type and answer is the catalogue's.
-      ``scenario_id``             -- the scenario whose rows it speaks of.
+      ``scenario_id``             -- the scenario whose rows it speaks of.  A plain
+          key, as a row's own is, so no key holds whose scenario it is: its one
+          writer copies it from the row the choice is made on.
       ``pay_period_id``           -- the paycheck.
       ``leftover_answer_id``      -- "Back to checking" or "Carries over".
       ``is_pooled``               -- the answer's own flag, always true.

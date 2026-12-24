@@ -6,12 +6,13 @@
    The name input (grid audit A5, closeout plan session 4) sits above
    the amount so ad-hoc rows are nameable at the Tier-1 entry point;
    left blank, the route derives the name from the category (the
-   placeholder shows that default), so the everyday amount-Enter loop
-   is unchanged -- autofocus stays on the amount.
+   placeholder shows that default).  Autofocus is on the amount, so an
+   INCOME cell is saved by typing the amount and pressing Enter.
 
    An EXPENSE cell also asks what happens to money left over, nothing
-   picked (ruling#6635, step#6530's Decision): Enter with none picked is
-   stopped by the browser, and by the schema besides.
+   picked (ruling#6635, step#6530's Decision), so it takes the amount, a
+   pick, then Enter: with none picked Enter is stopped by the browser, and
+   by the schema besides.
 
    Expected context:
      category            -- Category object

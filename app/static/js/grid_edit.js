@@ -812,12 +812,13 @@ document.addEventListener('mousedown', function(e) {
 });
 
 document.addEventListener('focusout', function(e) {
-    // .txn-quick-name is the quick-create form's optional name input
-    // (grid audit A5): clicking away from EITHER field must run the
-    // same revert check, and the activeElement guard below keeps the
-    // form open while focus moves between the two.
-    if (!e.target.matches
-        || !e.target.matches('.txn-quick-input, .txn-quick-name')) return;
+    // Clicking away from ANY field of the form runs the same revert check: the
+    // amount, a new row's name, and what happens to money left over in a new
+    // expense (step#6530).  The activeElement guard below keeps the form open
+    // while focus moves between them.  Not its expand button, which loses the
+    // focus to the popover it opens: this form stands behind that until the
+    // popover closes, and closeFullEdit reverts it then.
+    if (!e.target.matches || !e.target.matches('input, select')) return;
     const quickForm = e.target.closest('.txn-quick-edit');
     if (!quickForm) return;
 

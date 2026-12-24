@@ -49,6 +49,7 @@ from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import (
     EndsOnDate,
     RecurrenceSpec,
+    ends_before_its_first,
     reauthor_rule,
     recurrence_spec,
 )
@@ -122,7 +123,10 @@ def restated(
     order.  Where the stored start already gives that statement its date it stands.
 
     **An end date follows the last payment it admits**
-    (:func:`~app.services._line_dates.end_that_follows`).
+    (:func:`~app.services._line_dates.end_that_follows`).  **A line over before the
+    statement paired is restated too** (step#5216's task#6411), so "Never" later goes on
+    with each statement's own payment.  Its end stands, but for one the paired statement's
+    new date falls inside: that goes to the day before, so no payment comes back.
 
     Args:
         spec: The rule as stored.
@@ -131,8 +135,8 @@ def restated(
         today: The owner's day.
 
     Returns:
-        The spec to store; *spec* itself for a line over before the statement paired,
-        which has no payment left for a new date to be about.
+        The spec to store; *spec* itself where the end would come before the line's first
+        payment of all, which has none for a new date to be about.
     """
     nearby: deque = deque(maxlen=_PLACES_BACK + 1)
     for occurrence in without_its_end(spec, calendar, move.before):
@@ -151,11 +155,16 @@ def restated(
     if end is None:
         return new
     last = last_admitted(without_its_end(spec, calendar, move.before), end)
-    if last is None or last.place_in_line < paired.place_in_line:
+    # The last place within the end, or the one before the paired where that is later.
+    last_place = max(
+        paired.place_in_line - 1, 0 if last is None else last.place_in_line,
+    )
+    end = end_that_follows(
+        end, last_place, without_its_end(new, calendar, move.after),
+    )
+    if ends_before_its_first(end, new):
         return spec
-    return replace(new, end_bound=EndsOnDate(on=end_that_follows(
-        end, last.place_in_line, without_its_end(new, calendar, move.after),
-    )))
+    return replace(new, end_bound=EndsOnDate(on=end))
 
 
 def _dates_from(

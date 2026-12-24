@@ -15,7 +15,7 @@ Apr 3 ...) to Jul 24, 2026, whose paycheck ends Aug 6.  Every figure is worked b
 """
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -40,6 +40,7 @@ from tests.test_routes.test_a_date_typed_after_a_new_rhythm import (
     _typed,
 )
 from tests.test_routes.test_a_line_re_dated import _pay
+from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _rebuild
 from tests.test_routes.test_a_schedule_takes_its_rows_into_its_line import _repriced
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved, _url
@@ -452,4 +453,26 @@ class TestAnEndAndADateTogether:
             _refused_with(
                 auth_client, rent, "This stops repeating on Feb 25, 2026, before",
                 **_repeats(RecurrenceUnitEnum.MONTH),
+            )
+
+
+class TestItsDatesStillMove:
+    """Stopped, it follows the paydays and its card's terms, so "Never" goes on from them."""
+
+    def test_with_the_paydays(self, auth_client, rent):
+        """$600.00 every paycheck from Mar 6, ended Feb 25; then paid three days later.
+
+        Every payday from Feb 6 to Jul 24 is, so Mar 6 is Mar 9.  Left on Mar 6, a day inside
+        Feb 23's paycheck, "Never" planned a $600.00 for Feb 23.  The first is Mar 9's, at the
+        place Mar 6's had.
+        """
+        with _later(auth_client, _FEB_3):
+            assert _ended(auth_client, rent, _FEB_3, **_ends(_FEB_25)) == []
+
+            _rebuild(auth_client, date(2026, 2, 9), num_periods="13")
+
+            assert _to_pay(rent, _FEB_3) == []
+            assert _starts(rent) == (date(2026, 3, 9), 3)
+            assert _typed(auth_client, rent, _FEB_3, **_NEVER) == _each(
+                [day + timedelta(days=3) for day in _PAYDAYS], _SIX_HUNDRED,
             )

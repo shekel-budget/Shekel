@@ -57,6 +57,7 @@ from tests._test_helpers import (
 )
 from tests.test_routes._card_terms_page import emitted_form, terms_form
 from tests.test_routes._notices import LEFT_IN_PLACE
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_services.test_due_date_repeat_read_pass import (
     _DUE_ON_27,
@@ -382,6 +383,41 @@ class TestTheUnpaidPaymentsMove:
             assert response.status_code == 302
             assert _due_days(card) == [(_TERMS_FROM, 27)]
             assert _live_dates(template) == _DUE_ON_27
+
+
+class TestAPaymentItsEndHasStopped:
+    """It follows the terms too, so "Never" goes on with each statement's own payment."""
+
+    @pytest.fixture(name="today")
+    def _today(self):
+        """March's has passed, and Apr 27's is the next statement due."""
+        return date(2026, 3, 28)
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_never_goes_on_from_the_statement_it_would_have_paid(
+        self, app, auth_client, seed_user,
+    ):
+        """From Jan 21, ended Jan 31; then due the 20th, and "Never" (step#5216).
+
+        April's statement is place 4.  Read from Jan 21 under the new terms the first due
+        date is Feb 20, so a line left as it was called April's its third.  Feb 27's payment,
+        unpaid in a paycheck that has ended, stays due whatever the end is (ruling#4960).
+        """
+        with app.app_context():
+            card, template = _card_with_payment(seed_user, date(2026, 1, 21))
+            _saved(
+                auth_client, template,
+                recurrence_end_mode="on_date", end_date="2026-01-31",
+            )
+            left = [date(2026, 1, 27), date(2026, 2, 27)]
+            assert _live_dates(template) == left
+
+            _corrected(auth_client, card)
+
+            assert _live_dates(template) == left
+            assert _starts(template) == (date(2026, 2, 20), 2)
+            _saved(auth_client, template, recurrence_end_mode="never")
+            assert _row_on(template, date(2026, 4, 20)).place_in_line == 4
 
 
 class TestOnlyThePaymentsFollowingTheseDatesMove:

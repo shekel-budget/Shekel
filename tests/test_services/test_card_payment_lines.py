@@ -23,6 +23,7 @@ from app.services.card_payment_lines import DueDateMove, restated
 from app.services.card_statement import DueDateSchedule, close_of_statement_paid_on
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
+    NEVER_ENDS,
     EndsAfterOccurrences,
     EndsOnDate,
     RecurrenceSpec,
@@ -147,13 +148,44 @@ class TestWhereTheLineEnds:
         for end in (date(2027, 1, 31), date(2027, 2, 10)):
             assert self._end(line, calendar, end, _DUE_1) == (date(2027, 1, 31), 8)
 
-    def test_a_line_already_over_is_left_as_it_is(self, line, calendar):
-        """It ended Sep 30 with Sep 15's, place 4, before the statement paired, Oct 15's."""
+    def test_a_line_already_over_takes_its_new_dates(self, line, calendar):
+        """Ended Sep 30 with Sep 15's, place 4, before the statement paired, Oct 15's.
+
+        That one is place 5 and due Oct 1 now, as for the line with no end: "Never" later
+        goes on with January's payment on Jan 1, place 8, where it skipped it before
+        (task#6411's Decision).  The end is still Sep 30, and no payment is due.
+        """
         over = replace(line, end_bound=EndsOnDate(on=date(2026, 9, 30)))
 
-        assert restated(
-            over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4,
-        ) is over
+        new = restated(over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+
+        assert (new.starts_on, new.starts_at_place) == (date(2026, 10, 1), 5)
+        assert new.end_bound == EndsOnDate(on=date(2026, 9, 30))
+        assert not _dates(new, _DUE_1, calendar)
+        again = _dates(replace(new, end_bound=NEVER_ENDS), _DUE_1, calendar)
+        assert again[8] == date(2027, 1, 1)
+
+    def test_a_line_already_over_gets_no_payment_back(self, line, calendar):
+        """Ended Oct 10: Oct 15's was stopped, and due Oct 1 now it is stopped still."""
+        over = replace(line, end_bound=EndsOnDate(on=date(2026, 10, 10)))
+
+        new = restated(over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+
+        assert (new.starts_on, new.starts_at_place) == (date(2026, 10, 1), 5)
+        assert new.end_bound == EndsOnDate(on=date(2026, 9, 30))
+        assert not _dates(new, _DUE_1, calendar)
+
+    def test_a_line_with_no_payment_at_all_gets_none(self, line, calendar):
+        """From Dec 10 through Dec 12, it named none; Dec 15's is due Dec 1 now, before it."""
+        none = replace(
+            line, starts_on=date(2026, 12, 10),
+            end_bound=EndsOnDate(on=date(2026, 12, 12)),
+        )
+        assert not _dates(none, _DUE_15, calendar)
+
+        new = restated(none, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+
+        assert new == none and not _dates(new, _DUE_1, calendar)
 
     def test_a_number_of_payments_is_still_that_number(self, line, calendar):
         """Eight payments: the eighth was Jan 15, 2027 and is Jan 1."""

@@ -64,6 +64,7 @@ from app.services.pay_rhythm import FixedDays
 from app.services.recurrence import (
     EndsOnDate,
     RecurrenceSpec,
+    ends_before_its_first,
     occurrences,
     period_of_occurrence,
     reauthor_rule,
@@ -289,13 +290,18 @@ def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
     now falls inside it, so the same bills are the ones it admits.  Where the rhythm
     changed it is the owner's date and stands, never before the first bill still to come.
 
+    **A line its end has stopped before any of these paydays is restated too** (step#5216's
+    task#6411), so "Never" later goes on from the payday that took its next one's place.
+    Its end stands, but for one its next date would now fall inside: that goes to the day
+    before, so the change brings no bill in.
+
     Args:
         spec: The rule as stored.
         move: The change.
 
     Returns:
-        The spec to store; *spec* itself for a line already over, which has no bill for a
-        new payday to be about.
+        The spec to store; *spec* itself where the end would come before the line's first
+        bill of all, which has no bill for a new payday to be about.
     """
     if move.last_kept is None:
         if spec.starts_on < move.after.opening_bound():
@@ -313,7 +319,9 @@ def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
     if spec.end_bound.end_date is None:
         return new
     end = _end_date(spec, new, move)
-    return spec if end is None else replace(new, end_bound=EndsOnDate(on=end))
+    if ends_before_its_first(end, new):
+        return spec
+    return replace(new, end_bound=EndsOnDate(on=end))
 
 
 def _paydays_after(calendar: PayCalendar, day: date) -> Iterator[date]:
@@ -341,8 +349,8 @@ def _step_to(calendar: PayCalendar, payday: date) -> object:
 
 def _end_date(
     spec: RecurrenceSpec, new: RecurrenceSpec, move: PaydayMove,
-) -> date | None:
-    """Return the end date *new* stores (:func:`restated`), or ``None`` for a line already over.
+) -> date:
+    """Return the end date *new* stores (:func:`restated`).
 
     Args:
         spec: The rule as stored, with an end date.
@@ -350,14 +358,17 @@ def _end_date(
         move: The change.
 
     Returns:
-        The date.
+        The date.  With no old calendar to read it stands: a reset moves no payday earlier.
     """
     end = spec.end_bound.end_date
     if move.before is None:
-        return end if end >= new.starts_on else None
+        return end
     last = last_admitted(without_its_end(spec, move.before), end)
     if last is None or last.place_in_line < new.starts_at_place:
-        return None
+        # None of the line's dates from its new start on was within the end, and none is now.
+        return end_that_follows(
+            end, new.starts_at_place - 1, without_its_end(new, move.after),
+        )
     if not move.keeps_its_rhythm(last.day):
         return max(end, new.starts_on)
     return end_that_follows(

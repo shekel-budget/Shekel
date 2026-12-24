@@ -212,10 +212,12 @@ def loan_payment_window(
     **EMPTY is decided against the definition's RESOLVED first occurrence**,
     read off the *resolved* value the caller already holds
     (:attr:`~app.services.recurrence.ResolvedRecurrence.starts_on`).  "The
-    loan closed before this definition ever fires" is exactly
-    ``closes < resolved.starts_on``, and it is the same comparison as "no
-    occurrence of this rule falls inside the window" because every walk
-    ascends from that date.  Two things follow from TAKING that value rather
+    loan closed before this definition ever fires" is
+    ``closes < resolved.starts_on`` **at the line's first place alone**
+    (:func:`~app.services.recurrence.ends_before_its_first`): a schedule whose
+    dates were moved has older payments before the day its current ones begin,
+    so a payoff before that day stops it and does not empty it (step#5216's
+    task#6411).  Two things follow from TAKING that value rather
     than deriving it here.  The rule is resolved ONCE per read pass: the
     composed door resolves it to build the value and hands the value down,
     where the first build of plan step R7d-d resolved the same rule a second

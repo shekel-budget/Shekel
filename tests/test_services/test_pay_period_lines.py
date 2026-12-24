@@ -50,8 +50,11 @@ def _calendar(spec, paydays, *eras):
 
 
 @pytest.fixture(name="every_paycheck")
-def _every_paycheck(app, db, seed_user, seed_periods):
-    """The stored spec of an every-paycheck bill, for a case to date as it needs."""
+def _every_paycheck(app, db, seed_user, seed_periods):  # pylint: disable=unused-argument
+    """The stored spec of an every-paycheck bill, for a case to date as it needs.
+
+    Pylint: ``unused-argument`` -- *seed_periods* is asked for only so the paychecks exist.
+    """
     with app.app_context():
         return recurrence_spec(
             make_expense_template(db.session, seed_user).recurrence_rule,
@@ -144,8 +147,63 @@ class TestALineWithNothingToMove:
         )) == spec
 
 
+class TestALineItsEndHasStopped:
+    """From Feb 13 at place 5, older bills before it, and an end before Feb 13.
+
+    Paydays Jan 2 and 16 are kept; Jan 30 and Feb 13 are rebuilt.
+    """
+
+    def _moved(self, spec, end, *rebuilt):
+        """``(start, place, end)`` once *rebuilt* are the paydays after Jan 16."""
+        kept = [date(2026, 1, 2), date(2026, 1, 16)]
+        first = (date(2026, 1, 2), FixedDays(14), _NONE)
+        new = restated(_starting(spec, date(2026, 2, 13), 5, end=end), PaydayMove(
+            before=_calendar(
+                spec, [*kept, date(2026, 1, 30), date(2026, 2, 13)], first,
+            ),
+            after=_calendar(
+                spec, [*kept, *rebuilt], first, (rebuilt[0], FixedDays(14), _NONE),
+            ),
+            kept=frozenset(kept),
+        ))
+        return new.starts_on, new.starts_at_place, new.end_bound.end_date
+
+    def test_its_next_date_moves_and_its_end_stands(self, every_paycheck):
+        """Three days later: Feb 13 is Feb 16, and it still ends Feb 5."""
+        end = date(2026, 2, 5)
+        assert self._moved(
+            every_paycheck, end, date(2026, 2, 2), date(2026, 2, 16),
+        ) == (date(2026, 2, 16), 5, end)
+
+    def test_a_payday_moving_inside_its_end_brings_no_bill_in(self, every_paycheck):
+        """Three days earlier: Feb 13 is Feb 10, inside an end of Feb 11, so it ends Feb 9."""
+        assert self._moved(
+            every_paycheck, date(2026, 2, 11), date(2026, 1, 27), date(2026, 2, 10),
+        ) == (date(2026, 2, 10), 5, date(2026, 2, 9))
+
+
 class TestAScheduleWipedWhole:
     """A reset keeps no payday and reads no old calendar."""
+
+    @pytest.mark.parametrize("place, start", [
+        # Its first bill of all: an end before it is no schedule, so it stays as stored.
+        (1, date(2026, 2, 13)),
+        # Older bills before it: it is over, and its next date is the new payday.
+        (2, date(2026, 2, 16)),
+    ])
+    def test_a_start_moved_past_its_end(self, every_paycheck, place, start):
+        """From Feb 13 through Feb 14, the paydays wiped and recorded from Feb 2."""
+        end = date(2026, 2, 14)
+        new = restated(_starting(every_paycheck, date(2026, 2, 13), place, end=end), PaydayMove(
+            before=None, kept=frozenset(),
+            after=_calendar(
+                every_paycheck, [date(2026, 2, 2), date(2026, 2, 16)],
+                (date(2026, 2, 2), FixedDays(14), _NONE),
+            ),
+        ))
+        assert (new.starts_on, new.starts_at_place, new.end_bound.end_date) == (
+            start, place, end,
+        )
 
     @pytest.mark.parametrize("stated,stored", [
         # Before the first new payday: the owner's own date, and the line opens Feb 2.
@@ -169,8 +227,9 @@ class TestAScheduleWipedWhole:
         assert (new.starts_on, new.starts_at_place) == (stored, 2)
 
 
+@pytest.mark.usefixtures("seed_periods")
 def test_a_payroll_line_starts_on_the_payday_that_replaced_its_own(
-    app, db, seed_user, seed_periods, monkeypatch,
+    app, db, seed_user, monkeypatch,
 ):
     """A deduction every second paycheck from Jan 30 has no row, only its rule.
 

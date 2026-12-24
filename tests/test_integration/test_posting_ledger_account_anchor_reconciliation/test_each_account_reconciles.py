@@ -174,7 +174,9 @@ class TestAbsoluteInvariantPerAccount:
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
-            instant = _origin_instant(savings) + timedelta(hours=2)
+            # Today, the day after the opening's own.  No hours are added: late
+            # in the evening that day is tomorrow, which no door settles on.
+            instant = _origin_instant(savings)
 
             _settle_expense(
                 seed_user, savings, "75.00", observed_day_of(instant),

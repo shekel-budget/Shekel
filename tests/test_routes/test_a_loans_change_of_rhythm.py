@@ -23,7 +23,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import RecurrenceUnitEnum
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.routes._recurrence_form_refusals import LOAN_PAYMENT_BOUND_IS_DERIVED
@@ -43,7 +43,11 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_line_re_dated import _pay
-from tests.test_routes.test_a_loans_start_keeps_each_place import _loan, _press
+from tests.test_routes.test_a_loans_start_keeps_each_place import (
+    _beside_the_payment,
+    _loan,
+    _press,
+)
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _savings
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
     _edit,
@@ -242,6 +246,35 @@ class TestWhereItStarts:
 
         assert _stored(own) == (_APR_10, 38)
         assert _live_dates(own) == [_APR_10, _APR_24, _MAY_8]
+
+
+@pytest.mark.usefixtures("seed_periods")
+def test_a_first_installment_deleted_before_stays_deleted(auth_client, seed_user):
+    """A second transfer into a loan is stopped with Apr 1 deleted, then becomes its payment.
+
+    The loan's own is archived first, and its first installment is Apr 1.  The loan dates its
+    payment, so nobody typed Apr 1 and the deleted one is not owed again (step#5216's Decision
+    for its task#6408).  "Starts on" typed for a transfer no loan dates is due that day
+    (``test_the_list_and_its_save_agree.py::test_a_schedule_given_again``).
+    """
+    own, second = _beside_the_payment(
+        seed_user, _loan(seed_user, date(2026, 3, 10)), _APR_1,
+    )
+    _delete(auth_client, _row_of(second, _APR_1))
+    _saved(auth_client, second, recurrence_unit="")
+    assert second.recurrence_rule is None
+    _press(auth_client, own, "archive")
+
+    _saved(
+        auth_client, second, starts_on="2026-04-01", recurrence_end_mode="never",
+        recurrence_placement=str(
+            ref_cache.period_placement_id(PeriodPlacementEnum.CONTAINING_DATE),
+        ),
+        interval_n="1", **_repeats(_EVERY_MONTH),
+    )
+
+    assert _stored(second) == (_APR_1, 1)
+    assert _live_dates(second) == [date(2026, 5, 1)]
 
 
 @pytest.mark.usefixtures("seed_periods")

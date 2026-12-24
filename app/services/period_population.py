@@ -82,6 +82,11 @@ def populate_periods_from_active_templates(
     occurs_on)`` for a dated row with none, ``(template, scenario,
     pay_period_id)`` for one that answers no occurrence (plan step **R17**).
 
+    **A row whose date was waiting for one of these paychecks moves into it**
+    (task#6408, ``recurrence_engine.fill_the_line``): a bill re-dated past the
+    saved paychecks that kept its old day, for a price or records of its own or
+    because its paycheck had ended.
+
     **This is the caller plan step R4b-1 was written for.**  *period_ids* is
     the newly created batch, and until R4b-1 it was handed to each engine as
     BOTH the schedule the rule was resolved against and the window to write

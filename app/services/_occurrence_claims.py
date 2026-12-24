@@ -525,25 +525,35 @@ def occurrences_to_write_each(asks: "list[ClaimAsk]") -> "list[list]":
         ValueError: When two asks name one definition.
     """
     return [
-        [
-            placement for placement in ask.placements
-            if not claims.blocks(placement)
-        ]
-        for ask, claims in zip(
-            asks,
-            (OccurrenceClaims.over(rows) for rows in rows_claiming_each(asks)),
-            strict=True,
-        )
+        unanswered(ask.placements, rows)
+        for ask, rows in zip(asks, rows_claiming_each(asks), strict=True)
     ]
+
+
+def unanswered(placements, claimants) -> list:
+    """Return those of *placements* no row of *claimants* answers, in the order given.
+
+    :func:`occurrences_to_write_each`'s decision for a pass that has read the rows already.
+
+    Args:
+        placements: One definition's occurrences.
+        claimants: Its rows that claim them (:func:`rows_claiming`).
+
+    Returns:
+        The ones the pass writes a row for.
+    """
+    claims = OccurrenceClaims.over(claimants)
+    return [placement for placement in placements if not claims.blocks(placement)]
 
 
 def occurrences_to_write(selector, placements) -> list:
     """The occurrences ONE definition's pass must create a row for, in walk order.
 
     The batch of one (:func:`occurrences_to_write_each`), for the callers that
-    decide one definition at a time: both engines' generate loops
-    (``recurrence_engine._pass.create_for_unclaimed_occurrences``) and the
-    engine's read-only predictor (``rows_to_generate_in_period``).
+    decide one definition at a time and read none of its rows: the engine's
+    read-only predictor (``rows_to_generate_in_period``).  Both engines'
+    generate loops ask :func:`unanswered` over the rows they have read
+    (``recurrence_engine._pass.fill_the_line``).
 
     Args:
         selector: The definition's ``TemplateRowSelector``.
@@ -566,4 +576,5 @@ __all__ = [
     "occurrences_to_write_each",
     "rows_claiming",
     "rows_claiming_each",
+    "unanswered",
 ]

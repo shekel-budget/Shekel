@@ -47,6 +47,7 @@ from app.services.recurrence import (
     Occurrence,
     ResolvedRecurrence,
     occurrences,
+    place as paycheck_funding,
     stored_cadence,
 )
 from app.utils.dates import (
@@ -261,6 +262,40 @@ class DefinitionLine:
             place_in_line=place.number, occurrence=place.day,
         )
 
+    def is_not_saved_yet(self, day: date, repeat: ResolvedRecurrence) -> bool:
+        """Whether the paycheck funding *day* is one the owner has still to add.
+
+        Args:
+            day: A date of *repeat*'s.
+            repeat: The repeat, which says which paycheck funds a day.
+
+        Returns:
+            ``False`` for a day in a saved paycheck, and for one before the first, which none
+            will ever hold.
+        """
+        calendar = self.ctx.calendar()
+        return (
+            paycheck_funding(day, calendar, repeat.placement) is None
+            and day >= calendar.saved()[0].start_date
+        )
+
+    def is_not_planned_yet(self, place: LinePlace) -> bool:
+        """Whether *place* is still to come in a paycheck not saved yet, so no row holds it.
+
+        The next extension of the schedule would write its row.  One no row holds inside the
+        saved paychecks is not planned at all: its owner sees nothing due there.
+
+        Args:
+            place: A place of this line.
+
+        Returns:
+            Whatever its end says of it (:meth:`still_has`).
+        """
+        return (
+            place.is_unpaid and place.number not in self.rows
+            and self.is_not_saved_yet(place.day, self.resolved)
+        )
+
     def dates_begin(self, dates: Iterator[Occurrence], end: EndBound) -> Occurrence:
         """Return where the schedule's current dates begin, for a save that leaves *end*.
 
@@ -350,6 +385,35 @@ def rows_by_place(
             rows.model.place_in_line.isnot(None),
         ).order_by(rows.model.is_deleted.desc(), rows.model.id)
     }
+
+
+def days_deleted(
+    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
+) -> frozenset[date]:
+    """Return the days on which *template* had one its owner deleted, and has none now.
+
+    Args:
+        template: The definition, owner-checked by the caller.
+        ctx: The caller's read pass, whose scenario's rows are read.
+
+    Returns:
+        The days, whatever place the deleted row has, or none.  None at all for an archived
+        definition, whose archive hides its rows by the flag that deletes one, and for an
+        owner with no baseline scenario.
+    """
+    if ctx.scenario is None or not template.is_active:
+        return frozenset()
+    rows = row_selector_for(template, ctx.scenario_id)
+    deleted, live = set(), set()
+    for day, is_deleted in db.session.query(
+        rows.model.occurs_on, rows.model.is_deleted,
+    ).filter(
+        rows.template_fk_col == template.id,
+        rows.model.scenario_id == ctx.scenario_id,
+        rows.model.occurs_on.isnot(None),
+    ):
+        (deleted if is_deleted else live).add(day)
+    return frozenset(deleted - live)
 
 
 def _place_held_by(
@@ -461,6 +525,7 @@ __all__ = [
     "LinePlace",
     "apart",
     "day_nearest",
+    "days_deleted",
     "reading_on",
     "rows_by_place",
 ]

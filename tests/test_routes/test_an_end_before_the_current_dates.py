@@ -249,7 +249,10 @@ class TestAnEndBeforeEveryBill:
     @staticmethod
     def _refused(client, definition, end, first, day):
         """The list and the save both refuse an end on *day*, naming it and the first bill."""
-        sentence = f"This stops repeating on {end}, before it first happens on {first}."
+        sentence = (
+            f"This stops repeating on {end}, before it first happens on {first}, so it would "
+            "never happen. Choose a later end date. To stop it now, archive it."
+        )
         assert sentence in listed_by(client, definition, **_ends(day)).refusal
         _refused_with(client, definition, sentence, **_ends(day))
 
@@ -389,7 +392,7 @@ class TestAnEndAndADateTogether:
         with _later(auth_client, _FEB_3):
             _refused_with(
                 auth_client, rent,
-                "This stops repeating on Feb 25, 2026, before the next due date you chose, "
+                "This stops repeating on Feb 25, 2026, before its next due date, "
                 "Mar 20, 2026.",
                 starts_on="2026-03-20", **_ends(date(2026, 2, 25)),
             )

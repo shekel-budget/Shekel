@@ -276,6 +276,6 @@ class TestASaveThatIsRefused:
         )
 
         assert (listed.refusal, listed.dates) == ((
-            "This stops repeating on Apr 10, 2026, before the next due date you chose, "
+            "This stops repeating on Apr 10, 2026, before its next due date, "
             "Apr 20, 2026. Choose an earlier due date or a later end date."
         ), [])

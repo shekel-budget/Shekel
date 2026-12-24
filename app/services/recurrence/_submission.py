@@ -156,8 +156,9 @@ class RecurrenceSubmission:
             nothing after it.
         taken_by: The place the owner PICKED to take the date typed, from the ones the
             edit page offered, or :data:`UNSET` to let the app choose.  Once settled it is
-            the place that takes the date, picked or chosen, and :data:`UNSET` where no
-            date of today or later was typed.
+            the place that takes the date, picked or chosen; the first, where a definition
+            that did not repeat is given a "Starts on"; and :data:`UNSET` where no date its
+            owner named is any one bill's: none was typed, it has gone by, or a loan sets it.
     """
 
     cadence: SubmittedCadence | None | Unset = UNSET

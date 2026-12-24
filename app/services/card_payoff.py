@@ -473,7 +473,7 @@ def switch_payment(
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
         begin_the_line(
-            template, ctx, pays_into=template.to_account_id, today=ctx.as_of,
+            template, ctx, pays_into=template.to_account_id, typed_place=None,
         )
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())
     line = DefinitionLine.of(template, ctx, ctx.as_of)
@@ -488,6 +488,6 @@ def switch_payment(
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())
     left = end_the_old_line(template, spec.starts_at_place)
     taken = begin_the_line(
-        template, ctx, pays_into=template.to_account_id, today=ctx.as_of, left=left,
+        template, ctx, pays_into=template.to_account_id, typed_place=None, left=left,
     )
     return RepeatChange(after=recurrence_spec(rule), left=left - taken)

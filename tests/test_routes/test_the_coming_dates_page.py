@@ -104,21 +104,21 @@ class TestTheLineAboveTheList:
         )
         assert not listed.dots
 
-    def test_another_change_that_moves_them(self, auth_client, seed_user, kind):
+    def test_a_change_of_how_often(self, auth_client, seed_user, kind):
         """Every second month, no date typed: February's is still due, so it starts in March.
 
-        March's bill stays Mar 25 and April's goes to May 25 (**ruling#5684**).  The new
-        schedule can start with February's instead, so both have a dot.
+        March's bill stays Mar 25 and May's, due May 25 already, stays May 25
+        (**ruling#5684**); April's is due no more.  The new schedule can start with
+        February's instead, so both have a dot.
         """
         listed = listed_by(
             auth_client, _monthly(seed_user, kind, _FEB_25), interval_n="2",
         )
 
-        assert listed.title == "Which {} does the new schedule start with?".format(
-            "transfer" if kind == "transfer" else "bill",
-        )
+        assert listed.title == f"Which {kind} does the new schedule start with?"
         assert [(one.due_now, one.due_after) for one in listed.dates[:3]] == [
-            (_FEB_25, _FEB_25), (_MAR_25, _MAR_25), (_APR_25, date(2026, 5, 25)),
+            (_FEB_25, _FEB_25), (_MAR_25, _MAR_25),
+            (date(2026, 5, 25), date(2026, 5, 25)),
         ]
         assert (listed.dots, listed.marked) == ([1, 2], [2])
 
@@ -163,6 +163,7 @@ class TestTheDotsOffered:
 
         Apr 26 is then nearest April's, though March's, due after that day, is ahead of it in
         the line.  The save gives it to April's, so the list marks April's and the dot posts.
+        The list is in the order they are due: Mar 28, April's Apr 26, March's Apr 28.
         """
         paying = _monthly(seed_user, kind, _FEB_25)
         _move(auth_client, _row_of(paying, _APR_25), seed_periods[7])
@@ -170,7 +171,7 @@ class TestTheDotsOffered:
         assert _live_dates(paying) == [date(2026, 3, 28), _APR_25, date(2026, 4, 28)]
 
         listed = listed_by(auth_client, paying, starts_on="2026-04-26")
-        assert (listed.marked, listed.dots) == ([3], [1, 2, 3])
+        assert (listed.marked, listed.dots) == ([3], [1, 3, 2])
 
         _saved(auth_client, paying, starts_on="2026-04-26", next_due_taken_by="3")
         assert _live_dates(paying)[:3] == [

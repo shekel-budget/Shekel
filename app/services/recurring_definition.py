@@ -102,6 +102,9 @@ import logging
 from dataclasses import dataclass, replace
 from datetime import date
 
+from app.extensions import db
+from app.services._line_dates import put_by_hand
+from app.services._template_rows import row_selector_for
 from app.services.loan_recurrence_sync import loan_payment_window
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
@@ -513,7 +516,8 @@ def rows_an_edit_adds(
     The day those it adds come onto a card, and every occurrence the definition names as it
     stands, the ones its books drop included
     (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
-    date); the place its typed date is for; and whether it changes when the bill ends.
+    date); the place its typed date is for; whether it changes when the bill ends; and which
+    of its unpaid rows their owner put where they are.
     Each edit door asks this where it captures its other before-images, since the edit
     overwrites the rule and the accounts it is read off, and hands the one answer to both
     the save's refusal and its regeneration.
@@ -553,6 +557,33 @@ def rows_an_edit_adds(
         ),
         typed_place=submission.typed_place,
         changes_the_end=submission.changes_the_end(template.recurrence_rule),
+        put_by_hand=None if walk is None else _rows_put_by_hand(template, ctx),
+    )
+
+
+def _rows_put_by_hand(template: RecurrenceOwner, ctx: BalanceContext) -> frozenset[int]:
+    """Return the ids of *template*'s unpaid rows whose owner put them where they are.
+
+    Args:
+        template: A definition with a schedule the walk can read, before its edit.
+        ctx: The edit door's read pass, whose scenario's rows are read.
+
+    Returns:
+        Those :func:`~app.services._line_dates.put_by_hand` finds.
+    """
+    if ctx.scenario is None:
+        return frozenset()
+    rows = row_selector_for(template, ctx.scenario_id)
+    changed = db.session.query(rows.model).filter(
+        rows.template_fk_col == template.id,
+        rows.model.scenario_id == ctx.scenario_id,
+        rows.model.occurs_on.isnot(None),
+        rows.model.is_override.is_(True),
+        rows.model.is_deleted.is_(False),
+    )
+    return frozenset(
+        row.id for row in changed
+        if not row.status.is_immutable and put_by_hand(row, ctx.calendar())
     )
 
 

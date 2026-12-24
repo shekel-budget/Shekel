@@ -38,6 +38,7 @@ read pass in, plain values out; no Flask symbol.  :func:`end_the_old_line` alone
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from functools import cached_property
 from itertools import pairwise
 
 from app.enums import RecurrenceUnitEnum
@@ -46,7 +47,12 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
-from app.services.line_places import DefinitionLine, LinePlace, reading_on
+from app.services.line_places import (
+    DefinitionLine,
+    LinePlace,
+    days_deleted,
+    reading_on,
+)
 from app.services.pay_calendar import payday_covering
 from app.services.paycheck_day import day_first_due
 from app.services.recurrence import (
@@ -191,12 +197,14 @@ class NewRhythm:
             The day the next stretch begins: the first to begin after today and after the
             last paid one's.  With December's rent paid on Dec 1, Jan 1; one still due
             covers its stretch as a paid one does.  One the saved paychecks do not reach
-            covers nothing yet (:meth:`_is_not_planned_yet`), so its stretch opens at once.
+            covers nothing yet
+            (:meth:`~app.services.line_places.DefinitionLine.is_not_planned_yet`), so its
+            stretch opens at once.
         """
         covered = max((self.line.today, *(self._begins(row) for row in self._paid())))
         opens = next(
             old.begins for old in self._still_open()
-            if old.begins > covered or self._is_not_planned_yet(old.place)
+            if old.begins > covered or self.line.is_not_planned_yet(old.place)
         )
         return max(opens, self.line.today)
 
@@ -205,22 +213,20 @@ class NewRhythm:
 
         Returns:
             Its first date from :meth:`opens_on`: with December's rent paid on Dec 1, the
-            first payday from Jan 1.
+            first payday from Jan 1.  **Never the day of one its owner deleted** (step#5216's
+            task#6408), which that row would answer: with Mar 10 deleted, every 2 months
+            starts Apr 10.  A deleted one covers no more than its day, so every paycheck
+            still starts Mar 6.
         """
-        return self._first_from(self.opens_on())
-
-    def _is_not_planned_yet(self, place: LinePlace) -> bool:
-        """Whether *place* is still to come and past the saved paychecks, so no row holds it.
-
-        The next extension of the schedule would write its row, and a rhythm starting
-        after it never will.  One no row holds inside the saved paychecks is not planned at
-        all: its owner sees nothing due there, and nothing is lost with it.
-        """
-        horizon = self.line.ctx.calendar().horizon()
-        return (
-            place.is_unpaid and place.number not in self.line.rows
-            and horizon is not None and place.day > horizon
+        return next(
+            day for day in self._dates_from(self.opens_on())
+            if day not in self._days_deleted
         )
+
+    @cached_property
+    def _days_deleted(self) -> frozenset[date]:
+        """The days of the ones its owner deleted (:func:`.line_places.days_deleted`)."""
+        return days_deleted(self.line.template, self.line.ctx)
 
     def _would_be_lost(self, place: LinePlace) -> bool:
         """Whether a rhythm starting after *place* would lose it.
@@ -230,7 +236,7 @@ class NewRhythm:
             (:meth:`~app.services.line_places.DefinitionLine.still_has`).  One past its
             stored end was stopped by its owner, and holds no date back.
         """
-        return self._is_not_planned_yet(place) and self.line.still_has(place)
+        return self.line.is_not_planned_yet(place) and self.line.still_has(place)
 
     def not_planned_yet(self, day: date) -> tuple[LinePlace, ...]:
         """Return the open places through *day* that a rhythm starting after them loses.
@@ -246,17 +252,21 @@ class NewRhythm:
         )
 
     def _first_from(self, day: date) -> date:
-        """Return the first date the new rhythm can have on or after *day*.
+        """Return the first date the new rhythm can have on or after *day*."""
+        return next(self._dates_from(day))
+
+    def _dates_from(self, day: date) -> Iterator[date]:
+        """Return the dates the new rhythm can start on, from *day* on, in order.
 
         Args:
             day: The day to start from.
 
         Returns:
-            One of the dates its owner stated, where they said which are its own
-            (:attr:`phase_is_stated`); else its day in any month, week or paycheck.
+            The dates its owner stated, where they said which are its own
+            (:attr:`phase_is_stated`); else its day in every month, week or paycheck.
         """
         repeat = self.resolved if self.phase_is_stated else self._in_any_phase(day)
-        return next(found for found in self._days(repeat) if found >= day)
+        return (found for found in self._days(repeat) if found >= day)
 
     def _days(self, repeat: ResolvedRecurrence) -> Iterator[date]:
         """Yield *repeat*'s dates, from its first."""

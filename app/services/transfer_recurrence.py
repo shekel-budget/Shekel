@@ -62,7 +62,7 @@ from app.services.recurrence_engine import (
     MaintainActs,
     PassReporting,
     RegenerationPreview,
-    create_for_unclaimed_occurrences,
+    fill_the_line,
     log_use_resolved,
     preview_regeneration,
     regenerate_definition,
@@ -333,6 +333,9 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
 def generate_for_template(template, schedule, scenario_id, effective_from=None):
     """Generate transfers for a template across a pay-period window.
 
+    A transfer kept on an older day until one of those paychecks was added moves into it
+    (:func:`~app.services.recurrence_engine.fill_the_line`), and is not in the answer.
+
     Args:
         template:       A TransferTemplate with a loaded recurrence_rule.
         schedule:       The owner's
@@ -360,7 +363,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         return []
 
     # WHICH occurrences still need a transfer is the shared decision
-    # (``recurrence_engine._pass.create_for_unclaimed_occurrences``); what a row IS
+    # (``recurrence_engine._pass.fill_the_line``); what a row IS
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
     dating = RowDating.of(template, comes_on=schedule.comes_on)
@@ -406,8 +409,9 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             scenario_id, plan.projected_id,
         )
 
-    created = create_for_unclaimed_occurrences(
-        row_selector_for(template, scenario_id), plan, _new_row,
+    created = fill_the_line(
+        row_selector_for(template, scenario_id), plan, dating, _new_row,
+        transfer_service.re_date,
     )
 
     db.session.flush()

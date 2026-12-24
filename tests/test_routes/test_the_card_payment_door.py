@@ -166,14 +166,14 @@ def _apply(auth_client, page, decisions=None):
 
 
 def _payment_of(template):
-    """*template*'s ``(mode, unit, starts_on)`` as stored, read fresh."""
+    """*template*'s ``(mode, unit, the day its repeat starts)`` as stored, read fresh."""
     db.session.expire_all()
     template = db.session.get(TransferTemplate, template.id)
     spec = recurrence_spec(template.recurrence_rule)
     return (
         ref_cache.card_payment_mode_member(template.card_payment_settings.mode_id),
         spec.unit,
-        spec.starts_on,
+        spec.stated_day,
     )
 
 
@@ -241,6 +241,27 @@ class TestTheSwitch:
             assert _live_dates(template) == _PAYDAYS
             assert _price_on(template, date(2026, 1, 2), seed_user) == Decimal("0.00")
             assert _price_on(template, date(2026, 1, 16), seed_user) == Decimal("800.00")
+
+    def test_a_deleted_first_payment_stays_deleted_there_and_back(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Jan 2's deleted, then statement and back: payoff rows start Jan 2 and owe it no more.
+
+        The application dates a card's payment, so nobody typed Jan 2 (step#5216's Decision
+        for its task#6408).
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _deleted(seed_user, template, date(2026, 1, 2))
+            _apply(auth_client, _read_chooser(_switch(auth_client, card, "statement")))
+            assert _live_dates(template) == _DUE_ON_27
+
+            resp = _switch(auth_client, card, "payoff")
+
+            assert resp.status_code == 302
+            assert _payment_of(template)[2] == date(2026, 1, 2)
+            assert _live_dates(template) == _PAYDAYS[1:]
 
     def test_a_change_of_amount_alone_moves_no_row(
         self, app, auth_client, seed_user, seed_periods,

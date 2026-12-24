@@ -22,6 +22,10 @@ it and "Never" does not bring it back.  $100.00 due Feb 25 and Mar 25, then Apr 
 28: the list names Mar 25's before the save.  One the schedule still dates is not named, since
 taking the end away plans it again.
 
+**The same rows wait for a paycheck** (task#6408, :func:`places_never_removed`).  One the pass
+never removes, given a date past the saved paychecks, stays on the day it has until that paycheck
+is added.  One nobody touched is removed, and planned again on its new date then.
+
 Whether a schedule names a row is
 :func:`~app.services._line_dates.schedule_names`, which the pass asks too.
 
@@ -29,6 +33,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): a definition and the 
 read pass in, plain values out; no Flask symbol, no write.
 """
 
+from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
@@ -43,7 +48,7 @@ from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
-from app.services.line_places import DefinitionLine
+from app.services.line_places import DefinitionLine, rows_by_place
 from app.services.line_start import BeginningLine, owner_records_among
 from app.services.recurrence import ResolvedRecurrence, stored_cadence
 from app.services.recurring_definition import resolved_definition
@@ -165,6 +170,50 @@ def by_hand_off_schedule(
     )
 
 
+def _kept_unasked(
+    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext, today: date,
+    rows: Collection[Transaction | Transfer],
+) -> set[int]:
+    """Return the ids of those of *rows* a save keeps without asking, nobody having changed them.
+
+    Args:
+        template: The definition.
+        ctx: The caller's read pass.
+        today: The owner's day, which the pass takes effect from.
+        rows: Its unpaid rows.
+
+    Returns:
+        One holding its owner's records, and one left over from an ended paycheck
+        (**ruling#4960**).
+    """
+    schedule = GenerationSchedule.for_pass(ctx)
+    return owner_records_among(template, rows) | {
+        row.id for row in rows if schedule.is_left_over(row, today)
+    }
+
+
+def places_never_removed(line: DefinitionLine, places: Collection[int]) -> frozenset[int]:
+    """Return which of *places* hold an unpaid row no save removes for having no paycheck.
+
+    Args:
+        line: The definition's line as it stands, before the save.
+        places: Places a live, unpaid row holds.
+
+    Returns:
+        Those whose row its owner changed by hand, or is :func:`_kept_unasked`.
+    """
+    if not places:
+        return frozenset()
+    rows = {
+        place: row for place, row in rows_by_place(line.template, line.ctx).items()
+        if place in places
+    }
+    kept = _kept_unasked(line.template, line.ctx, line.today, rows.values())
+    return frozenset(
+        place for place, row in rows.items() if row.is_override or row.id in kept
+    )
+
+
 def taken_off_schedule(
     line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None, *,
     changes_the_end: bool,
@@ -199,13 +248,9 @@ def taken_off_schedule(
     ]
     if not off:
         return OffSchedule()
-    with_records = owner_records_among(template, off)
-    schedule = GenerationSchedule.for_pass(ctx)
-    left_over = {row.id for row in off if schedule.is_left_over(row, line.today)}
-    not_asked = by_hand_off_schedule(template, ctx) | with_records | left_over
-    stays = {
-        row.id for row in off if row.is_override or row.id in with_records | left_over
-    }
+    kept = _kept_unasked(template, ctx, line.today, off)
+    not_asked = by_hand_off_schedule(template, ctx) | kept
+    stays = {row.id for row in off if row.is_override or row.id in kept}
     return OffSchedule(
         staying=tuple(
             StayingRow(
@@ -254,5 +299,6 @@ __all__ = [
     "OffSchedule",
     "StayingRow",
     "by_hand_off_schedule",
+    "places_never_removed",
     "taken_off_schedule",
 ]

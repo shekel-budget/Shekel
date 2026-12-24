@@ -53,7 +53,8 @@ from app.services._occurrence_claims import (
     AnswersBy,
     answer_key,
     occurrence_keys,
-    occurrences_to_write,
+    rows_claiming,
+    unanswered,
 )
 from app.services._recurrence_common import check_scenario_ownership
 from app.services._recurrence_maintain import (
@@ -62,6 +63,7 @@ from app.services._recurrence_maintain import (
     NamedOccurrences,
     classify_maintain_work,
     owner_hold_on,
+    rows_re_dated,
     rows_this_pass_may_maintain,
 )
 from app.services._template_rows import row_selector_for
@@ -421,14 +423,19 @@ def _priced_for(row, schedule, fields):
     return fields._replace(amount_ownership=row.amount_ownership)
 
 
-def create_for_unclaimed_occurrences(selector, plan, build) -> list:
-    """Create one row per occurrence of *plan* that nothing already answers.
+def fill_the_line(selector, plan, dating: RowDating, build, re_date) -> list:
+    """Give each occurrence of *plan* its row: the one waiting for it, or a new one.
 
     **The generate path's whole write loop, shared by both engines** for the
     reason this module's docstring states.
-    :func:`~app.services._occurrence_claims.occurrences_to_write` already owned
-    the DECISION -- which occurrences still need a row -- and each engine
-    wrapped it in an identical loop that differed only in the row it built.
+
+    **A row can be waiting for a paycheck** (step#5216's task#6408).  A re-dating gave
+    its place a date no saved paycheck held, and the pass kept it where it was: it has a
+    price or records of its own, or is left over from an ended paycheck.  $123.45 due
+    Jun 10, its bill moved to the 28th with paychecks saved to Jun 11, is Jun 28's once
+    that paycheck is added.  The row claims the date, so without this nothing answered
+    it until its owner next saved the bill.  Which rows move is the maintain pass's own
+    answer (:func:`~app.services._recurrence_maintain.rows_re_dated`).
 
     Args:
         selector: This pass's
@@ -436,19 +443,25 @@ def create_for_unclaimed_occurrences(selector, plan, build) -> list:
         plan: The pass's :class:`~._plan.GenerationPlan`.  Never ``None``: both
             callers return early on a plan that resolved to nothing, and
             "generate into no plan" is not a state this can answer.
+        dating: How the pass dates its rows.
         build: The engine's own row builder, called with each
             :class:`~._plan.PlannedOccurrence` to write -- its paycheck, its
             date and its place in the line, all three of which the row states
             -- and returning the row it created.  Both engines add to the
             session inside it, so what comes back is what this returns.
+        re_date: The engine's own writer of a row its line moves, called as
+            :func:`~app.services.transfer_service.re_date` is.
 
     Returns:
         The rows *build* created, in occurrence order.
     """
-    return [
-        build(placement)
-        for placement in occurrences_to_write(selector, plan.placements)
-    ]
+    claimants = rows_claiming(selector, plan.placements)
+    for row, new in rows_re_dated(claimants, plan.dates):
+        re_date(
+            row, new.occurrence, new.period.period_id,
+            dating.of_a_kept_row(row, new.period, new.occurrence),
+        )
+    return [build(placement) for placement in unanswered(plan.placements, claimants)]
 
 
 class RegenerationPreview(NamedTuple):

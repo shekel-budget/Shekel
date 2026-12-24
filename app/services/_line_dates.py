@@ -64,14 +64,11 @@ class LineDates:
         resolved: The definition's recurrence, whose current dates start at its
             ``starts_at_place`` and stop at its ``closing``.
         dates: ``{place: placement}`` for every occurrence the walk names through the
-            schedule's horizon, those its books drop included.
-        open_to_rows: ``{place: placement}`` for those of :attr:`dates` in a saved
-            paycheck, the only ones a row can move to.  Which it does move to,
-            :meth:`moves` says.  **One the books hold is among them**: no opening is in the
-            future, so one a row moves to is today, on the day the books open, and the row
-            stated there is what the edit's books check refuses (ruling **R-PC91**).  Left
-            out, the row had no date of its line's and the pass deleted an unpaid bill with
-            no word.
+            schedule's horizon.  Which of them a row moves to, :meth:`moves` says.  **One the
+            books hold is among them**: no opening is in the future, so one a row moves to is
+            today, on the day the books open, and the row stated there is what the edit's
+            books check refuses (ruling **R-PC91**).  Left out, the row had no date of its
+            line's and the pass deleted an unpaid bill with no word.
         inside_the_books: The places whose date the definition's books already hold, on a
             pass no edit runs; empty on an edit's.  **Such a date counts as passed**: the
             row keeps its day (**ruling#5204**), since moved there it would be counted in
@@ -82,15 +79,15 @@ class LineDates:
         comes_on: What the save this pass is says of its rows
             (:class:`~app.services.recurrence.RowsComeOn`), or ``None`` for a pass that is no
             save.  Read for the place its date was typed for, whose row moves wherever its
-            owner put it, and for whether it changes when the definition ends
-            (:func:`stays_from_before`).
+            owner put it; for whether it changes when the definition ends
+            (:func:`stays_from_before`); and for the rows their owner put where they are
+            (:meth:`_was_put_by_hand`).
     """
 
     resolved: ResolvedRecurrence
     calendar: PayCalendar
     today: date
     dates: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
-    open_to_rows: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
     comes_on: RowsComeOn | None = None
     inside_the_books: frozenset[int] = frozenset()
 
@@ -120,19 +117,13 @@ class LineDates:
         """
         if reading.resolved is None:
             return None
-        walked = {
-            placement.place_in_line: placement
-            for placement in (*reading.placements, *reading.below_the_books)
-        }
         return cls(
             resolved=reading.resolved,
             calendar=calendar,
             today=today,
-            dates=walked,
-            open_to_rows={
-                place: placement for place, placement in walked.items()
-                if placement.period is not None
-                and placement.period.period_id is not None
+            dates={
+                placement.place_in_line: placement
+                for placement in (*reading.placements, *reading.below_the_books)
             },
             comes_on=comes_on,
             inside_the_books=frozenset() if is_an_edit else frozenset(
@@ -149,6 +140,11 @@ class LineDates:
         owner did to an occurrence belongs to its place), and so does one holding their
         records.
 
+        **A row whose new date no saved paycheck holds stays until one does** (task#6408),
+        where the pass does not delete it to be written again: one with a price or records of
+        its own, or left over from an ended paycheck.  The pass that fills the paycheck moves
+        it there (:func:`~app.services.recurrence_engine.fill_the_line`).
+
         Args:
             row: A row of the definition, before any write.
 
@@ -163,16 +159,16 @@ class LineDates:
             into the next paycheck and then typed as due the 25th is due the 25th
             (**ruling#5860**), where a later one also moved by hand stays.
         """
-        placement = self.open_to_rows.get(row.place_in_line)
-        if placement is None or placement.occurrence == row.occurs_on:
+        placement = self.dates.get(row.place_in_line)
+        if placement is None:
             return None
         if row.is_deleted or (row.status is not None and row.status.is_immutable):
             return None
         if row.place_in_line in self.inside_the_books:
             return None
         if not takes_its_new_day(
-            placement.occurrence, self.today,
-            by_hand=put_by_hand(row, self.calendar),
+            row.occurs_on, placement, self.today,
+            by_hand=self._was_put_by_hand(row),
             is_typed=(
                 self.comes_on is not None
                 and row.place_in_line == self.comes_on.typed_place
@@ -180,6 +176,26 @@ class LineDates:
         ):
             return None
         return placement
+
+    def _was_put_by_hand(self, row: Transaction | Transfer) -> bool:
+        """Whether *row*'s owner put it where it is, by the schedule that put it anywhere.
+
+        **An edit's is the one it replaces** (step#5216's Decision for its task#6408).
+        February's $100.00 typed as $123.45 sits in Feb 6's paycheck, the payday on or after
+        the 1st.  A save that changes "Funded from" to the paycheck it falls in, Jan 23's, is
+        not its owner moving it, so it goes to the date typed as the others do.
+
+        Args:
+            row: An unpaid row of the line, before any write.
+
+        Returns:
+            What the save asked before it wrote the schedule
+            (:attr:`~app.services.recurrence.RowsComeOn.put_by_hand`); on any other pass,
+            :func:`put_by_hand` of the schedule as it stands.
+        """
+        if self.comes_on is not None and self.comes_on.put_by_hand is not None:
+            return row.id in self.comes_on.put_by_hand
+        return put_by_hand(row, self.calendar)
 
     def leaves_on_its_own_day(self, row: Transaction | Transfer) -> bool:
         """Whether *row* answers an occurrence of the line on a date the walk does not give it.
@@ -233,23 +249,32 @@ def put_by_hand(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
 
 
 def takes_its_new_day(
-    new_day: date, today: date, *, by_hand: bool, is_typed: bool,
+    day_now: date, new: OccurrencePlacement, today: date, *, by_hand: bool,
+    is_typed: bool,
 ) -> bool:
-    """Whether an unpaid occurrence moves to *new_day*, the date its line now gives it.
+    """Whether an unpaid row due on *day_now* moves to *new*, the date its line now gives it.
+
+    The maintain pass asks it of each row it holds, and the edit page's list of each it shows
+    (:mod:`app.services.coming_dates`).
 
     Args:
-        new_day: That date.
+        day_now: The day its row is due.
+        new: That date, and the paycheck that funds it.
         today: The owner's day.
         by_hand: Whether its owner put its row where it is (:func:`put_by_hand`).
-        is_typed: Whether the save was given *new_day* for this very occurrence.
+        is_typed: Whether the save was given *new*'s date for this very occurrence.
 
     Returns:
-        ``True`` for a date of today or later (**ruling#5204**), unless its owner put the row
-        elsewhere.  **A date typed for it since is the later word**: a bill carried into the
-        next paycheck and then typed as due the 25th is due the 25th (**ruling#5860**), where
-        a later one also moved by hand stays.
+        ``True`` for another day than it has, of today or later (**ruling#5204**) and in a
+        saved paycheck, unless its owner put the row elsewhere.  **A date typed for it since
+        is the later word**: a bill carried into the next paycheck and then typed as due the
+        25th is due the 25th (**ruling#5860**), where a later one also moved by hand stays.
     """
-    return new_day >= today and (is_typed or not by_hand)
+    return (
+        new.period is not None and new.period.period_id is not None
+        and new.occurrence != day_now and new.occurrence >= today
+        and (is_typed or not by_hand)
+    )
 
 
 def stays_from_before(

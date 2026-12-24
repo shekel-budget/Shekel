@@ -9,10 +9,12 @@ prices (plan step X-bp) -- with :func:`occurrences_in_period`, the occurrences
 the mirror reads, for a caller that has to date a row the engine will not write
 (carry-forward's override row, ruling **R-R97**).
 
-**It never touches a row that already exists** -- any existing row, in any
-state, makes its paycheck skipped -- which is the difference between this leaf
-and ``_maintain``: generating fills gaps, maintaining brings existing rows back
-into line.  Both take their derived columns from the same
+**It changes no row that is where its schedule has it** -- an existing one, in
+any state, leaves its occurrence answered -- which is the difference between
+this leaf and ``_maintain``: generating fills gaps, maintaining brings existing
+rows back into line.  A gap can have a row waiting for it, kept on an older day
+until its paycheck was added, and that row moves there
+(:func:`~._pass.fill_the_line`).  Both take their derived columns from the same
 :class:`~app.services.recurrence_engine._amounts.DerivedRowFields`, so a new
 one is written on a created row and kept current on a maintained one from the
 same edit.
@@ -24,7 +26,7 @@ from app.models.transaction import Transaction
 from app.services._occurrence_claims import occurrences_to_write
 from app.services._template_rows import row_selector_for
 from app.services.card_row_dates import RowDating
-from app.services.recurrence_engine._pass import create_for_unclaimed_occurrences
+from app.services.recurrence_engine._pass import fill_the_line
 from app.services.recurrence_engine._amounts import _derive_row_fields
 from app.services.recurrence_engine._plan import resolve_generation_plan
 from app.services.template_amount_service import current_series
@@ -46,7 +48,8 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
          lands in, resolved against the OWNER's whole schedule and narrowed to
          the pass's window.
       2. Skips periods that already have an overridden, deleted, or immutable entry.
-      3. Creates new auto-generated transactions for applicable periods.
+      3. Moves a row waiting for one of those paychecks into it, and creates new
+         auto-generated transactions for the rest.
 
     Args:
         template:       A TransactionTemplate with a loaded recurrence_rule.
@@ -71,7 +74,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         return []
 
     # WHICH occurrences still need a row is the shared decision
-    # (``recurrence_engine._pass.create_for_unclaimed_occurrences``); what a row IS
+    # (``recurrence_engine._pass.fill_the_line``); what a row IS
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
     dating = RowDating.of(template, comes_on=schedule.comes_on)
@@ -120,8 +123,11 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         db.session.add(txn)
         return txn
 
-    created = create_for_unclaimed_occurrences(
-        row_selector_for(template, scenario_id), plan, _new_row,
+    created = fill_the_line(
+        row_selector_for(template, scenario_id), plan, dating, _new_row,
+        lambda row, occurs_on, pay_period_id, dates: dates.put_on(
+            row, occurs_on, pay_period_id,
+        ),
     )
 
     db.session.flush()
@@ -167,7 +173,7 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
     **The write path's decisions, called rather than restated.**  Steps 1-3
     are ``resolve_generation_plan``, narrowed to this period's placements
     (:func:`_plan_in_period`).  Step 4 is :func:`occurrences_to_write`, the
-    function ``create_for_unclaimed_occurrences`` calls, over those
+    decision ``fill_the_line`` makes, over those
     placements alone -- so the prediction cannot drift from what generation
     does, and the read stays bounded on the carry-forward hot path.  What
     each row carries is :func:`~._amounts._derive_row_fields`, the one

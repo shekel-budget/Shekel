@@ -49,7 +49,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services._line_dates import schedule_names
-from app.services._occurrence_claims import OccurrenceClaims, rows_claiming
+from app.services._occurrence_claims import rows_claiming, unanswered
 
 
 # What the owner can own about a generated row, and therefore the three ways a
@@ -611,16 +611,14 @@ def classify_maintain_work(
         row for row in rows_claiming(selector, named.line)
         if row.id not in retiring
     ]
-    claims = OccurrenceClaims.over(claimants)
     work.create_in.extend(
         PlacedRow(
             placement.period.period_id, placement.occurrence,
             placement.place_in_line,
         )
-        for placement in named.placements
-        if not claims.blocks(placement)
+        for placement in unanswered(named.placements, claimants)
     )
-    work.re_dated.extend(_re_dated(claimants, named.dates))
+    work.re_dated.extend(rows_re_dated(claimants, named.dates))
     return work
 
 
@@ -656,7 +654,7 @@ def _hold_back(
         work.retained_ids.append(row.id)
 
 
-def _re_dated(claimants, dates) -> "list[ReDatedRow]":
+def rows_re_dated(claimants, dates) -> "list[ReDatedRow]":
     """Return each of *claimants* its line moves to a new date, with where it goes.
 
     **Asked of the claimants, which no paycheck bounds, and not of the pass's own
@@ -664,9 +662,12 @@ def _re_dated(claimants, dates) -> "list[ReDatedRow]":
     which can be later than a row that moves, and a row left unpaid in an ended
     paycheck moves too.  Every row holding one of the line's places is a claimant.
 
+    **The pass that fills a new paycheck asks it too**, of the rows holding the places it
+    would write (``recurrence_engine._pass.fill_the_line``, task#6408).
+
     Args:
-        claimants: The rows the claims read returned for the rule's whole line, less
-            those the pass retires.
+        claimants: The rows the claims read returned: for the rule's whole line, less
+            those the pass retires; or for the dates a new paycheck holds.
         dates: :attr:`NamedOccurrences.dates`.
 
     Returns:

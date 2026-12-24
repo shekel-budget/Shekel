@@ -289,7 +289,7 @@ class TestADateTheScheduleCannotTake:
 
         _refused_with(
             auth_client, paying,
-            "This stops repeating on Mar 31, 2026, before the next due date you chose, "
+            "This stops repeating on Mar 31, 2026, before its next due date, "
             "Apr 20, 2026",
             starts_on="2026-04-20", recurrence_end_mode="on_date", end_date="2026-03-31",
         )

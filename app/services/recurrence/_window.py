@@ -56,10 +56,10 @@ def end_bound_before_start_message(end_date: date, starts_on: date) -> str:
         starts_on: The day of the first occurrence.
 
     Returns:
-        The refusal sentence, naming both dates.
+        The refusal, naming both dates, and what to do.
     """
     return (
         f"This stops repeating on {end_date:%b %-d, %Y}, before it first "
-        f"happens on {starts_on:%b %-d, %Y}.  A recurrence that ends before it "
-        f"starts names no occurrence at all."
+        f"happens on {starts_on:%b %-d, %Y}, so it would never happen. "
+        f"Choose a later end date."
     )

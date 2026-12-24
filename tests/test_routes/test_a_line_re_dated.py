@@ -28,6 +28,7 @@ from app.services import recurrence_engine, transfer_recurrence, transfer_servic
 from app.services.balance_at import BalanceContext
 from app.services.definition_unarchive import own_books_day
 from app.services.pay_calendar import calendar_for
+from app.services.period_population import populate_periods_from_active_templates
 from app.services.recurrence import (
     EndsAfterOccurrences,
     RowsComeOn,
@@ -450,4 +451,27 @@ def test_a_new_day_of_today_on_books_opened_today_is_refused(
     assert "due 2026-02-16" in page
     db.session.expire_all()
     assert definition.recurrence_rule.starts_on == _FEB_18
+    assert _line(definition, seed_periods) == before
+
+
+def test_a_paycheck_added_moves_none_onto_a_day_the_books_hold(
+    seed_user, seed_periods, kind,
+):
+    """Due the 18th, its new date the 16th, the day the books open: filling Feb 13's leaves it.
+
+    A row that waited for a paycheck moves when it is added (step#5216's task#6408).  Adding
+    one asks its owner nothing and can refuse nothing, so February's keeps its day outside
+    the opening balance, where moved there it would never leave the account.
+    """
+    definition = _paid_from_books_opened_on(seed_user, kind, _FEB_16, _FEB_18)
+    before = _line(definition, seed_periods)
+    _re_date(definition, _FEB_16, 1)
+
+    populate_periods_from_active_templates(
+        BalanceContext.build(seed_user["user"].id),
+        [period.id for period in seed_periods if period.start_date == _FEB_13],
+    )
+    db.session.commit()
+
+    assert before[0] == (1, _FEB_18, _FEB_18, _FEB_13)
     assert _line(definition, seed_periods) == before

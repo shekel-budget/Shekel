@@ -113,7 +113,6 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
-from app.utils.dates import display_today
 
 
 def author_recurrence_for_create(
@@ -402,7 +401,8 @@ def resolve_recurrence_rule_for_update(
             return _refuse_empty_window(refused, ctx)
         if ends_the_line:
             begin_the_line(
-                template, pass_ctx, pays_into=pays_into, today=display_today(),
+                template, pass_ctx, pays_into=pays_into,
+                typed_place=submission.typed_place,
                 left=end_the_old_line(template, reauthored.starts_at_place),
             )
         return None
@@ -475,7 +475,8 @@ def _author_a_first_cadence(
         # A paycheck line's rule writes no rows, so its line has none to take in.
         if not isinstance(template, PaycheckLine):
             begin_the_line(
-                template, pass_ctx, pays_into=pays_into, today=display_today(),
+                template, pass_ctx, pays_into=pays_into,
+                typed_place=submission.typed_place,
             )
     elif submission.clears_the_recurrence:
         _clear_recurrence_rule(template)

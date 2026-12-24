@@ -182,7 +182,7 @@ class TestThePaycheckItFallsInPaysIt:
         with _later(auth_client, _JAN_30):
             _refused_with(
                 auth_client, bill,
-                "This stops repeating on Feb 2, 2026, before the next due date you chose, "
+                "This stops repeating on Feb 2, 2026, before its next due date, "
                 "Feb 4, 2026.",
                 starts_on="2026-02-04", **_ends(_FEB_2),
             )
@@ -267,7 +267,7 @@ class TestTheNextPaydayTakesIt:
         with _later(auth_client, _JAN_30):
             _refused_with(
                 auth_client, paid_jan_23(_EVERY_2),
-                "This stops repeating on Feb 5, 2026, before the next due date you chose, "
+                "This stops repeating on Feb 5, 2026, before its next due date, "
                 "Feb 6, 2026.",
                 starts_on="2026-02-04", **_ends(_FEB_5),
             )

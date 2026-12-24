@@ -314,6 +314,7 @@ def settle_loan_start(
         installment, read by the contract's day (ruling **R-R96**) -- so a
         weekday reading posted beside a date this replaces is replaced with it
         (plan step recurrence:R8-c): it read a date the rule will not carry.
+        It is then no date its owner typed (``taken_by``, step#5216).
         Stated rather than left unmentioned because the authoring branch
         builds the rule from it.
     """
@@ -322,6 +323,7 @@ def settle_loan_start(
         submission,
         starts_on=cadence_start.starts_on,
         reading=MonthReading(nominal_day=cadence_start.nominal_day),
+        taken_by=UNSET,
     )
 
 

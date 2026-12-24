@@ -290,7 +290,8 @@ def re_date(
 
     **The schedule speaking, never the owner** (step#5216, **ruling#5682**: a change of
     when a transfer falls due re-dates the same transfer).  The maintain pass's writer
-    calls it (``transfer_recurrence._apply_maintain_work``) for the rows
+    calls it (``transfer_recurrence._apply_maintain_work``), and the pass that fills a new
+    paycheck (``recurrence_engine.fill_the_line``), for the rows
     :meth:`~app.services._line_dates.LineDates.moves` decided, which holds the refusals:
     only an unpaid, live transfer its owner has not put elsewhere, to a date of today or
     later in a saved paycheck.

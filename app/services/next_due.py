@@ -91,7 +91,7 @@ _A_DATE_ALREADY_TAKEN = (
     "too. Choose another date."
 )
 _DUE_AFTER_THE_END = (
-    "This stops repeating on {end}, before the next due date you chose, {day}. "
+    "This stops repeating on {end}, before its next due date, {day}. "
     "Choose an earlier due date or a later end date."
 )
 _STARTS_AFTER_THE_END = (
@@ -106,10 +106,16 @@ _SKIPS_UNPLANNED_ONES = (
     "{day} is too far ahead: {earlier} comes before it and isn't in your plan yet, so it "
     "would be lost. Choose an earlier date."
 )
+_MOVED_BY_HAND = (
+    "The one due {due} was moved by hand, and {day} isn't in your plan yet, so it can't "
+    "move there. Choose an earlier date."
+)
 _PICK_CANNOT_TAKE_IT = (
     "The one you picked can't be the one due {day}: it has been paid or deleted since, or "
     "an earlier one is due after that day. Check the dates and save again."
 )
+#: Said on an edit page alone: only something set up already can be archived.
+_TO_STOP_IT_NOW = "To stop it now, archive it."
 _NOTHING_LEFT_TO_MOVE = (
     "The next due date was not changed: {day} has already passed, and nothing is "
     "due after it."
@@ -312,11 +318,18 @@ def settle_next_due(
 
     Returns:
         The :class:`SettledNextDue`: *submission* itself where the form states no cadence
-        or *template* has no line (:meth:`DefinitionLine.of`).
+        or *template* has no line (:meth:`DefinitionLine.of`).  A definition given its first
+        repeat has none, and the date typed in "Starts on" is its first one's.
     """
     line = DefinitionLine.of(template, ctx, today)
     if line is None or submission.named_cadence is None:
-        return SettledNextDue(submission)
+        starts_a_line = not template.recurs and (
+            submission.named_cadence is not None and submission.starts_on is not UNSET
+        )
+        return SettledNextDue(
+            replace(submission, taken_by=FIRST_PLACE_IN_LINE) if starts_a_line
+            else submission
+        )
     return settle_on_line(line, submission, definition)
 
 
@@ -480,7 +493,9 @@ def _dates_kept(
     )])
     if end.end_date is not None and end.end_date < first:
         return SettledNextDue(
-            kept, refusal=end_bound_before_start_message(end.end_date, first),
+            kept, refusal=(
+                f"{end_bound_before_start_message(end.end_date, first)} {_TO_STOP_IT_NOW}"
+            ),
         )
     if begins.place_in_line != rule.starts_at_place:
         kept = replace(
@@ -601,33 +616,12 @@ def _first_on_another_day(
         (
             place.number for place in line.places_through(line.today)
             if place.day <= line.today and place.number not in line.rows
-            and not _is_not_saved_yet(line, place.day, line.resolved)
+            and not line.is_not_saved_yet(place.day, line.resolved)
         ),
         default=0,
     )
     return next(
         one for one in _from(typed, begins, line) if one.place_in_line > unheld
-    )
-
-
-def _is_not_saved_yet(
-    line: DefinitionLine, day: date, repeat: ResolvedRecurrence,
-) -> bool:
-    """Whether the paycheck funding *day* is one the owner has still to add.
-
-    Args:
-        line: The line, whose read pass holds the owner's calendar.
-        day: A date of *repeat*'s.
-        repeat: The repeat, which says which paycheck funds a day.
-
-    Returns:
-        ``False`` for a day in a saved paycheck, and for one before the first, which none
-        will ever hold.
-    """
-    calendar = line.ctx.calendar()
-    return (
-        paycheck_funding(day, calendar, repeat.placement) is None
-        and day >= calendar.saved()[0].start_date
     )
 
 
@@ -653,7 +647,7 @@ def _never_planned_on(
         """Whether no paycheck, saved or still to be, can take a bill due *day*."""
         paycheck = paycheck_funding(day, line.ctx.calendar(), typed.placement)
         if paycheck is None:
-            return not _is_not_saved_yet(line, day, typed)
+            return not line.is_not_saved_yet(day, typed)
         return paycheck.end_date < line.today
 
     gone_by = dict(takewhile(
@@ -730,16 +724,25 @@ def _re_dated(
             return SettledNextDue(
                 submission, refusal=_PICK_CANNOT_TAKE_IT.format(day=_worded(first)),
             )
+
+    def refusal_of(one: LinePlace) -> str | None:
+        """Return why *one* cannot be due on the date typed, or ``None``.
+
+        **One moved by hand waits for no paycheck** (task#6408): only the save that types a
+        date for it may move it, and none is being made when the paycheck is added.
+        """
+        refusal = _refusal_of(first, one, places, end, unplanned)
+        if refusal is None and one.is_by_hand and line.is_not_saved_yet(first, new):
+            return _MOVED_BY_HAND.format(due=_worded(one.day), day=_worded(first))
+        return refusal
+
     return SettledNextDue(
         replace(
             submission, starts_on=first, reading=reading_on(new, first),
             starts_at_place=place.number, taken_by=place.number,
         ),
-        refusal=_refusal_of(first, place, places, end, unplanned),
-        could_take=tuple(
-            one for one in could_take
-            if _refusal_of(first, one, places, end, unplanned) is None
-        ),
+        refusal=refusal_of(place),
+        could_take=tuple(one for one in could_take if refusal_of(one) is None),
     )
 
 

@@ -11,8 +11,10 @@
    push the bill it is for off the screen (app.routes._coming_dates).
 
    A line can be one the new schedule has nothing due for: it stays due, so it says "no
-   change".  Under the list, the ones the save asks about (task#6204), and the older ones
-   its end drops that "Never" would not bring back (task#6411). #}
+   change".  So does one whose new date the saved paychecks do not reach (task#6408).
+   Under the list, those with the date each waits for, the ones the save asks about
+   (task#6204), and the older ones its end drops that "Never" would not bring back
+   (task#6411). #}
 {% from "_money_macros.html" import money %}
 {% macro coming_row(one, compares) %}
 {% set can_pick = one.could_take_the_date %}
@@ -52,7 +54,7 @@
     {%- if listed.asks_what_starts_it -%}
     Which {{ noun }} does the new schedule start with?
     {%- elif taking is not none -%}
-    Which {{ noun }} is due <strong>{{ taking.due_after.strftime('%b %-d, %Y') }}</strong>?
+    Which {{ noun }} is due <strong>{{ taking.day_given.strftime('%b %-d, %Y') }}</strong>?
     {%- elif listed.gone_by is not none and listed.gone_by.new_schedule_starts is not none -%}
     Counting from {{ listed.gone_by.day.strftime('%b %-d, %Y') }}, which has already passed, the new schedule starts {{ listed.gone_by.new_schedule_starts.strftime('%b %-d, %Y') }}.
     {%- elif listed.gone_by is not none -%}
@@ -79,6 +81,11 @@
   {% for one in after %}{{ coming_row(one, compares) }}{% endfor %}
 </fieldset>
 {% endif %}
+{% for one in listed.waiting %}
+<div class="small mt-2">
+  {{ one.due_after.strftime('%b %-d, %Y') }} stays as it is until your plan reaches its new date, {{ one.waits_for.strftime('%b %-d, %Y') }}.
+</div>
+{% endfor %}
 {% if listed.asked_about %}
 {% set is_one = listed.asked_about|length == 1 %}
 <div class="small mt-2">

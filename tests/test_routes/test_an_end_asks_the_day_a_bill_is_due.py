@@ -228,7 +228,8 @@ class TestAnEndBeforeEveryBill:
         """Not Feb 10 or Feb 17, the days gone by.  The list and the save say the same."""
         sentence = (
             f"This stops repeating on {end:%b %-d, %Y}, "
-            f"before it first happens on {first:%b %-d, %Y}."
+            f"before it first happens on {first:%b %-d, %Y}, so it would never happen. "
+            "Choose a later end date. To stop it now, archive it."
         )
         with _later(auth_client, today):
             bill = kept_after(first, today)

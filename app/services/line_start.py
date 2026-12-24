@@ -29,6 +29,11 @@ scenario, in this order:
    the pass that follows removes an untouched row left over and never one of these;
 5. the oldest.
 
+**A deleted one never takes the date typed** (step#5216's task#6408, ``typed_place``).  Mar 10
+deleted and "Mar 10" typed beside "every 2 months": a new one is due that day (**ruling#5860**),
+and the deleted one is off the schedule.  On any other date a deleted one keeps its place and
+is not owed again (**ruling#5204**).
+
 **The dates are walked as if the schedule had no end**, so an end set later finds the row that
 was there.
 
@@ -153,8 +158,8 @@ def _rows_a_line_could_take(
 
 def _answering(
     template: TransactionTemplate | TransferTemplate,
-    rows: Collection[Transaction | Transfer], place_on: Mapping[date, int],
-    leaving: Collection[int],
+    rows: Collection[Transaction | Transfer], place_on: Mapping[date, int], *,
+    leaving: Collection[int], typed_place: int | None,
 ) -> tuple[_TakenRow, ...]:
     """Return the one row that answers each date of a line that begins, per scenario.
 
@@ -164,11 +169,21 @@ def _answering(
         place_on: The line's dates and their places, as far as *rows* reach
             (:func:`_places_by_date`).
         leaving: The ids of those of *rows* that leave the old line in this save.
+        typed_place: The place of the date the owner typed or picked for the line to start
+            on, or ``None`` where the application worked it out.
 
     Returns:
         Each row taken in, by the module docstring's order.
     """
-    on_a_date = [row for row in rows if row.occurs_on in place_on]
+    def is_deleted(row: Transaction | Transfer) -> bool:
+        """Whether *row*'s owner deleted it, which an archived definition's is not."""
+        return row.is_deleted and template.is_active
+
+    on_a_date = [
+        row for row in rows
+        if row.occurs_on in place_on
+        and not (is_deleted(row) and place_on[row.occurs_on] == typed_place)
+    ]
     if not on_a_date:
         return ()
     with_records = owner_records_among(template, on_a_date)
@@ -176,7 +191,7 @@ def _answering(
     def takes_first(row: Transaction | Transfer) -> tuple[bool, bool, bool, bool, int]:
         """Return *row*'s order among those on its date, the first taking it."""
         return (
-            row.is_deleted and template.is_active,
+            is_deleted(row),
             row.status is not None and row.status.is_immutable,
             row.id not in leaving,
             not row.is_override and row.id not in with_records,
@@ -205,7 +220,9 @@ def _places_by_date(
     }
 
 
-def once_it_begins(line: DefinitionLine, saved: ResolvedRecurrence) -> BeginningLine:
+def once_it_begins(
+    line: DefinitionLine, saved: ResolvedRecurrence, *, typed_place: int | None,
+) -> BeginningLine:
     """Return the rows of the line a change of how often *line* repeats would begin.
 
     :func:`begin_the_line`'s own answer, before the save.
@@ -213,6 +230,7 @@ def once_it_begins(line: DefinitionLine, saved: ResolvedRecurrence) -> Beginning
     Args:
         line: The definition's line as it stands.
         saved: What its schedule means once saved, its first place the new line's.
+        typed_place: See :func:`_answering`.
 
     Returns:
         The :class:`BeginningLine` of the read pass's scenario; one with no row for an owner
@@ -225,6 +243,7 @@ def once_it_begins(line: DefinitionLine, saved: ResolvedRecurrence) -> Beginning
     taken = _answering(
         template, rows, _places_by_date(saved, ctx, rows),
         leaving={row.id for row in rows if row.place_in_line is not None},
+        typed_place=typed_place,
     )
     return BeginningLine(saved.starts_at_place, {
         place: row for row, place in taken if row.scenario_id == ctx.scenario_id
@@ -233,7 +252,7 @@ def once_it_begins(line: DefinitionLine, saved: ResolvedRecurrence) -> Beginning
 
 def begin_the_line(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext, *,
-    pays_into: int | None, today: date, left: frozenset[int] = frozenset(),
+    pays_into: int | None, typed_place: int | None, left: frozenset[int] = frozenset(),
 ) -> frozenset[int]:
     """Open *template*'s next prices, and give each date of its new line the row that answers it.
 
@@ -249,12 +268,12 @@ def begin_the_line(
     Args:
         template: The definition, its rule written.  Its rows are written through the ORM.
         ctx: The caller's read pass, which may be older than the rule: a rule's meaning is
-            kept by what it says, never by its id.
+            kept by what it says, never by its id.  Its day says which rows are due already.
         pays_into: The account the save leaves a transfer paying into, ``None`` for a bill or
             a paycheck.  **Not read off** *template*, whose accounts an edit writes after its
             rule: a repeat on each statement's due date takes its dates from that card's
             terms.  Owner-checked by the caller.
-        today: The owner's day.
+        typed_place: See :func:`_answering`.
         left: The ids of the rows a change of rhythm just took out of the old line.
 
     Returns:
@@ -268,10 +287,14 @@ def begin_the_line(
     if resolved is None:
         return frozenset()
     rows = _rows_a_line_could_take(template, rule.starts_at_place)
-    taken = _answering(template, rows, _places_by_date(resolved, ctx, rows), left)
+    taken = _answering(
+        template, rows, _places_by_date(resolved, ctx, rows),
+        leaving=left, typed_place=typed_place,
+    )
     for row, place in taken:
         _take_in(
-            row, place, row.series_number if row.due_date < today else series_number,
+            row, place,
+            row.series_number if row.due_date < ctx.as_of else series_number,
         )
     return frozenset(row.id for row, _place in taken)
 

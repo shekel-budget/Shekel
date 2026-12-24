@@ -18,6 +18,7 @@ from tests._test_helpers import (
     last_covered_day,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
 )
 
 
@@ -60,6 +61,7 @@ def _make_template(seed_user, cadence, **rule_kwargs):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Car Payment"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Phone Allowance",
     )
     db.session.add(template)

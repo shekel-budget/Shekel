@@ -34,7 +34,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.card_item import CardItem
 from app.models.transaction_template import TransactionTemplate
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, leftover_answer_for
 
 #: The card item rule's refusal, as it words it.
 _REFUSED = "only a credit card can hold a Cash back item"
@@ -53,7 +53,7 @@ def _spending_on(account, name="Cash back"):
         category_id=None,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
-        is_envelope=True,
+        leftover_answer_id=leftover_answer_for(is_envelope=True),
     )
     db.session.add(template)
     db.session.flush()

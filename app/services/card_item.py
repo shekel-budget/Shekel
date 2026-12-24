@@ -42,7 +42,7 @@ from decimal import Decimal
 from sqlalchemy.sql import ColumnElement
 
 from app import ref_cache
-from app.enums import CardItemKindEnum, TxnTypeEnum
+from app.enums import CardItemKindEnum, LeftoverAnswerEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -407,7 +407,10 @@ def card_item_for(card: Account, kind: CardItemKindEnum) -> TransactionTemplate:
         category_id=None,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=words.name,
-        is_envelope=True,
+        # What every envelope but two starts as (ruling#6448).
+        leftover_answer_id=ref_cache.leftover_answer_id(
+            LeftoverAnswerEnum.CARRIES_OVER,
+        ),
         companion_visible=False,
     )
     db.session.add(item)

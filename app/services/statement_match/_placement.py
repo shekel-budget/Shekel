@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ._creations import (
     NEW_ENVELOPE,
@@ -39,6 +40,9 @@ from ._creations import (
 )
 from ._item_lines import ITEM_LABELS, ItemChoice
 from ._rules import StandingRule, RuleAnswer, RuleView
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.services.pay_calendar import DerivedPeriod
 
 
 class PlacementKind(enum.Enum):
@@ -377,7 +381,7 @@ def _template_placement(
     rule: StandingRule,
     offered: "list[PurchaseDestination]",
     view: RuleView,
-    period_id: "int | None",
+    period: "DerivedPeriod | None",
 ) -> Placement:
     """Resolve the TEMPLATE answer against one line's own period.
 
@@ -393,9 +397,10 @@ def _template_placement(
       (:attr:`PlacementKind.PLACE`, ruling **R-BAL24**): such a definition
       generates nothing, so where a paycheck holds none of its rows the
       answer is to place one, which is what a bank-born envelope's identity
-      across paychecks means.  **No row at all, not no offerable row**
-      (:attr:`~._offerable.Placeable.held_in`; found by 7b-3's adversarial
-      reviews): a cancelled, credited, match-claimed or fixed-figure-closed
+      across paychecks means.  **Only where it is an envelope** in that
+      paycheck (step#6530), and **no row at all, not no offerable row**
+      (:meth:`~._offerable.Placeable.takes_a_new_row_in`; found by 7b-3's
+      adversarial reviews): a cancelled, credited, match-claimed or fixed-figure-closed
       row is still the paycheck's one row of the definition, and placing a
       second beside it met the occurrence index as a bare ``IntegrityError``
       that failed the whole press.  A definition with a rule takes the next
@@ -419,7 +424,7 @@ def _template_placement(
         view: What the owner has said and what it can resolve against:
             ``template_names`` for the sentence, ``placeable`` for whether a
             row may be placed here.
-        period_id: The line's own paycheck, or ``None`` where it has none
+        period: The line's own paycheck, or ``None`` where it has none
             (a day before the books opened), which places nothing.
 
     Returns:
@@ -443,9 +448,9 @@ def _template_placement(
         )
     if (
         not matches
-        and period_id is not None
+        and period is not None
         and placeable is not None
-        and period_id not in placeable.held_in
+        and placeable.takes_a_new_row_in(period)
     ):
         return Placement(
             merchant=merchant, kind=PlacementKind.PLACE,
@@ -605,7 +610,7 @@ def placements_for(
     view: RuleView,
     offered: "list[PurchaseDestination]",
     *,
-    period_id: "int | None" = None,
+    period: "DerivedPeriod | None" = None,
 ) -> "Placement | None":
     """Return what the owner's rule comes to for ONE creatable line.
 
@@ -619,11 +624,10 @@ def placements_for(
         view: What the owner has said and what it can resolve against
             (:class:`RuleView`).
         offered: The destinations open to this line, in its own pay period.
-        period_id: The line's own paycheck (``budget.pay_periods.id``), which
-            the PLACE arm needs to ask whether the definition already holds a
-            row there; ``None`` for a line before the books opened, which no
-            arm places into.  Keyword-only and defaulted for the callers that
-            resolve against *offered* alone.
+        period: The line's own paycheck, which the PLACE arm needs to ask
+            whether the definition takes a new row there; ``None`` for a line
+            before the books opened, which no arm places into.  Keyword-only and
+            defaulted for the callers that resolve against *offered* alone.
 
     Returns:
         The :class:`Placement`, or ``None`` when nothing is placed -- which is
@@ -651,7 +655,7 @@ def placements_for(
     if rule is None:
         return None
     if rule.answer is RuleAnswer.TEMPLATE:
-        return _template_placement(rule, offered, view, period_id)
+        return _template_placement(rule, offered, view, period)
     if rule.answer is RuleAnswer.NEW_ENVELOPE:
         return _new_envelope_placement(rule, offered, view)
     if rule.answer is RuleAnswer.CARD_ITEM:

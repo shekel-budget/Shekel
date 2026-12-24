@@ -54,7 +54,7 @@ it and add one column (recommended). One table and one set of rules for all
 three. It can be undone until a card has an Interest or Fees item."
 
 Revision ID: c4d8f1a6e925
-Revises: a3e58c0d7b16
+Revises: d4b7e1a90c36
 Create Date: 2026-12-24
 """
 from alembic import op
@@ -70,11 +70,10 @@ from app.card_only_infrastructure import (
 
 # Revision identifiers, used by Alembic.
 revision = 'c4d8f1a6e925'
-# The head of ``card/1247`` at authoring, 2026-12-24, ``dev`` merged at
-# ``ddacd440a`` (one head).  Another lane landing a revision first makes two
+# ``dev``'s newest, 2026-12-24, merged at ``aec5dde76`` (one head).  Another lane landing a revision first makes two
 # heads, which git merges cleanly and ``flask db upgrade`` refuses: re-point
 # this at the measured head as the last edit before the pull request.
-down_revision = 'a3e58c0d7b16'
+down_revision = 'd4b7e1a90c36'
 branch_labels = None
 depends_on = None
 
@@ -228,7 +227,7 @@ def _refuse_while_a_card_holds_another_kind() -> None:
         f"i.card_account_id, k.name, i.transaction_template_id FROM "
         f"budget.card_items i JOIN ref.card_item_kinds k ON k.id = i.kind_id "
         f"WHERE k.name <> '{_CASH_BACK}';  The way back past a held item is "
-        f"restoring a dump taken at or before a3e58c0d7b16."
+        f"restoring a dump taken at or before d4b7e1a90c36."
     )
 
 

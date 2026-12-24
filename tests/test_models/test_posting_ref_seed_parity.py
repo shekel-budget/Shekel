@@ -101,6 +101,7 @@ from app.enums import (
     CardItemKindEnum,
     CardPaymentModeEnum,
     InterestAccrualConventionEnum,
+    LeftoverAnswerEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
     StatementSourceEnum,
@@ -132,6 +133,7 @@ _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (CardPaymentModeEnum, "ref.card_payment_modes"),
     (CardItemKindEnum, "ref.card_item_kinds"),
     (InterestAccrualConventionEnum, "ref.interest_accrual_conventions"),
+    (LeftoverAnswerEnum, "ref.leftover_answers"),
 )
 
 
@@ -152,6 +154,7 @@ _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (CardPaymentModeEnum, "CardPaymentMode"),
     (CardItemKindEnum, "CardItemKind"),
     (InterestAccrualConventionEnum, "InterestAccrualConvention"),
+    (LeftoverAnswerEnum, "LeftoverAnswer"),
 )
 
 

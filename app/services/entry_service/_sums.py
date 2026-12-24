@@ -243,11 +243,9 @@ def build_entry_lists_dict(
     over-limit cards stuck on the loading spinner.  Server-side
     rendering eliminates the fan-out entirely.
 
-    Only purchase-tracking rows (``txn.tracks_purchases`` -- a row whose
-    definition has ``is_envelope`` set) get an entry, matching the macro's
-    guard for
-    whether to render the inline entries section.  Non-tracking
-    transactions are silently skipped.
+    Only purchase-tracking rows (``txn.tracks_purchases``) get an entry,
+    matching the macro's guard for whether to render the inline entries
+    section.  Non-tracking transactions are silently skipped.
 
     **The filter comes FIRST, before any other question is asked of an item**
     (finding#2050), so a caller hands this every item it draws, rows and

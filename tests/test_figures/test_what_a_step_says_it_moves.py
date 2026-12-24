@@ -11,6 +11,7 @@ import sys
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -691,3 +692,133 @@ def test_a_grid_that_does_not_say_what_its_cells_do_ends_the_run(
     assert "the page does not say [Decimal('30.00'), Decimal('30.00'), Decimal('30')]" in (
         done.stderr)
     assert not written.exists()
+
+
+_GOES_BACK = _MODULES / "carry_forward_lets_money_go_back.py"
+
+
+@pytest.fixture(name="envelopes")
+def _envelopes(db, seed_user, seed_periods_today):
+    """Four envelopes in the next paycheck, made in this order, and what this one holds of each.
+
+    Food, 100.00, and Gas, 80.00, have nothing spent and an open envelope in this paycheck too.
+    Groceries, 600.00, has 52.10 spent, and this paycheck's is paid.  Clothes, 50.00, is in no
+    other paycheck.  The records are the earlier version's, which said on each item whether it
+    was an envelope: the yes or no the update deletes, put back here.
+    """
+    now, later = seed_periods_today[4], seed_periods_today[5]
+    items = {
+        name: make_expense_template(
+            db.session, seed_user, amount=amount, name=name, category_key="Groceries",
+            is_envelope=True,
+        )
+        for name, amount in (
+            ("Food", "100.00"), ("Gas", "80.00"), ("Groceries", "600.00"), ("Clothes", "50.00"))
+    }
+    rows = {name: generate_row_of(item, later) for name, item in items.items()}
+    here = {name: generate_row_of(items[name], now) for name in ("Food", "Gas", "Groceries")}
+    db.session.flush()
+    add_entry(db.session, seed_user, here["Groceries"], Decimal("600.00"), now.start_date)
+    transaction_service.settle_transaction(here["Groceries"])
+    db.session.execute(text(
+        "ALTER TABLE budget.transaction_templates ADD COLUMN is_envelope boolean"))
+    db.session.execute(text(
+        "UPDATE budget.transaction_templates d SET is_envelope = a.is_pooled "
+        "FROM ref.leftover_answers a WHERE a.id = d.leftover_answer_id"))
+    db.session.commit()
+    return rows, here
+
+
+def _planned(row, budgeted, **purchases):
+    """The figures of one envelope: its plan, and what was spent and is left where any was."""
+    return {
+        f"plan/row-{row.id}/{figure}": amount
+        for figure, amount in {"budgeted": budgeted, **purchases}.items()
+    }
+
+
+def _windows(db, tmp_path, kept, pages):
+    """Ask step#6530's module what the windows *pages* become; the *kept* figures must stay."""
+    done, written = _expect(
+        db, tmp_path, _GOES_BACK.read_text(encoding="utf-8"), {**kept, **pages},
+    )
+    assert done.returncode == 0, done.stderr
+    said = json.loads(written.read_text(encoding="utf-8"))
+    assert {name: said.pop(name) for name in kept} == kept
+    return said
+
+
+def test_an_envelope_that_goes_back_closes_first_and_carries_nothing(
+    db, seed_periods_today, tmp_path, envelopes,
+):
+    """The next paycheck's window, before and after, with a 250.00 bill below the envelopes.
+
+    Before: Food carries 100.00 onto 100.00, so to 200.00; Gas 80.00 onto 80.00, so to 160.00.
+    Groceries, 52.10 of 600.00 spent, has 547.90 and no open envelope to go into; Clothes, 50.00.
+
+    After: Gas closes at 0.00 and 80.00 stays, Groceries at 52.10 and 547.90 stays, both above
+    Food and Clothes, which say what they did.  This paycheck's own window has nothing to say.
+    """
+    rows, here = envelopes
+    now, later = (
+        f"page/pay-periods/{seed_periods_today[at].start_date}/carry-forward-preview"
+        for at in (4, 5)
+    )
+
+    said = _windows(db, tmp_path, {
+        **_planned(rows["Food"], "100.00"), **_planned(rows["Gas"], "80.00"),
+        **_planned(rows["Groceries"], "600.00", spent="52.10", left="547.90"),
+        **_planned(rows["Clothes"], "50.00"),
+        **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
+        now: "no amount", "balance/1/x": "610.00",
+    }, {later: _amounts(
+        "0.00, 100.00, 200.00, 100.00", "0.00, 80.00, 160.00, 80.00", "52.10, 547.90",
+        "0.00, 50.00", "250.00",
+    )})
+
+    assert said == {later: _amounts(
+        "0.00, 80.00", "52.10, 547.90", "0.00, 100.00, 200.00, 100.00", "0.00, 50.00", "250.00",
+    )}
+
+
+@pytest.mark.parametrize("spent, left", [("80.00", "0.00"), ("85.00", "-5.00")])
+def test_one_with_nothing_left_says_what_was_spent_alone(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    db, seed_periods_today, tmp_path, envelopes, spent, left,
+):
+    """Gas of 80.00, spent to the cent or 5.00 over, said its plan too, and now does not.
+
+    Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) -- four
+    fixtures and the two facts of a case.
+    """
+    rows, here = envelopes
+    later = f"page/pay-periods/{seed_periods_today[5].start_date}/carry-forward-preview"
+
+    said = _windows(db, tmp_path, {
+        **_planned(rows["Food"], "100.00"),
+        **_planned(rows["Gas"], "80.00", spent=spent, left=left),
+        **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
+        **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
+    }, {later: _amounts(
+        "0.00, 100.00, 200.00, 100.00", f"{spent}, 80.00", "0.00, 600.00", "0.00, 50.00",
+    )})
+
+    assert said == {later: _amounts(
+        spent, "0.00, 600.00", "0.00, 100.00, 200.00, 100.00", "0.00, 50.00",
+    )}
+
+
+def test_a_window_that_says_otherwise_is_left_for_the_run_to_name(
+    db, seed_periods_today, tmp_path, envelopes,
+):
+    """It says 81.00 of Gas where the plan says 80.00, so no new reading of it is made up."""
+    rows, here = envelopes
+    later = f"page/pay-periods/{seed_periods_today[5].start_date}/carry-forward-preview"
+
+    _windows(db, tmp_path, {
+        **_planned(rows["Food"], "100.00"), **_planned(rows["Gas"], "80.00"),
+        **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
+        **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
+        later: _amounts(
+            "0.00, 100.00, 200.00, 100.00", "0.00, 81.00, 162.00, 81.00", "0.00, 600.00",
+            "0.00, 50.00"),
+    }, {})

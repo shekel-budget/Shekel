@@ -26,12 +26,13 @@ from app.services import statement_match
 from app.services.card_item import NO_PRICE
 from app.services.one_off import place_row_of
 from app.services.statement_match._rules import is_inflow
-from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item, run_below_the_card_items
+from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._test_helpers import (
     create_account_of_type,
     leave_a_kept_payment,
     make_cadence_rule,
     resolved_amount,
+    is_an_envelope,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_services.test_statement_match._builders import (
@@ -60,6 +61,7 @@ from ._helpers import (
     _one_off_of,
     _payment_of,
     _redeemed,
+    _run,
     _versions,
     _whole,
     _written,
@@ -97,7 +99,7 @@ class TestTheUpgrade:
         with app.app_context():
             before = [_kept(entry_id) for entry_id in books["payments"]]
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
             entries = [
@@ -147,7 +149,7 @@ class TestTheUpgrade:
                 )
             ]
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             assert [_written(entry_id) for entry_id in books["payments"]] == [
                 _written(entry_id) for entry_id in imported
@@ -163,7 +165,7 @@ class TestTheUpgrade:
                 for name, amount in zip(_CASH_BACK, ("15.00", "25.00"))
             ]
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
             (row,) = held_cash_back_item(card.id).transactions
@@ -181,7 +183,7 @@ class TestTheUpgrade:
                 _line(seed_user, card, _CASH_BACK[0], "30.00", offset),
             ).id)
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
             row = db.session.get(TransactionEntry, third).transaction
@@ -206,7 +208,7 @@ class TestTheUpgrade:
             assert row.category_id == seed_user["categories"]["Salary"].id
             payment = _payment_of(row.id)
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
             row = db.session.get(TransactionEntry, payment).transaction
@@ -218,7 +220,7 @@ class TestTheUpgrade:
     ):
         """No category, a spending envelope, $0.00 with no date, linked."""
         with app.app_context():
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             item = held_cash_back_item(card.id)
             assert item.name == CASH_BACK_ITEM_NAME
@@ -228,7 +230,7 @@ class TestTheUpgrade:
             assert item.transaction_type_id == ref_cache.txn_type_id(
                 TxnTypeEnum.EXPENSE,
             )
-            assert item.is_envelope is True
+            assert is_an_envelope(item) is True
             assert item.companion_visible is False
             assert item.is_active is True
             assert item.recurs is False
@@ -240,7 +242,7 @@ class TestTheUpgrade:
     ):
         """R-BAL27: a rule-less definition with no row defines nothing."""
         with app.app_context():
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
             for row_id in books["cash_back"]:
@@ -256,7 +258,7 @@ class TestTheUpgrade:
         with app.app_context():
             before = [_whole(books[key]) for key in ("deposit", "on_checking")]
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             assert [
                 _whole(books[key]) for key in ("deposit", "on_checking")
@@ -269,7 +271,7 @@ class TestTheUpgrade:
             held = (_balance(seed_user, card), _balance(seed_user, checking))
             assert held[0] == Decimal("-720.00")
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
             assert (
@@ -281,7 +283,7 @@ class TestTheUpgrade:
     ):
         """No income one-off is left matched to cash back, so the next pass finds none."""
         with app.app_context():
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             assert _MIGRATION.cash_back_one_offs(db.session.connection()) == []
 
@@ -294,7 +296,7 @@ class TestTheUndoAfterTheUpgrade:
     ):
         """Undone, the $15.00 goes; the row stays holding the $25.00."""
         with app.app_context():
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
             (first, second) = books["payments"]
 
             statement_match.release_match(
@@ -314,7 +316,7 @@ class TestTheUndoAfterTheUpgrade:
     ):
         """The second undone, then the first, whose act made the row: nothing left."""
         with app.app_context():
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             for entry_id in reversed(books["payments"]):
                 statement_match.release_match(
@@ -339,9 +341,9 @@ class TestTheUndoAfterTheUpgrade:
             db.session.commit()
             match_id = _match_of(books["payments"][0])
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
             if there_and_back:
-                run_below_the_card_items(_MIGRATION.downgrade, db.session)
+                _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             with pytest.raises(ValidationError, match="edited"):
@@ -374,7 +376,7 @@ class TestACardThatHoldsAnItemAlready:
             ).id)
             before = _whole(row_id)
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             joined = db.session.get(TransactionEntry, payment)
             assert joined.transaction_id == row_id
@@ -408,7 +410,7 @@ class TestTheUpgradeRefuses:
                     rf"cash back line and set back to Projected"
                 ),
             ):
-                run_below_the_card_items(_MIGRATION.upgrade, db.session)
+                _run(_MIGRATION.upgrade)
             db.session.rollback()
 
             assert _whole(row.id) == before
@@ -443,7 +445,7 @@ class TestTheUpgradeRefuses:
                     rf"cash back line together with another line or another row"
                 ),
             ):
-                run_below_the_card_items(_MIGRATION.upgrade, db.session)
+                _run(_MIGRATION.upgrade)
             db.session.rollback()
 
             assert _whole(row.id) == before
@@ -482,7 +484,7 @@ class TestTheUpgradeRefuses:
                     rf"cash back line together with another line or another row"
                 ),
             ):
-                run_below_the_card_items(_MIGRATION.upgrade, db.session)
+                _run(_MIGRATION.upgrade)
             db.session.rollback()
 
             assert _whole(row.id) == before
@@ -542,7 +544,7 @@ class TestItMovesWhatTheImportCallsCashBack:
             # The oracle is not vacuous: three of the five, by hand.
             assert expected == {payments[day] for day in (1, 3, 4)}
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
             (row,) = held_cash_back_item(card.id).transactions
@@ -576,7 +578,7 @@ class TestWhatTheUpgradeLeaves:
             db.session.commit()
             before = _whole(row.id)
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             assert _whole(row.id) == before
             assert held_cash_back_item(card.id) is None
@@ -597,7 +599,7 @@ class TestWhatTheUpgradeLeaves:
             db.session.commit()
             before = _whole(row.id)
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             assert _whole(row.id) == before
             assert db.session.get(
@@ -623,7 +625,7 @@ class TestWhatTheUpgradeLeaves:
             db.session.commit()
             before = [_whole(row.id), _whole(sibling.id)]
 
-            run_below_the_card_items(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
 
             assert [_whole(row.id), _whole(sibling.id)] == before
             assert held_cash_back_item(card.id) is None

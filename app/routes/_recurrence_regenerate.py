@@ -47,6 +47,7 @@ from app.routes._recurrence_conflict_chooser import (
     parse_account_decisions,
     parse_conflict_decisions,
     render_recurrence_conflict_chooser,
+    rows_asked_a_price,
 )
 from app.routes._retained_notice import flash_retained_notice
 from app.services import template_amount_service
@@ -406,12 +407,15 @@ def regenerate_or_conflict_chooser(
         # hand-edited" over no instances.  The account question asks only
         # when it has a row to ask about; an empty one still names the move
         # on a page the price opens.
-        asks_price = (
-            decisions is None and bool(conflict.overridden or conflict.deleted)
+        # Money waiting beside a bill is asked no price either (step#6530).
+        priced = (
+            rows_asked_a_price(conflict, kind)
+            if decisions is None
             and template_amount_service.series_image(template) != before.series
+            else frozenset()
         )
         asks_account = question is not None and bool(question.asked)
-        if definition_recurs(template) and (asks_price or asks_account):
+        if definition_recurs(template) and (priced or asks_account):
             chooser = render_recurrence_conflict_chooser(
                 ConflictChooserContext(
                     # Built HERE, before the rollback below, because this is
@@ -422,11 +426,11 @@ def regenerate_or_conflict_chooser(
                     # **P68**, closed by C2-f3c; **P69** is its open sibling)
                     # -- and priced against ``ctx.amounts()``.
                     choices=choices_asked(
-                        conflict, kind, ctx, question, asks_price=asks_price,
+                        conflict, kind, ctx, question, priced=priced,
                     ),
                     template_name=template.name,
                     new_amount=(
-                        _stated_from(template, effective_from) if asks_price else None
+                        _stated_from(template, effective_from) if priced else None
                     ),
                     moved_to=None if question is None else question.moved_to.name,
                     effective_from=effective_from,

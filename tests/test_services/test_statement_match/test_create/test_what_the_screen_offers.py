@@ -402,7 +402,6 @@ class TestWhatTheScreenMayOFFER:
         with app.app_context():
             deposit = a_transaction(
                 seed_user, name="Paycheck", amount="2473.38", income=True,
-                is_envelope=True,
             )
             assert deposit.id not in self._offered(seed_user)
 

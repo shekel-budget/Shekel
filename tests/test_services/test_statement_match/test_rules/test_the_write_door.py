@@ -399,9 +399,7 @@ class TestWhatTheWriteDoorRefuses:
         offering one here would be the offer-versus-accept drift this arc keeps
         closing.
         """
-        income = a_transaction(
-            seed_user, name="Paycheck", income=True, is_envelope=True,
-        )
+        income = a_transaction(seed_user, name="Paycheck", income=True)
 
         recorded = self._state(
             db, seed_user,
@@ -581,9 +579,7 @@ class TestWhatARuleMayNAME:
             seed_user, name="Groceries", is_envelope=True,
         )
         a_transaction(seed_user, name="Electricity", is_envelope=False)
-        a_transaction(
-            seed_user, name="Paycheck", income=True, is_envelope=True,
-        )
+        a_transaction(seed_user, name="Paycheck", income=True)
 
         offered = offerable_templates((seed_user["account"].id,))
 

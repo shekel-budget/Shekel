@@ -33,6 +33,12 @@ it, and the span of days it gives each row, :func:`span_in_effect_or_earliest`,
 built on that: a card's dated terms read through both (step#2331,
 ruling#2333).
 
+**What a history shows beside each row** (Current, Scheduled, Earliest, Past)
+is :func:`history_status`, read by a definition's price history and by its
+history of what happens to money left over (step#6530).  The escrow drawer has
+its own (:func:`app.services.escrow_calculator._version_status`), because an
+escrow line's rows can be removals.
+
 A leaf: the standard library only.
 """
 
@@ -130,3 +136,32 @@ def span_in_effect_or_earliest(
         default=None,
     )
     return row, (start if has_earlier else None), end
+
+
+def history_status(
+    row: Row, *, in_effect: Row | None, earliest: Row, on_date: date,
+) -> tuple[str, str]:
+    """Return how a history panel marks *row*: ``(key, label)``.
+
+    The row in effect on *on_date* is ``current``; one that starts later is
+    ``scheduled``, a change already set; the oldest, when it is neither, is
+    ``earliest``, named because it answers every day before the first change.
+    Anything else is ``past``.
+
+    Args:
+        row: The row to mark.
+        in_effect: The series' row in effect on *on_date*.
+        earliest: The series' oldest row.
+        on_date: The day the history is read on.
+
+    Returns:
+        ``(status_key, status_label)``: the CSS modifier and its caption, both
+        worked out here so a template never compares a status string.
+    """
+    if row is in_effect:
+        return ("current", "Current")
+    if starts_on(row) > on_date:
+        return ("scheduled", "Scheduled")
+    if row is earliest:
+        return ("earliest", "Earliest")
+    return ("past", "Past")

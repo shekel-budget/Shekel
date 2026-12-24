@@ -35,6 +35,7 @@ from app.utils.dates import display_today
 from tests._card_items import charged_under
 from tests._cards import add_card
 from tests._events import purchases_of
+from tests._test_helpers import is_an_envelope, leftover_answer_for
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes._undo_button import said, undo_button
 
@@ -163,6 +164,26 @@ def test_the_definitions_own_doors_refuse_it(
     assert (stored.is_active, stored.recurs) == (True, False)
 
 
+def test_its_leftover_money_is_not_set_on_the_recurring_page(
+    auth_client, seed_user, seed_periods_today, item,
+):
+    """"Unpaid until paid" posted to that page's menu: refused, and it holds charges still."""
+    template_id = _charged(seed_user, seed_periods_today, item).template_id
+
+    refused = auth_client.post(
+        f"/templates/{template_id}/leftover-answer",
+        data={"leftover_answer_id": str(leftover_answer_for())},
+        headers={"HX-Request": "true"},
+    )
+
+    assert refused.status_code == 422
+    assert f"is your card's {item.name} item, which holds {item.holds}" in unescape(
+        refused.get_data(as_text=True)
+    )
+    db.session.expire_all()
+    assert is_an_envelope(db.session.get(TransactionTemplate, template_id)) is True
+
+
 def test_its_row_stays_paid(auth_client, seed_user, seed_periods_today, item):
     """Set back to Projected: refused in the item's own words, and still paid."""
     row = _charged(seed_user, seed_periods_today, item)
@@ -182,15 +203,16 @@ def test_its_row_stays_paid(auth_client, seed_user, seed_periods_today, item):
 
 
 @pytest.mark.parametrize("fields", (
-    {"is_envelope": "false"}, {"settled_amount": "30.00"},
-), ids=("tracking_off", "a_typed_actual"))
+    lambda: {"leftover_answer_id": leftover_answer_for()},
+    lambda: {"settled_amount": "30.00"},
+), ids=("unpaid_until_paid", "a_typed_actual"))
 def test_it_stays_its_charges(
     auth_client, seed_user, seed_periods_today, item, fields,
 ):
-    """Tracking unticked, or an Actual typed over it: refused, $29.00 as it was."""
+    """Set to "Unpaid until paid", or an Actual typed over it: refused, $29.00 as it was."""
     row = _charged(seed_user, seed_periods_today, item)
 
-    refused = _save(auth_client, row, **fields)
+    refused = _save(auth_client, row, **fields())
 
     assert refused.status_code == 400
     assert (
@@ -199,14 +221,14 @@ def test_it_stays_its_charges(
     ) in unescape(refused.get_data(as_text=True))
     db.session.expire_all()
     stored = db.session.get(Transaction, row.id)
-    assert stored.template.is_envelope is True
+    assert is_an_envelope(stored.template) is True
     assert _amounts(stored) == [Decimal("29.00")]
 
 
 def test_its_page_offers_its_category_and_no_way_to_remake_it(
     auth_client, seed_user, seed_periods_today, item,
 ):
-    """No tracking box, no amount, no repeat, no Reopen; its charges, not purchases."""
+    """No say on money left over, no amount, no repeat, no Reopen; charges, not purchases."""
     row = _charged(seed_user, seed_periods_today, item)
 
     html = _page(auth_client, f"/transactions/{row.id}/full-edit")
@@ -215,7 +237,7 @@ def test_its_page_offers_its_category_and_no_way_to_remake_it(
     assert "cash back" not in html.lower()
     assert undo_button(html) is None
     assert f"{item.name} lists {item.lists} your card has already charged" in said(html)
-    assert 'name="is_envelope"' not in html
+    assert 'name="leftover_answer_id"' not in html
     assert 'name="settled_amount"' not in html
     assert "Make this repeat" not in html
     assert "Charges" in html

@@ -1,0 +1,15 @@
+{# What happens to money left over, on an expense's own card (step#6530).
+
+   A ONE-TIME expense has the one paycheck, so its setting is edited here.  A
+   repeating item's is set on the Recurring page, and what its envelope's card
+   offers is this paycheck alone: two buttons (ruling#6635, "2A").
+   `paycheck_answer` is the route's, `None` on every row that offers none: a
+   bill's, a paid one's, a cancelled one's.  A card's own item offers nothing:
+   its rows hold what the card redeemed or charged and nothing is planned in
+   them (step#1038, step#1247). #}
+{% from "_leftover_macros.html" import leftover_buttons, leftover_select with context %}
+{% if txn.is_placed and txn.is_expense and not card_item %}
+{{ leftover_select('leftover-' ~ txn.id, txn.leftover_answer_id, small=true, class='mb-2') }}
+{% elif paycheck_answer %}
+{{ leftover_buttons(txn.id, paycheck_answer) }}
+{% endif %}

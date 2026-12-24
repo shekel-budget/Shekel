@@ -37,7 +37,12 @@ from app.services.card_item import (
     item_rows_on,
 )
 from app.services.one_off import place_row_of
-from tests._test_helpers import create_account_of_type, derived_span
+from tests._test_helpers import (
+    create_account_of_type,
+    derived_span,
+    is_an_envelope,
+    leftover_answer_for,
+)
 
 #: Each kind, what its item is called when it is made, and what a door says no
 #: other account holds.  Written out here: they are what the owner reads.
@@ -90,7 +95,7 @@ class TestTheFirstCallMakesTheItem:
             assert item.category_id is None
             assert item.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
             assert item.recurs is False
-            assert item.is_envelope is True
+            assert is_an_envelope(item) is True
             assert item.companion_visible is False
             versions = template_amount_service.amount_versions(item)
             assert [(v.effective_date, v.amount) for v in versions] == [
@@ -173,6 +178,7 @@ class TestTheDoorsQuestions:
             other = TransactionTemplate(
                 user_id=card.user_id, account_id=card.id, category_id=None,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                leftover_answer_id=leftover_answer_for(),
                 name="Statement credit",
             )
             db.session.add(other)
@@ -200,7 +206,8 @@ class TestOneCardHoldsAllThree:
             ordinary = TransactionTemplate(
                 user_id=card.user_id, account_id=card.id, category_id=None,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                name="Interest", is_envelope=True,
+                name="Interest",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             db.session.add(ordinary)
             db.session.flush()

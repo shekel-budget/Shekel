@@ -330,7 +330,7 @@ class TestCarryForwardEnvelopeIncomeFalse:
         with app.app_context():
             template = make_income_template(
                 db.session, seed_user, amount="2500.00",
-                name="Paycheck", category_key="Salary", is_envelope=False,
+                name="Paycheck", category_key="Salary",
             )
             source = generate_row_of(template, seed_periods[0])
             db.session.commit()

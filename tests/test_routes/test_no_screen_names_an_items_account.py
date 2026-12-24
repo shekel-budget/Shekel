@@ -41,6 +41,7 @@ from tests._test_helpers import (
     freeze_today,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -238,6 +239,7 @@ def _answers(world, bill):
         "pay_period_id": world.period.id,
         "scenario_id": world.seed_user["scenario"].id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(),
     }), 201)
     newest = db.session.query(db.func.max(Transaction.id)).scalar()
     assert "Gym" in refused and 'role="alert"' in refused

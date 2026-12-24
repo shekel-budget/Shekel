@@ -44,6 +44,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
     restate_account_opening,
+    leftover_answer_for,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
@@ -253,7 +254,8 @@ class TestABillOnTheCard:
     def test_an_envelope_is_unchanged(self, the_card, auth_client, seed_user):
         """Its paycheck ends Jan 29, after the books open, so it was kept all along."""
         bill = _set_up(
-            auth_client, seed_user, the_card, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, the_card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
 
         assert _dates(bill)[:2] == [(_JAN_16, None), (_JAN_30, None)]
@@ -470,13 +472,35 @@ class TestTheBooksOpenToday:
     ):
         """Unticked today it would be due today and is refused, but nothing is moving."""
         bill = _set_up(
-            auth_client, seed_user, opened_today, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, opened_today, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
         assert _dates(bill)[0] == (_JAN_16, None)
 
-        refusal = _refused(auth_client, bill, is_envelope=None)
+        refusal = _refused(auth_client, bill, leftover_answer_id=leftover_answer_for())
 
         assert "due 2026-01-22" in refusal
+        assert _OR_TOMORROW not in refusal
+
+    def test_an_envelope_moved_on_its_paychecks_last_day_is_not_promised_tomorrow(
+        self, on_jan_22, auth_client, seed_user, seed_periods,
+    ):  # pylint: disable=unused-argument
+        """Jan 29, when the card opens and Jan 16's paycheck ends: refused, no other day.
+
+        Books compare an envelope by its paycheck's last day, Jan 29 today and Jan 29
+        tomorrow, where a bill would be dated the day it came on.  The two days are one
+        here, which is what offered it "tomorrow" (step#6530).
+        """
+        envelope = _set_up(
+            auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
+        )
+
+        with _later(auth_client, _JAN_29):
+            card = _card_opened(seed_user, _JAN_29)
+            refusal = _refused(auth_client, envelope, account_id=str(card.id))
+
+        assert "projected in the paycheck ending 2026-01-29" in refusal
         assert _OR_TOMORROW not in refusal
 
 
@@ -495,7 +519,7 @@ class TestTheOpeningIsRestated:
         assert first_row_an_opening_strands(the_card.id, _JAN_21, calendar) is None
         stranded = first_row_an_opening_strands(the_card.id, _JAN_22, calendar)
         assert stranded is not None
-        assert stranded.books_day == _JAN_22
+        assert stranded.compared.day == _JAN_22
 
     def test_the_door_takes_jan_21_and_refuses_jan_22_by_the_rows_own_day(
         self, on_jan_22, auth_client, seed_user, seed_periods,

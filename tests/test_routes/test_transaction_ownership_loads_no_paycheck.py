@@ -13,7 +13,11 @@ import pytest
 
 from app.extensions import db
 from app.models.ref import TransactionType
-from tests._test_helpers import one_off_row_of, pay_periods_hydrated
+from tests._test_helpers import (
+    one_off_row_of,
+    pay_periods_hydrated,
+    leftover_answer_for,
+)
 from tests.test_routes.test_transaction_auth import _create_other_user_with_txn
 
 
@@ -246,6 +250,7 @@ class TestWriteDoorsResolveOwnershipStructurally:
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": other["period"].id,
                 "transaction_type_id": self._expense_type_id(),
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
                 "account_id": str(seed_user["account"].id),
             }
@@ -270,6 +275,7 @@ class TestWriteDoorsResolveOwnershipStructurally:
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": other["period"].id,
                 "transaction_type_id": self._expense_type_id(),
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
                 "account_id": str(seed_user["account"].id),
             }

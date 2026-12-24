@@ -11,7 +11,8 @@ pass's answers, and :func:`~._stating.state_rules`, which refuses an answer
 naming anything else.  (The card's items are :mod:`._item_lines`'.)
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ids in, plain data
-and rows out, no Flask import, no clock read.  Nothing here writes.
+and rows out, no Flask import.  Nothing here writes.  One read of the clock,
+which paychecks are still to come (:func:`offerable_template_rows`).
 """
 
 from __future__ import annotations
@@ -26,9 +27,13 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_item import not_a_card_item
+from app.utils.dates import display_today
+from app.utils.leftover import LeftoverSetting
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Sequence
+
+    from app.services.pay_calendar import DerivedPeriod
 
 
 @dataclass(frozen=True)
@@ -43,16 +48,28 @@ class Placeable:
     Attributes:
         category_id: The category its rows file under, or ``None`` where it
             states none.
+        leftover: What it says happens to money left over, which says in which
+            paychecks a row of it takes purchases (step#6530).
         held_in: The paychecks that already hold a LIVE row of it, any status,
-            offerable or not, so the PLACE arm is never offered where R-BAL24's
-            one row per paycheck already stands (``one_off.holds_a_row_in`` is
-            the same fact asked at the door).  Found by 7b-3's adversarial
-            reviews, which placed onto a cancelled row and met the occurrence
-            index.
+            offerable or not.  Found by 7b-3's adversarial reviews, which
+            placed onto a cancelled row and met the occurrence index.
     """
 
     category_id: "int | None"
+    leftover: LeftoverSetting
     held_in: "frozenset[int]" = frozenset()
+
+    def takes_a_new_row_in(self, period: DerivedPeriod) -> bool:
+        """Return whether a row of it that takes a purchase may be placed in *period*.
+
+        It is an envelope there, and the paycheck holds no row of it: R-BAL24's
+        one row per paycheck (``one_off.holds_a_row_in`` is the same fact asked
+        at the door).
+        """
+        return (
+            self.leftover.is_envelope_on(period.start_date)
+            and period.period_id not in self.held_in
+        )
 
 
 def placeable_among(
@@ -70,7 +87,7 @@ def placeable_among(
     Returns:
         ``{template_id: Placeable}``.
     """
-    rule_less = {row.id: row.category_id for row in rows if not row.recurs}
+    rule_less = {row.id: row for row in rows if not row.recurs}
     if not rule_less:
         return {}
     held: "dict[int, set[int]]" = {}
@@ -85,10 +102,11 @@ def placeable_among(
         held.setdefault(template_id, set()).add(period_id)
     return {
         template_id: Placeable(
-            category_id=category_id,
+            category_id=row.category_id,
+            leftover=row.leftover_setting,
             held_in=frozenset(held.get(template_id, ())),
         )
-        for template_id, category_id in rule_less.items()
+        for template_id, row in rule_less.items()
     }
 
 
@@ -107,13 +125,16 @@ def offerable_template_rows(
         account_ids: The accounts this statement's spending is budgeted on.
 
     Returns:
-        The rows, in no order: a control sorts the names it draws.
+        The rows, in no order: a control sorts the names it draws.  An envelope
+        is one that takes purchases in the current paycheck or a later one
+        (step#6530): an item made a bill from this paycheck on is offered to no
+        new answer, though its older rows still take a line made then.
     """
-    return (
+    today = display_today()
+    definitions = (
         db.session.query(TransactionTemplate)
         .filter(
             TransactionTemplate.account_id.in_(account_ids),
-            TransactionTemplate.is_envelope.is_(True),
             TransactionTemplate.is_active.is_(True),
             # The reference rule: IDs for logic, strings for display.
             TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(
@@ -125,6 +146,10 @@ def offerable_template_rows(
         )
         .all()
     )
+    return [
+        definition for definition in definitions
+        if definition.leftover_setting.is_envelope_from(today)
+    ]
 
 
 def offerable_templates(account_ids: "Sequence[int]") -> "dict[int, str]":

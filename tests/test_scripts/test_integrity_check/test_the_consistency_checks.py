@@ -25,6 +25,7 @@ from tests._test_helpers import (
     populate_in_a_fresh_pass,
     settle_day_columns,
     start_test_pay_list,
+    leftover_answer_for,
 )
 from scripts.integrity_check import check_data_consistency
 
@@ -168,6 +169,7 @@ class TestDataConsistency:
             account_id=account.id,
             category_id=category.id,
             transaction_type_id=txn_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name="Active Template",
             is_active=True,
         )

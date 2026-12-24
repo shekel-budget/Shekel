@@ -41,9 +41,9 @@ from app.services.entry_service._refusals import (
     _reject_zero_amount,
     _reject_settled_before_purchase,
     _reject_settlement_record,
+    cancelled_purchase_refusal,
     deleted_row_purchase_refusal,
 )
-from app.utils.balance_predicates import is_cancelled
 from app.utils.hidden_row import HiddenRow
 from app.utils.log_events import (
     BUSINESS,
@@ -208,15 +208,13 @@ def create_entry(
         )
 
     # Status guard: a CANCELLED transaction cannot accept entries -- it is
-    # excluded from balance, so adding entries makes no sense.  Routed
-    # through the centralized per-status predicate (D6-09 / MED-02).  A
-    # second guard refused a row stored in Credit (OQ-10: an envelope puts
-    # each purchase on the card by its CC tick) until step#1034's migration
-    # left no row in that status (ruling#5552).
-    if is_cancelled(txn):
-        raise ValidationError(
-            "Cannot add entries to a cancelled transaction."
-        )
+    # excluded from balance, so adding entries makes no sense.  A second
+    # guard refused a row stored in Credit (OQ-10: an envelope puts each
+    # purchase on the card by its CC tick) until step#1034's migration left
+    # no row in that status (ruling#5552).
+    cancelled = cancelled_purchase_refusal(txn)
+    if cancelled is not None:
+        raise ValidationError(cancelled)
     # The DAY the pair states, unwrapped once for the three refusals that are
     # about the day and not about how it is known (plan step **X-az**).  They
     # take a ``date`` rather than the pair because none of them reads the basis:

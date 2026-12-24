@@ -253,7 +253,7 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
 
     # **UNLOCK, EDIT, LOCK** (plan step ``balance:X-bi-7c``, ruling **R-BAL58**,
     # developer 2026-09-16).  A finalised row's item fields are locked
-    # (``state_machine.edit_is_locked``; the popover disables them)
+    # (``state_machine.edit_is_locked``; its card draws them as text)
     # and a placed row's definition propagation rewrites Projected rows only.
     # A request that LIFTS the lock -- reverts the row to a mutable status
     # (``state_machine.lock_lifts``, the gate's own clause for the "revert and

@@ -348,7 +348,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
            (measured).  Every seeded status for a transaction;
         2. no state is both REACHABLE and ABSORBING -- the trapdoor;
         3. every state has a PATH to Projected -- which is what
-           every "undo first" and "set it back to Projected first" remedy
+           every "undo first" and "undo the cancel first" remedy
            (``status_seam.undo_act``) rests on, and what arm 2 alone does NOT grade:
            ``cancelled: {cancelled, done}`` passes arm 2 and fails this.
         """

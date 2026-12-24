@@ -37,8 +37,7 @@
 <div class="mb-2">
   <label class="form-label mb-0 small" for="txn-category-{{ txn.id }}">Category</label>
   <select name="category_id" id="txn-category-{{ txn.id }}"
-          class="form-select form-select-sm"
-          {{ 'disabled' if txn.status.is_immutable and not txn.status.is_settled else '' }}>
+          class="form-select form-select-sm">
     {% if txn.category_id is none %}
     <option value="" selected>(no category yet)</option>
     {% endif %}

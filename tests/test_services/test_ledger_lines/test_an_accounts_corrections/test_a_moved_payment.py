@@ -35,7 +35,7 @@ from app.models.account import AccountAnchorHistory
 from app.services import anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.settle_day import SettleDay
-from tests._cards import tick_the_purchases
+from tests._cards import tick_the_purchases, undo_cc
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     create_account_of_type,
@@ -151,7 +151,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00"), "CONTROL: Checking holds no payment yet"
 
-            transaction_service.undo_credit(row)
+            undo_cc(row)
             _db.session.commit()
             transaction_service.settle_transaction(
                 row,

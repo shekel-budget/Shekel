@@ -34,7 +34,7 @@ from app.services.balance_at import (
     cash_balance_at,
     cash_balance_without_movement,
 )
-from tests._cards import tick_the_purchases
+from tests._cards import tick_the_purchases, undo_cc
 from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
 from tests.test_services.test_card_payment_price import _card, _row, _settle
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries, _press
@@ -64,7 +64,7 @@ def _on_the_visa(seed_user, seed_periods):
 
 def _undo(row):
     """Press Undo CC on *row* and commit."""
-    transaction_service.undo_credit(row)
+    undo_cc(row)
     db.session.commit()
     db.session.expire_all()
 

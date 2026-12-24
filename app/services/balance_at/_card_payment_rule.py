@@ -130,7 +130,8 @@ class _Answer(NamedTuple):
     """What the rule asks of one payment, and how far it counted the money that lowers it.
 
     Attributes:
-        price: ``max(0, min(A - X, B - Y))``, never negative.
+        price: ``max(0, min(A - X, what is left now))``, never negative
+            (:mod:`._card_payment`'s rule).
         credits_through: The last day a credit that is no payment can carry
             and lower :attr:`price`, read off the side of the ``min`` that set
             it.  A minimum's own side stops at the rule's day (ruling#4258: a
@@ -138,8 +139,10 @@ class _Answer(NamedTuple):
             amount's at the last day money counts against the payment, and the
             ceiling's there or at the day before it lands, the later.
         balance_on: The day whose balance that side read: the rule's day, or for
-            the ceiling the last true-up before the payment lands where that is
-            later.
+            the ceiling on everything owed the last true-up before the payment
+            lands where that is later.  A statement's ceiling reads what the
+            statement held, on the rule's day, and the true-ups since only for
+            what they moved.
     """
 
     price: Decimal
@@ -257,24 +260,32 @@ class _ModeRule:
         payments_only: Whether X counts payments alone: a minimum is met by
             a payment, and a refund lowers what is owed but is none
             (ruling#4258), so it shrinks A, and the ceiling, but not X.
+        pays_a_statement: Whether what it pays is a statement, so that its
+            ceiling is what is left of that statement
+            (:meth:`~._card_owed._CardOwed.left_of_statement`), and not
+            everything the card owes, later purchases too.
     """
 
     valued_on: "Callable[[bool, date, _CardTerms], date]"
     figure: "Callable[[Decimal, date, _CardTerms], Decimal]"
     payments_only: bool
+    pays_a_statement: bool
 
 
 # One entry per amount, keyed by the member.  A member added to the enum raises
 # at this lookup instead of pricing as whichever arm happened to be last.
 _MODE_RULES = {
     CardPaymentModeEnum.CARD_BALANCE: _ModeRule(
-        _day_before_the_row, _what_is_owed, payments_only=False,
+        _day_before_the_row, _what_is_owed,
+        payments_only=False, pays_a_statement=False,
     ),
     CardPaymentModeEnum.STATEMENT_BALANCE: _ModeRule(
-        _end_of_the_statement, _what_is_owed, payments_only=False,
+        _end_of_the_statement, _what_is_owed,
+        payments_only=False, pays_a_statement=True,
     ),
     CardPaymentModeEnum.MINIMUM_PAYMENT: _ModeRule(
-        _end_of_the_statement, _the_statement_minimum, payments_only=True,
+        _end_of_the_statement, _the_statement_minimum,
+        payments_only=True, pays_a_statement=True,
     ),
 }
 

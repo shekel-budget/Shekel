@@ -10,6 +10,7 @@ from marshmallow import (
 
 from app.schemas.validation._helpers import (
     BaseSchema,
+    PopupAct,
     RowId,
     ShownIds,
     _NON_NEGATIVE_MONETARY,
@@ -89,6 +90,16 @@ class TransactionUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "estimated_amount")
+
+    @validates_schema
+    def reject_a_day_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a ``credit_on`` with no rendered companion, by the same rule (step#5160).
+
+        Alone it cannot be told from the day the popup drew, which says nothing
+        about a payment another button records.
+        """
+        reject_figure_without_its_rendered_companion(data, "credit_on")
+
     # WHAT MOVED, and the ONLY thing this door may do with one is hand it to a
     # SETTLE arriving in the same request (plan step X-au-c3).  A figure without
     # a settling status is refused by
@@ -157,6 +168,23 @@ class TransactionUpdateSchema(BaseSchema):
     # quick edit, whose door then names nothing.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
+    # Which button was pressed (step#5160): Paid and Received save the boxes as
+    # Save does, then settle the row; Credit saves them, then puts it on a
+    # card; Undo CC takes it off one, then saves them.  Absent on Save and from
+    # the grid's quick edit.
+    # ``routes._popup_act`` takes it out before the field loop.
+    act = fields.Enum(PopupAct, by_value=True)
+    # The two boxes beside CREDIT: the day it puts the row on the card, and the
+    # card when the owner has two or more.  Every press of the form posts them
+    # (``routes/transactions/_press.take_credit`` says who reads which), so
+    # neither shares a name with a box another button reads: as ``settled_on``
+    # an untouched day would date a payment from checking by the bill's due
+    # date.  Not ``allow_none``: an empty box loads as absent, a press that
+    # named none.  The day drawn is posted beside the day in the box, as the
+    # Estimated box's figure is and for its reason (ruling **R-JR**).
+    credit_on = fields.Date()
+    credit_on_as_rendered = fields.Date()
+    credit_card_account_id = RowId()
     version_id = RowId(validate=validate.Range(min=1))
 
 
@@ -357,49 +385,6 @@ class MarkDoneSchema(BaseSchema):
         places=2, as_string=True, allow_none=True,
         validate=_NON_NEGATIVE_MONETARY,
     )
-    # The TENDER -- which account the money moved through (plan step
-    # ``credit_card:CC-5-3``, ruling **R-CC15**), posted by the popover's
-    # Paid / Received buttons, which include its "Paid from" picker; absent
-    # when the surface carries no picker (the cell's checkmark, the mobile
-    # card, a one-account owner: ruling **R-CC34**), and then the settle
-    # verb's seam books on its default -- the kept record's account, else the
-    # row's (ruling **R-CC42**).  Gated by the verb against the ROW's owner.
-    tender_account_id = RowId()
-    # The bank lines the popover's captions NAMED, posted by its Paid /
-    # Received buttons (plan step ``credit_card:CC-5-4a-5``, ruling
-    # **R-CC127**); ABSENT from the grid's one-click Mark Paid and the phone
-    # card -- the owner's withdraw silently by ruling **R-CC56**, and a
-    # companion's may free no line (ruling **R-CC130**) -- and from the
-    # reconcile panel, which loads only ``settled_amount`` here.
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
-
-
-class CreditPressSchema(BaseSchema):
-    """What the popover's Credit press posts: the day, the card, the lines it named.
-
-    task#3056.  The day it puts the row on the card, typed or left
-    as the popover showed it (``transaction_service.credit_day``); the card,
-    when the owner has two or more to pick from; and the bank lines its
-    caption named (ruling **R-CC127**).  Each is absent from a press that
-    shows none -- the C key and the palette's Credit, which post nothing --
-    and the door then reads the row's own day and its one card.  An empty
-    box is absent too, never a cleared day.
-    """
-
-    @pre_load
-    def strip_empty_strings(self, data, **kwargs):
-        """Drop an empty box: a press that named no day or no card."""
-        return _normalize_empty_inputs(self, data)
-
-    # The day the money went on the card, posted under the name the popover's
-    # "Money moved on" box posts, because it is that fact (ruling R-ED).  Not
-    # ``allow_none``: an empty box loads as absent, as the box does there.
-    settled_on = fields.Date()
-    # The card named; gated by the verb as "Paid from" gates one.
-    card_account_id = RowId()
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
 
 
 class TransactionDeleteSchema(BaseSchema):

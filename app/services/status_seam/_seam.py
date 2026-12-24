@@ -249,7 +249,8 @@ def figure_for_status(
     "it did not move" -- so it is REFUSED, in the sentence
     :func:`reject_figure_without_settled_status` carries, which tells the user
     to correct the figure and revert as two acts.  That refusal was unreachable
-    from any HTTP door until this term existed.
+    from any HTTP door until this term existed.  The bill popup's Undo CC reaches
+    it too since step#5160: it is this revert.
 
     Args:
         row: The row the submission is about, for the refusal's noun.  For a
@@ -356,7 +357,7 @@ def apply_status_change(
 
     The ONE place a ``Transaction.status_id`` or a ``Transfer.status_id`` may be
     assigned.  Every status-changing path -- the manual ``mark_done`` branch,
-    the inline PATCH, ``cancel``, ``mark_as_credit`` / ``unmark_credit``, the
+    the inline PATCH, ``cancel``, ``mark_as_credit``, the
     envelope ``transaction_service.settle_from_entries``, and a transfer's one
     status writer (``transfer_service._status.apply_status_to_all_three``) --
     routes through here so the status mechanics are uniform and impossible to

@@ -1,13 +1,15 @@
 """
-Shekel Budget App -- Undo CC on a row on the card, through the doors (task#3055)
+Shekel Budget App -- Undo CC on a row on the card, through the popover (task#3055)
 
-The popover's Undo CC (``DELETE /transactions/<id>/unmark-credit``) and its
-Save with Status set to Projected take a row put on the card back off it: the
-row is Projected and its payment waits on checking, so a later Paid leaves
-checking (ruling#2887).  The popover says so beside Undo CC on every such
-row (ruling#3104: "the popover says so before you press"), and where a
-match names the payment on the card it names those bank lines too, which the
-move withdraws, and posts them back with the press (rulings R-CC80, R-CC127).
+The popover's Undo CC and its Save with Status set to Projected, one act since
+step#5160 made the button a submit of the popover's form, take a row put on the
+card back off it: the row is Projected and its payment waits on checking, so a
+later Paid leaves checking (ruling#2887).  What the press does with the
+popover's boxes is ``test_a_popups_buttons_save_what_it_holds``'s.  The popover
+says so beside Undo CC on every such row (ruling#3104: "the popover says so
+before you press"), and where a match names the payment on the card it names
+those bank lines too, which the move withdraws, and posts them back with the
+press (rulings R-CC80, R-CC127).
 
 **The example**: a $800.00 Groceries row on checking in the paycheck holding
 today, dated today, put on the Visa by the Credit press; the Visa's bank line
@@ -36,6 +38,7 @@ from app.services.statement_match import accept_match, matched_subjects, release
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
+from tests._form_controls import press
 from tests._test_helpers import add_txn, derived_span, on_both_sides
 from tests.test_services.test_service_log_events import _LogCapture
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
@@ -149,11 +152,9 @@ def _caption(html, row_id):
     return " ".join(caption[caption.index(">") + 1:caption.index("</div>")].split())
 
 
-def _undo_cc_shown_lines(html):
-    """The ``shown_lines`` Undo CC posts back, read off its button."""
-    undo = html[html.index('aria-label="Undo credit card"') - 400:]
-    undo = undo[:undo.index("Undo CC")]
-    return undo[undo.index('"shown_lines": "') + len('"shown_lines": "'):].split('"')[0]
+def _undo_cc(html):
+    """What pressing Undo CC on the popover *html* sends."""
+    return press(html, "Undo CC")
 
 
 class TestThePopoverSaysWhatUndoCcDoes:
@@ -178,7 +179,7 @@ class TestThePopoverSaysWhatUndoCcDoes:
             "After that, Paid takes it from Checking, and Credit puts it back "
             "on the card.",
         )
-        assert _undo_cc_shown_lines(html) == str(line.id)
+        assert _undo_cc(html).posted["shown_lines"] == [str(line.id)]
 
     def test_nothing_matched_still_says_where_a_later_paid_goes(
         self, auth_client, seed_user, seed_periods_today,
@@ -198,19 +199,29 @@ class TestThePopoverSaysWhatUndoCcDoes:
             "card. After that, Paid takes it from Checking, and Credit puts it "
             "back on the card."
         )
-        assert _undo_cc_shown_lines(html) == ""
+        assert _undo_cc(html).posted["shown_lines"] == [""]
 
     def test_a_bill_that_lives_on_the_card_draws_no_caption(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Its payment is on its own account, the Visa: Undo CC moves nothing, frees nothing."""
+        """Its payment is on its own account, the Visa: Undo CC moves nothing, frees nothing.
+
+        The popover names the matched line for its Actual box, which $0.00 would free, so
+        the press posts it and still frees none.
+        """
         card, row = _on_the_card(seed_user, seed_periods_today, account="card")
-        _matched_on_the_card(seed_user, card, row)
+        line = _matched_on_the_card(seed_user, card, row)
 
         html = _popover(auth_client, row.id)
-
-        assert "Undo CC" in html
         assert f'id="off-card-{row.id}"' not in html
+
+        response = _undo_cc(html).send(auth_client)
+
+        assert response.status_code == 200
+        after = _fresh(row.id)
+        assert after.status_id == _status(StatusEnum.PROJECTED)
+        assert [m.account_id for m in after.entries] == [card.id]
+        assert matched_subjects(card.id).lines == {line.id}
 
 
 class TestTheCaptionPromisesCreditOnlyWhereItIsOffered:
@@ -335,7 +346,7 @@ class TestTheCaptionSaysWhatTheCardKeeps:
         """Undo CC pressed: the Visa reads the caption's $800.00, its payoff kept."""
         card, row = _paid_off_on_the_card(auth_client, seed_user, seed_periods_today)
 
-        response = auth_client.delete(f"/transactions/{row.id}/unmark-credit")
+        response = _undo_cc(_popover(auth_client, row.id)).send(auth_client)
 
         assert response.status_code == 200
         assert _card_today(seed_user, card) == _EIGHT_HUNDRED
@@ -355,30 +366,31 @@ class TestTheCaptionSaysWhatTheCardKeeps:
 
         html = _popover(auth_client, row.id)
         caption = _caption(html, row.id)
-        response = auth_client.delete(
-            f"/transactions/{row.id}/unmark-credit?shown_lines={_undo_cc_shown_lines(html)}",
-        )
+        response = _undo_cc(html).send(auth_client)
 
         assert "GROCERIES -$800.00" in caption
         assert caption.endswith("Visa would then be $800.00 in credit.")
-        assert _undo_cc_shown_lines(html) == str(line.id)
+        assert _undo_cc(html).posted["shown_lines"] == [str(line.id)]
         assert response.status_code == 200
         assert matched_subjects(card.id).lines == set()
         assert _card_today(seed_user, card) == _EIGHT_HUNDRED
 
 
 class TestTheUndoCcPress:
-    """``DELETE /transactions/<id>/unmark-credit`` on a row on the card."""
+    """Undo CC pressed in the popover of a row on the card."""
 
     def test_the_press_takes_the_row_off_the_card(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """200: Projected, the payment on checking, and the cell offers the Paid tick."""
-        _card, row = _on_the_card(seed_user, seed_periods_today)
+        """200: Projected, the payment on checking, the cell offers the Paid tick, and it is logged."""
+        card, row = _on_the_card(seed_user, seed_periods_today)
+        html = _popover(auth_client, row.id)
 
-        response = auth_client.delete(f"/transactions/{row.id}/unmark-credit")
+        with _LogCapture("app.services.status_seam._covering") as cap:
+            response = _undo_cc(html).send(auth_client)
 
         assert response.status_code == 200
+        assert cap.find(EVT_CREDIT_UNMARKED).card_account_id == card.id
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
         assert [m.account_id for m in after.entries] == [seed_user["account"].id]
@@ -389,11 +401,9 @@ class TestTheUndoCcPress:
     def test_naming_the_line_frees_it(self, auth_client, seed_user, seed_periods_today):
         """The line posted back: 200, the match withdrawn, the payment on checking."""
         card, row = _on_the_card(seed_user, seed_periods_today)
-        line = _matched_on_the_card(seed_user, card, row)
+        _matched_on_the_card(seed_user, card, row)
 
-        response = auth_client.delete(
-            f"/transactions/{row.id}/unmark-credit?shown_lines={line.id}",
-        )
+        response = _undo_cc(_popover(auth_client, row.id)).send(auth_client)
 
         assert response.status_code == 200
         assert matched_subjects(card.id).lines == set()
@@ -404,18 +414,30 @@ class TestTheUndoCcPress:
     def test_naming_no_line_is_refused_and_moves_nothing(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """No line posted: refused as out of date; still on the card, still matched."""
+        """The line left out of the press: refused as out of date; on the card, matched.
+
+        By hand: a match made after the popover was drawn moves the row's version too,
+        which refuses the press first.  The popover is drawn again, naming the line, and
+        its Undo CC then goes through.
+        """
         card, row = _on_the_card(seed_user, seed_periods_today)
         line = _matched_on_the_card(seed_user, card, row)
+        asked = _undo_cc(_popover(auth_client, row.id))
+        asked.posted["shown_lines"] = [""]
 
-        response = auth_client.delete(f"/transactions/{row.id}/unmark-credit")
+        response = asked.send(auth_client)
 
-        assert "this page did not mention" in response.get_data(as_text=True)
+        assert response.status_code == 400
+        redrawn = response.get_data(as_text=True)
+        assert "this page did not mention" in redrawn
+        assert _undo_cc(redrawn).posted["shown_lines"] == [str(line.id)]
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
         assert [m.account_id for m in after.entries] == [card.id]
         assert matched_subjects(card.id).lines == {line.id}
 
+        assert _undo_cc(redrawn).send(auth_client).status_code == 200
+        assert matched_subjects(card.id).lines == set()
 
     def test_a_page_naming_a_line_released_since_is_refused_and_logs_nothing(
         self, auth_client, seed_user, seed_periods_today,
@@ -428,15 +450,14 @@ class TestTheUndoCcPress:
         on the card and no event says it was taken off.
         """
         card, row = _on_the_card(seed_user, seed_periods_today)
-        line = _matched_on_the_card(seed_user, card, row)
+        _matched_on_the_card(seed_user, card, row)
+        drawn = _popover(auth_client, row.id)
         (match,) = db.session.query(StatementMatch).all()
         release_match(match.id, seed_user["user"].id, card.id)
         db.session.commit()
 
         with _LogCapture("app.services.status_seam._covering") as cap:
-            response = auth_client.delete(
-                f"/transactions/{row.id}/unmark-credit?shown_lines={line.id}",
-            )
+            response = _undo_cc(drawn).send(auth_client)
 
         assert "Nothing was saved" in response.get_data(as_text=True)
         assert cap.find(EVT_CREDIT_UNMARKED) is None

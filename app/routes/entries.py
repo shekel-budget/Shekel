@@ -37,7 +37,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_cash_back_item import holds_cash_back
 from app.services.movement_account import owner_accounts, purchase_choices
-from app.services.match_press import NOTHING_SHOWN, OwnerOnly, Press, Shown, Silent
+from app.services.match_press import OwnerOnly, Press, Shown, Silent
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import (
@@ -331,8 +331,10 @@ def _entry_shown(
     2026-10-04, "Refuse, shown first"), so its press may free none, refused
     with *refusal* where it would.  Who pressed is the request's, so it is
     read here, as Mark Paid's door reads it
-    (``routes.transactions._press._mark_paid_posted``); a companion's posted
-    field is dropped, not read, for the reason that door gives.
+    (``routes.transactions._press._mark_paid_shown``).  **A companion's posted
+    field is dropped, not read**: no companion surface renders it, so a request
+    carrying one is crafted, and the owner's statement is never the companion's
+    to name.
 
     Args:
         txn: The purchase's row, on a request the door has already admitted.
@@ -346,7 +348,7 @@ def _entry_shown(
         A :class:`~app.services.match_press.Shown` or
         :class:`~app.services.match_press.OwnerOnly`.
     """
-    shown = read_posted(data, absent=NOTHING_SHOWN).shown
+    shown = read_posted(data).shown
     if txn.user_id == current_user.id:
         return shown
     return OwnerOnly(refusal=refusal)

@@ -8,8 +8,8 @@ a finalised-field lock or an FK error and the row is left untouched on
 rejection.  They share one error exit, which is what keeps the handler inside
 pylint's return-count limit as the arc adds refusals to it.
 
-**It holds FOUR of the chain's five guards, and says which and why rather
-than claiming the set.**  The fifth, ``_helpers._finalised_edit_response``,
+**It holds FIVE of the chain's six guards, and says which and why rather
+than claiming the set.**  The sixth, ``_helpers._finalised_edit_response``,
 stays where it is: it was shared with ``._shadow_mutations`` until leaf
 ``balance:X-bi-6-1`` deleted that module, and moving it here now would be a
 change with no caller asking for it.  A first draft of this docstring said
@@ -25,22 +25,31 @@ not rendering the control; the rule itself lives in the service or the model.
 ``mutations`` past the line cap again.  It runs AHEAD of the chain -- in the
 door, before ``_apply_regular_update`` -- and answers a 409 rather than a
 400, but it is the same shape over the same payload and writes nothing, which
-is this module's whole membership test.
+is this module's whole membership test.  **Undo CC's refusal**
+(:func:`_reject_undo_off_a_card`, step#5160) runs beside it, and reads the
+button pressed where the others read the payload.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
-the loaded row, and write nothing to the row.  One rewrites the payload: the
-stale-form check pops its pins.
+the loaded row, and write nothing to the row.  Two rewrite the payload: the
+stale-form check pops its pins, and :func:`_place_a_day_changed_beside_credit`
+hands a day to the box that dates a payment.
 """
 
 import logging
 
 from app.exceptions import ValidationError
+from app.schemas.validation import PopupAct
 from app.services.card_cash_back_item import holds_cash_back
 from app.services.card_today import a_save_may_date
+from app.services.status_seam import settled_on_a_card
 from app.services.transaction_service import verify_requested_status
 
 from app.routes._render_helpers import render_transaction_cell
-from app.routes.transactions._helpers import _error_transaction_response
+from app.routes.transactions._helpers import (
+    _changed_day_records_nothing,
+    _error_transaction_response,
+)
+from app.utils.balance_predicates import settled_status_ids
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +260,43 @@ def _reject_remaking_cash_back(txn, data):
     )
 
 
+def _place_a_day_changed_beside_credit(txn, data):
+    """Make a day changed beside Credit the payment's, or refuse it where there is none.
+
+    step#5160's two Decisions.  The box is "Money moved on", and a day changed
+    in it is the day the money moved whichever button records the payment: it
+    goes on under the name the paid bill's own box has, ``settled_on``, and is
+    bounded as that one is.  Save on a bill it leaves unpaid records none, and
+    dropping the day there left a later Paid to be dated the day it was
+    pressed, not the day typed.
+
+    **The popup holds that Save before it is sent** (``static/js/grid_edit.js``),
+    so nothing else typed in it is lost.  The refusal here is for a page whose
+    script did not load, where the day would otherwise go with no word.
+
+    **Only that box's day.**  A bare ``settled_on`` beside a status that settles
+    nothing is still dropped by the status seam (ruling **R-EG**): the day a
+    paid row had, posted back beside Status set to Projected.
+
+    Args:
+        txn: The Transaction being edited.
+        data: The schema-loaded PATCH payload, after ``take_act`` and
+            ``take_credit``: ``status_id`` is what the button asks for, and
+            ``credit_on`` is there only for a changed day beside a button that
+            is not Credit.  It never leaves here in *data*, being no column.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when the edit may proceed.
+    """
+    day = data.pop("credit_on", None)
+    if day is None:
+        return None
+    if data.get("status_id", txn.status_id) in settled_status_ids():
+        data["settled_on"] = day
+        return None
+    return _error_transaction_response(txn.id, _changed_day_records_nothing(txn))
+
+
 def _stale_form_conflict(txn, data):
     """Return the 409 conflict cell when the card that posted *data* is stale.
 
@@ -296,3 +342,29 @@ def _stale_form_conflict(txn, data):
         )
         return render_transaction_cell(txn, conflict=True), 409
     return None
+
+
+def _reject_undo_off_a_card(txn, act: PopupAct | None):
+    """Refuse the popup's Undo CC on a row that is not on a credit card.
+
+    Undo CC is Status set back to Projected
+    (:func:`~app.routes._popup_act.take_act`), which every Paid row takes, so on
+    a bill paid from checking the press would un-pay it.  The popup draws the
+    button on a row on a card alone and pins the version it was drawn at, so
+    this is the crafted-request backstop, asked after the pin: a popup out of
+    date is told so instead.
+
+    Args:
+        txn: The row pressed.
+        act: The act the button named, or ``None`` for Save.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when the press may proceed.
+    """
+    if act is not PopupAct.UNDO_CREDIT or settled_on_a_card(txn):
+        return None
+    return _error_transaction_response(
+        txn.id,
+        f"Cannot unmark credit on a '{txn.status.name}' transaction.  "
+        "Only Credit transactions can be unmarked.",
+    )

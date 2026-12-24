@@ -35,7 +35,7 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.match_press import MARK_PAID, NOTHING_SHOWN, Press
+from app.services.match_press import MARK_PAID, Press
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.db_errors import is_unique_violation
@@ -44,6 +44,7 @@ from app.utils.error_fragments import (
     flatten_schema_errors,
 )
 from app.routes._authored_figure import figure_was_authored
+from app.routes._popup_act import take_act
 from app.routes._typed_figure import typed_figure
 from app.routes._refused_press import answer_refused_press
 from app.routes._render_helpers import render_transfer_cell, transfer_side_boxes
@@ -59,7 +60,6 @@ from app.routes.transfers._helpers import (
     _error_transfer_response,
     _get_owned_transfer,
     _render_post_mutation_cell,
-    _shown_lines_schema,
     _stale_transfer_response,
     _user_owns,
     _xfer_create_schema,
@@ -80,7 +80,12 @@ _TRANSFER_ADHOC_UNIQUE_INDEX = "uq_transfers_adhoc_dedupe"
 @transfers_bp.route("/transfers/instance/<int:xfer_id>", methods=["PATCH"])
 @require_owner
 def update_transfer(xfer_id):
-    """Update a transfer (inline edit save).
+    """Update a transfer: the inline edit's save and the popup's.
+
+    **The popup's Paid is this door too** (step#5160): a submit of the popup's
+    one form, so what is typed in it is saved and the transfer settles in one
+    commit, as a Save with Status set to Paid does
+    (:func:`~app.routes._popup_act.take_act`).
 
     Route-boundary FK ownership checks (commit C-27 / F-043 of the
     2026-04-15 security remediation plan): when the schema accepts
@@ -126,6 +131,7 @@ def update_transfer(xfer_id):
         )
 
     data = _xfer_update_schema.load(request.form)
+    take_act(data, settled_status_id=ref_cache.status_id(StatusEnum.DONE))
 
     # Stale-form check.
     submitted_version = data.pop("version_id", None)
@@ -169,6 +175,11 @@ def update_transfer(xfer_id):
     # the service call, while xfer.pay_period_id still holds the old value.
     period_changed = (
         "pay_period_id" in data and data["pay_period_id"] != xfer.pay_period_id
+    )
+    # A status change redraws both sides' cells, and the answer swaps only the
+    # one the popup was opened from.  Read before the service call, as above.
+    status_changed = (
+        "status_id" in data and data["status_id"] != xfer.status_id
     )
     # The transfer's SHAPE, read here before anything is graded so the
     # definition's lazy load happens with nothing staged; the flip below reads
@@ -278,11 +289,15 @@ def update_transfer(xfer_id):
     # cell so it remains interactive.  When opened from the transfer
     # management page, render the transfer cell.
     # A period move needs a full grid refresh so the relocated rows
-    # appear under the new period; an in-place edit only needs balances
-    # recomputed (gridRefresh reloads the page via app.js).  Both cell
-    # paths carry the same trigger here -- it is the move, not the cell
-    # kind, that decides between a refresh and a balance recompute.
-    trigger = "gridRefresh" if period_changed else "balanceChanged"
+    # appear under the new period, and a status change one so the other
+    # side's cell is redrawn (step#5160: Save with Status set to Paid left it
+    # saying Projected); any other edit only needs balances recomputed
+    # (gridRefresh reloads the page via app.js).  Both cell paths carry the
+    # same trigger here -- it is the edit, not the cell kind, that decides
+    # between a refresh and a balance recompute.
+    trigger = (
+        "gridRefresh" if period_changed or status_changed else "balanceChanged"
+    )
     return _render_post_mutation_cell(
         xfer, leg_trigger=trigger, cell_trigger=trigger,
     )
@@ -450,6 +465,11 @@ def delete_transfer(xfer_id):
 def mark_done(xfer_id):
     """Mark a transfer as 'done' (settled).
 
+    **The one-click's door**: the grid leg's tick, its phone card's Mark Paid.
+    The popup's Paid is its form's, saved with its boxes by
+    :func:`update_transfer` (step#5160).  A one-click names no bank line and
+    withdraws silently (ruling **R-CC56**).
+
     Optimistic locking (commit C-18 / F-010): no form-side
     ``version_id`` is shipped with the button click; the SQLAlchemy
     ``version_id_col`` lock catches concurrent races at flush time
@@ -459,16 +479,6 @@ def mark_done(xfer_id):
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
         return "Not found", 404
-    # What the popover's captions named; the grid leg's one-click and its
-    # phone card post nothing and withdraw silently (ruling **R-CC56**).
-    errors = _shown_lines_schema.validate(request.form)
-    if errors:
-        return _error_transfer_response(
-            xfer_id, flatten_schema_errors(errors), status=422,
-        )
-    posted = read_posted(
-        _shown_lines_schema.load(request.form), absent=MARK_PAID,
-    )
 
     try:
         # **The named VERB, not a kwargs bag** (plan step X-f2-c3): this door
@@ -498,7 +508,7 @@ def mark_done(xfer_id):
         #
         # ONE press for the pair (ruling R-CC135): both sides' settles are
         # calls of it, compared whole at its close, before the commit.
-        with Press(posted.shown) as one_save:
+        with Press(MARK_PAID) as one_save:
             transfer_service.settle_transfer(
                 xfer.id, current_user.id, press=one_save,
             )
@@ -513,9 +523,8 @@ def mark_done(xfer_id):
         # stale surface marking a settled/cancelled transfer done).
         # Previously UNCAUGHT here -- the rejection crashed the request
         # as a 500 instead of rendering a response (found during the
-        # session-4 D2 sweep); now a designed 400 fragment.  A popover out
-        # of date is redrawn (ruling **R-CC128**).
-        return _refused(xfer_id, exc, posted)
+        # session-4 D2 sweep); now a designed 400 fragment.
+        return _error_transfer_response(xfer_id, str(exc))
     except IntegrityError:
         return _error_transfer_response(xfer_id, INVALID_REFERENCE_MSG)
     logger.info("user_id=%d marked transfer %d as done", current_user.id, xfer_id)
@@ -762,7 +771,7 @@ def _execute_transfer_update(xfer, data, *, amount_authored):
     # request with no field named none.  Read HERE, beside the one call that
     # uses it; none of the gates above reads it.  ONE press for the pair
     # (ruling R-CC135), compared whole at its close, before the commit.
-    posted = read_posted(data, absent=NOTHING_SHOWN)
+    posted = read_posted(data)
     try:
         with Press(posted.shown) as one_save:
             transfer_service.update_transfer(

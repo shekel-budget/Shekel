@@ -568,8 +568,8 @@ def settle_transaction(
         tender_account_id: The account the money MOVED THROUGH -- the
             TENDER (plan step ``credit_card:CC-5-3``, ruling **R-CC15**: a
             bill charged to the card is settled with its covering movement
-            on the card) -- when the CALLER names one: the "Paid from"
-            picker through ``mark_done`` and the popover, the ONE door that
+            on the card) -- when the CALLER names one: the
+            popover's "Paid from" picker, the ONE door that
             moves a bill's payment between accounts (ruling **R-CC137**,
             developer 2026-10-04: *"A bill's payment then changes account
             only through 'Paid from'"*).  The two statement-driven doors

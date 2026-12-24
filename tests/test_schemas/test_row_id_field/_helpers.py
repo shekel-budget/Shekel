@@ -239,8 +239,10 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: strictness on the id directly.
 #: **``UUID`` holds a form's one-time KEY, never an id** (step#1038, task#6169):
 #: no row of this app is keyed by one, and the field refuses what is not a UUID.
+#: **``Enum`` holds a WORD** (step#5160): the full-edit popups' ``act``, which
+#: button was pressed, read by the member's own string value, never an id.
 _NON_INTEGER_FIELD_SPELLINGS = frozenset({
-    "BalanceAnswerField", "Boolean", "Date", "Decimal", "Dict", "LoanMonthField",
+    "BalanceAnswerField", "Boolean", "Date", "Decimal", "Dict", "Enum", "LoanMonthField",
     "Nested", "RuleAnswerField", "PurchaseDestination", "RepeatsOnField",
     "ReviewedDifferenceField", "ReviewedLineField", "ReviewedRowField",
     "ShownIds", "String", "UUID",

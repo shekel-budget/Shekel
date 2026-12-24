@@ -7,10 +7,6 @@ from decimal import Decimal
 
 from dataclasses import replace
 
-import pytest
-
-from app import ref_cache
-from app.enums import StatusEnum
 from app.utils.dates import display_today
 from app.models.transaction import Transaction
 from app.services import (
@@ -33,7 +29,7 @@ from app.utils.log_events import (
 from tests._test_helpers import add_txn, typed
 
 from ._helpers import _LogCapture
-from tests._cards import add_card
+from tests._cards import add_card, undo_cc
 
 
 class TestCreditWorkflowLogging:
@@ -60,15 +56,13 @@ class TestCreditWorkflowLogging:
             assert record.settled_on == row.settled_on.isoformat()
             assert record.amount == "50.00"
 
-    @pytest.mark.parametrize("door", ["undo_cc", "status_projected"])
     def test_taking_a_row_off_the_card_emits_event(
-        self, app, db, seed_user, _projected_expense, door,
+        self, app, db, seed_user, _projected_expense,
     ):
-        """Undo CC, or Status set back to Projected, logs ``credit_unmarked`` naming the card.
+        """Undo CC, which is Status set back to Projected, logs ``credit_unmarked``.
 
-        task#3055: the two doors are one act, so the seam logs the
-        move where both reach it (``status_seam._covering._move_home``); the
-        row goes back to Projected with its payment on checking, and the
+        task#3055: the seam logs the move (``status_seam._covering._move_home``);
+        the row goes back to Projected with its payment on checking, and the
         event names the card it left.
         """
         with app.app_context():
@@ -77,12 +71,7 @@ class TestCreditWorkflowLogging:
             transaction_service.mark_as_credit(row)
             db.session.commit()
             with _LogCapture("app.services.status_seam._covering") as cap:
-                if door == "undo_cc":
-                    transaction_service.undo_credit(row)
-                else:
-                    transaction_service.apply_requested_status(
-                        row, ref_cache.status_id(StatusEnum.PROJECTED),
-                    )
+                undo_cc(row)
 
             record = cap.find(EVT_CREDIT_UNMARKED)
             assert record is not None
@@ -105,7 +94,7 @@ class TestCreditWorkflowLogging:
             transaction_service.settle_transaction(row)
             db.session.commit()
             with _LogCapture("app.services.status_seam._covering") as cap:
-                transaction_service.undo_credit(row)
+                undo_cc(row)
 
             assert cap.find(EVT_CREDIT_UNMARKED) is None
             assert [m.account_id for m in row.entries] == [card.id]

@@ -67,10 +67,7 @@ from app.schemas.validation._helpers import (
     ShownLinesSchema,
     form_payload,
 )
-from app.schemas.validation._recurrence import (
-    RECURRENCE_NEEDS_A_START,
-    end_bound_before_start_message,
-)
+from app.schemas.validation._recurrence import RECURRENCE_NEEDS_A_START
 from app.schemas.validation._recurrence_submission import (
     RECURRENCE_STARTS_ON_KEY,
     RECURRENCE_SUBMISSION_KEY,
@@ -204,7 +201,6 @@ __all__ = [
     "RECURRENCE_NEEDS_A_START",
     "RECURRENCE_STARTS_ON_KEY",
     "RECURRENCE_SUBMISSION_KEY",
-    "end_bound_before_start_message",
     "form_payload",
     "AccountCreateSchema",
     "AccountTypeCreateSchema",

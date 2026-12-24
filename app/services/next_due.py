@@ -68,6 +68,7 @@ from app.services.recurrence import (
     EndBound,
     MonthReading,
     RecurrenceSubmission,
+    end_bound_before_start_message,
     has_day_of_month_coordinate,
     occurrences,
     stored_cadence,
@@ -320,7 +321,7 @@ def settle_on_line(
             phase_is_stated=not is_left_alone and submission.starts_on < line.today,
         ), is_left_alone=is_left_alone)
     if is_left_alone:
-        return SettledNextDue(_with_the_dates_kept(rule, submission, line))
+        return _dates_kept(rule, submission, line)
     return _re_dated(rule, submission, line, pays_into)
 
 
@@ -402,38 +403,42 @@ def _in_a_new_rhythm(
     )
 
 
-def _with_the_dates_kept(
-    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
-) -> RecurrenceSubmission:
-    """Return *submission* re-dating nothing, whatever end it states.
+def _dates_kept(
+    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine, *,
+    notice: str | None = None,
+) -> SettledNextDue:
+    """Return the settled answer for a save that re-dates nothing, whatever end it states.
 
-    **An end set before the current dates begin** is the one case that states a start.
-    After Mar 20 is typed with Jan 1 and Feb 1 unpaid, the rule's dates begin on Mar 20;
-    "stop on Jan 31" then ends the line at January, and a rule whose end precedes its
-    start is one the database refuses.  So the dates begin again at the last bill the end
-    keeps, on the day it already has.
+    **The end is kept as it was typed and moves no date** (step#5216's task#6411).  Rent paid
+    for January and February and made $600.00 every paycheck from Mar 6 is stopped by "ends
+    Feb 25": its dates still begin Mar 6, none of them is reached, and taking the end away
+    gives them back.
+
+    **An end typed before every bill the line has is refused**: the line's older ones are its
+    rows, which nothing stored on the rule says.
 
     Args:
         rule: The stored rule.
         submission: What the form stated.
         line: The line as it stands.
+        notice: What to tell the owner beside a save that goes ahead, or ``None``.
 
     Returns:
-        The submission with neither its start nor its reading stated, or with that last
-        bill's.
+        The :class:`SettledNextDue`, its submission stating neither a start nor a reading.  An
+        end left as it was refuses nothing: a schedule that has ended can be renamed, whatever
+        became of its bills since.
     """
     kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
-    end = submission.end_bound_over(line.authored).columns().end_date
-    if end is None or end >= rule.starts_on:
-        return kept
-    before_it = [
-        place for number, place in line.rows.items()
-        if number < rule.starts_at_place and place.is_held and place.day <= end
-    ]
-    if not before_it:
-        return kept
-    last = max(before_it, key=lambda place: place.number)
-    return replace(kept, starts_on=last.day, starts_at_place=last.number)
+    end = submission.end_bound_over(line.authored)
+    first = min([rule.starts_on, *(
+        place.day for number, place in line.rows.items()
+        if number < rule.starts_at_place and (place.is_held or place.is_unpaid)
+    )])
+    if end != line.authored and end.end_date is not None and end.end_date < first:
+        return SettledNextDue(
+            kept, refusal=end_bound_before_start_message(end.end_date, first),
+        )
+    return SettledNextDue(kept, notice=notice)
 
 
 def _re_dated(
@@ -495,8 +500,8 @@ def _re_dated(
     if not is_ahead and not _anything_is_due(
         days_from(first), place.number, end, line.today,
     ):
-        return SettledNextDue(
-            _with_the_dates_kept(rule, submission, line),
+        return _dates_kept(
+            rule, submission, line,
             notice=_NOTHING_LEFT_TO_MOVE.format(day=_worded(submission.starts_on)),
         )
     return SettledNextDue(
@@ -524,11 +529,12 @@ def _unplanned(line: DefinitionLine, day: date) -> tuple[LinePlace, ...]:
     Returns:
         Those with no row, in order: one past the saved paychecks, which dates starting
         after it would never plan.  An archived definition's have theirs, deleted until it
-        is brought back.
+        is brought back.  **One past the stored end is not among them** (step#5216's
+        task#6411): its owner has stopped it, so a bill ended Feb 28 can be next due May 25.
     """
     return tuple(
         place for place in line.places_through(day)
-        if place.is_unpaid and place.number not in line.rows
+        if place.is_unpaid and place.number not in line.rows and line.still_has(place)
     )
 
 

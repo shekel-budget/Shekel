@@ -97,7 +97,6 @@ from app.routes._recurrence_form_refusals import (
 from app.schemas.validation import (
     RECURRENCE_NEEDS_A_START,
     RECURRENCE_STARTS_ON_KEY,
-    end_bound_before_start_message,
 )
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext
@@ -110,6 +109,7 @@ from app.services.recurrence import (
     RecurrenceOwner,
     RecurrenceSpec,
     author_rule,
+    end_bound_before_start_message,
     reauthor_rule,
     recurrence_spec,
 )

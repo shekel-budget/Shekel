@@ -56,7 +56,6 @@ from flask_login import current_user
 
 from app.extensions import db
 from app.routes._redirect_target import RedirectTarget
-from app.schemas.validation import end_bound_before_start_message
 from app.services import loan_loaders, planned_rows_books
 from app.services.cash_ledger import is_loan_payment_definition
 from app.services.balance_at import (
@@ -68,6 +67,8 @@ from app.services.recurrence import (
     RecurrenceSpec,
     RecurrenceSubmission,
     RowsComeOn,
+    end_bound_before_start_message,
+    ends_before_its_first,
     stored_cadence,
 )
 from app.services.card_row_dates import destination_id
@@ -257,8 +258,14 @@ def refuse_inverted_window(
     DERIVED loan-payment windows beside authored ones, and an empty derived
     window was a correct answer a constraint could not tell from a user's
     mistake.  Nothing derived is stored there now.  See
-    :func:`~app.schemas.validation.end_bound_before_start_message`, which both
-    doors word the refusal with.
+    :func:`~app.services.recurrence.end_bound_before_start_message`, which every
+    door words the refusal with.
+
+    **A schedule whose dates have moved may end before the day they begin**
+    (step#5216's task#6411,
+    :func:`~app.services.recurrence.ends_before_its_first`): its older bills
+    stay and nothing more is due.  An end that would leave none of its bills is
+    refused by the "Next due" box, which can see them.
 
     **Grades the AUTHORED pair: the spec the re-point branch hands the write
     door, not the pair that door stores** (plan step R7e).  The spec is
@@ -323,7 +330,7 @@ def refuse_inverted_window(
     if reauthored is None:
         return None
     end_date = reauthored.end_bound.columns().end_date
-    if end_date is None or end_date >= reauthored.starts_on:
+    if not ends_before_its_first(end_date, reauthored):
         return None
     flash(
         end_bound_before_start_message(end_date, reauthored.starts_on),

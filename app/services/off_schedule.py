@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- The unpaid ones a save leaves due though the schedule has none that day
+Shekel Budget App -- The unpaid ones a save takes off the schedule: which stay due, which go
 
 A change of how often a definition repeats, or an end set sooner, takes some of its unpaid
 rows off its schedule (step#5216, its task#6204), and a schedule given to a definition that
@@ -14,7 +14,13 @@ Two readers ask about them before a save is made:
   (:func:`by_hand_off_schedule`).  The save asks about every other one it has nothing for,
   so one kept off the schedule by an earlier save is not asked about again;
 * **the edit page's list** (:mod:`app.services.coming_dates`), for every one that stays
-  (:func:`staying_off_schedule`), so it is seen due before the save.
+  (:func:`taken_off_schedule`), so it is seen due before the save.
+
+**One the pass removes can be gone for good** (step#5216's task#6411).  A bill from before the
+schedule's current dates is dated by its own row alone, so an end before it takes its date with
+it and "Never" does not bring it back.  $100.00 due Feb 25 and Mar 25, then Apr 20 on, ended Feb
+28: the list names Mar 25's before the save.  One the schedule still dates is not named, since
+taking the end away plans it again.
 
 Whether a schedule names a row is
 :func:`~app.services._line_dates.schedule_names`, which the pass asks too.
@@ -24,6 +30,7 @@ read pass in, plain values out; no Flask symbol, no write.
 """
 
 from datetime import date
+from decimal import Decimal
 from typing import NamedTuple
 
 from app.extensions import db
@@ -34,11 +41,13 @@ from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import schedule_names
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
 from app.services.line_start import BeginningLine, owner_records_among
 from app.services.recurrence import ResolvedRecurrence, stored_cadence
 from app.services.recurring_definition import resolved_definition
+from app.services.transfer_legs import cell_key, item_of
 
 
 class StayingRow(NamedTuple):
@@ -54,6 +63,30 @@ class StayingRow(NamedTuple):
     day: date
     pay_period_id: int
     is_asked_about: bool
+
+
+class GoneRow(NamedTuple):
+    """An unpaid row the end a save states removes, which taking that end away does not bring back.
+
+    Attributes:
+        day: The day it is due.
+        amount: What it comes to.
+    """
+
+    day: date
+    amount: Decimal
+
+
+class OffSchedule(NamedTuple):
+    """The unpaid rows a save takes off the schedule, as its owner is told of them.
+
+    Attributes:
+        staying: Those that stay due, in date order, one an earlier save left off among them.
+        gone_for_good: Those the save's end removes for good, in date order.
+    """
+
+    staying: tuple[StayingRow, ...] = ()
+    gone_for_good: tuple[GoneRow, ...] = ()
 
 
 class _OnceSaved(NamedTuple):
@@ -125,10 +158,10 @@ def by_hand_off_schedule(
     )
 
 
-def staying_off_schedule(
+def taken_off_schedule(
     line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None,
-) -> tuple[StayingRow, ...]:
-    """Return the unpaid rows that stay due on a day *saved* does not name.
+) -> OffSchedule:
+    """Return the unpaid rows *saved* does not name: those that stay due, and those gone for good.
 
     Args:
         line: The definition's line as it stands, before the save.
@@ -137,8 +170,8 @@ def staying_off_schedule(
             repeats, which says the place each row has then; ``None`` where it does not.
 
     Returns:
-        The :class:`StayingRow` values in date order, one an earlier save left off the
-        schedule among them.
+        The :class:`OffSchedule`.  A row the pass removes and the schedule still dates is in
+        neither half.
     """
     template, ctx = line.template, line.ctx
 
@@ -153,19 +186,68 @@ def staying_off_schedule(
         if not schedule_names(saved, ctx.calendar(), as_saved(row))
     ]
     if not off:
-        return ()
+        return OffSchedule()
     with_records = owner_records_among(template, off)
     schedule = GenerationSchedule.for_pass(ctx)
     left_over = {row.id for row in off if schedule.is_left_over(row, line.today)}
     not_asked = by_hand_off_schedule(template, ctx) | with_records | left_over
-    return tuple(
-        StayingRow(
-            row.occurs_on, row.pay_period_id,
-            is_asked_about=row.id not in not_asked,
-        )
-        for row in off
-        if row.is_override or row.id in with_records | left_over
+    stays = {
+        row.id for row in off if row.is_override or row.id in with_records | left_over
+    }
+    return OffSchedule(
+        staying=tuple(
+            StayingRow(
+                row.occurs_on, row.pay_period_id,
+                is_asked_about=row.id not in not_asked,
+            )
+            for row in off if row.id in stays
+        ),
+        gone_for_good=_priced([
+            row for row in off
+            if row.id not in stays and _is_dated_by_its_row_alone(as_saved(row), saved)
+        ], ctx),
     )
 
 
-__all__ = ["StayingRow", "by_hand_off_schedule", "staying_off_schedule"]
+def _is_dated_by_its_row_alone(row: _OnceSaved, saved: ResolvedRecurrence) -> bool:
+    """Whether *row*, which *saved* does not name, is stopped by its end and dated by nothing else.
+
+    Args:
+        row: The row, as it is once saved.
+        saved: The schedule.
+
+    Returns:
+        ``True`` for one at a place before the schedule's current dates begin that the end its
+        owner states does not reach.  A loan's payoff is no such end: nobody can take it away.
+    """
+    place = row.place_in_line
+    return (
+        place is not None
+        and place < saved.starts_at_place
+        and not saved.closing.authored.admits(
+            place_in_line=place, occurrence=row.occurs_on,
+        )
+    )
+
+
+def _priced(
+    rows: list[Transaction | Transfer], ctx: BalanceContext,
+) -> tuple[GoneRow, ...]:
+    """Return each of *rows* with what it comes to, in the order given."""
+    if not rows:
+        return ()
+    items = [item_of(row) for row in rows]
+    amounts = amounts_by_key(items, ctx.amounts())
+    return tuple(
+        GoneRow(row.occurs_on, amounts[cell_key(item)])
+        for row, item in zip(rows, items, strict=True)
+    )
+
+
+__all__ = [
+    "GoneRow",
+    "OffSchedule",
+    "StayingRow",
+    "by_hand_off_schedule",
+    "taken_off_schedule",
+]

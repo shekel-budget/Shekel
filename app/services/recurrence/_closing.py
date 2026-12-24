@@ -101,7 +101,7 @@ from app.services.recurrence._bounds import (
     EndBound,
     date_bound_has_closed,
 )
-from app.services.recurrence._spec import FIRST_PLACE_IN_LINE
+from app.services.recurrence._window import ends_before_its_first
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _resolution imports this module
     from app.services.recurrence._resolution import ResolvedRecurrence
@@ -392,7 +392,8 @@ def stop_on_closing_date(
     occurrences generation writes and the occurrences the estimate debits are
     admitted by one rule (``CLAUDE.md`` rule 14).
 
-    **"Before its first occurrence" is asked of the line's first place** (step#5216).  A
+    **"Before its first occurrence" is asked of the line's first place** (step#5216,
+    :func:`~._window.ends_before_its_first`).  A
     definition whose dates were moved starts at a later place, and the ones before it are
     payments it made or still owes: a loan paid off by its payment of Dec 28, whose next
     date is Jan 15, was not finished before it began.
@@ -410,10 +411,7 @@ def stop_on_closing_date(
     """
     if closes is None:
         return INDEFINITE
-    if (
-        closes < resolved.starts_on
-        and resolved.starts_at_place == FIRST_PLACE_IN_LINE
-    ):
+    if ends_before_its_first(closes, resolved):
         return EMPTY
     return ClosesOn(on=closes)
 

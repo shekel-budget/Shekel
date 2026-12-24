@@ -17,8 +17,8 @@ save would leave them, and offers the ones that could take the date typed in "Ne
 * whether an unpaid one moves to its new date or keeps its own is
   :func:`~app.services._line_dates.takes_its_new_day`, which the maintain pass asks of each
   row;
-* which stay due on a day the schedule has none, and which of them the save asks about, are
-  :func:`~app.services.off_schedule.staying_off_schedule`'s.
+* which stay due on a day the schedule has none, which of them the save asks about, and which
+  its end removes for good are :func:`~app.services.off_schedule.taken_off_schedule`'s.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): the definition's line, a
 submission and the accounts the form names in, plain values out; no Flask symbol, no write.
@@ -34,7 +34,7 @@ from app.services.line_places import DefinitionLine, LinePlace
 from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.next_due import SettledNextDue, settle_on_line
-from app.services.off_schedule import staying_off_schedule
+from app.services.off_schedule import GoneRow, taken_off_schedule
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     UNSET,
@@ -99,6 +99,8 @@ class ComingDates:
         asked_about: The days of those the save asks whether to keep, in order, however far
             ahead of :attr:`dates` they are: each was changed by hand, and this save takes
             it off the schedule.
+        gone_for_good: The unpaid ones from before the schedule's current dates that the end
+            stated removes, in order: taking the end away later does not bring them back.
     """
 
     dates: tuple[ComingDate, ...] = ()
@@ -107,6 +109,7 @@ class ComingDates:
     gone_by: date | None = None
     asks_what_starts_it: bool = False
     asked_about: tuple[date, ...] = ()
+    gone_for_good: tuple[GoneRow, ...] = ()
 
     @property
     def taking(self) -> ComingDate | None:
@@ -156,7 +159,7 @@ def coming_dates(
         return ComingDates(refusal=settled.refusal)
     saved = _as_saved(line, settled.submission, definition)
     begins = once_it_begins(line, saved) if settled.starts_a_new_rhythm else None
-    staying = staying_off_schedule(line, saved, begins)
+    off = taken_off_schedule(line, saved, begins)
     return ComingDates(
         dates=_listed(settled, merge(
             _from_an_older_rhythm(line, saved, settled),
@@ -166,13 +169,14 @@ def coming_dates(
                     place_in_line=None, due_now=row.day, due_after=row.day,
                     paycheck=line.ctx.calendar().period_by_id(row.pay_period_id),
                 )
-                for row in staying
+                for row in off.staying
             ),
             key=lambda coming: coming.due_after,
         )),
         notice=settled.notice, gone_by=settled.gone_by,
         asks_what_starts_it=settled.names_no_date,
-        asked_about=tuple(row.day for row in staying if row.is_asked_about),
+        asked_about=tuple(row.day for row in off.staying if row.is_asked_about),
+        gone_for_good=off.gone_for_good,
     )
 
 
@@ -292,7 +296,7 @@ def _of_this_rhythm(
         schedule's end keeps it (:meth:`~app.services._line_dates.LineDates
         .leaves_on_its_own_day`); then each date of the schedule, less the paid and
         deleted ones.  A row that stays off the schedule is not among them
-        (:func:`~app.services.off_schedule.staying_off_schedule`).
+        (:func:`~app.services.off_schedule.taken_off_schedule`).
     """
     typed_place = settled.submission.typed_place
     # A change of rhythm settles afresh which row answers each date; on any other save each
@@ -348,8 +352,7 @@ def _due_now(line: DefinitionLine, now: LinePlace | None) -> date | None:
         return None
     if now.number in line.rows:
         return now.day if now.is_unpaid else None
-    admitted = line.authored.admits(place_in_line=now.number, occurrence=now.day)
-    return now.day if admitted else None
+    return now.day if line.still_has(now) else None
 
 
 def _staying(line: DefinitionLine, row: LinePlace) -> ComingDate:

@@ -21,7 +21,7 @@ since plan step salary:R15-c, the paycheck-deduction schema
 docstring, because the layer that holds the other half cannot be reached from a
 schema: a schema never sees the template being edited, so it cannot know whether
 an update AUTHORS a rule (``RECURRENCE_NEEDS_A_START``) or what the STORED half
-of a validity window is (:func:`end_bound_before_start_message`).  Both name the
+of a validity window is (:func:`require_end_bound_after_start`).  Both name the
 route helper that completes them.
 """
 
@@ -400,37 +400,6 @@ def compose_end_bound(data):
     return data
 
 
-def end_bound_before_start_message(end_date: date, starts_on: date) -> str:
-    """Return the refusal for a closing bound that precedes the first occurrence.
-
-    **Named because TWO doors raise it and they must say the same thing**, the
-    same reason :data:`RECURRENCE_NEEDS_A_START` is named: this schema, for a
-    submission that states both values, and
-    ``_recurrence_form_refusals.refuse_inverted_window`` for an UPDATE, where
-    either value may be the STORED one and no schema can see the pair.
-
-    ``ck_recurrence_rules_valid_window`` stands behind them since plan step
-    R7d-g, as a backstop and not as the rule: a CHECK answers with an
-    ``IntegrityError`` and these two doors answer with this sentence.  Plan
-    step R7c-b held the CHECK back on a developer ruling while the columns
-    carried user-authored windows AND derived loan-payment ones (an empty
-    DERIVED window is a correct answer a CHECK cannot tell from a user's
-    mistake); the derived window is stored nowhere now.
-
-    Args:
-        end_date: The stated closing date.
-        starts_on: The rule's first occurrence.
-
-    Returns:
-        The refusal sentence, naming both dates.
-    """
-    return (
-        f"This stops repeating on {end_date:%b %-d, %Y}, before it first "
-        f"happens on {starts_on:%b %-d, %Y}.  A recurrence that ends before it "
-        f"starts names no occurrence at all."
-    )
-
-
 def require_end_bound_after_start(data):
     """Reject a closing bound that falls before the rule's first occurrence.
 
@@ -471,6 +440,12 @@ def require_end_bound_after_start(data):
     end_date = bound.columns().end_date
     if end_date is None or end_date >= starts_on:
         return
+    # Pylint: ``import-outside-toplevel`` -- see
+    # :meth:`RecurrenceUnitField._member_for`.
+    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
+        end_bound_before_start_message,
+    )
+
     raise ValidationError(
         end_bound_before_start_message(end_date, starts_on),
         field_name="end_date",

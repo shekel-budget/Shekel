@@ -217,6 +217,16 @@ class NewRhythm:
             and horizon is not None and place.day > horizon
         )
 
+    def _would_be_lost(self, place: LinePlace) -> bool:
+        """Whether a rhythm starting after *place* would lose it.
+
+        Returns:
+            ``True`` for one not planned yet that the old schedule still has
+            (:meth:`~app.services.line_places.DefinitionLine.still_has`).  One past its
+            stored end was stopped by its owner, and holds no date back.
+        """
+        return self._is_not_planned_yet(place) and self.line.still_has(place)
+
     def not_planned_yet(self, day: date) -> tuple[LinePlace, ...]:
         """Return the open places through *day* that a rhythm starting after them loses.
 
@@ -224,10 +234,10 @@ class NewRhythm:
             day: A date the new rhythm may start on.
 
         Returns:
-            Those of :meth:`_is_not_planned_yet`, in order.
+            Those of :meth:`_would_be_lost`, in order.
         """
         return tuple(
-            place for place in self.open_through(day) if self._is_not_planned_yet(place)
+            place for place in self.open_through(day) if self._would_be_lost(place)
         )
 
     def _first_from(self, day: date) -> date:
@@ -312,7 +322,7 @@ class NewRhythm:
         """
         if not old.place.is_unpaid or old.place.day >= day:
             return False
-        if self._is_not_planned_yet(old.place):
+        if self._would_be_lost(old.place):
             return self._first_from(max(old.begins, self.line.today)) < day
         if old.place.number not in self.line.rows:
             return False

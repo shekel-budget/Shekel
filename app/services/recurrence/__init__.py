@@ -339,6 +339,10 @@ from app.services.recurrence._vocabulary import (
     modelled_placement,
     modelled_unit,
 )
+from app.services.recurrence._window import (
+    end_bound_before_start_message,
+    ends_before_its_first,
+)
 
 __all__ = [
     "DERIVED_STOP_KINDS",
@@ -407,9 +411,11 @@ __all__ = [
     "definition_recurs",
     "describe",
     "emits_period_starts",
+    "end_bound_before_start_message",
     "end_bound_from_columns",
     "end_bound_from_token",
     "end_bound_options",
+    "ends_before_its_first",
     "fires_on_day_of_month",
     "fixed_interval",
     "follows_card_due_dates",

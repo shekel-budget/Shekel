@@ -222,6 +222,20 @@ class DefinitionLine:
                 break
         return tuple(found)
 
+    def still_has(self, place: LinePlace) -> bool:
+        """Whether *place* is within the end the rule stores, so its schedule names it.
+
+        Args:
+            place: A place of this line, whose walk obeys no end.
+
+        Returns:
+            ``False`` for one its owner has stopped, which nothing plans.  A row that is held
+            is owed whatever this says of its place.
+        """
+        return self.authored.admits(
+            place_in_line=place.number, occurrence=place.day,
+        )
+
     def first_unpaid(self) -> LinePlace | None:
         """Return this rhythm's first place still to be paid that the schedule's end admits.
 
@@ -233,11 +247,7 @@ class DefinitionLine:
         return next(
             (
                 place for place in self.of_this_rhythm(self.places_through(self.today))
-                if place.is_unpaid and (
-                    place.is_held or self.authored.admits(
-                        place_in_line=place.number, occurrence=place.day,
-                    )
-                )
+                if place.is_unpaid and (place.is_held or self.still_has(place))
             ),
             None,
         )

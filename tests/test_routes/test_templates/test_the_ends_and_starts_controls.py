@@ -13,8 +13,13 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.routes._form_errors import GENERIC_VALIDATION_FLASH
 from app.services.pay_calendar import calendar_for
-from app.schemas.validation import end_bound_before_start_message
-from app.services.recurrence import END_BOUND_KINDS, EndsAfterOccurrences, EndsOnDate, NeverEnds
+from app.services.recurrence import (
+    END_BOUND_KINDS,
+    EndsAfterOccurrences,
+    EndsOnDate,
+    NeverEnds,
+    end_bound_before_start_message,
+)
 from app.utils.dates import display_today
 from tests._test_helpers import (
     cadence_payload,

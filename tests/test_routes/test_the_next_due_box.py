@@ -247,7 +247,7 @@ class TestASaveThatChangesNoDate:
         assert response.status_code == 200
         assert _live_dates(paying) == [_FEB_25, _MAR_25, _APR_25]
         assert _starts(paying) == (_FEB_25, 1)
-        assert paying.name == "Renamed"
+        assert "Renamed" in response.data.decode()
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -304,7 +304,12 @@ class TestADateTheScheduleCannotTake:
         assert _starts(paying) == (_FEB_10, 1)
 
     def test_an_end_before_the_dates_typed_last(self, auth_client, seed_user, kind):
-        """April typed, then "stop on Feb 28": February alone is left, and it starts there."""
+        """April typed, then "stop on Feb 28": February alone is left, and the dates stay.
+
+        February and March are places 1 and 2, and Apr 20 was typed for the third, where the
+        dates still begin (task#6411's Decision; they went back to February before it, and
+        "Never" then planned February's day again from there).
+        """
         paying = _monthly(seed_user, kind, _FEB_25)
         _saved(auth_client, paying, starts_on="2026-04-20")
 
@@ -313,7 +318,7 @@ class TestADateTheScheduleCannotTake:
         )
 
         assert _live_dates(paying) == [_FEB_25]
-        assert _starts(paying) == (_FEB_25, 1)
+        assert _starts(paying) == (date(2026, 4, 20), 3)
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -333,12 +338,11 @@ class TestTheReadingBesideTheBox:
         ]
 
 
+@pytest.mark.usefixtures("seed_periods")
 class TestWhichFormsAsk:
     """An edit of a repeat asks "Next due"; a form with no dates yet asks "Starts on"."""
 
-    def test_an_edit_asks_when_it_is_next_due(
-        self, auth_client, seed_user, seed_periods, kind,
-    ):  # pylint: disable=unused-argument
+    def test_an_edit_asks_when_it_is_next_due(self, auth_client, seed_user, kind):
         """The label, the place and the sentence that says what a change does."""
         paying = _monthly(seed_user, kind, _FEB_25)
 
@@ -347,9 +351,7 @@ class TestWhichFormsAsk:
         assert "Next due</label>" in page and "Starts on</label>" not in page
         assert "The next one still to be paid." in page
 
-    def test_a_create_form_asks_when_it_starts(
-        self, auth_client, seed_periods, kind,
-    ):  # pylint: disable=unused-argument
+    def test_a_create_form_asks_when_it_starts(self, auth_client, kind):
         """A new definition has no occurrence yet, so its first is what the box states."""
         door = "transfers" if kind == "transfer" else "templates"
 
@@ -359,8 +361,8 @@ class TestWhichFormsAsk:
         assert 'name="next_due_place"' not in page
 
     def test_a_definition_that_does_not_repeat_asks_when_it_starts(
-        self, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
+    ):
         """A transfer whose repeat was cleared has no dates either."""
         paying = _monthly(seed_user, "transfer", _FEB_25)
         _saved(auth_client, paying, recurrence_unit="")

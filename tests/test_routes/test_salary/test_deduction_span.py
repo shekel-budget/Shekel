@@ -13,11 +13,11 @@ from app.models.salary_profile import SalaryProfile
 from app.models.paycheck_line import PaycheckLine
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-from app.schemas.validation import end_bound_before_start_message
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
 
 from app.services.balance_at import BalanceContext
+from app.services.recurrence import end_bound_before_start_message
 
 from tests._test_helpers import rebuild_calendar
 

@@ -78,9 +78,10 @@ from app.services.recurrence._frequency import (
 from app.services.recurrence._reading import stored_cadence
 from app.services.recurrence._resolution import ResolvedRecurrence, resolve
 from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._window import ends_before_its_first
 
 class EmptyAuthoredWindowError(RecurrenceResolutionError):
-    """The spec's date stop precedes the first occurrence the write door would store.
+    """The spec's date stop precedes the first occurrence of all, as the write door stores it.
 
     **The one refusal that lives at the WRITE door rather than in ``resolve``**
     (plan step R7d-g), and where it lives is the point.  ``_author`` stores
@@ -97,6 +98,10 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
     what makes the constraint true by construction: one writer, one comparison
     over the stored pair, and the doors translate this into their own sentence
     (``end_bound_before_start_message``, worded off the same two dates).
+
+    **Of a line whose current dates begin at its first place** (step#5216's
+    task#6411, :func:`~._window.ends_before_its_first`): one whose dates have moved
+    may stop before the day they begin, and keeps the bills before.
 
     NOT in ``resolve``, deliberately: readers resolve stored rules on every
     pass, and a stored pair the constraint admits can re-normalise past its
@@ -242,9 +247,10 @@ def _author(
             is refused in the resolution hierarchy rather than in the
             generation one -- one door, one error class for a caller to catch
             around.
-        EmptyAuthoredWindowError: The stop *spec* states precedes the first
-            occurrence this call would store (a subclass of the above, so a
-            caller catching the base catches it too).  Nothing is written.
+        EmptyAuthoredWindowError: The stop *spec* states precedes the line's
+            first occurrence, which this call would store (a subclass of the
+            above, so a caller catching the base catches it too).  Nothing is
+            written.
     """
     resolved = resolve(spec, calendar)
     # The pair this call would STORE, graded before the first assignment
@@ -252,7 +258,7 @@ def _author(
     # :class:`EmptyAuthoredWindowError` for why this is the one comparison and
     # why it is here and not in ``resolve``.
     stop = spec.end_bound.columns().end_date
-    if stop is not None and stop < resolved.starts_on:
+    if ends_before_its_first(stop, resolved):
         raise EmptyAuthoredWindowError(starts_on=resolved.starts_on, end_date=stop)
 
     # **The owner is NOT written here, since plan step R-F6**, and it is the

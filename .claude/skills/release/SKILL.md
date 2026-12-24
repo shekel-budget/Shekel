@@ -40,9 +40,9 @@ everything with a person or a judgment in it is here.
   `deploy/verify_prod_deploy.sh`.
 - **Each answer of Josh's goes into `$R/answers.txt` before anything is done on it**: his words
   exactly, with the step, the time, what he was asked and, for an approval, the cut. After a
-  compaction, or in a resumed run, an approval counts only as that file holds it: one that is not
-  there is asked again, never remembered. His word to release needs no line: `current.sh` exists
-  because he gave it.
+  compaction, or in a resumed run, an approval counts only as that file already holds it: one that
+  is not there is asked again, and never written in from the summary. His word to release needs no
+  line: `current.sh` exists because he gave it.
 - **A compaction is not a stop here either** (ruling#6542), but only the first part of this skill
   comes back after one. Invoke `/release` again, read `current.sh`, `answers.txt` and what else `$R`
   holds, and go on at the step they show; the start block below is not run again. Before an act
@@ -196,12 +196,12 @@ Then, line by line:
   landed each member it names, never deleting a marker by hand (that leaves the code in
   production, unseen).
 - For each card reading `moves money: yes`, find the rehearsal kit its lane wrote as its "Release
-  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling#1980); a kit
-  written before that ruling is named by its lane's handoff file,
-  `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the
-  same file under `~/projects/shekel-handoffs/archive/` (`/handoff` moves it there). Append each
-  directory found to `current.sh` as `KITS="<dir> <dir> ..."`. For each with no kit, re-run with
-  `--unrehearsed step#N`; `plan` then refuses the release for it.
+  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling#1980); a kit written
+  before that ruling is named by its lane's handoff file,
+  `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the same
+  file under `~/projects/shekel-handoffs/archive/`. Append each directory found to `current.sh` as
+  `KITS="<dir> <dir> ..."`. For each with no kit, re-run with `--unrehearsed step#N`; `plan` then
+  refuses the release for it.
 - An `ADDED` migration needs no kit: step 4's row comparison rehearses every one
   (ruling#2873). `plan` takes no revision as unrehearsed: given one, it judges nothing (exit 2).
 - A refusal naming a card the tracker does not hold, a card that is no work, or an entry under

@@ -209,9 +209,9 @@ tracker's and git's, and a sentence about it here would be a second answer besid
 - **A RULING ID IS A CITATION, SO THE RULING SHIPS FIRST.**
 - **REVIEW A FROZEN TREE.** Applying one review's fixes while another is running invalidates both,
   and a mutation-planting reviewer needs its own worktree.
-- **A STEP WITH MULTIPLE LEAVES, MIGRATIONS AND REVIEWS SPANS SESSIONS.** Stop at the first leaf
-  boundary and hand off; the alternative is a mechanical cleanup pass applied with too little care
-  at the end of a long session (X-f1c3, 2026-08-04).
+- **A BULK MECHANICAL EDIT IS READ CHANGE BY CHANGE, NOT BY ITS GREEN SUITE.** One cleanup pass over
+  the tests deleted calls whose return value alone was unused (X-f1c3, 2026-08-04). A step of
+  several leaves is built and committed one leaf at a time, however long its session runs.
 - **A TABLE THAT NAMES ITS OWN `HEAD` IS FALSE THE MOMENT IT LANDS**, because the commit that writes
   it moves `HEAD` past the hash it just wrote. Record the last CODE commit and the remote, which are
   stable, and tell the reader to re-measure the rest.

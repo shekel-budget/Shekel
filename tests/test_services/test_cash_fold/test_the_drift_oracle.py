@@ -10,6 +10,7 @@ from app.services.balance_at._cash_fold import assembled_fold, period_balances
 from tests._test_helpers import (
     add_txn,
     create_settled_cash_transaction,
+    freeze_today,
     last_covered_day,
     override_anchor,
     period_window,
@@ -258,6 +259,9 @@ def _add_drift_stray_dated_rows(db_session, seed_user, periods):
 def _build_drift_shape(db_session, seed_user, periods):
     """Create the 52-period mixed shape on the seed user's Checking account.
 
+    The caller's today is :data:`_DRIFT_AS_OF`, the day the shape is read: its
+    rows settle up to that August, and no door dates a settle after today.
+
     Args:
         db_session: The test ``db.session``.
         seed_user: The ``seed_user`` fixture dict.
@@ -467,7 +471,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
     """
 
     def test_every_period_end_matches_the_independent_running_total(
-        self, db, seed_user, seed_periods_52,
+        self, db, seed_user, seed_periods_52, monkeypatch,
     ):
         """All 52 columns, each against the oracle's own figure.
 
@@ -475,6 +479,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
         to every later column, so each column is asserted individually rather
         than only the total.
         """
+        freeze_today(monkeypatch, _DRIFT_AS_OF)
         _build_drift_shape(db.session, seed_user, seed_periods_52)
         expected = _drift_oracle(seed_periods_52)
 
@@ -492,7 +497,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
             )
 
     def test_the_named_columns_are_the_hand_computed_figures(
-        self, db, seed_user, seed_periods_52,
+        self, db, seed_user, seed_periods_52, monkeypatch,
     ):
         """Eight columns computed by hand, one per structural feature.
 
@@ -531,6 +536,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
             hold back ``77.11`` (period 40) and ``88.23`` (period 44) --
             ``10,274.05 + 41,058.57 - 1,099.89 - 77.11 - 88.23 = $50,067.39``.
         """
+        freeze_today(monkeypatch, _DRIFT_AS_OF)
         _build_drift_shape(db.session, seed_user, seed_periods_52)
 
         actual = _drift_period_map(seed_user, seed_periods_52)

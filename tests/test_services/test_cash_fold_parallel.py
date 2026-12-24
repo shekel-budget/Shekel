@@ -40,6 +40,7 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     create_settled_cash_transaction,
+    freeze_today,
     last_covered_day,
 )
 from tests.test_services.test_cash_fold._helpers import _instant
@@ -196,7 +197,7 @@ class TestEveryFindingIsClosedAtTheSeam:
     """
 
     def test_cash_d1_the_settled_row_the_producers_count_nowhere(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """A settle attributed after the assertion is counted (cash D1 closed).
 
@@ -212,6 +213,7 @@ class TestEveryFindingIsClosedAtTheSeam:
         """
         account = seed_user["account"]
         as_of = date(2026, 4, 5)
+        freeze_today(monkeypatch, as_of)
         append_balance_assertion(
             db.session, account, Decimal("5644.27"),
             _instant(2026, 3, 1),

@@ -26,6 +26,7 @@ from tests._records_oracle import posted_purchase_effect, settled_transfer_effec
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
+    freeze_today,
     observed_day_of,
 )
 
@@ -73,7 +74,7 @@ class TestAbsoluteInvariantPerAccount:
 
     @pytest.mark.server_clock
     def test_critical1_absorb_and_ride_reconciles_three_ways(
-        self, app, db, seed_user,
+        self, app, db, seed_user, monkeypatch,
     ):
         """Anchor 500, spend 200 pre-true-up, true-up 350, spend 100 post: 250.00.
 
@@ -103,6 +104,10 @@ class TestAbsoluteInvariantPerAccount:
             )
             db.session.commit()
             origin = _origin_instant(savings)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(
+                monkeypatch, observed_day_of(origin + timedelta(days=3)),
+            )
 
             _settle_expense(
                 seed_user, savings, "200.00",
@@ -273,7 +278,7 @@ class TestLedgerThroughEachAssertionDay:
 
     @pytest.mark.server_clock
     def test_as_of_each_assertion_lands_on_the_asserted_balance(
-        self, app, db, seed_user,
+        self, app, db, seed_user, monkeypatch,
     ):
         """Distinct-day fixture: the as-of ledger lands on each anchor exactly.
 
@@ -304,6 +309,10 @@ class TestLedgerThroughEachAssertionDay:
             )
             db.session.commit()
             origin = _origin_instant(savings)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(
+                monkeypatch, observed_day_of(origin + timedelta(days=15)),
+            )
             day0 = observed_day_of(origin)
 
             _settle_expense(
@@ -347,7 +356,9 @@ class TestRevertAfterTrueupSelfHeals:
     """Reverting a pre-true-up settle re-bases the true-up and stays reconciled."""
 
     @pytest.mark.server_clock
-    def test_revert_pre_trueup_settle_reconciles(self, app, db, seed_user):
+    def test_revert_pre_trueup_settle_reconciles(
+        self, app, db, seed_user, monkeypatch,
+    ):
         """The CRITICAL-1 fixture, then revert the pre-true-up spend; sweep ties.
 
         Continuing from anchor 500 / spend 200 (T+1h) / true-up 350 (T+2h) /
@@ -369,6 +380,10 @@ class TestRevertAfterTrueupSelfHeals:
             )
             db.session.commit()
             origin = _origin_instant(savings)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(
+                monkeypatch, observed_day_of(origin + timedelta(days=3)),
+            )
 
             spend = _settle_expense(
                 seed_user, savings, "200.00",

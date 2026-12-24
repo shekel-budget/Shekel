@@ -20,6 +20,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_cash_transaction,
     create_transfer,
+    freeze_today,
     last_covered_day,
     mark_purchase_settled,
     read_pass,
@@ -39,7 +40,7 @@ class TestThePlannedTier:
     """
 
     def test_an_overdue_bill_clamps_forward_instead_of_being_erased(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """R-G's worked Checking figures, re-based on ruling R-DH (a).
 
@@ -60,6 +61,7 @@ class TestThePlannedTier:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         as_of = date(2026, 4, 2)
+        freeze_today(monkeypatch, as_of)
         _opened_at(account, _instant(2026, 1, 1))
         append_balance_assertion(
             db.session, account, Decimal("2932.41"),

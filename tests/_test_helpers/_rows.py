@@ -24,7 +24,8 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     and status.  Flushes; the caller commits.
 
     **A row built in a SETTLED status gets a settle day here, and the default
-    is the pay period's ``start_date``** (plan step X-f1).  It is deliberately
+    is the pay period's ``start_date``** (plan step X-f1), or today in a period
+    still to come (:func:`default_settle_day`).  It is deliberately
     the period start and not today: this builder never set ``paid_at``, so
     every settled row it produced used to reach the readers as
     ``to_display_civil_date(None, period.start_date)`` -- the period start --
@@ -78,8 +79,8 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         is_envelope: Whether the plan is an envelope, the only plan that takes
             purchases: pass ``True`` for a row a purchase goes under.
         settled_on: The civil day the row's money moved.  Omit it for the
-            default described above (``period.start_date`` for a settled
-            status, ``None`` for any other).  Pass a day to place the cash
+            default described above (:func:`default_settle_day`; ``None``
+            for a status that is not settled).  Pass a day to place the cash
             somewhere specific -- the shape a fixture needs when it grades WHICH
             day a balance steps on.  Passing ``None`` explicitly builds the
             broken settled-with-no-day row on purpose, which is what a negative

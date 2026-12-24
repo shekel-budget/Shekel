@@ -41,6 +41,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
+    freeze_today,
     last_covered_day,
 )
 
@@ -160,7 +161,7 @@ class TestIncomeStatementCalendarWindow:
             assert report.net_income == Decimal("1650.00")
 
     def test_window_bounds_month_excludes_year_includes(
-        self, app, db, seed_user,
+        self, app, db, seed_user, monkeypatch,
     ):
         """A March expense and an April expense: month sees one, year sees both.
 
@@ -169,6 +170,10 @@ class TestIncomeStatementCalendarWindow:
         window totals 1100.00 (both), proving the calendar bound filters the
         lines by their day.
         """
+        # Paid and read by this day: each statement stops at its reader's day
+        # (ruling#4580), and this package's clock stands at 2026-03-20.
+        read_on = date(2026, 12, 31)
+        freeze_today(monkeypatch, read_on)
         with app.app_context():
             user_id = seed_user["user"].id
             checking = seed_user["account"]
@@ -186,9 +191,6 @@ class TestIncomeStatementCalendarWindow:
             )
             db.session.commit()
 
-            # Read after both: each statement stops at its reader's day
-            # (ruling#4580), and this package's clock stands at 2026-03-20.
-            read_on = date(2026, 12, 31)
             march = ledger_report_service.compute_income_statement(
                 route_pass(user_id, read_on), StatementWindow("month", month=3, year=2026),
             )
@@ -304,7 +306,7 @@ class TestDisplayTimezoneAttribution:
     """A late-evening-Eastern settle attributes to the wall-clock civil day."""
 
     def test_dec31_evening_et_attributes_to_prior_year(
-        self, app, db, seed_user,
+        self, app, db, seed_user, monkeypatch,
     ):
         """An 8:05pm-ET Dec-31 settle lands in that year, not the UTC Jan-1.
 
@@ -314,6 +316,10 @@ class TestDisplayTimezoneAttribution:
         it, so the 2026 year window includes it (expense 500.00) and the
         2027 window is empty.
         """
+        # Paid and read by this day: each statement stops at its reader's day
+        # (ruling#4580), and this package's clock stands at 2026-03-20.
+        read_on = date(2027, 1, 1)
+        freeze_today(monkeypatch, read_on)
         with app.app_context():
             user_id = seed_user["user"].id
             create_settled_cash_transaction(
@@ -324,9 +330,6 @@ class TestDisplayTimezoneAttribution:
             )
             db.session.commit()
 
-            # Read after it: each statement stops at its reader's day
-            # (ruling#4580), and this package's clock stands at 2026-03-20.
-            read_on = date(2027, 1, 1)
             in_2026 = ledger_report_service.compute_income_statement(
                 route_pass(user_id, read_on), StatementWindow("year", year=2026),
             )

@@ -19,6 +19,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_settled_cash_transaction,
     derived_span,
+    freeze_today,
     last_covered_day,
     period_window,
     read_pass,
@@ -38,7 +39,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
     carrying all four components at once.
     """
 
-    def _rich_shape(self, seed_user, seed_periods):
+    def _rich_shape(self, seed_user, seed_periods, monkeypatch):
         """Build a shape triggering every component the remainder can hold.
 
         A record dated between the books and the first ASSERTION (which is
@@ -49,10 +50,11 @@ class TestTheIdentityHoldsOnEveryPeriod:
         and ordinary future rows.
 
         Returns:
-            The ``as_of`` the caller reads at.
+            The ``as_of`` the caller reads at, today from here on.
         """
         account = seed_user["account"]
         as_of = date(2026, 4, 2)
+        freeze_today(monkeypatch, as_of)
         restate_account_opening(db.session, account, _BOOKS_OPEN_ON)
         # The FIRST assertion of the shape, on 2026-01-05 -- written rather
         # than re-stamped onto the origination (plan step X-f3c-2c).  Its own
@@ -95,7 +97,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         return as_of
 
     def test_every_period_reconciles_against_the_independent_fold(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """All ten periods, not a sample of them.
 
@@ -105,7 +107,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         component can carry the whole run.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        as_of = self._rich_shape(seed_user, seed_periods)
+        as_of = self._rich_shape(seed_user, seed_periods, monkeypatch)
 
         rows = _identity_holds(account, scenario, seed_periods, as_of=as_of)
         assert len(rows) == 10  # the loop is not vacuous
@@ -117,7 +119,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
             )
 
     def test_the_shape_actually_exercises_the_remainder(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """Non-vacuity: the identity above is not ten copies of ``0 == 0``.
 
@@ -152,7 +154,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
           contributes nothing to either remainder.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        as_of = self._rich_shape(seed_user, seed_periods)
+        as_of = self._rich_shape(seed_user, seed_periods, monkeypatch)
 
         figures = _view(account, scenario, seed_periods, as_of=as_of)
         timing = {

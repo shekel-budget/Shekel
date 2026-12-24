@@ -182,7 +182,7 @@ class TestTheBooksRefusals:
 
             stranded = first_row_an_opening_strands(card.id, _DUE_ON_27[0], calendar)
 
-            assert (stranded.name, stranded.books_day, stranded.is_hidden) == (
+            assert (stranded.name, stranded.compared.day, stranded.is_hidden) == (
                 "Pay the Visa", _DUE_ON_27[0], False,
             )
             assert first_row_an_opening_strands(
@@ -213,7 +213,7 @@ class TestTheBooksRefusals:
                 card.id, _DUE_ON_27[0], calendar_for(seed_user["user"].id),
             )
 
-            assert (stranded.name, stranded.books_day, stranded.is_hidden) == (
+            assert (stranded.name, stranded.compared.day, stranded.is_hidden) == (
                 "Pay the Visa", _DUE_ON_27[0], True,
             )
             assert "Counting every hidden row" not in caplog.text

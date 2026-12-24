@@ -50,6 +50,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     make_loan_payment_template,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -115,6 +116,7 @@ def _subscription(seed_user, *, is_active=True) -> TransactionTemplate:
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Streaming",
         is_active=is_active,
     )

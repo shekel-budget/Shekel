@@ -35,7 +35,8 @@ JOIN (
 JOIN ref.account_types k ON k.id = a.account_type_id AND k.name = 'Credit Card'
 JOIN budget.transactions t ON t.user_id = a.user_id AND t.account_id <> a.id
 JOIN budget.categories c ON c.id = t.category_id
-JOIN budget.transaction_templates d ON d.id = t.template_id AND d.is_envelope
+JOIN budget.transaction_templates d ON d.id = t.template_id
+JOIN ref.leftover_answers l ON l.id = d.leftover_answer_id AND l.is_pooled
 JOIN ref.statuses s ON s.id = t.status_id AND s.name = 'Projected'
 JOIN budget.pay_periods p ON p.id = t.pay_period_id AND p.start_date > %s
 WHERE NOT t.is_deleted

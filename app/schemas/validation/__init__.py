@@ -58,7 +58,8 @@ pylint cleanup) into per-domain sub-modules, mirroring the route
 packages that consume them.  Every public schema is re-exported here so
 ``from app.schemas.validation import XSchema`` keeps working unchanged.
 Shared primitives (base schema, range validators, percent-conversion
-helper, envelope-on-income rule) live in :mod:`._helpers`.
+helper) live in :mod:`._helpers`; what an expense and an income may say of
+money left over is :mod:`._leftover`'s.
 """
 
 from app.schemas.validation._helpers import (
@@ -67,6 +68,11 @@ from app.schemas.validation._helpers import (
     PopupAct,
     ShownLinesSchema,
     form_payload,
+)
+from app.schemas.validation._leftover import (
+    LEFTOVER_ANSWER_KEY,
+    LEFTOVER_START_KEY,
+    PAYCHECK_ANSWER_KEY,
 )
 from app.schemas.validation._recurrence import (
     RECURRENCE_NEEDS_A_START,
@@ -180,6 +186,7 @@ from app.schemas.validation.savings import (
 from app.schemas.validation.settings import UserSettingsSchema
 from app.schemas.validation.templates import (
     TemplateCreateSchema,
+    TemplateLeftoverSchema,
     TemplateUpdateSchema,
 )
 from app.schemas.validation.transactions import (
@@ -201,6 +208,9 @@ from app.schemas.validation.transfers import (
 __all__ = [
     "EFFECTIVE_DATE_MAX",
     "EFFECTIVE_DATE_MIN",
+    "LEFTOVER_ANSWER_KEY",
+    "LEFTOVER_START_KEY",
+    "PAYCHECK_ANSWER_KEY",
     "RECURRENCE_NEEDS_A_START",
     "RECURRENCE_STARTS_ON_KEY",
     "RECURRENCE_SUBMISSION_KEY",
@@ -283,6 +293,7 @@ __all__ = [
     "SavingsGoalUpdateSchema",
     "ShownLinesSchema",
     "TemplateCreateSchema",
+    "TemplateLeftoverSchema",
     "TemplateUpdateSchema",
     "TransactionCreateSchema",
     "TransactionDeleteSchema",

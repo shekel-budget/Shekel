@@ -369,7 +369,7 @@ class TestTheDeclarationDecides:
     ):
         """The carry-forward shape: the flag set by SQL, past every ORM hook.
 
-        ``carry_forward_service/_execute.py:157`` sets ``is_override`` in a bulk
+        ``carry_forward_service._discrete`` sets ``is_override`` in a bulk
         ``query.update``, which no validator and no session event can see.  It is
         written that way for the partial unique index rather than for pricing
         (the fourth fact finding **N-238** names), so a row it touched must price

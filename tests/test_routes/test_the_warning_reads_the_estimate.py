@@ -36,6 +36,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     rebuild_calendar,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
@@ -116,6 +117,7 @@ def _monthly_credit_on(seed_user, card, amount, starts_on):
         account_id=card.id,
         category_id=next(iter(seed_user["categories"].values())).id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+        leftover_answer_id=leftover_answer_for(),
         name="Visa credit",
     )
     db.session.add(credit)

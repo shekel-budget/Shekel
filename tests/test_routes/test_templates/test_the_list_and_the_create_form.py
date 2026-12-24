@@ -10,7 +10,11 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from tests._test_helpers import cadence_payload, create_loan_account
+from tests._test_helpers import (
+    cadence_payload,
+    create_loan_account,
+    leftover_answer_for,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 from ._helpers import _TODAYS_PERIOD_INDEX, _create_template, _create_other_user_with_template
@@ -91,6 +95,7 @@ class TestTemplateCreate:
                 "amount": "24.99",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 # The placeholder -- an empty unit, with every other
                 # recurrence control posting the value it renders with.
@@ -134,6 +139,7 @@ class TestTemplateCreate:
                 "amount": "24.99",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(),
                 "starts_on": starts_on.isoformat(),
@@ -176,6 +182,7 @@ class TestTemplateCreate:
                 "amount": "24.99",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(
                     unit=RecurrenceUnitEnum.WEEK, interval_n=2_147_483_647,
@@ -216,6 +223,7 @@ class TestTemplateCreate:
                 "amount": "79.99",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
             }, follow_redirects=True)
 
@@ -236,6 +244,7 @@ class TestTemplateCreate:
                 "amount": "1500.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(),
             }, follow_redirects=True)
@@ -298,6 +307,7 @@ class TestTemplateCreate:
                 "amount": "100.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": other["account"].id,  # Other user's account.
                 # A cadence, because a transaction template REQUIRES one since plan step
                 # balance:X-bi-7b (R-BAL23); what this case grades is unchanged.
@@ -318,6 +328,7 @@ class TestTemplateCreate:
                 "amount": "100.00",
                 "category_id": other["category"].id,  # Other user's category.
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 # A cadence, because a transaction template REQUIRES one since plan step
                 # balance:X-bi-7b (R-BAL23); what this case grades is unchanged.
@@ -357,6 +368,7 @@ class TestTemplateCreate:
                 "amount": "300.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": loan.id,
                 # A cadence, because a transaction template REQUIRES one since plan step
                 # balance:X-bi-7b (R-BAL23); what this case grades is unchanged.

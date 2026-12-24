@@ -45,6 +45,7 @@ from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
     freeze_today,
+    leftover_answer_for,
 )
 from tests.test_routes._repeats_on_page import (
     form_as_posted,
@@ -92,6 +93,7 @@ def _create_through_the_form(auth_client, seed_user, starts_on, repeats_on):
         "amount": "25.00",
         "category_id": seed_user["categories"]["Rent"].id,
         "transaction_type_id": expense.id,
+        "leftover_answer_id": leftover_answer_for(),
         "account_id": seed_user["account"].id,
         **cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=starts_on),
         "repeats_on": repeats_on,

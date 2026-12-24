@@ -1,0 +1,5 @@
+{# What a press of the words under an expense's name answers with: the page's body as
+   it now stands, and whatever the save had to say, beside the page's own messages. #}
+{% from "_flash_toasts.html" import flash_toasts %}
+{% include "templates/_recurring_body.html" %}
+<div hx-swap-oob="beforeend:#anchor-ack-mount">{{ flash_toasts(auto_show=true) }}</div>

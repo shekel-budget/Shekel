@@ -21,8 +21,6 @@ import logging
 from flask import flash
 from flask_login import current_user
 
-from app import ref_cache
-from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
@@ -32,38 +30,38 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.utils import archive_helpers
+from app.utils.leftover import leftover_answer_refusal
 
 logger = logging.getLogger(__name__)
 
 
-def _is_tracking_on_non_expense(data, template=None):
-    """Check whether tracking is being set on a non-expense template.
+def _leftover_refusal(data, template) -> "str | None":
+    """Return why what this form says of money left over cannot be saved, or ``None``.
 
-    Defense-in-depth fallback for the cross-field schema validator
-    ``validate_envelope_only_on_expense``.  The schema validator catches
-    the bug whenever both ``is_envelope`` and ``transaction_type_id``
-    appear in the deserialized payload (the normal HTML form path); this
-    helper closes the gap on partial updates that omit one field by
-    falling back to the existing template's stored value.
+    The schema has refused what a submission says for itself
+    (:class:`~app.schemas.validation._leftover.LeftoverAnswerFieldsMixin`).
+    What it cannot see is the stored definition an update leaves a field to,
+    so the pair the save would END at is asked about here.  **An answer
+    belongs to its type**: income turned into an expense keeps nothing, since
+    income's one answer was never the owner's choice, and is asked for.
 
     Args:
-        data: Deserialized form data from Marshmallow schema.
-        template: Existing TransactionTemplate (for updates) or None (for creates).
+        data: The deserialized form data.
+        template: The template being updated, or ``None`` on a create.
 
     Returns:
-        True if the combination is invalid (tracking on non-expense), False otherwise.
+        The flash text, or ``None``.
     """
-    track = data.get(
-        "is_envelope",
-        getattr(template, "is_envelope", False),
+    if template is None:
+        return leftover_answer_refusal(
+            data["transaction_type_id"], data["leftover_answer_id"],
+        )
+    type_id = data.get("transaction_type_id", template.transaction_type_id)
+    kept = (
+        template.leftover_answer_id
+        if type_id == template.transaction_type_id else None
     )
-    if not track:
-        return False
-    type_id = data.get(
-        "transaction_type_id",
-        getattr(template, "transaction_type_id", None),
-    )
-    return type_id != ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
+    return leftover_answer_refusal(type_id, data.get("leftover_answer_id", kept))
 
 
 def _account_refusal(data, template) -> "str | None":
@@ -135,7 +133,7 @@ def _account_refusal(data, template) -> "str | None":
 
 
 def validate_template_form(data, on_invalid, template=None):
-    """Validate submitted template data against ownership and tracking rules.
+    """Validate submitted template data against ownership and the definition's own rules.
 
     Shared by :func:`create_template` and :func:`update_template`, whose
     create-vs-update difference is only that the create schema makes
@@ -150,14 +148,14 @@ def validate_template_form(data, on_invalid, template=None):
          refuse the same shape via
          :func:`app.routes.transactions.create._reject_transaction_on_loan`).
       3. ``category_id`` (when present) names a Category the user owns.
-      4. The resulting envelope-tracking state is expense-only
-         (:func:`_is_tracking_on_non_expense`).
+      4. What happens to money left over is an answer the type may have
+         (:func:`_leftover_refusal`).
 
     Args:
         data: Deserialized form data (post ``schema.load``).
         on_invalid: Redirect destination for the first failed check.
         template: Existing TransactionTemplate for an update, or ``None``
-            for a create, so the tracking check can fall back to the
+            for a create, so the last check can fall back to the
             stored value on a partial update.
 
     Returns:
@@ -174,8 +172,9 @@ def validate_template_form(data, on_invalid, template=None):
         if not cat or cat.user_id != current_user.id:
             flash("Invalid category.", "danger")
             return on_invalid.to_response()
-    if _is_tracking_on_non_expense(data, template):
-        flash("Purchase tracking is only available for expense templates.", "danger")
+    refusal = _leftover_refusal(data, template)
+    if refusal is not None:
+        flash(refusal, "danger")
         return on_invalid.to_response()
     # **A SALARY-LINKED definition stays INCOME** (finding **N-253**, plan step
     # balance:X-au-d).  A salary profile states a NET PAY, so

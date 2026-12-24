@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from app.enums import RecurrenceUnitEnum
 from app.services import account_service
-from tests._test_helpers import cadence_payload
+from tests._test_helpers import cadence_payload, leftover_answer_for
 
 
 def _preview(auth_client, seed_periods, **accounts):
@@ -96,14 +96,14 @@ class TestThePreviewTakesTheBooks:
             assert _listed(seed_periods[0]) not in resp.data
             assert _listed(seed_periods[3]) in resp.data
 
-    def test_the_ENVELOPE_box_lists_the_paycheck_the_books_open_inside(
+    def test_an_ENVELOPES_answer_lists_the_paycheck_the_books_open_inside(
         self, app, db, auth_client, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """Ruling R-PC89 in the preview: the box decides which dates saving writes.
+        """Ruling R-PC89 in the preview: the answer decides which dates saving writes.
 
         Books opening three days into the third paycheck: as a bill its row
-        (dated on the payday) is inside them and not listed; with the box
-        ticked the envelope's paycheck ends after them and it is listed --
+        (dated on the payday) is inside them and not listed; as an envelope
+        ("Carries over") its paycheck ends after them and it is listed --
         exactly what saving each would generate.
         """
         with app.app_context():
@@ -119,9 +119,13 @@ class TestThePreviewTakesTheBooks:
             )
             db.session.commit()
 
-            bill = _preview(auth_client, seed_periods, account_id=account.id)
+            bill = _preview(
+                auth_client, seed_periods, account_id=account.id,
+                leftover_answer_id=leftover_answer_for(),
+            )
             envelope = _preview(
-                auth_client, seed_periods, account_id=account.id, is_envelope="1",
+                auth_client, seed_periods, account_id=account.id,
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
 
             assert bill.status_code == envelope.status_code == 200

@@ -175,7 +175,8 @@ run_restore() {
     # What a rollback's pre-flight asks its target (`run_deploy`), asked of
     # the stamp the database will be at: the dump's, not the one it is at now,
     # which is the failed release's, the very one this version cannot
-    # resolve.  The installed files are a rollback's warning.
+    # resolve.  The installed files are a rollback's warning, whose install is
+    # named once the majors are known to agree, below.
     check_installed_files "$version" warn
     listing=$(image_listing_or_die "$version" "TARGET")
     # shellcheck disable=SC2310 ## one pg_restore and an awk; failure is the
@@ -198,6 +199,20 @@ run_restore() {
     # Its start may fetch nothing (scripts/restore.sh), so an image it lacks is
     # fetched or refused here, while the database is still as it was.
     hold_stack_images
+    # Nor may it start another PostgreSQL major on this one's files, which its
+    # image refuses: scripts/restore.sh asks the same, but only once the app is
+    # stopped and the pin written.
+    ask_majors
+    # shellcheck disable=SC2154 ## the two majors are compare_pg_majors's
+    # (scripts/_container_lib.sh).
+    if $MOVES_MAJOR; then
+        die "the compose files in ${SHEKEL_DIR} pin PostgreSQL ${PINNED_PG_MAJOR}, and ${DB_CONTAINER}
+   runs ${RUNNING_PG_MAJOR}, as a deploy whose move to ${PINNED_PG_MAJOR} did not finish leaves them.  A
+   restore moves no database, and its start would bring none up.  Install the
+   files ${DB_CONTAINER} was started from first (sudo shekel-install <commit>).
+   Nothing has been changed."
+    fi
+    say_install "$RUNNING_PG_MAJOR"
 
     # ── Stop, pin, restore ─────────────────────────────────────────────
     log "stopping ${CONTAINER_NAME}, so nothing is written between the restore's"

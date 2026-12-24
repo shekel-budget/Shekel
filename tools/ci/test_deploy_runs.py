@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from app.utils.passkey_origin import relying_party_id
+from scripts import postgres_pin
 from tools.ci import arcs, deploy_runs
 from tools.ci.deploy_runs import (
     FIND_PASSWORDS,
@@ -70,6 +71,16 @@ DEPLOYED = {
     "{{.State.Health.Status}} shekel-prod-app": "healthy",
     "{{.State.Health.Status}} shekel-prod-nginx": "healthy",
 }
+
+
+#: The PostgreSQL major the checkout's compose file pins.
+PINNED = str(postgres_pin.major(postgres_pin.pinned_image(
+    git(arcs.REPO, "show", "HEAD:docker-compose.yml"))))
+
+
+def _runs_major(major: str) -> dict[str, str]:
+    """The row of a database that runs PostgreSQL ``major``, as its image prints its version."""
+    return {"exec shekel-prod-db postgres --version": f"postgres (PostgreSQL) {major}.6"}
 
 
 def _rows(answers: dict[str, str], status: int = 0) -> str:
@@ -253,9 +264,9 @@ def test_a_release_s_blocks_install_its_own_image_and_files(install, answer, tmp
 
 def test_an_update_hands_the_database_over_only_where_it_has_no_owner_login(
         install, tmp_path, answer):
-    """README "Updating" step 3, "once": an install whose ``.env`` names no owner password gets
+    """README "Updating" step 4, "once": an install whose ``.env`` names no owner password gets
     one and the provisioning run, before the new release starts; a second update runs neither."""
-    answer({})
+    answer(_runs_major(PINNED))
     install.lay_out(install.under_test)
     env = install.folder / ".env"
     env.write_text(re.sub(r"^OWNER_ROLE_PASSWORD=.*\n", "", env.read_text("utf-8"),
@@ -271,11 +282,46 @@ def test_an_update_hands_the_database_over_only_where_it_has_no_owner_login(
     assert _settings(install)["OWNER_ROLE_PASSWORD"] == password
 
 
+def test_an_update_moves_the_database_only_where_the_files_pin_another_major(
+        install, tmp_path, answer):
+    """README "Updating" step 3: the app stopped, the dump written and read back, the volume
+    emptied, the new major started on it and the dump loaded, in that order and before the new
+    release starts; and none of it where the database runs the major the files pin."""
+    answer(_runs_major("9"))
+    install.lay_out(install.under_test)
+    acts = ["stop shekel-prod-app", "exec shekel-prod-db pg_dump",
+            "exec -i shekel-prod-db pg_restore -f /dev/null", "volume rm shekel-prod-pgdata",
+            "volume create shekel-prod-pgdata", "compose up --pull missing -d --wait db",
+            "exec -i shekel-prod-db pg_restore -U shekel_user -d shekel --single-transaction",
+            "exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh",
+            "compose up --pull missing -d --remove-orphans"]
+
+    def ran() -> list[str]:
+        """Which of ``acts`` docker was asked for, in the order it was asked."""
+        return [act for line in _asked(tmp_path) for act in acts if line.startswith(act)]
+
+    install.update_to(install.under_test)
+    assert ran() == acts
+    answer(_runs_major(PINNED))
+    install.update_to(install.under_test)
+    assert ran() == [*acts, acts[-1]]
+
+
+def test_an_update_that_cannot_read_the_running_major_is_refused(install, tmp_path, answer):
+    """Not taken for the same major: a stack that is moved without need or started on another
+    major's files would be graded as the README's."""
+    answer({})
+    install.lay_out(install.under_test)
+    with pytest.raises(DeployFailed, match="named not both"):
+        install.update_to(install.under_test)
+    assert not [line for line in _asked(tmp_path) if line.startswith(("compose", "stop"))]
+
+
 def test_an_update_names_the_passkey_origin_only_where_the_install_predates_it(
         install, answer):
-    """README "Updating" step 5, "once": an install from before passkeys, whose ``.env`` has no
+    """README "Updating" step 6, "once": an install from before passkeys, whose ``.env`` has no
     line for the origin, gets one; an update of an install that names its own leaves it."""
-    answer({})
+    answer(_runs_major(PINNED))
     install.lay_out(install.under_test)
     env = install.folder / ".env"
     env.write_text(re.sub(r"^PASSKEY_ORIGIN=.*\n", "", env.read_text("utf-8"),
@@ -298,7 +344,7 @@ def test_the_upgrade_starts_from_main_s_release_and_asks_no_registry(
     for name in ("_check_deployed", "_check_verified", "_check_web_credentials"):
         monkeypatch.setattr(deploy_runs, name,
                             lambda *_args, name=name: checked.append(name))
-    answer({"{{.State.Health.Status}} shekel-prod-app": "healthy"})
+    answer({"{{.State.Health.Status}} shekel-prod-app": "healthy", **_runs_major(PINNED)})
     upgrade(install)
     asked = _asked(tmp_path)
     assert not [line for line in asked if line.startswith("pull")]

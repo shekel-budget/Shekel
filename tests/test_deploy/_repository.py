@@ -29,6 +29,10 @@ DEPLOY_REFUSALS = REPO_ROOT / "deploy" / "_shekel_deploy_refusals.sh"
 #: The deploy's run, from its target to its end, which the script sources from beside itself too.
 DEPLOY_RUN = REPO_ROOT / "deploy" / "_shekel_deploy_run.sh"
 
+#: The database's move to another PostgreSQL major (ruling#5624), which the script sources from
+#: beside itself too.
+DEPLOY_MAJOR = REPO_ROOT / "deploy" / "_shekel_deploy_major.sh"
+
 #: The restore's run (ruling#5486), which the script sources from beside itself too.
 DEPLOY_RESTORE = REPO_ROOT / "deploy" / "_shekel_deploy_restore.sh"
 

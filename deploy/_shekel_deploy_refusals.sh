@@ -6,7 +6,8 @@
 # deploy/shekel-deploy.sh loads it from beside itself, as it loads
 # _shekel_deploy_lib.sh, and refuses to start without it.  Each function here
 # is one way a failure is met without the automatic rollback: it names why,
-# what the pin was left at, and the way back, alerts, and exits 1.  Its output
+# what the pin was left at, and the way back, alerts, and returns to
+# `meet_failure` (_shekel_deploy_run.sh), the one caller of each.  Its output
 # and its alert both give the way back as the command typed in production,
 # but for `refuse_layout`'s, which no one command makes: it names what going
 # back takes.  Moved whole from _shekel_deploy_lib.sh so no file of the deploy
@@ -44,6 +45,10 @@ open_refusal() {
     log "REFUSING to roll back."
     log "  ${1}"
     log ""
+    if $MOVES_MAJOR; then
+        say_files_stay
+        log ""
+    fi
     say_previous_was_down
 }
 
@@ -61,8 +66,9 @@ refuse_to_repin() {
     #     check).  Starting it again restores nothing and loses nothing, which
     #     is the recovery when the failure was transient: a release that was
     #     only slower than the health check allowed (the container's own
-    #     healthcheck turning unhealthy, or HEALTH_TIMEOUT_S running out)
-    #     reaches here too, stopped by `stop_failed_container` as it came up.
+    #     healthcheck turning unhealthy, or HEALTH_TIMEOUT_S running out), or
+    #     whose run was stopped, reaches here too, stopped by
+    #     `stop_failed_container` as it came up.
     #     Going back to the previous image means restoring the dump.
     #   * STAMPED_REVISIONS holds a stamp NEITHER image can resolve: the new
     #     image's step 3 cannot have written it, so something other than this
@@ -117,8 +123,8 @@ refuse_to_repin() {
         log "  Pre-deploy dump:"
         log "    ${DUMP_PATH}"
         ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: ${way_back}.${PREVIOUS_WAS_DOWN} Dump: ${DUMP_PATH}. Failed containers' logs: ${failed_log}"
-        exit 1
+            "${why} The stamp could not be re-read, so whether the release's migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: ${way_back}.${PREVIOUS_WAS_DOWN} Dump: ${DUMP_PATH}. Failed containers' logs: ${failed_log}"
+        return 0
     fi
     way_back="${RESTORE_COMMAND} ${old_ref} '${DUMP_PATH}'"
     local restart="cd ${SHEKEL_DIR} && sudo docker compose up -d ${COMPOSE_SERVICE}"
@@ -129,8 +135,9 @@ refuse_to_repin() {
     log "  would die at step 3, in the migrate service."
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if image_resolves_revisions "$NEW_MIGRATIONS" "$STAMPED_REVISIONS"; then
-        log "  ${new_short}'s step 3 COMMITTED its migrations, and the deploy then"
-        log "  failed later (its step 4, the first user's seed, or the health check)."
+        log "  ${new_short}'s step 3 COMMITTED its migrations, and what came after it"
+        log "  failed or was stopped (its step 4, the first user's seed, or the health"
+        log "  check)."
         log "  The pin is left at ${new_short}."
         if [ -n "$ADDED_REVISIONS" ]; then
             log "  Migrations this release added:"
@@ -141,14 +148,14 @@ refuse_to_repin() {
         log "  says which deploy step failed:"
         log "    ${failed_log}"
         log ""
-        log "  If the log shows a failure a restart can clear -- the release was"
-        log "  only slower than the health check allowed, or a transient error --"
-        log "  start ${new_short} again.  It resolves this stamp, so nothing is"
-        log "  restored and nothing written since the dump is lost:"
+        log "  If this run was only stopped, or the log shows a failure a restart can"
+        log "  clear -- the release was slower than the health check allowed, or a"
+        log "  transient error -- start ${new_short} again.  It resolves this stamp, so"
+        log "  nothing is restored and nothing written since the dump is lost:"
         log "    ${restart}"
         log ""
         log "  Otherwise, going back to ${old_short} means restoring the dump."
-        restart_hint=" If the log shows a transient failure, start it again (nothing lost): ${restart}. Otherwise restore."
+        restart_hint=" If this run was only stopped, or the log shows a transient failure, start it again (nothing lost): ${restart}. Otherwise restore."
     else
         log "  ${new_short} cannot resolve that revision either, so its step 3"
         log "  did not write it: something other than this deploy moved the"
@@ -176,8 +183,7 @@ refuse_to_repin() {
     log "  first, and waits for it to run healthy."
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} To restore and return to ${old_short}, run: ${way_back}.${PREVIOUS_WAS_DOWN}"
-    exit 1
+        "${why} ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} To restore and return to ${old_short}, run: ${way_back}.${PREVIOUS_WAS_DOWN}"
 }
 
 refuse_layout() {
@@ -224,8 +230,7 @@ refuse_layout() {
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up, and ${old_short} cannot run under the compose files in place (no ${MIGRATE_ENTRYPOINT}), so re-pinning cannot work. Pin left at ${new_short}. Going back takes ${old_short}'s compose files as well as its reference (${old_ref}).${PREVIOUS_WAS_DOWN} Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
-    exit 1
+        "${why} ${old_short} cannot run under the compose files in place (no ${MIGRATE_ENTRYPOINT}), so re-pinning cannot work. Pin left at ${new_short}. Going back takes ${old_short}'s compose files as well as its reference (${old_ref}).${PREVIOUS_WAS_DOWN} Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
 }
 
 # shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
@@ -259,8 +264,7 @@ refuse_unstoppable() {
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and its deploy (${MIGRATE_CONTAINER}) could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${MIGRATE_CONTAINER}, then run: ${way_back}.${PREVIOUS_WAS_DOWN} Dump: ${DUMP_PATH}"
-    exit 1
+        "${why} The release's deploy (${MIGRATE_CONTAINER}) could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${MIGRATE_CONTAINER}, then run: ${way_back}.${PREVIOUS_WAS_DOWN} Dump: ${DUMP_PATH}"
 }
 
 # shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
@@ -298,5 +302,4 @@ refuse_unrecorded() {
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
         "${why} ${old_short} is not in the record of checked versions, so it is not re-pinned. Pin left at ${new_short}. To return to it unchecked, run: ${way_back}.${PREVIOUS_WAS_DOWN} Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
-    exit 1
 }

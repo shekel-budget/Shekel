@@ -270,8 +270,8 @@ sudo shekel-install COMMIT
 ```
 
 pacman refuses a file the package installs that is on the machine already and in no package's list,
-so the cutover (`docs/runbook/2_deployment.md` 2.6) first removes what an earlier deploy left at
-those paths, the link `/usr/local/bin/shekel-deploy`.
+so what an earlier deploy left at those paths is removed first: on this host, when production moved
+to the package on 2026-12-22 (step#5223), the link `/usr/local/bin/shekel-deploy`.
 
 ## Undoing an apply
 

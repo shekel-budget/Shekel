@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# provision_roles.sh -- the database's two logins, and who owns its objects.
+# provision_roles.sh -- the database's logins, and who owns its objects.
 #
 # The ONE place a Shekel login is made or its password set (rulings
 # plan#3412, plan#3413).  It runs inside the database container as the
@@ -11,6 +11,11 @@
 #                 grants).  Not a superuser.
 #   shekel_app    the web server's login: data reads and writes only, granted
 #                 by the deploy (scripts/init_db_role.sql).
+#   postgres_exporter
+#                 the monitoring exporter's login (ruling#5627), made only
+#                 where its password file is mounted, as production mounts it:
+#                 it reads the server's own statistics, as a member of
+#                 pg_monitor, and is granted nothing of Shekel's.
 #
 # Two callers, and only two:
 #   * The postgres image's first boot.  The compose files mount this file at
@@ -27,7 +32,10 @@
 # /run/secrets/<name> when one is mounted, else the environment variable.
 #   shekel_owner  /run/secrets/owner_role_password, else OWNER_ROLE_PASSWORD
 #   shekel_app    /run/secrets/app_role_password,   else APP_ROLE_PASSWORD
-# Both are what THIS CONTAINER holds.  A variable is fixed when the container
+# The exporter's is a file alone, /run/secrets/postgres_exporter_password: a
+# stack with no exporter mounts none, and this script then neither makes that
+# login nor changes it.
+# All are what THIS CONTAINER holds.  A variable is fixed when the container
 # is made, so after an edit of .env alone this script sets the old password
 # again and reports success: make the db container again first
 # (docs/runbook_secrets.md, "Rotating APP_ROLE_PASSWORD and
@@ -42,7 +50,7 @@
 # OWNED for objects of the bootstrap superuser ("required by the database
 # system"), and the bootstrap superuser is the image's POSTGRES_USER,
 # shekel_user, which also cannot be made a non-superuser (both measured
-# 2026-11-10 on the postgres:18-alpine image the compose files pin).  ALTER
+# 2026-11-10 on postgres:18-alpine, and again 2026-12-21 on 19.0, the pin).  ALTER
 # TABLE ... OWNER carries a table's indexes, its column sequences and its row
 # type with it.  A relation or a type outside the system catalogs that the
 # owner does not own after that is refused by name, so a view, a free-standing
@@ -89,16 +97,24 @@ _password() {
 
 _password OWNER_ROLE_PASSWORD owner_role_password
 _password APP_ROLE_PASSWORD app_role_password
+# Empty where no exporter's file is mounted, whatever the environment holds,
+# which the transaction below reads as a login to leave alone: _password
+# refuses an empty one for a login it is asked for.
+export POSTGRES_EXPORTER_PASSWORD=""
+if [ -e /run/secrets/postgres_exporter_password ]; then
+    _password POSTGRES_EXPORTER_PASSWORD postgres_exporter_password
+fi
 
 psql -v ON_ERROR_STOP=1 --no-psqlrc --single-transaction --quiet \
     --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB:-${POSTGRES_USER}}" <<'SQL'
 \getenv owner_password OWNER_ROLE_PASSWORD
 \getenv app_password APP_ROLE_PASSWORD
+\getenv exporter_password POSTGRES_EXPORTER_PASSWORD
 -- Until the logins are set, a statement's text can hold a password, and
 -- PostgreSQL adds that text to an error: the ALTER ROLE's as the CONTEXT, sent
 -- to this session and written to the server's log (measured 2026-12-16, of a
 -- change the server refused, one cancelled and one whose session was
--- terminated), and the two SETs' own as the log's STATEMENT, were the session
+-- terminated), and the SETs' own as the log's STATEMENT, were the session
 -- cut off in one.  The handler below sees neither a cancel nor a termination,
 -- so the text is kept out where it is printed: psql shows no CONTEXT, and the
 -- log takes neither.
@@ -110,22 +126,29 @@ SET LOCAL log_min_error_statement TO panic;
 -- crosses into the DO block through a setting local to this transaction.
 SET LOCAL shekel.owner_password TO :'owner_password';
 SET LOCAL shekel.app_password TO :'app_password';
+SET LOCAL shekel.exporter_password TO :'exporter_password';
 
--- The two logins, put back whole on each run.  The attributes that reach past
--- the database's own rows are pinned off, and every membership of another role
--- is revoked: one granted by hand is that role's rights (a server program run,
--- every table read, the other login's own) whatever the attributes say.  What
--- either login is granted on an object is the deploy's
--- (scripts/init_db_role.sql).
+-- The logins, put back whole on each run.  The attributes that reach past the
+-- database's own rows are pinned off, and every membership of another role is
+-- revoked: one granted by hand is that role's rights (a server program run,
+-- every table read, another login's own) whatever the attributes say.  The
+-- one membership a login is for is then granted again, the exporter's of
+-- pg_monitor, whose functions its collectors call (without it the exporter's
+-- wal collector fails, measured 2026-12-22).  What a login is granted on an
+-- object is the deploy's (scripts/init_db_role.sql).
 DO $$
 DECLARE
     login record;
     membership record;
 BEGIN
     FOR login IN
-        SELECT * FROM (VALUES ('shekel_owner', 'shekel.owner_password'),
-                              ('shekel_app', 'shekel.app_password')) AS l(role, setting)
+        SELECT * FROM (VALUES
+            ('shekel_owner', 'shekel.owner_password', NULL),
+            ('shekel_app', 'shekel.app_password', NULL),
+            ('postgres_exporter', 'shekel.exporter_password', 'pg_monitor')
+        ) AS l(role, setting, member_of)
     LOOP
+        CONTINUE WHEN current_setting(login.setting) = '';
         -- A failure is raised again as one that names the login and the cause.
         BEGIN
             IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = login.role) THEN
@@ -144,6 +167,10 @@ BEGIN
                 EXECUTE format('REVOKE %s FROM %I GRANTED BY %s CASCADE',
                                membership.role, login.role, membership.grantor);
             END LOOP;
+            IF login.member_of IS NOT NULL THEN
+                EXECUTE format('GRANT %I TO %I WITH INHERIT TRUE',
+                               login.member_of, login.role);
+            END IF;
         EXCEPTION WHEN OTHERS THEN
             RAISE EXCEPTION 'the login % could not be set: %', login.role, SQLERRM
                 USING ERRCODE = SQLSTATE,
@@ -241,7 +268,10 @@ BEGIN
                          'deploy/postgres/provision_roles.sh its kind, then run it again.';
     END LOOP;
 
-    RAISE NOTICE 'shekel_owner and shekel_app provisioned; % object(s) handed to shekel_owner.',
+    RAISE NOTICE '% provisioned; % object(s) handed to shekel_owner.',
+        CASE WHEN current_setting('shekel.exporter_password') = ''
+             THEN 'shekel_owner and shekel_app'
+             ELSE 'shekel_owner, shekel_app and postgres_exporter' END,
         handed;
 END
 $$;

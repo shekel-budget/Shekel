@@ -124,15 +124,22 @@ class _AppContainer:
     status: int = 0
 
 
+#: The PostgreSQL majors the stub answers: the image's the compose files pin, and the server's.
+_SAME_MAJOR = ("PG_MAJOR=18", "180006")
+
+
 def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
                   failing: frozenset[str] = frozenset(),
-                  as_root: bool = False) -> Path:
+                  as_root: bool = False,
+                  majors: tuple[str, str] = _SAME_MAJOR) -> Path:
     """Install the ``docker`` and ``sleep`` stubs the restore meets, and for
     *as_root* an ``id`` that answers root's number, 0.
 
     The app container is *app*.  Each step named in *failing* exits 1:
     ``hook-check`` (the provisioning script's prerequisite check),
-    ``config`` (the compose project's parse), ``decode`` (a pre-deploy
+    ``config`` (the compose project's parse), ``image-name`` and ``image``
+    (the reads of the database image the compose files pin), ``server`` (the
+    running server's version), ``decode`` (a pre-deploy
     dump's ``pg_restore -f /dev/null``), ``safety-dump`` (the ``pg_dump`` of
     the current database), ``dump-sql`` (the pre-deploy dump's ``pg_restore``
     writing it as SQL, which prints :data:`_DUMP_SQL` first, as one cut
@@ -147,6 +154,8 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
         app: The app container docker reports.
         failing: The steps whose call exits 1.
         as_root: Whether the script finds itself running as root.
+        majors: What that image names in its environment, and what the server
+            answers for ``server_version_num``.
 
     Returns:
         The invocation log's path.
@@ -168,6 +177,10 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
         *State.Running*) cat '{bin_dir.parent}/running.out'; exit {app.status} ;;
         "inspect probe-app") {"exit 0" if app.exists else "exit 1"} ;;
         "exec probe-db sh -c "*) {outcome("hook-check")} ;;
+        "compose "*" config --images "*) echo probe-database-image; {outcome("image-name")} ;;
+        "image inspect "*" probe-database-image")
+            printf 'PATH=/bin\\n%s\\nLANG=C\\n' '{majors[0]}'; {outcome("image")} ;;
+        *"SHOW server_version_num") echo '{majors[1]}'; {outcome("server")} ;;
         "exec --env "*) {outcome("hand-over")} ;;
         "exec probe-db pg_dump "*) {outcome("safety-dump")} ;;
         "exec -i probe-db pg_restore -f /dev/null") cat >/dev/null; {outcome("decode")} ;;

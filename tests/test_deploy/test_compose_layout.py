@@ -38,6 +38,7 @@ _PINNED = f"{image_address()}@sha256:" + "1" * 64
 _SUPERUSER = "the superuser's password"
 _OWNER = "the database owner's password"
 _WEB_LOGIN = "the web login's password"
+_EXPORTER = "the monitoring exporter's password"
 _SECRET_KEY = "the session secret key"
 _TOTP = "the TOTP keys"
 _STORE = "the rate-limit store's password"
@@ -48,6 +49,8 @@ CREDENTIALS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                  frozenset({"postgres_password"})),
     _OWNER: (frozenset({"OWNER_ROLE_PASSWORD"}), frozenset({"owner_role_password"})),
     _WEB_LOGIN: (frozenset({"APP_ROLE_PASSWORD"}), frozenset({"app_role_password"})),
+    _EXPORTER: (frozenset({"POSTGRES_EXPORTER_PASSWORD"}),
+                frozenset({"postgres_exporter_password"})),
     _SECRET_KEY: (frozenset({"SECRET_KEY"}), frozenset({"secret_key"})),
     _TOTP: (frozenset({"TOTP_ENCRYPTION_KEY", "TOTP_ENCRYPTION_KEY_OLD"}),
             frozenset({"totp_encryption_key", "totp_encryption_key_old"})),
@@ -58,8 +61,8 @@ CREDENTIALS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     _URL: (frozenset({"DATABASE_URL", "DATABASE_URL_APP", "DB_USER", "DB_PASSWORD",
                       "PGPASSWORD"}), frozenset()),
 }
-#: Which services hold each credential, in every way the files run but for the seed's, which
-#: :data:`SEED_HOLDERS` gives by stack.
+#: Which services hold each credential, in every way the files run but for the seed's and the
+#: exporter's, which :data:`SEED_HOLDERS` and :data:`EXPORTER_HOLDERS` give by stack.
 HOLDERS: dict[str, frozenset[str]] = {
     _SUPERUSER: frozenset({"db"}),
     _OWNER: frozenset({"db", "migrate"}),
@@ -74,6 +77,10 @@ HOLDERS: dict[str, frozenset[str]] = {
 #: the dev stack, which seeds no user (ruling#3509).
 SEED_HOLDERS = {"bundled": frozenset({"migrate"}), "production": frozenset({"migrate"}),
                 "dev": frozenset()}
+
+#: Who holds the monitoring exporter's password, by stack: the database, which sets it, in
+#: production, the one stack with an exporter (ruling#5627).
+EXPORTER_HOLDERS = {"bundled": frozenset(), "production": frozenset({"db"}), "dev": frozenset()}
 
 #: Where the image holds the checkout (the Dockerfile's WORKDIR and ``COPY . .``).
 _IMAGE_APP_DIR = "/home/shekel/app"
@@ -164,7 +171,7 @@ def _holders(document: dict[str, object]) -> dict[str, frozenset[str]]:
 
 def _reads(script: Path, helper: str) -> dict[str, str]:
     """The secrets ``script`` reads with ``helper`` (``helper VAR file``): VAR to file name."""
-    return dict(re.findall(rf"^{helper} (\w+) (\w+)$", script.read_text(encoding="utf-8"),
+    return dict(re.findall(rf"^ *{helper} (\w+) (\w+)$", script.read_text(encoding="utf-8"),
                            re.MULTILINE))
 
 
@@ -177,10 +184,11 @@ class TestEachServiceHoldsItsOwnCredentials:
         """Each credential is held by exactly the services that use it: the superuser's by
         the db alone, the owner's by the db (which sets it) and migrate (which logs in with
         it), the web login's by the db and the app, the seed's by migrate where the stack
-        seeds and by nothing in the dev stack, and a database URL by none.  Exact, so a
-        credential missing where it is needed fails too."""
+        seeds and by nothing in the dev stack, the exporter's by production's db alone, and a
+        database URL by none.  Exact, so a credential missing where it is needed fails too."""
         kind, document = stack
-        assert _holders(document) == {**HOLDERS, _SEED: SEED_HOLDERS[kind]}
+        assert _holders(document) == {**HOLDERS, _SEED: SEED_HOLDERS[kind],
+                                      _EXPORTER: EXPORTER_HOLDERS[kind]}
 
     @pytest.mark.parametrize(
         ("without", "printed"),
@@ -217,19 +225,21 @@ class TestEachServiceHoldsItsOwnCredentials:
     def test_production_reads_the_deploy_s_passwords_from_files(self) -> None:
         """In production the db and migrate services read every password from a mounted file,
         at the path each reader reads (``provision_roles.sh``'s ``_password`` and
-        ``owner_entrypoint.sh``'s ``_load_secret``), and hold no placeholder in a variable."""
+        ``owner_entrypoint.sh``'s ``_load_secret``), and hold no placeholder in a variable: the
+        base file's are blanked, and it gives the exporter's none."""
         services = _STACKS["production render"][0]()["services"]
         provision = _reads(_PROVISION, "_password")
         owner = _reads(_OWNER_ENTRYPOINT, "_load_secret")
         assert provision == {"OWNER_ROLE_PASSWORD": "owner_role_password",
-                             "APP_ROLE_PASSWORD": "app_role_password"}
+                             "APP_ROLE_PASSWORD": "app_role_password",
+                             "POSTGRES_EXPORTER_PASSWORD": "postgres_exporter_password"}
         assert owner == {"OWNER_ROLE_PASSWORD": "owner_role_password"}
 
         for name, reads in (("db", provision), ("migrate", owner)):
             mounted = _secrets(services[name])
             for variable, file_name in reads.items():
                 assert mounted.get(file_name) == file_name, (name, mounted)
-                assert services[name]["environment"][variable] == "", (name, variable)
+                assert not services[name]["environment"].get(variable), (name, variable)
         assert services["db"]["environment"]["POSTGRES_PASSWORD"] == ""
 
 

@@ -383,7 +383,9 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
     alone, which the movement trigger (``UPDATE OF settled_on, account_id``)
     never sees.
 
-    **Raw SQL rather than a two-model union, deliberately.**  The point of the
+    **Raw SQL rather than a two-model union, deliberately, and not the one reader
+    of money that moved** (:mod:`app.services.money_moved`), whose answer is
+    narrower in those two ways.  The point of the
     function is to ask the constraint's own question, and the constraint's
     question exists as a SQL string; rebuilding it out of
     :class:`~app.models.transaction.Transaction` and

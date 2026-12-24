@@ -30,6 +30,12 @@ and no cache can disagree with a link or purchase written in the same request.
 A first build held the owner's links in a per-request snapshot on the
 :class:`~._amount_basis.AmountBasis`; the developer ruled it a fence.
 
+**This package reads a plan's own list of what was recorded against it in three
+places**: here, :mod:`._amounts` and :mod:`._own_amounts`.  Each asks how much of
+a BUDGET is used, a question about the plan, and names no account and no day.
+Money by account and by day is :mod:`app.services.money_moved`'s; "what is left on
+a plan" gets the one producer it needs at step#6232.
+
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain data and ORM
 rows in, ``Decimal`` out; no Flask import, no writes.
 """

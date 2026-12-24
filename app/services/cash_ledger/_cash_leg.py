@@ -65,7 +65,12 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.models.transaction import Transaction
-from app.services.money_moved import signed_by_type
+from app.services.money_moved import (
+    Share,
+    movement_figure_for,
+    share_of,
+    signed_by_type,
+)
 from app.utils.balance_predicates import is_balance_contributing
 
 
@@ -84,7 +89,7 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
     **PUBLIC for the reconcile panel** (finding **N-226**, plan step X-f2-c3):
     it prints what the STATEMENT will show for a tick beside what the tick
     BOOKS, and those differ by exactly :func:`off_statement_sum`'s two terms.
-    It takes this one rather than writing ``entry.settled_on is not None`` a
+    It takes this one rather than asking whether a purchase has a bank day a
     second time, so a change to what "already posted" means cannot leave the
     panel saying the old thing.
 
@@ -121,17 +126,13 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
         txn: The transaction whose posted purchases to sum.
 
     Returns:
-        The sum of ``amount`` over the transaction's purchases on its own
-        account carrying a ``settled_on``, as a ``Decimal``
-        (``Decimal("0")`` when there are none).
+        What the transaction's purchases on its own account that the bank has
+        taken come to, as a ``Decimal`` (``Decimal("0")`` when there are none).
     """
-    return sum(
-        (
-            entry.amount for entry in txn.purchases
-            if not _moves_elsewhere(txn, entry) and entry.settled_on is not None
-        ),
-        Decimal("0"),
-    )
+    return _come_to(txn, [
+        share for share in _bought_for(txn)
+        if not _moves_elsewhere(txn, share) and share.side.bank_day is not None
+    ])
 
 
 def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
@@ -156,21 +157,28 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
         txn: The transaction whose purchases to sum.
 
     Returns:
-        The sum of ``amount`` over the transaction's purchases whose
-        ``account_id`` is not the row's, as a ``Decimal`` (``Decimal("0")``
-        when there are none).
+        What the transaction's purchases on any account but its own come to, as
+        a ``Decimal`` (``Decimal("0")`` when there are none).
     """
+    return _come_to(txn, [
+        share for share in _bought_for(txn) if _moves_elsewhere(txn, share)
+    ])
+
+
+def _bought_for(txn: Transaction) -> list[Share]:
+    """Return the purchases recorded against *txn* as money that moved."""
+    return [share_of(entry) for entry in txn.purchases]
+
+
+def _come_to(txn: Transaction, shares: list[Share]) -> Decimal:
+    """Return what *shares* of *txn* come to as its budget counts them: a purchase adds."""
     return sum(
-        (
-            entry.amount for entry in txn.purchases
-            if _moves_elsewhere(txn, entry)
-        ),
-        Decimal("0"),
+        (movement_figure_for(txn, share.amount) for share in shares), Decimal("0"),
     )
 
 
-def _moves_elsewhere(txn: Transaction, entry) -> bool:
-    """Return whether *entry*'s money is NOT on its row's account.
+def _moves_elsewhere(txn: Transaction, share: Share) -> bool:
+    """Return whether *share*'s money is NOT on its row's account.
 
     The ONE predicate :func:`off_statement_sum`'s two terms partition on: an
     account of the purchase's own that differs from the row's (plan step
@@ -179,7 +187,7 @@ def _moves_elsewhere(txn: Transaction, entry) -> bool:
     complement, so the second term is exactly the rest.  The old CC flag was
     its other arm until step#1034 (finding#2975).
     """
-    return entry.account_id != txn.account_id
+    return share.side.account_id != txn.account_id
 
 
 def off_statement_sum(txn) -> Decimal:

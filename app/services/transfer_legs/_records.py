@@ -25,6 +25,12 @@ plan step ``balance:X-bi-6-5``'s third leaf: a still-Projected transfer's side
 holds no record (the status-band rule, :mod:`app.side_band_infrastructure`), so
 they read the transfer alone.
 
+**This module names the movement table's columns because it stands below the one
+reader of money that moved** (:mod:`app.services.money_moved`, step#6231), which
+loads a transfer's sides through :func:`recorded_transfer_legs`, and below the doors
+that write a side's record.  What a balance, the ledger or a loan asks of that money
+it asks the reader.
+
 **"The module docstring" in the definitions below means the PACKAGE's**
 (:mod:`app.services.transfer_legs`): they were written when this was one
 module.

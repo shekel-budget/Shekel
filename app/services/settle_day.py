@@ -212,12 +212,12 @@ def record_settle_day(
     column over, and it is deliberate** (developer, 2026-08-22).  The row's own
     figure columns carried a bare implication
     (``ck_transactions_settled_amount_needs_basis``, deleted with them at plan
-    step ``balance:X-bi-4b-2``) because a revert RELEASES the day and KEEPS what
-    moved, so a figure legitimately outlives the assertion that recorded it --
-    as the covering movement, un-dated, does now.  The day and its basis have no
-    such asymmetry: the basis describes the day, so the two share one lifetime,
-    and the stronger constraint costs nothing and forbids the residue a revert
-    would otherwise be free to leave.
+    step ``balance:X-bi-4b-2``) because a revert released the day and kept what
+    moved, so a figure outlived the assertion that recorded it, until step#6229
+    made an undo take both.  The day and its basis never had such an asymmetry:
+    the basis describes the day, so the two share one lifetime, and the stronger
+    constraint costs nothing and forbids the residue an undo would otherwise be
+    free to leave.
 
     **It refuses a day the account's books do not reach** (plan step X-f3c-2b,
     finding **N-378**).  Where the books start holds the balance at the CLOSE

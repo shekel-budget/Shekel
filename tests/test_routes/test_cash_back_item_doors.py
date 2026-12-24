@@ -14,8 +14,8 @@ an account, a definition or a row the item is not goes through.
   (:data:`app.routes.templates.crud.CASH_BACK_ITEM_HAS_NO_FORM`);
 * the grid's full-edit card offers no *Make this repeat* for one of its rows;
 * the doors of a row holding a redemption: its Status stays Paid, it goes on
-  tracking its entries, it takes no typed Actual and no purchase added by hand,
-  and its full-edit card offers none of the four.
+  tracking its entries, it takes no typed amount and no purchase added by hand,
+  and its page offers none of the four.
 """
 
 import re
@@ -44,6 +44,7 @@ from app.services.settle_day import SettleDay
 from app.utils.account_validation import CASH_BACK_ITEM_KEEPS_ITS_CARD
 from app.utils.dates import display_today
 from tests._test_helpers import add_entry, create_account_of_type, derived_span
+from tests.test_routes._undo_button import said, undo_button
 from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
 
@@ -306,7 +307,9 @@ class TestARowHoldingARedemption:
 
         assert refused.status_code == 400
         assert (
-            "is cash back your card has already redeemed, so its Status stays Paid"
+            "is cash back your card has already redeemed, so it stays paid. To "
+            "correct or remove a redemption, edit or delete it in the list under "
+            "the row."
         ) in unescape(refused.get_data(as_text=True))
         assert taken.status_code == 200
         db.session.expire_all()
@@ -391,14 +394,13 @@ class TestARowHoldingARedemption:
     def test_its_card_offers_its_category_and_none_of_those(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The category open, the Status alone, no tracking box, no Actual, no Remaining.
+        """The category open, as any paid one-off's is (step#6229), and no Reopen.
 
-        Its lock notice says why it stays Paid, never to set the Projected its
-        Status box holds disabled, and names redemptions, not purchases
-        (task#6162); the Kindle's words are as they were.
+        No tracking box, no amount, no Remaining.  Where the Kindle's page draws
+        Reopen, this one says why the row stays paid (ruling#6495), and names
+        redemptions, not purchases (task#6162).
         """
         cash_back, kindle = _paid_rows(seed_user, seed_periods_today)
-        paid = str(ref_cache.status_id(StatusEnum.DONE))
 
         html = _full_edit(auth_client, cash_back)
         control = _full_edit(auth_client, kindle)
@@ -406,23 +408,24 @@ class TestARowHoldingARedemption:
         category = re.search(r'<select[^>]*name="category_id"[^>]*>', html).group(0)
         assert "disabled" not in category
         assert "Files all of this card's cash back, past and to come." in html
-        assert "disabled" in re.search(
+        assert "Files all of this card's cash back" not in control
+        assert "disabled" not in re.search(
             r'<select[^>]*name="category_id"[^>]*>', control,
         ).group(0)
-        assert _offered(html, "status_id") == [paid]
-        assert len(_offered(control, "status_id")) > 1
+        assert undo_button(html) is None
+        assert undo_button(control).words == "Reopen"
         assert 'name="is_envelope"' not in html
         assert 'name="is_envelope"' in control
         assert 'name="settled_amount"' not in html
-        said, control_said = (" ".join(drawn.split()) for drawn in (html, control))
         assert (
-            "This is cash back your card has already redeemed, so its Status "
-            "stays Paid. Correct or delete a redemption in the list below."
-        ) in said
-        assert "to Projected to change" not in said
-        assert "to Projected to change" in control_said
-        assert "Actual comes from the redemptions below." in said
-        assert "Actual comes from the purchases below." in control_said
+            f"{cash_back.name} is cash back your card has already redeemed, so it "
+            "stays paid. To correct or remove a redemption, edit or delete it in "
+            "the list under the row."
+        ) in said(html)
+        assert "reopen the envelope first" not in said(html)
+        assert "To change these, reopen the envelope first." in said(control)
+        assert "without reopening" not in said(html)
+        assert "add or correct a purchase here without reopening" in said(control)
         assert "Redemptions" in html
         assert "Purchases" not in html
         assert "Purchases" in control

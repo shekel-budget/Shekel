@@ -351,8 +351,8 @@ class TestALegsDisplayProjections:
         income side alone (measured at the fix of the delta review of plan
         step ``balance:X-bi-6-4d-2``'s checkpoint 2e-2b-1b-2c, and again by
         that fix's own review).  Two neighbouring states are asked their
-        label by no case named here: a REVERTED transfer, Projected over
-        each side's kept un-dated record (ruling R-BAL61), and a saved
+        label by no case named here: a REVERTED transfer, then Projected over
+        each side's kept record (step#6229 made it one holding none), and a saved
         transfer of a definition, generated or placed.  A side answering its
         transfer's own name only in either state passed every file named
         here (measured by that fix's review).  ``test_calendar_service/test_month_detail.py``'s

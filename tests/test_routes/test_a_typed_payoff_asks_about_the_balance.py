@@ -37,6 +37,7 @@ from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_service import BalanceAnswer, SideDay
 from app.utils.balance_predicates import is_projected
+from tests._form_controls import BrowserHoldsThePress, press
 from tests._test_helpers import append_balance_assertion
 from tests.test_routes._statement_forms import form_fields, reconcile_offerable
 from tests.test_routes.test_card_repeating_row_moved import (
@@ -237,6 +238,35 @@ class TestThePopupAsks:
 
         assert row.settled_figure == Decimal("300.00")
         assert _ends_at(seed_user, card, payoff) == _RIGHT
+
+    @_ORDERS
+    def test_paid_pressed_on_what_is_typed(self, client, seed_user, card, payoff, order):
+        """$300.00 typed, answered and Paid pressed, never Save: the same figures (step#5160).
+
+        Paid recorded the $800.00 asked and dropped both the $300.00 and the answer.
+        """
+        owed, already_in = order
+        balance = _typed(card, owed)
+        row = _row_of(payoff, _JAN_16)
+        popup = _popup(client, row).get_data(as_text=True)
+
+        assert press(
+            popup, "Paid", amount="300.00", balance_answer=_said(balance, already_in),
+        ).send(client).status_code == 200
+
+        db.session.refresh(row)
+        assert row.settled_figure == Decimal("300.00")
+        assert row.after_balance_id == (None if already_in else balance)
+        assert _ends_at(seed_user, card, payoff) == _RIGHT
+
+    def test_the_question_holds_paid_until_it_is_answered(self, client, card, payoff):
+        """$300.00 typed and neither chosen: the browser sends no Paid; untouched, it does."""
+        _typed(card, "800.00")
+        popup = _popup(client, _row_of(payoff, _JAN_16)).get_data(as_text=True)
+
+        with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
+            press(popup, "Paid", amount="300.00")
+        assert "balance_answer" not in press(popup, "Paid").posted
 
     def test_a_balance_typed_since_the_page_was_drawn(self, client, card, payoff):
         """An answer about Jan 17's $800.00 once Jan 17's $500.00 is typed: asked again."""

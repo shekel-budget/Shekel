@@ -527,22 +527,22 @@ class TestDataConsistency:
     def test_dc11_detects_a_settled_row_the_fold_cannot_see(
         self, app, db, seed_user, seed_periods,
     ):
-        """DC-11 grades both arms of the alarm the cash walk lost at X-bi-4a.
+        """DC-11 grades the alarm the cash walk lost at X-bi-4a.
 
         Ruling **R-BAL80**: the fold reads movements alone, by the MOVEMENT's
-        day, so a settled row with no settle day, or a covering movement with
-        no day, is money the balance silently omits -- the first the state
+        day, so a settled row with no settle day is the state
         ``balance_predicates.settled_day`` raised on when the fold still read
         the row.  Planted around the doors, as the hazard is: a bill settled
-        through the verb passes; the row's day cleared by SQL fires the
-        row-day arm; restored, the MOVEMENT's day pair cleared by SQL fires
-        the movement-day arm -- each arm shown firing and clearing on the one
-        row.  A THIRD arm -- a stored non-zero figure with no covering
-        movement -- graded the row's own ``settled_amount`` against the
-        movement through plan step ``balance:X-bi-4b-1``; that column went at
-        ``X-bi-4b-2``, and a settled row holding no movement IS the ``$0.00``
-        record (ruling **R-BAL82**), so the same plant now PASSES, which is
-        asserted here as the retired arm's negative control.
+        through the verb passes, the row's day cleared by SQL fires it, and
+        restored it clears.  A second arm named a MOVEMENT with no day, until
+        step#6229 made one unstorable
+        (``test_a_payment_stands_only_under_a_paid_item.py``).  A third -- a
+        stored non-zero figure with no covering movement -- graded the row's
+        own ``settled_amount`` against the movement through plan step
+        ``balance:X-bi-4b-1``; that column went at ``X-bi-4b-2``, and a settled
+        row holding no movement IS the ``$0.00`` record (ruling **R-BAL82**),
+        so the same plant now PASSES, which is asserted here as the retired
+        arm's negative control.
         """
         # pylint: disable=import-outside-toplevel  -- the module convention.
         import sqlalchemy
@@ -594,7 +594,7 @@ class TestDataConsistency:
         db.session.flush()
         assert dc11().passed
 
-        # The ROW-DAY arm: a settled status with no settle day (the pairing
+        # A settled status with no settle day (the pairing
         # CHECK takes the basis with it; the record may stand without a day).
         db.session.execute(sqlalchemy.text(
             "UPDATE budget.transactions "
@@ -604,10 +604,9 @@ class TestDataConsistency:
         assert not fired.passed
         assert [row["transaction_id"] for row in fired.details] == [txn.id]
         assert fired.details[0]["settled_on"] is None
-        assert fired.details[0]["undated_covering_movements"] == 0
+        assert fired.details[0]["covering_movements"] == 1
 
-        # Restored; then the MOVEMENT-DAY arm: the row keeps its day while the
-        # mirror -- the fold's real input -- loses its pair.
+        # Restored, it clears.
         db.session.execute(sqlalchemy.text(
             "UPDATE budget.transactions t SET settled_on = e.settled_on, "
             "settled_day_basis_id = e.settled_day_basis_id "
@@ -615,14 +614,3 @@ class TestDataConsistency:
             "WHERE e.transaction_id = t.id AND e.covers_settlement AND t.id = :id"
         ), {"id": txn.id})
         assert dc11().passed
-        db.session.execute(sqlalchemy.text(
-            "UPDATE budget.transaction_entries "
-            "SET settled_on = NULL, settled_day_basis_id = NULL, "
-            "reconciled_by_id = NULL "
-            "WHERE transaction_id = :id AND covers_settlement"
-        ), {"id": txn.id})
-        fired = dc11()
-        assert not fired.passed
-        assert [row["transaction_id"] for row in fired.details] == [txn.id]
-        assert fired.details[0]["settled_on"] is not None
-        assert fired.details[0]["undated_covering_movements"] == 1

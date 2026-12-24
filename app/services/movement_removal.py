@@ -11,7 +11,8 @@ writing the stored ledger), so the act is the match step and the delete.
 **Why it is one act.**  A movement -- a purchase, or the covering movement a
 settle wrote (ruling **R-BAL80**: the movement IS the money) -- was taken off
 the books by each door's own spelling of the same three steps: the purchase
-delete, the status seam's ``$0.00`` / ``purchases`` record, and the row,
+delete, the status seam's ``$0.00`` / ``purchases`` record (and since
+step#6229 its undo of a payment), and the row,
 payback and transfer deletes, each reversing the ledger and deleting in its
 own code, and only some of them asking :mod:`app.services.match_withdrawal`.
 The seam was one that did not (finding **CC-358**): a matched Paid bill
@@ -110,7 +111,7 @@ def remove_movements(
     The module docstring carries the order and why each step is where it is.
     *press* is REQUIRED, a keyword with no default (ruling **R-CC81**): a
     door taking a payment or purchase off the books says what its page named
-    before the press, or what lets it stay silent, and step 1 refuses at once
+    before the press, ``None`` for nothing, and step 1 refuses at once
     a line that page did not name (``match_withdrawal.take_out_of_matches``,
     rulings **R-CC127**, **R-CC135**); the press's close compares the save.
     It is the door's rollback that undoes whatever the save wrote before the
@@ -127,9 +128,10 @@ def remove_movements(
             necessarily the requester, so a companion's delete is filed under
             the books it changed.
         because: The withdrawal event's sentence
-            (``match_withdrawal.LEFT_THE_BOOKS`` / ``RE_RECORDED``).
+            (``match_withdrawal.LEFT_THE_BOOKS`` / ``RE_RECORDED`` /
+            ``UNDONE``).
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
-            what the door's page named or what lets it stay silent; ``None``
+            what the door's page named; ``None``
             when the door named nothing.
         rows_leaving: The plan parents the caller deletes in the same press,
             soft or hard (a recurring occurrence's tombstone counts, ruling

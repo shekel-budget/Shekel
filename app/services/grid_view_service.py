@@ -198,14 +198,13 @@ class DrawnStatus:
     """What the screen shows of an item's status (:func:`drawn_status`).
 
     Attributes:
-        name: The word its labels, the popover's context line and the
-            dropdown's own option say: the stored status's, or
-            :data:`CREDIT_LABEL` for a row on a card.
+        name: The word its labels and the popover's context line say: the
+            stored status's, or :data:`CREDIT_LABEL` for a row on a card.
         is_settled: Whether it carries the Paid tick.  ``False`` for a row on
             a card, which is stored Paid and draws CC in the tick's place
             (finding#3063).
         on_card: Whether it is a row Paid on a credit card: the CC badge, the
-            credit chip and the popover's Undo CC.
+            credit chip.
     """
 
     name: str
@@ -219,9 +218,8 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     **The one answer to "what status does the owner see"** (task#3054), a
     Jinja global of the same name: the cell's chip and badge, the mobile
     card's and the Plan row's badge, the word in their labels and on the
-    popover's context line, the popover's Credit / Undo CC choice and the
-    label of its Status dropdown's own option, and the analytics calendar's
-    entries (:mod:`~app.services.calendar_day_flows`).
+    popover's context line, and the analytics calendar's entries
+    (:mod:`~app.services.calendar_day_flows`).
 
     **Worked out from two stored facts** (ruling#5810): the row is Paid and
     its payment's account is a card (``status_seam.settled_on_a_card``).
@@ -264,7 +262,7 @@ def pays_nothing(
 
     :func:`draws_blank`'s question of a payment with no row yet: the calendar's
     estimated occurrences past the last saved paycheck, which are never paid
-    and keep no figure from a close (ruling#5174).
+    (ruling#5174).
 
     Args:
         definition: The definition the payment is an occurrence of, or ``None``.
@@ -276,9 +274,7 @@ def pays_nothing(
     return figure == Decimal("0.00") and is_card_payment_definition(definition)
 
 
-def draws_blank(
-    item: GridItem, shown: Decimal, will_book: Decimal | None,
-) -> bool:
+def draws_blank(item: GridItem, shown: Decimal) -> bool:
     """Return whether *item*'s cell draws no figure: a card's payoff row with nothing to pay.
 
     Every card has one payment, a payoff row each payday made with the card,
@@ -287,7 +283,7 @@ def draws_blank(
     where every paycheck drew one before.  True for a transfer side, Projected,
     whose definition is the card's worked-out payment
     (:func:`~app.services.cash_ledger.is_card_payment_definition`), showing
-    ``$0.00`` with nothing a tick would book instead.  The grid cell, the
+    ``$0.00``.  The grid cell, the
     mobile card and the Plan row ask it, each drawing the figure a screen
     reader still reads and the click the cell still takes.
 
@@ -297,15 +293,12 @@ def draws_blank(
     keeps its cell because the payment's line is there whichever paycheck owes.
 
     False for every other item, a zero included: a ``$0.00`` bill still prints
-    its zero (finding N-344), a ``$0.00`` payoff marked Paid is a record
-    of paying nothing, and one whose tick would book a figure kept from a
-    reverted close (*will_book*) has that figure to show.
+    its zero (finding N-344), and a ``$0.00`` payoff marked Paid is a record
+    of paying nothing.
 
     Args:
         item: A row or a leg.
         shown: The figure the cell shows: what it recorded, else its plan.
-        will_book: What a tick would book where that is neither, else
-            ``None`` (the cell's ``retained`` map).
 
     Returns:
         ``True`` when the cell draws no figure.
@@ -313,7 +306,6 @@ def draws_blank(
     return (
         isinstance(item, TransferLeg)
         and is_projected(item.transfer)
-        and will_book is None
         and pays_nothing(item.transfer.template, shown)
     )
 
@@ -608,7 +600,7 @@ def due_captions_by_key(
     in: ``routes/grid/page`` for the grid and
     ``routes/_render_helpers.render_transaction_cell`` for the fragment.  It is
     the rule :class:`~app.routes._render_helpers.RenderAmounts` states for the
-    three amount maps, applied to the fourth thing a cell draws.
+    two amount maps, applied to the third thing a cell draws.
 
     **Keyed by :func:`cell_key` and INDEXED rather than guarded**, on this
     template's standing rule: Jinja's default ``Undefined`` compares unequal to

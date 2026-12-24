@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import calendar_for
+from app.services.reconcile_service import SettleNoun
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
 
@@ -261,10 +262,7 @@ class TestTheSetIsGroupedByItsParent:
             assert result.groups == ()
             assert result.purchase_count == 0
             assert result.purchase_total == Decimal("0.00")
-            assert result.payment_count == 0
-            assert result.payment_total == Decimal("0.00")
-            assert result.deposit_count == 0
-            assert result.deposit_total == Decimal("0.00")
+            assert result.settles == {}
 
     def test_empty_is_read_off_the_COUNTS_not_off_the_purchase_count(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -281,7 +279,7 @@ class TestTheSetIsGroupedByItsParent:
         empty, count non-zero -- because the producer could not build a
         discriminating state.  It can now: the seed envelope carries no
         purchases and its own close is overdue, so ``purchase_count`` is 0
-        while ``payment_count`` is 1.  Grading the rule on a state the producer
+        while one payment is counted.  Grading the rule on a state the producer
         really produces is strictly stronger than grading it on a hand-built
         one, and the hand-built one is no longer even reachable under ruling
         R-FC (every offer arrives inside a group).
@@ -293,7 +291,7 @@ class TestTheSetIsGroupedByItsParent:
             result = self._resolve(seed_user)
 
             assert result.purchase_count == 0
-            assert result.payment_count == 1
+            assert result.settles[SettleNoun.PAYMENT].count == 1
             assert result.is_empty is False
 
     def test_the_empty_constructor_matches_a_genuinely_empty_read(

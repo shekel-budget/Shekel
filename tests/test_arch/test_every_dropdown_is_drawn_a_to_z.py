@@ -62,13 +62,13 @@ UNSORTED = {
     ("debt_strategy/dashboard.html", "i in range(debt_accounts|length)"): _BY_NUMBER,
     ("grid/_mobile_this_period.html", "p in all_periods"): _BY_DATE,
     ("grid/_transaction_full_edit.html", "p in periods"): _BY_DATE,
-    ("grid/_transaction_full_edit.html", "cat in categories"): _BY_CATEGORY,
+    ("grid/_transaction_item_fields.html", "cat in categories"): _BY_CATEGORY,
     ("grid/grid.html", "p in all_periods"): _BY_DATE,
     ("grid/grid.html", "cat in categories"): _BY_CATEGORY,
     ("settings/_pay_periods_manage.html", "row in pp_periods"): _BY_DATE,
     ("templates/form.html", "cat in categories"): _BY_CATEGORY,
+    ("transfers/_transfer_category_and_notes.html", "cat in categories"): _BY_CATEGORY,
     ("transfers/_transfer_full_edit.html", "p in periods"): _BY_DATE,
-    ("transfers/_transfer_full_edit.html", "cat in categories"): _BY_CATEGORY,
     ("transfers/form.html", "cat in categories"): _BY_CATEGORY,
 }
 

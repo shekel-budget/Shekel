@@ -378,16 +378,23 @@ class TestARefundHasOneDate:
         assert _price(template, _JAN_27, date(2026, 1, 20)) == Decimal("40.00")
 
     @pytest.mark.parametrize(
-        "posted_on", [None, date(2026, 1, 28)], ids=["in_flight", "posted_after_the_row"],
+        ("posted_on", "asked"),
+        [(None, "400.00"), (date(2026, 1, 28), "450.00")],
+        ids=["in_flight", "posted_after_the_row"],
     )
     def test_a_refund_posted_after_the_row_still_counts_against_it(
-        self, seed_user, seed_periods, posted_on,
+        self, seed_user, seed_periods, posted_on, asked,
     ):
-        """$50 made Jan 10 and Jan 27's statement row: 500 - 50 = $450.00.
+        """$50 made Jan 10 and Jan 27's statement row, posted: 500 - 50 = $450.00.
 
-        Read Feb 1, a $150 charge Jan 29 and a true-up to $600 owed Jan 30 lift the
-        ceiling to $600, so the row's own figure shows.  Dated the day it posted,
-        Jan 28, the refund fell after Jan 27 and the row read $500.00.
+        Read Feb 1, a $150 charge Jan 29 and a true-up to $600 owed Jan 30, what
+        the records hold with the refund posted.  Dated the day it posted, Jan 28,
+        the refund fell after Jan 27 and the row read $500.00.
+
+        In flight it comes on top of the balance typed (ruling#5060), so the
+        records held 500 + 150 = $650 and the true-up lowered the card by $50:
+        500 - 50 - 50 = $400.00 (step#6524's first decision; $450.00 until then,
+        the $150 charge hiding the drop).
         """
         card = _card(seed_user)
         _bought_and_refunded(
@@ -399,7 +406,7 @@ class TestARefundHasOneDate:
         _true_up(card, "600.00", _JAN_30)
         template = _scheduled(seed_user, card)
 
-        assert _price(template, _JAN_27, _FEB_1) == Decimal("450.00")
+        assert _price(template, _JAN_27, _FEB_1) == Decimal(asked)
 
     @pytest.mark.parametrize(
         "posted_on", [None, date(2026, 1, 18)], ids=["in_flight", "posted"],

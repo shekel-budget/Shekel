@@ -308,9 +308,11 @@ class TestCappedAtWhatIsOwed:
         """Jan 27's and Feb 27's rows overdue, trued up to $300 on Mar 1.
 
         Read Mar 10 both land Mar 11, and $1,000 was charged ($800 Jan 3, $200
-        Jan 20).  Jan 27: min($800, $300) = $300.  Feb 27: $1,000 at the Feb 5
-        close less Jan 27's $300 is $700, but owed on Mar 10 less that same $300
-        is $0.00.  The card lands on $0.00, not $300 in credit.
+        Jan 20), so the true-up lowered the card by $700.  Jan 27: 800 - 700 =
+        $100 of the Jan 5 statement is left (step#6524's first decision; $300 until
+        then, Jan 20's purchase counted in).  Feb 27: $1,000 at the Feb 5 close
+        less Jan 27's $100 and the $700 is $200.  Together the $300 owed: the card
+        lands on $0.00, not $300 in credit.
         """
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
@@ -319,8 +321,8 @@ class TestCappedAtWhatIsOwed:
         _true_up_holding_it(card, "300.00", date(2026, 3, 1))
         as_of = date(2026, 3, 10)
 
-        assert _price(template, _JAN_27, as_of) == Decimal("300.00")
-        assert _price(template, _FEB_27, as_of) == _ZERO
+        assert _price(template, _JAN_27, as_of) == Decimal("100.00")
+        assert _price(template, _FEB_27, as_of) == Decimal("200.00")
         assert _balances(seed_user, card, as_of, date(2026, 3, 11))[1] == _ZERO
 
     def test_a_cancelled_row_answers_by_its_own_date(self, seed_user, seed_periods):

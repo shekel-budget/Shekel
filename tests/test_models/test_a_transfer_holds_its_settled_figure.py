@@ -22,10 +22,12 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
+from app.models.transfer import Transfer
 from app.services import transfer_service
 from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
+    leave_a_kept_payment,
     load_migration_module,
     run_migration_callable,
     typed,
@@ -78,11 +80,9 @@ def _settled(seed_user, seed_periods, amount):
     return xfer.id
 
 
-def _set_status(transfer_id, user_id, member):
-    """Move a transfer to *member* through the one transfer writer."""
-    transfer_service.update_transfer(
-        transfer_id, user_id, status_id=ref_cache.status_id(member),
-    )
+def _set_back_keeping_its_records(transfer_id):
+    """Store a transfer as a revert left it before step#6229, its records kept."""
+    leave_a_kept_payment(db.session.get(Transfer, transfer_id))
     db.session.commit()
 
 
@@ -102,7 +102,7 @@ class TestTheUpgradeCopiesEachFigure:
             user_id = seed_user["user"].id
             settled = _settled(seed_user, seed_periods, "120.00")
             kept = _settled(seed_user, seed_periods, "75.00")
-            _set_status(kept, user_id, StatusEnum.PROJECTED)
+            _set_back_keeping_its_records(kept)
             planned = transfer_service.create_transfer(transfer_service.TransferSpec(
                 user_id=user_id,
                 from_account_id=seed_user["account"].id,
@@ -188,7 +188,7 @@ class TestTheUpgradeRefuses:
         """A reverted transfer keeping one side's record states half a payment: refused."""
         with app.app_context():
             xfer_id = _settled(seed_user, seed_periods, "60.00")
-            _set_status(xfer_id, seed_user["user"].id, StatusEnum.PROJECTED)
+            _set_back_keeping_its_records(xfer_id)
             run_migration_callable(_SIDE_RECORD_FIGURE.downgrade, db.session)
             run_migration_callable(_MIGRATION.downgrade, db.session)
             db.session.execute(

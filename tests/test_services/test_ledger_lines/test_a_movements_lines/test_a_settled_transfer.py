@@ -212,8 +212,8 @@ class TestARevertAndAReSettle:
     ):
         """A revert -> edit-amount -> re-settle books the new amount.
 
-        Arithmetic: settle $100 (+100 on Savings), revert (the door un-dates
-        both records, ruling **R-BAL61**: net 0), edit the amount to $150,
+        Arithmetic: settle $100 (+100 on Savings), revert (the door takes both
+        records away, step#6229: net 0), edit the amount to $150,
         re-settle: the pair books +150 on Savings, so the Savings net is its
         $100.00 opening + 150 = 250.00, and transit nets to zero.
         """
@@ -304,8 +304,8 @@ class TestTheOracleAgreesWithTheRead:
     ):
         """A settled-then-reverted transfer contributes zero on both sides.
 
-        Arithmetic: the revert un-dates each side's record (ruling
-        **R-BAL61**), so the settled transfer effect drops it to zero, and
+        Arithmetic: the revert takes each side's record away (step#6229), so
+        the settled transfer effect drops it to zero, and
         each account's net lands back exactly on its opening (Savings 100.00,
         Checking 1000.00) -- the transfer contributes nothing.
         """

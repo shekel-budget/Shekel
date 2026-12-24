@@ -404,7 +404,7 @@ class TestTheCardsColumn:
 
 
 class TestAMovementLeftOut:
-    """The what-if Undo CC's credit line asks works its own redemptions out."""
+    """The what-if a paid bill's left-in-credit line asks works its own redemptions out."""
 
     def test_without_the_purchase_that_crossed_none_is_redeemed(
         self, seed_user, seed_periods,

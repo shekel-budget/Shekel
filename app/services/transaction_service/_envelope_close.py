@@ -22,7 +22,6 @@ import logging
 
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.match_press import Press
 from app.services.row_valuation import purchases_total
 from app.services.settle_day import SettleDay
 from app.services.status_seam import Settlement, apply_status_change
@@ -40,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 def settle_from_entries(
     txn: Transaction, *, settle_day: SettleDay | None = None,
-    press: Press | None = None, rolled_into: Transaction | None = None,
+    rolled_into: Transaction | None = None,
 ) -> None:
     """Settle a tracked-envelope transaction at sum(entries).
 
@@ -87,10 +86,8 @@ def settle_from_entries(
         one copy there is nothing for a reconciler to keep in step, and a
         purchase corrected later moves the close by exactly its own difference.
         What the close BOOKS is still ``sum(e.amount for e in txn.purchases)``
-        -- the row's purchases, never the covering movement a revert kept
-        (ruling **R-BAL68**; the ``purchases`` record withdraws it) -- which is
-        ``Decimal("0")`` when the row holds no purchase -- see the ruling
-        above.
+        -- which is ``Decimal("0")`` when the row holds no purchase -- see the
+        ruling above.
       - ``status_id`` is set to ``DONE`` for expense transactions and
         ``RECEIVED`` for income transactions, matching the display
         convention used by ``app/routes/transactions.py:mark_done``.
@@ -154,10 +151,6 @@ def settle_from_entries(
             that guards it (a future day, a day beside a non-settled status) is
             the seam's, so this helper adds no second opinion about a value it
             does not own.
-        press: The save's press, or ``None`` when its door named nothing:
-            a ``purchases`` record takes a kept payment off the
-            books, and the act asks (ruling **R-CC127**;
-            :func:`~._settle.settle_transaction`).
         rolled_into: The row *txn*'s unspent budget rolls into, or ``None``
             for a close that carries nothing (the statement matcher's, the
             reconcile panel's and the Paid button's).  ``carry_forward_service``
@@ -223,7 +216,6 @@ def settle_from_entries(
     apply_status_change(
         txn, new_status_id, settle_day=settle_day,
         settlement=Settlement(amount=None, source=None, rolled_into=rolled_into),
-        press=press,
     )
 
     log_event(

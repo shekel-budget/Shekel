@@ -61,20 +61,9 @@ records pre-loads them in one statement (:func:`preload_side_records`; both
 sides of one transfer, :func:`transfer_sides`), and one whose readers read
 none loads none: the grid's draws legs and reads no record, nor does the
 fold's plan half (**ruling#2136**).
-**R-BAL87's text says "its dated covering movement"; the record here is
-that movement dated OR kept un-dated across a revert** (ruling **R-BAL61**),
-one word wider than the ruling's, because a side's list holds its record
-whatever its day.  Since plan step
-``balance:X-bi-6-4d-2`` no reader of this load uses an un-dated record: it
-gives the popover's day box no day, as no record does, and the withdrawal
-caption (``routes/transfers/forms._payment_withdrawal``), with the lines it
-names, renders only for a settled transfer
-(``transfers/_transfer_full_edit.html``'s ``zero_caption``), whose records
-are dated.  A reverted leg's
-"marking paid records $X" caption reads its TRANSFER's kept figure
-(``transaction_service.retained_amounts_by_key``), never the record,
-which holds no figure; a settled leg's record is dated, so the ruling's
-case is unchanged.  That movement hangs off
+**The record is always dated** (step#6229): a side holds one only while its
+transfer is settled, and setting the transfer back to Projected removes it.
+That movement hangs off
 the transfer by its side link since plan step ``balance:X-bi-6-4d-2`` (off
 the transfer's shadow row on that account until then), and
 :func:`preload_side_records` reaches it through ONE join -- the join
@@ -142,12 +131,7 @@ deleted the writer and task#3155 the loader.  For THOSE readers this
 module is the one place a transfer's movement is reached (through a shadow
 row until plan step ``balance:X-bi-6-4d-2``, by its side link since), and so
 it is since leaf ``X-bi-6-4c-2`` for the reconcile panel
-(:func:`offerable_transfer_legs`) and the recurrence engine's records
-predicate (:func:`transfers_holding_records`), and since leaf
-``X-bi-6-4a-3`` (rulings **R-BAL125**, **R-BAL157**) for every door that asks
-whether a transfer holds a payment or purchase -- the pay-period lock, the
-reset gate, "Remove earlier paychecks" and the three archive or delete doors
-(:func:`transfer_holds_a_movement`, :func:`held_transfer_entries`), and
+(:func:`offerable_transfer_legs`), and
 since leaf ``X-bi-6-4c-1`` (rulings **R-BAL158**, **R-BAL159**) for
 statement match, which offers a still-planned transfer as its LEG
 (:func:`offerable_transfer_legs`), a paid one's movement as its leg's record
@@ -165,12 +149,11 @@ which read each side's own day off its movement
 :func:`preload_side_records` since **ruling#1984**), and
 since leaf ``X-bi-6-4d-1`` for the transfer service's own reads of a side's
 leg (:func:`transfer_side_leg`, keyed by side) -- the expense leg the settle
-and the update read the transfer's figures through (the retained correction,
-the echo comparison), each off the leg's TRANSFER and never its record since
-plan step ``balance:X-bi-6-4d-2``, and since that step the side's record
-itself for the seam pass, an endpoint move and the statement link -- for the
-transfer's hard delete, which hands
-the removal act every entry its transfer holds
+and the update read the transfer's figures through (the echo comparison), each
+off the leg's TRANSFER and never its record since plan step
+``balance:X-bi-6-4d-2``, and since that step the side's record itself for the
+seam pass, an endpoint move and the statement link -- for the transfer's hard
+delete, which hands the removal act every entry its transfer holds
 (:func:`held_transfer_entries`), and for the loan posting probe
 (``loan_posting_service._sync``, ledger row **BAL-579**), which loaded the
 movements it resolved through :func:`movement_parent_loads` where it spelled
@@ -264,10 +247,8 @@ from app.services.transfer_legs._records import (
     planned_transfer_legs,
     preload_side_records,
     recorded_transfer_legs,
-    transfer_holds_a_movement,
     transfer_movement_rows,
     transfer_sides,
-    transfers_holding_records,
 )
 
 __all__ = [
@@ -296,9 +277,7 @@ __all__ = [
     "recorded_transfer_legs",
     "side_legs",
     "side_movements",
-    "transfer_holds_a_movement",
     "transfer_movement_rows",
     "transfer_side_leg",
     "transfer_sides",
-    "transfers_holding_records",
 ]

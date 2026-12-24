@@ -287,8 +287,7 @@ def load_settlement_inputs(
     above this package -- it reads the status seam, which imports this
     package -- so it cannot be one of the set doors here, and it asks this
     before it prices instead.  It reads every row's entries whatever its
-    status (its purchases decide whether it settles from them, and its
-    covering movement holds a retained correction) and then what the
+    status (its purchases decide whether it settles from them) and then what the
     valuation reads (:data:`~._input_graph.SETTLEMENT`).
 
     **Three steps, and the refusal is the middle one.**  A settle REFUSES a

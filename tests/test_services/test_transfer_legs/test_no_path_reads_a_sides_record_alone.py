@@ -465,11 +465,10 @@ class TestNoReaderReadsASideAlone:
         """The match candidates read offered and settled legs' records without a load per side.
 
         Two transfers out of Checking still planned in started periods (the
-        offers, whose records ``statement_match._leg_valuation.offered_legs``
-        pre-loads) and two Paid (the settlement candidates, each side built
-        from its record by ``recorded_transfer_legs``, which fills its list).
-        Without the pre-load the candidates read the two offers' Checking
-        sides alone; without the fill, the two Paid ones'.
+        offers, which hold no record since step#6229 and must ask for none)
+        and two Paid (the settlement candidates, each side built from its
+        record by ``recorded_transfer_legs``, which fills its list).  Without
+        the fill the candidates read the two Paid ones' Checking sides alone.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -501,9 +500,10 @@ class TestNoReaderReadsASideAlone:
         The candidates' fixture.  ``statement_match``'s re-price
         (``_valuation.repriced``, which the accept and the resolve call on
         every ticked row) re-reads each row: an offered leg through
-        ``offered_legs``, whose pre-load it shares, and a settled one through
-        ``recorded_transfer_legs``, whose fill it shares.  Without the one or
-        the other, each re-price of that kind reads its side alone.
+        ``offered_legs``, which holds no record to ask for (step#6229), and a
+        settled one through ``recorded_transfer_legs``, whose fill it shares.
+        An offered leg that asked, or a settled one without the fill, would
+        read its side alone.
         """
         with app.app_context():
             checking = seed_user["account"]

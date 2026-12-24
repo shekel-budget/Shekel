@@ -4,8 +4,8 @@ Shekel Budget App -- Status Seam
 The single status-mechanics primitive for BOTH status-bearing rows.
 ``apply_status_change`` is the ONE place a ``Transaction.status_id`` or a
 ``Transfer.status_id`` is assigned.  Every status-changing path -- the manual
-``mark_done`` branch, the inline PATCH, ``cancel``, ``mark_as_credit`` /
-``unmark_credit``, the envelope ``settle_from_entries``, and the transfer
+``mark_done`` branch, the inline PATCH, ``cancel``, ``mark_as_credit``,
+``undo_payment``, the envelope ``settle_from_entries``, and the transfer
 service's one status writer for a transfer -- routes through it so the status
 mechanics are uniform and impossible to skip.
 
@@ -43,14 +43,16 @@ form-submission readings), :mod:`._record` (WHAT a settle records: the
 invariants stated as guards); :mod:`._covering` writes a row's covering
 movement (:mod:`._covering_reads`, since task#3055, holds what
 readers ask of it; the read twin of its match withdrawals,
-``pending_payment_withdrawals``, sits beside the writes instead, since it asks
+``pending_payment_withdrawal``, sits beside the writes instead, since it asks
 the session and those readers are pure) and, since plan step
 ``balance:X-bi-6-4d-2``, :mod:`._side` a
-transfer side's record (the Transfer arm).  The split is the one ``transfer_service`` and
-``cash_ledger`` already made at the same 1000-line ceiling, and by the same
-rule: BY RESPONSIBILITY, not by line count.  **The public surface is this module
-and ``__all__`` is it** -- a leaf is private, and a caller outside the package
-depends on the names below, so no import site changed when the split landed.
+transfer side's record (the Transfer arm); :mod:`._way_back` (step#6229) says
+whether a paid row's payment may be undone, and in what words.  The split is
+the one ``transfer_service`` and ``cash_ledger`` already made at the same
+1000-line ceiling, and by the same rule: BY RESPONSIBILITY, not by line count.
+**The public surface is this module and ``__all__`` is it** -- a leaf is
+private, and a caller outside the package depends on the names below, so no
+import site changed when the split landed.
 
 **The W9907 allowlist narrowed WITH the split**, to ``_seam`` alone.  Prefix
 matching would otherwise have exempted every leaf here from the status-write
@@ -63,7 +65,8 @@ Architecture:
     settled-status predicate, the session, the models and LEAF services --
     the settle-day, cash-ledger, pay-period and transfer-leg readers
     (``settle_day``, ``cash_ledger``, ``pay_period_service``,
-    ``transfer_legs``), the books grade (``planned_rows_books``), the figure
+    ``transfer_legs``), the books grade (``planned_rows_books``), whether a
+    row is a card's cash back (``card_cash_back_item``), the figure
     and press values (``stated_figure``, ``match_press``), the match
     withdrawal (``match_withdrawal``) and the one act that takes a movement
     off the books (``movement_removal``, which reaches
@@ -106,10 +109,8 @@ from app.services.status_seam._record import (
     card_paid_on,
     correction_record,
     covering_movement_of,
-    honoured_correction,
-    honoured_figure,
     recorded_settlement,
-    revert_moves_payment_home,
+    is_put_on_a_card,
     settled_on_a_card,
     tender_account_id_of,
 )
@@ -126,21 +127,25 @@ from app.services.status_seam._refusals import (
 )
 from app.services.status_seam._covering import (
     pending_payment_withdrawal,
-    pending_payment_withdrawals,
     record_clearing,
 )
 from app.services.status_seam._covering_reads import (
     covered_cash_leg,
     covering_clause,
-    holds_no_purchase_clause,
-    payment_recorded_elsewhere_clause,
 )
 from app.services.status_seam._side import (
     free_moving_side_record,
     land_moved_side_record,
     record_side_clearing,
-    release_side_figure,
     sync_side_records,
+)
+from app.services.status_seam._way_back import (
+    UndoAct,
+    cash_back_refusal,
+    locked_edit_refusal,
+    reject_an_undo_of_nothing,
+    undo_act,
+    undo_refusal,
 )
 from app.services.status_seam._seam import (
     apply_status_change,
@@ -155,15 +160,11 @@ __all__ = [
     "apply_status_change",
     "covered_cash_leg",
     "covering_clause",
-    "holds_no_purchase_clause",
-    "payment_recorded_elsewhere_clause",
     "pending_payment_withdrawal",
-    "pending_payment_withdrawals",
     "record_clearing",
     "free_moving_side_record",
     "land_moved_side_record",
     "record_side_clearing",
-    "release_side_figure",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
@@ -171,12 +172,16 @@ __all__ = [
     "card_paid_on",
     "correction_record",
     "covering_movement_of",
-    "honoured_correction",
-    "honoured_figure",
     "recorded_settlement",
-    "revert_moves_payment_home",
+    "is_put_on_a_card",
     "settled_on_a_card",
     "tender_account_id_of",
+    "cash_back_refusal",
+    "locked_edit_refusal",
+    "UndoAct",
+    "reject_an_undo_of_nothing",
+    "undo_act",
+    "undo_refusal",
     "deleted_row_payment_refusal",
     "reject_figure_without_settled_status",
     "reject_tender_without_settled_status",

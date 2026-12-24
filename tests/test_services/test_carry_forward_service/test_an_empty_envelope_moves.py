@@ -139,6 +139,28 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
             assert empty.pay_period_id == seed_periods[2].id
             _assert_rolled_into(empty, "40.00", spent, own="0.00")
 
+    def test_one_paid_and_undone_moves(self, app, db, seed_user, seed_periods):
+        """Paid at a typed `$20.00` and undone: it holds nothing again, so it moves.
+
+        The undo takes the `$20.00` off the books (step#6229); the row kept it
+        until then, and a carry closed the row to take it off.
+        """
+        with app.app_context():
+            _, paid = _spent_then_carried(seed_user, seed_periods)
+            projected_id = paid.status_id
+            transaction_service.settle_transaction(
+                paid, submitted=typed(Decimal("20.00")),
+            )
+            db.session.commit()
+            transaction_service.apply_requested_status(paid, projected_id)
+            db.session.commit()
+            assert paid.entries == []
+
+            _carry(seed_user, seed_periods[1], seed_periods[2])
+
+            assert paid.pay_period_id == seed_periods[2].id
+            assert paid.status_id == projected_id
+
     def test_the_confirmation_says_the_row_moves(
         self, app, db, seed_user, seed_periods,
     ):
@@ -197,34 +219,6 @@ class TestARowHoldingAnythingStillCloses:
             _assert_rolled_into(
                 bought.rolled_into, "0.00", bought, own="0.00",
             )
-
-    def test_one_holding_a_payment_a_revert_kept_closes(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Paid at a typed `$20.00` and set back: the close takes that payment off the books.
-
-        It is no purchase, so a row asked for its purchases alone would move
-        with the withdrawn `$20.00` still on it.
-        """
-        with app.app_context():
-            _, paid = _spent_then_carried(seed_user, seed_periods)
-            projected_id = paid.status_id
-            transaction_service.settle_transaction(
-                paid, submitted=typed(Decimal("20.00")),
-            )
-            db.session.commit()
-            transaction_service.apply_requested_status(paid, projected_id)
-            db.session.commit()
-            assert paid.purchases == []
-            assert [entry.amount for entry in paid.entries] == [
-                Decimal("20.00"),
-            ]
-
-            _carry(seed_user, seed_periods[1], seed_periods[2])
-
-            assert paid.pay_period_id == seed_periods[1].id
-            assert paid.status.is_settled is True
-            assert paid.entries == []
 
     def test_one_its_definition_prices_at_nothing_closes(
         self, app, db, seed_user, seed_periods,

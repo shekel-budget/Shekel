@@ -26,6 +26,7 @@ from tests._legacy_credit import flag_old_purchase, plant_old_credit
 from tests._test_helpers import (
     an_entered_day,
     create_account_via_service,
+    leave_a_kept_payment,
     run_migration_callable,
     typed,
 )
@@ -53,7 +54,6 @@ from ._helpers import (
     old_flagged_purchase,
     movements_of,
     purchase_details,
-    ref_id,
     refused,
     row_exists,
     row_record,
@@ -192,7 +192,7 @@ class TestThePayback:
             row, submitted=typed(Decimal("795.50")), settle_day=an_entered_day(JAN_3),
         )
         db.session.commit()
-        transaction_service.apply_requested_status(row, ref_id("statuses", "Projected"))
+        leave_a_kept_payment(row)
         db.session.commit()
         assert [m["amount"] for m in movements_of(row.id)] == [Decimal("795.50")]
         plant_old_credit(row)

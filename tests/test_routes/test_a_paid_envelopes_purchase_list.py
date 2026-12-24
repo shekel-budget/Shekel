@@ -41,6 +41,7 @@ from tests._test_helpers import (
     resolved_amount,
 )
 from tests.test_routes._statement_forms import form_fields
+from tests.test_routes._undo_button import undo_button
 
 
 def _carry(seed_user, source_period, target_period):
@@ -303,36 +304,44 @@ class TestAnEnvelopePaidAtATypedActual:
             assert resolved_amount(target) == Decimal("942.04")
 
 
-class TestTheStatusBoxSaysWhatSettingItBackUndoes:
-    """The edit card, before the Save that clears the carry (ruling#3977)."""
+class TestReopenSaysWhatItUndoes:
+    """The envelope's page, before the press that clears the carry (ruling#3977).
+
+    ruling#4901 put these words in the Status box, which said what setting the
+    envelope back would do; Reopen took its place (ruling#6495) and asks them.
+    """
 
     @staticmethod
-    def _card(client, row):
-        """Return *row*'s edit card, read as prose."""
+    def _button(client, row):
+        """Return *row*'s Undo button, ``None`` where its page draws none."""
         response = client.get(f"/transactions/{row.id}/full-edit")
         assert response.status_code == 200
-        return _said(response.data.decode())
+        return undo_button(response.data.decode())
 
     def test_it_names_the_money_and_the_paycheck(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """`$442.04` out of the next paycheck, and which press puts it back."""
+        """`$442.04` out of the next paycheck, and which press puts it back.
+
+        `$500.00` less the `$57.96` spent is held back again too.
+        """
         with app.app_context():
             source, target, _purchase = _carried(seed_user, seed_periods)
             payday = seed_periods[1].start_date.strftime("%b %-d")
 
-            assert (
-                f"Setting Status to Projected takes the $442.04 this carried "
-                f"out of the {payday} paycheck. Marking it paid again does not "
+            assert self._button(auth_client, source).question == (
+                "Reopen Groceries? Its 1 purchase stays, and the $442.04 left of its "
+                f"budget is held back again. The $442.04 it carried into the {payday} "
+                "paycheck comes out of that paycheck. Marking it paid again does not "
                 "put it back; carrying it forward again does."
-            ) in self._card(auth_client, source)
-            assert "this carried out of" not in self._card(auth_client, target)
+            )
+            assert self._button(auth_client, target) is None, "CONTROL: it is not paid"
 
     @pytest.mark.parametrize("then", ["paid", "paid_and_carried_on"])
     def test_it_is_silent_once_the_next_one_is_paid(
         self, app, auth_client, seed_user, seed_periods, then,
     ):
-        """The Save is refused there, so nothing would be taken out."""
+        """The undo is refused there, so the reason stands where the button would."""
         with app.app_context():
             source, target, _purchase = _carried(seed_user, seed_periods)
             if then == "paid":
@@ -346,7 +355,9 @@ class TestTheStatusBoxSaysWhatSettingItBackUndoes:
                     Transaction, target.id,
                 ).rolled_into_id is not None
 
-            assert "this carried out of" not in self._card(auth_client, source)
+            assert self._button(auth_client, source) is None
+            page = auth_client.get(f"/transactions/{source.id}/full-edit")
+            assert "Undo or reopen that one first" in _said(page.data.decode())
 
     def test_it_is_silent_where_nothing_was_carried(
         self, app, auth_client, seed_user, seed_periods,
@@ -356,9 +367,9 @@ class TestTheStatusBoxSaysWhatSettingItBackUndoes:
             whole, _target, _purchase = _carried(
                 seed_user, seed_periods, spent="500.00",
             )
-            assert "this carried out of" not in self._card(auth_client, whole)
+            assert "it carried into" not in self._button(auth_client, whole).question
 
             alone, _next, _bought = _envelopes(seed_user, seed_periods[3:5])
             transaction_service.settle_transaction(alone)
             db.session.commit()
-            assert "this carried out of" not in self._card(auth_client, alone)
+            assert "it carried into" not in self._button(auth_client, alone).question

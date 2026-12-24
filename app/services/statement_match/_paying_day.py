@@ -56,9 +56,9 @@ rejected there).  Why each other reading was refused:
   reconcile panel stated for that side as a move of the transfer, which
   neither is.
 
-Its miss, stated: a transfer set back to Projected after a match moved it
-holds no day on its paying side, so it is read against the press's day and
-stays where the match put it.  And by construction a resolved move is never
+**A transfer set back to Projected stays where it is.**  The undo takes its
+payment away, and the act that made it with the payment (step#6229), so it is
+no longer one the button made.  And by construction a resolved move is never
 one :func:`~._moving._apply_day` skips: it skips a side already observed on
 the match's own day, and such a transfer is due on that day or is the
 owner's.
@@ -122,9 +122,9 @@ def _last_placed_on(
     paying account's line (or a press on it) writes; otherwise the day of the
     line the press was on, which the press made the transfer due on.  The
     paying side holds a record by construction while the act that made the
-    transfer stands: the settle wrote one on each side, a revert keeps them
-    un-dated, and the acts that take one off (a ``$0.00`` close, a delete)
-    withdraw the act naming the other side's, and its record with it.
+    transfer stands: the settle wrote one on each side, and the acts that take
+    one off (a revert, a ``$0.00`` close, a delete) withdraw the act naming the
+    other side's, and its record with it.
 
     Args:
         transfer: The transfer the act made.
@@ -137,7 +137,7 @@ def _last_placed_on(
     paying = recorded_settle_day(
         transfer_side_leg(transfer, is_income=False).record,
     )
-    if paying is not None and paying.basis is SettledDayBasisEnum.OBSERVED:
+    if paying.basis is SettledDayBasisEnum.OBSERVED:
         return paying.day
     return MatchDays.of(
         [member.line for member in creation.match.members

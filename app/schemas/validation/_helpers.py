@@ -17,6 +17,7 @@ here because it is the former, and that module subclasses it twice."""
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from enum import Enum
 
 from marshmallow import (
     Schema,
@@ -500,20 +501,17 @@ class ShownIds(fields.Field):
     **Declare it ``allow_none``, and the reason is PRESENCE.**  A full-edit
     popover always posts the field, EMPTY when its captions name no line, and
     a press that names nothing is a statement (*"A button with no warning sends
-    nothing"*) where a press without the field -- the grid's one-click Mark
-    Paid -- says nothing at all.  ``_normalize_empty_inputs`` drops an empty
-    value for a field that is not ``allow_none``, which would erase that
-    difference; for an ``allow_none`` field it loads as ``None``, so a page
-    that named nothing reads as present.  ``routes._shown_lines`` is the one
-    reader of both answers for the bank lines.
+    nothing"*) where a press without the field came from no popover.
+    ``_normalize_empty_inputs`` drops an empty value for a field that is not
+    ``allow_none``, which would erase that difference; for an ``allow_none``
+    field it loads as ``None``, so a page that named nothing reads as present.
+    ``routes._shown_lines`` is the one reader of both answers for the bank
+    lines.
 
     The ids are OWNER INPUT, never a scope: the save's press only compares
     them, whole, with the lines a graded save frees (``match_press.Press``:
-    one that reached a match step, or whose page promised), the delete
-    compares the named purchases with the row's own, as a set, and the rows
-    a reconcile panel's shared match names (leaf 5c-2c-1) are only compared
-    with the rows ticked, to decide whether its lines count as named
-    (``reconcile_service.NamedLines.for_ticks``).
+    one that reached a match step), and the delete compares the named
+    purchases with the row's own, as a set.
     """
 
     default_error_messages = {"invalid": "Not a valid list of ids."}
@@ -542,23 +540,36 @@ class ShownIds(fields.Field):
         return frozenset(ids)
 
 
+class PopupAct(Enum):
+    """What a full-edit popup's button asks for beside saving its boxes (step#5160).
+
+    Each member's value is what the button posts.  Save asks for nothing more
+    and posts none.  ``routes._popup_act`` is the one reader.
+    """
+
+    #: Paid on a bill or a transfer, Received on money coming in.
+    PAID = "paid"
+    #: Credit, on a bill alone: the row goes on a credit card.
+    CREDIT = "credit"
+    #: Undo payment, Undo deposit or Reopen on a paid item: its payment goes.
+    UNDO = "undo"
+
+
+#: What a paid item's page asks about its PAYMENT, on a bill's and a transfer's:
+#: the boxes an undo takes away with it.  ``status_id`` is no box there, and
+#: rides no undo a page sends; one crafted beside it is left out like the rest.
+_PAYMENT_FIELDS = frozenset({
+    "settled_amount", "tender_account_id", "settled_on",
+    "settled_on_from", "settled_on_to", "balance_answer", "status_id",
+})
+
+
 class ShownLinesSchema(BaseSchema):
     """A press that posts nothing but the lines its page named.
 
-    The presses that load no other schema to declare :class:`ShownIds` on
-    (plan step ``credit_card:CC-5-4a-5``): the transfer popover's Paid, the
-    purchase list's X (a DELETE, so the query string) and the bill popover's
-    Undo CC (a DELETE too) -- and each row of the reconcile panel, whose form
-    posts one ``shown_lines-<row id>`` field per captioned row and loads each
-    value through this schema (``routes.accounts.reconcile.
-    _submitted_shown_lines``, plan step ``credit_card:CC-5-4a-5c-1``), and
-    each half -- the lines, then the rows that must all be ticked -- of every
-    shared match's ``"<line ids>;<row ids>"`` value posted beside them
-    (``routes.accounts.reconcile._submitted_shared_lines``, leaf 5c-2c-1,
-    ruling **R-CC135**) -- and carry-forward's Confirm, which posts every
-    line its modal named for the batch's one press
-    (``routes.transactions.carry_forward``, leaf 5c-2c-2).  The transfer
-    instance DELETE reads no field: no
+    The press that loads no other schema to declare :class:`ShownIds` on
+    (plan step ``credit_card:CC-5-4a-5``): the purchase list's X (a DELETE,
+    so the query string).  The transfer instance DELETE reads no field: no
     template renders it, so every request it takes named nothing.  The
     transaction DELETE's dialog names its purchases too
     (``TransactionDeleteSchema``).
@@ -570,6 +581,51 @@ class ShownLinesSchema(BaseSchema):
         return _normalize_empty_inputs(self, data)
 
     shown_lines = ShownIds(allow_none=True)
+
+
+def _without_the_undone_payment(data):
+    """Return *data* less what is typed over the payment, where the press is an undo.
+
+    A paid item's page is one form, so its Undo button posts the payment's boxes
+    with the item's (step#6229's Decision).  The payment goes whole, so what was
+    typed over it says nothing: it is left out HERE, before any field is read,
+    so that an amount or a day out of its bounds holds no undo either.  The
+    item's own boxes stay, to be saved.
+
+    Args:
+        data: The ``@pre_load`` payload, its empty inputs already read
+            (:func:`_normalize_empty_inputs`).
+
+    Returns:
+        *data* itself for any other press, else a dict without the
+        :data:`_PAYMENT_FIELDS`.
+    """
+    if data.get("act") != PopupAct.UNDO.value:
+        return data
+    return {
+        name: value for name, value in data.items() if name not in _PAYMENT_FIELDS
+    }
+
+
+def reject_undo_without_its_version(data):
+    """Raise ValidationError when an undo does not say which page it was pressed on.
+
+    The version is optional on an ordinary save.  An undo's question names an
+    amount, a day and an account, and every correction of one moves the item's
+    version, so a press that states none cannot be told from one whose page is
+    out of date.
+
+    Args:
+        data: The deserialized schema payload.
+
+    Raises:
+        ValidationError: On an undo with no ``version_id``, attached to it.
+    """
+    if data.get("act") is PopupAct.UNDO and "version_id" not in data:
+        raise ValidationError(
+            "Reload the page, then undo the payment again.",
+            field_name="version_id",
+        )
 
 
 def _reject_envelope_on_income(data, message):
@@ -614,7 +670,9 @@ def reject_figure_without_its_rendered_companion(data, field):
 
     Ruling **R-JR** (developer, 2026-09-03, second sitting), shared by the
     transaction and transfer update schemas so the two doors cannot come to
-    disagree about what a well-formed money payload is.
+    disagree about what a well-formed money payload is.  The bill popup's day
+    beside Credit is held to it too (step#5160): a day is posted whether or not
+    anybody touched it, exactly as a figure is.
 
     **A figure alone is not a statement about authorship.**  An HTML form posts
     every control it renders, so a submitted amount says only that a box
@@ -640,8 +698,8 @@ def reject_figure_without_its_rendered_companion(data, field):
 
     Args:
         data: The deserialized schema payload.
-        field: The money field's name (``"amount"``,
-            ``"estimated_amount"``).  The companion's name is derived from it,
+        field: The field's name (``"amount"``, ``"estimated_amount"``,
+            ``"credit_on"``).  The companion's name is derived from it,
             so a caller cannot pair the wrong two keys.
 
     Raises:

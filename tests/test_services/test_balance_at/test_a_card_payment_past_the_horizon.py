@@ -302,7 +302,7 @@ class TestADueDateRepeatPaysOnTheCardsDueDates:
 
 
 class TestAWhatIfCardPricesItsOwn:
-    """Undo CC's what-if card works its estimated payments out from its own balance."""
+    """A left-out payment's what-if card works its estimated payments out from its own balance."""
 
     def test_the_card_without_a_swipe_pays_less_and_still_owes_nothing_after(
         self, seed_user, seed_periods, monkeypatch,

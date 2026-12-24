@@ -29,8 +29,9 @@ it", whatever kind of payment it is (:func:`_paid_by`).
 **The answer is the stored key's** (:attr:`~app.models.transfer.Transfer.after_balance_id`,
 task#5093): "not in it" names that balance, and every reader, the plan before the
 payment is marked included, already reads it.  "Already in it" names none, so the
-balance holds the payment by its date.  So nothing here is a second home of the answer,
-and a revert keeps it as it keeps the figure.
+balance holds the payment by its date.  So nothing here is a second home of the answer.
+Undoing the payment takes its records and figure away (step#6229) and leaves this key: it
+says what a balance the owner typed held, which the undo does not change.
 
 Flask-isolated; it writes one column and neither flushes nor commits.
 """

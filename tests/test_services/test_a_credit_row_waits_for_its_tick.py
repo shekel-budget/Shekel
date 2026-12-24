@@ -255,7 +255,7 @@ class TestATickPutsItInsideThatBalance:
 
         assert [_owed(seed_user, card, day) for day in days] == [Decimal("305.00")] * 3
 
-    def test_undo_cc_takes_the_tick_back(self, seed_user, seed_periods):
+    def test_an_undo_takes_the_tick_back(self, seed_user, seed_periods):
         """Ticked on $250.00, undone and put back on the card: $305.00 again, and listed.
 
         Undone, the card owes what was typed, $250.00, because the balance stated no row.
@@ -266,10 +266,10 @@ class TestATickPutsItInsideThatBalance:
         _tick(_statement(seed_user, card), purchases={payment.id})
         row = db.session.query(Transaction).filter_by(name="Pharmacy").one()
 
-        transaction_service.undo_credit(row)
+        transaction_service.undo_payment(row)
         db.session.commit()
 
-        assert _payment(row).reconciled_by_id is None
+        assert row.entries == []
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
         assert _credit(row).reconciled_by_id is None

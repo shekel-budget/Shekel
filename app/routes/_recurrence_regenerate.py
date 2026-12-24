@@ -106,6 +106,10 @@ class PreEditTemplateState:
             :func:`account_question`).  ``None`` at the transfer doors: a
             transfer definition names two accounts, and task#3237 asks
             no account question of one.
+        category_id: The category it was filed under before the edit.  A
+            definition that does not repeat takes every row it holds to a new
+            one, paid ones too (``definition_edit``, step#6229), and only
+            when the edit changed it.
         comes_on: What the save says of the rows it adds to a card
             (:func:`~app.services.recurring_definition.rows_an_edit_adds`), or
             ``None`` from a door that edits no definition, an unarchive or a
@@ -116,6 +120,7 @@ class PreEditTemplateState:
     series: tuple[tuple[date | None, Decimal], ...]
     had_recurrence_rule: bool
     account_id: int | None
+    category_id: int | None
     comes_on: RowsComeOn | None
 
 

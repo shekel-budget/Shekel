@@ -184,7 +184,6 @@ from ._valuation import (
     recorded_leg_payment,
     repriced,
     settlement_candidate,
-    settlement_prices,
 )
 
 _logger = logging.getLogger(__name__)
@@ -494,8 +493,8 @@ def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
 
     Args:
         row: A member :func:`~._moving.move_members` has just moved.
-        scope: The pass, for the calendar and basis the candidate is built
-            with and the account whose screen it is on.
+        scope: The pass, for the calendar the candidate is built with and the
+            account whose screen it is on.
 
     Returns:
         The member to record.
@@ -531,13 +530,7 @@ def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
             "that books a figure, and the offer set never names a row whose "
             "settle books nothing."
         )
-    amount = settlement_prices([movement], scope.basis)[movement.id]
-    recorded = (
-        None if amount is None
-        else settlement_candidate(
-            movement, scope.calendar, amount, scope.account_id,
-        )
-    )
+    recorded = settlement_candidate(movement, scope.calendar, scope.account_id)
     if recorded is None:
         raise RuntimeError(
             f"Transaction {txn.id}'s covering movement {movement.id} is not "

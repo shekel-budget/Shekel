@@ -2,13 +2,13 @@
 
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app import ref_cache
-from app.enums import StatusEnum
 from app.services import transfer_recurrence, transfer_service
 from app.exceptions import RecurrenceConflict
 from app.utils.log_events import (
@@ -23,7 +23,6 @@ from tests._test_helpers import (
     create_account_of_type,
     last_covered_day,
     make_cadence_rule,
-    transfer_side_record,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import state_template_price
@@ -97,57 +96,6 @@ class TestTransferMaintain:
             return conflict
         finally:
             db.session.flush()
-
-    @staticmethod
-    def _side_records(xfer):
-        """Return *xfer*'s from-side and to-side records, read by their own SQL.
-
-        Each side's record hangs off the TRANSFER since plan step
-        ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), where the class read
-        each leg's covering movement until then (ruling **R-BAL167** class 4).
-        """
-        return [
-            transfer_side_record(db.session, xfer.id, account_id)
-            for account_id in (xfer.from_account_id, xfer.to_account_id)
-        ]
-
-    def _settle_then_revert(self, xfer, seed_user, figure):
-        """Leave *xfer* Projected while both sides still record what moved.
-
-        The state ruling X-au-c3 creates deliberately: ``status_seam`` releases
-        the ASSERTION on the way out of the settled band (``settled_on``,
-        ``reconciled_by_id``) and KEEPS what moved (each side's covering
-        movement, un-dated, and the figure the TRANSFER stores, its one home
-        since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half, ruling
-        **R-BAL366**, where each movement carried a copy until then), because
-        the full-edit popover instructs the owner to revert in order to
-        edit.  So the row is the rule's own again -- and it carries a figure
-        read off a bank statement.
-
-        Args:
-            xfer: The transfer to settle and revert.
-            seed_user: The seeded user fixture.
-            figure: The settled amount to record.
-        """
-        transfer_service.settle_transfer(
-            xfer.id, seed_user["user"].id, submitted=typed(figure),
-        )
-        transfer_service.update_transfer(
-            xfer.id, seed_user["user"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
-        records = self._side_records(xfer)
-        # The figure is the transfer's, read once per side holding a record.
-        assert [
-            None if record is None else xfer.settled_figure
-            for record in records
-        ] == [figure, figure], (
-            "setup: both sides must retain the figure through the revert"
-        )
-        assert all(record.settled_on is None for record in records), (
-            "setup: the revert must release the assertion"
-        )
 
     def test_an_empty_row_the_rule_stops_naming_is_retired(
         self, app, db, seed_user, seed_periods
@@ -267,7 +215,6 @@ class TestTransferMaintain:
                 )
             } == before, "a cross-user pass retired this owner's rows"
 
-
     def test_a_row_holding_a_note_is_retained_when_the_rule_stops_naming_it(
         self, app, db, seed_user, seed_periods
     ):
@@ -334,45 +281,39 @@ class TestTransferMaintain:
                 transfer_template_id=template.id,
             ).count() == 0
 
-    def test_a_row_that_kept_its_settlement_record_is_retained(
+    def test_a_row_paid_and_undone_is_retired_like_any_other(
         self, app, db, seed_user, seed_periods
     ):
-        """A figure read off a statement survives a definition edit.
+        """Undoing a payment removes it, so the row holds nothing to keep it for.
 
-        The money defect this step closes.  A transfer settled and then
-        REVERTED -- which is what the full-edit popover instructs, and which
-        ``status_seam`` answers by releasing the assertion and KEEPING what
-        moved -- is Projected, not overridden, and so was the sweep's to
-        delete.  Reproduced on a production clone before this step: `$321.45`
-        on both legs, destroyed by a rename with no prompt.
+        The row was retained while a revert kept what moved (plan step
+        X-au-c3): `$321.45` read off a statement would have gone with it.
+        The undo is the owner's word that the payment was not made
+        (step#6229), so the row follows its definition out of existence.
         """
         with app.app_context():
             template, _, rows = self._template_with_rows(
                 seed_user, seed_periods,
             )
-            recorded = rows[5]
-            self._settle_then_revert(
-                recorded, seed_user, Decimal("321.45"),
+            owner_id = seed_user["user"].id
+            transfer_service.settle_transfer(
+                rows[5].id, owner_id, submitted=typed(Decimal("321.45")),
             )
+            db.session.commit()
+            transfer_service.update_transfer(
+                rows[5].id, owner_id,
+                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+            )
+            db.session.commit()
 
             template.recurrence_rule = None
             db.session.flush()
             conflict = self._regenerate(template, seed_user, seed_periods)
 
-            assert conflict is not None
-            assert conflict.retained == [recorded.id]
-            survivor = db.session.get(Transfer, recorded.id)
-            assert survivor is not None
-            # Each SIDE's record since plan step balance:X-bi-6-4d-2, where
-            # each leg's was read (ruling R-BAL167 class 1), and the figure
-            # the TRANSFER stores since that step's 4d-4 half (ruling
-            # R-BAL366), read once per side holding a record.
-            assert [
-                None if record is None else survivor.settled_figure
-                for record in self._side_records(survivor)
-            ] == [
-                Decimal("321.45"), Decimal("321.45"),
-            ]
+            assert conflict is None
+            assert db.session.query(Transfer).filter_by(
+                transfer_template_id=template.id,
+            ).count() == 0
 
     def test_an_endpoint_move_applies_to_a_row_holding_nothing(
         self, app, db, seed_user, seed_periods
@@ -416,27 +357,25 @@ class TestTransferMaintain:
             for xfer in live:
                 assert xfer.to_account_id == elsewhere.id
 
-    def test_an_endpoint_move_is_retained_on_a_row_holding_records(
+    def test_an_endpoint_move_is_retained_on_a_row_holding_a_note(
         self, app, db, seed_user, seed_periods
     ):
-        """A recorded figure is not re-filed against accounts nobody asserted.
+        """The pass leaves a row carrying the owner's own record as found, and asks.
 
-        A side's record is what moved between the OLD pair of accounts, and
-        any statement link it carries is scoped BY account
-        (``fk_transaction_entries_reconciled_by``; the record hangs off the
-        TRANSFER since plan step ``balance:X-bi-6-4d-2``, ruling **R-BAL88**,
-        and held the link on its shadow, ``fk_transactions_reconciled_by``,
-        until then), so applying an endpoint move to such a row would
-        re-attribute both.  The pass leaves it exactly as found and asks --
-        while every row holding nothing follows the definition in the same
-        pass.
+        While every row holding nothing follows the definition in the same
+        pass.  The record was a payment a revert kept, filed against the OLD
+        pair of accounts, until step#6229; a note is the one record an unpaid
+        transfer holds now, and whether one should hold a row back is
+        step#6577's.
         """
         with app.app_context():
             template, savings, rows = self._template_with_rows(
                 seed_user, seed_periods,
             )
             recorded = rows[2]
-            self._settle_then_revert(recorded, seed_user, Decimal("77.10"))
+            transfer_service.update_transfer(
+                recorded.id, seed_user["user"].id, notes="the old savings",
+            )
             elsewhere = create_account_of_type(
                 seed_user, db.session, "Savings", "Elsewhere",
                 anchor_balance=Decimal("0.00"),
@@ -523,23 +462,24 @@ class TestTransferMaintain:
                     PayPeriod, xfer.pay_period_id,
                 ).start_date
 
-    def test_a_SOURCE_move_is_retained_on_a_row_holding_records(
+    def test_a_SOURCE_move_is_retained_on_a_row_holding_a_note(
         self, app, db, seed_user, seed_periods
     ):
         """Reattribution is a question about the PAIR, not the destination.
 
         **Found missing by an adversarial review of plan step R10-b**: every
         endpoint test moved ``to_account_id``, so comparing only the destination
-        left the suite green -- and a template whose SOURCE moves would have
-        silently re-filed a settled EXPENSE leg's figure onto an account nobody
-        asserted it on.  That is the same money defect in the other leg.
+        left the suite green, and a template whose SOURCE moves would have
+        moved the row in silence.
         """
         with app.app_context():
             template, _, rows = self._template_with_rows(
                 seed_user, seed_periods,
             )
             recorded = rows[1]
-            self._settle_then_revert(recorded, seed_user, Decimal("64.20"))
+            transfer_service.update_transfer(
+                recorded.id, seed_user["user"].id, notes="the old checking",
+            )
             new_source = create_account_of_type(
                 seed_user, db.session, "Savings", "Moved Source",
                 anchor_balance=Decimal("800.00"),
@@ -563,17 +503,15 @@ class TestTransferMaintain:
             assert len(moved) == 9
             assert all(x.from_account_id == new_source.id for x in moved)
 
-    def test_a_NAMED_row_holding_records_still_takes_the_new_amount(
+    def test_a_NAMED_row_holding_a_note_still_takes_the_new_amount(
         self, app, db, seed_user, seed_periods
     ):
         """Records retain a row from a RE-ATTRIBUTION, not from every edit.
 
         The boundary beside this step's headline fix, and an adversarial review
         found no transfer case pinning it.  Retention is
-        ``reattributed AND with_records``: a settlement record kept through a
-        revert does NOT freeze the row against an ordinary price change, because
-        an amount change re-files nothing -- the row stays on the accounts its
-        figure was read against.  Freezing it would make a recorded figure stop
+        ``reattributed AND with_records``: a note does NOT freeze the row
+        against an ordinary price change.  Freezing it would make a note stop
         the definition reaching every row it names, which is a different defect
         from the one being fixed.
         """
@@ -582,7 +520,9 @@ class TestTransferMaintain:
                 seed_user, seed_periods,
             )
             recorded = rows[6]
-            self._settle_then_revert(recorded, seed_user, Decimal("58.00"))
+            transfer_service.update_transfer(
+                recorded.id, seed_user["user"].id, notes="the car fund",
+            )
 
             state_template_price(template, Decimal("175.00"))
             db.session.flush()
@@ -591,18 +531,7 @@ class TestTransferMaintain:
             assert conflict is None, "an amount change re-attributes nothing"
             held = db.session.get(Transfer, recorded.id)
             assert transfer_amount(held) == Decimal("175.00")
-            # The record it kept is untouched by the re-price: what MOVED and
-            # what is PLANNED are different facts (plan step X-au-c3).  Each
-            # SIDE's record since plan step balance:X-bi-6-4d-2, where each
-            # leg's was read (ruling R-BAL167 class 1), and the figure the
-            # TRANSFER stores since that step's 4d-4 half (ruling R-BAL366),
-            # read once per side holding a record.
-            assert [
-                None if record is None else held.settled_figure
-                for record in self._side_records(held)
-            ] == [
-                Decimal("58.00"), Decimal("58.00"),
-            ]
+            assert held.notes == "the car fund"
 
     def test_a_pass_that_changes_nothing_writes_nothing(
         self, app, db, seed_user, seed_periods

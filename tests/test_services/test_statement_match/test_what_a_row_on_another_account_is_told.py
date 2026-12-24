@@ -21,13 +21,12 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.services import transaction_service
 from app.services.statement_match import file_new_swipes, review_set
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_card, add_savings
+from tests._test_helpers import an_entered_day
 
 from ._builders import (
     a_purchase,
@@ -142,23 +141,21 @@ class TestWhatToDoAboutIt:
         )
         assert said.count("If this line is") == 1
 
-    def test_a_REOPENED_bills_payment_is_on_its_account_and_not_planned_there(
+    def test_a_bill_paid_from_ANOTHER_account_is_on_that_account(
         self, app, db, seed_user, card,
     ):
-        """Planned on Rainy Day, paid from Checking, set back to Projected.
+        """Planned on Rainy Day, paid from Checking: its money is on Checking.
 
-        The payment it kept is on Checking.  "Planned on Checking" would name
-        the wrong account for the bill, which its own label places.
+        "On Rainy Day" would name the wrong account for the money, and the
+        bill's own label says where it is planned.
         """
-        checking = seed_user["account"]
         bill = a_transaction(
             seed_user, name="Food Lion club", amount="30.00",
             account=add_savings(seed_user, "Rainy Day"),
         )
-        settle_transaction(bill, tender_account_id=checking.id)
-        db.session.commit()
-        transaction_service.apply_requested_status(
-            bill, ref_cache.status_id(StatusEnum.PROJECTED),
+        settle_transaction(
+            bill, tender_account_id=seed_user["account"].id,
+            settle_day=an_entered_day(DAY),
         )
         db.session.commit()
 

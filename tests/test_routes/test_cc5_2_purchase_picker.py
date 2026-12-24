@@ -193,7 +193,7 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             ] == [row.account_id]
 
     def test_the_doors_read_the_pickers_function(self, app):
-        """Source gate for rule 14: every writer asks the one gate, which reads the pickers' tuple.
+        """Source gate for rule 14: every writer asks its act's gate, which reads its picker's tuple.
 
         The door's membership test and the picker's tuple would AGREE if
         spelled twice, which is exactly why no behavioural test can tell one
@@ -218,6 +218,11 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
         (``routes/transactions/forms.py``) and the purchase forms'
         (``movement_account.purchase_choices``).  So the count is of the GATE
         FUNCTION's own body, the one place the predicate is asked.
+
+        **And at task#6501** (ruling#6496) the list became the ACT's: a payment
+        already recorded may name a card and a purchase may not.  Two gates
+        over one membership test (``_admitted``), each handed the tuple its
+        own picker draws.
         """
         services = Path(app.root_path) / "services"
         module = (services / "movement_account.py").read_text(encoding="utf-8")
@@ -226,28 +231,35 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             node.name: ast.get_source_segment(module, node) for node in tree.body
             if isinstance(node, ast.FunctionDef)
         }
-        assert bodies["admitted_movement_account_id"].count(
-            "paid_from_accounts(txn, owner_accounts(txn.user_id))",
+        assert bodies["_admitted"].count(
+            "listed(txn, owner_accounts(txn.user_id))",
         ) == 1
+        assert "_admitted(txn, account_id, paid_from_accounts," in (
+            bodies["admitted_purchase_account_id"]
+        )
+        assert "_admitted(txn, account_id, payment_accounts," in (
+            bodies["admitted_payment_account_id"]
+        )
         assert "paid_from_accounts(txn, owner)" in bodies["purchase_choices"]
         forms = (
             Path(app.root_path) / "routes/transactions/forms.py"
         ).read_text(encoding="utf-8")
-        assert "movement_account.paid_from_accounts(txn, owner)" in forms
-        writers = (
-            "entry_service/_details.py",
-            "transaction_service/_settle.py",
-            "transaction_service/_door.py",
-        )
-        for door in writers:
+        assert "movement_account.payment_accounts(txn, owner)" in forms
+        writers = {
+            "entry_service/_details.py": "admitted_purchase_account_id(",
+            "transaction_service/_settle.py": "admitted_payment_account_id(",
+            "transaction_service/_door.py": "admitted_payment_account_id(",
+        }
+        for door, gate in writers.items():
             source = (services / door).read_text(encoding="utf-8")
-            assert "admitted_movement_account_id(" in source, door
+            assert gate in source, door
         # The purchase door's own module still writes the movement's account
         # (the review of task#2930, L4), so it is held to spelling none of
         # the rule beside the three that call the gate.
         for door in (*writers, "entry_service/_doors.py"):
             source = (services / door).read_text(encoding="utf-8")
             assert "paid_from_accounts(" not in source, door
+            assert "payment_accounts(" not in source, door
             assert "is_liquid" not in source, door
 
     def test_the_door_admits_exactly_the_tuple(

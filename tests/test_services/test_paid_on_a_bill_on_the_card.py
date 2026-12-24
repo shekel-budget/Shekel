@@ -154,12 +154,12 @@ class TestPaidWithItsCardPicked:
         assert row.status_id == _status(StatusEnum.PROJECTED)
         assert not row.entries
 
-    def test_a_payment_kept_on_a_card_under_a_row_on_checking(self, seed_user, seed_periods):
-        """A Visa bill paid, reopened, moved to Checking: Paid books on the Visa, by its date.
+    def test_a_card_bill_undone_and_moved_to_checking(self, seed_user, seed_periods):
+        """A Visa bill paid, undone, moved to Checking: Paid books on Checking, today.
 
-        The payment kept on the Visa is where a one-click Paid books it
-        (``status_seam.tender_account_id_of``, finding#3105), so it lands
-        on a card and takes the row's own date, not today.
+        The undo takes the Visa payment away (step#6229), so the row is a
+        Checking bill never paid.  Until then the payment stayed on the Visa,
+        where a one-click Paid booked it again, by the row's date.
         """
         card = add_card(seed_user)
         template = make_expense_template(
@@ -173,14 +173,11 @@ class TestPaidWithItsCardPicked:
         db.session.commit()
         move_definition_to_checking(seed_user, row)
         row = db.session.get(Transaction, row.id)
-        assert (row.account_id, _payment(row)[0]) == (seed_user["account"].id, card.id), (
-            "precondition: the row is on Checking, its payment kept on the Visa"
-        )
+        assert row.due_date < display_today(), "precondition: today would differ"
 
         row = _paid(row)
 
-        assert _payment(row) == (card.id, _EIGHT_HUNDRED, row.due_date)
-        assert row.due_date < display_today(), "precondition: today would differ"
+        assert _payment(row) == (seed_user["account"].id, _EIGHT_HUNDRED, display_today())
 
 
     def test_an_envelope_with_no_purchases_keeps_today(self, seed_user, seed_periods):

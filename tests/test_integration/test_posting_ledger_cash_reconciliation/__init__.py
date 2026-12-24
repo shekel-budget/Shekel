@@ -70,8 +70,8 @@ Adversarial cases prove the oracle is not vacuous: a read that loses lines makes
 the per-account reconciliation and the trial balance FAIL -- driven through the
 real ``_assert_full_reconciliation`` sweep helper under ``pytest.raises``, so a
 regression in the helper itself is caught, not only in an inline re-derivation.
-A reverted transaction reconciles at zero (the revert UN-DATES its kept movement,
-so neither the read nor the source-side query counts it).
+A reverted transaction reconciles at zero (the revert takes its movement away, so
+neither the read nor the source-side query counts it).
 
 **Non-tautological by construction**, the same three independent ways as Step 2:
 

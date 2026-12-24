@@ -24,7 +24,13 @@ from app.services import (
 from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.transfer_legs import parent_of
-from tests._test_helpers import observed, one_off_row_of, priced_alone, typed
+from tests._test_helpers import (
+    observed,
+    one_off_row_of,
+    priced_alone,
+    settle_day_columns,
+    typed,
+)
 
 from ._helpers import (
     _source,
@@ -432,6 +438,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
                 description="second record", purchased_on=txn.settled_on,
                 covers_settlement=True,
                 figure_source_id=_source(MovementFigureSourceEnum.TYPED),
+                **settle_day_columns(txn.settled_on),
             ))
             with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
                 db.session.flush()

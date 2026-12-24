@@ -105,7 +105,10 @@ class TransactionEntry(
                            consumption, the out-of-period warning and the
                            entry list's ordering all read it.
         settled_on      -- The day the bank TOOK the money, recorded only when
-                           the user has seen it on a statement.  NULLABLE, and
+                           the user has seen it on a statement.  Always set on
+                           a payment record
+                           (``ck_transaction_entries_payment_record_is_dated``,
+                           step#6229).  NULLABLE for a purchase, and
                            NULL means "not observed to have posted" -- the
                            conservative answer, under which the envelope keeps
                            holding the whole budget back.  This is the CASH
@@ -175,20 +178,20 @@ class TransactionEntry(
     unticked on a settled envelope and a figure typed over it leaves a
     stored-figure row holding real purchases -- so which entry is the record
     is a stored fact of the movement, never a derivation over the row.
-    **A revert KEEPS it, un-dated** (ruling **R-BAL61**, plan step
-    **X-bi-3e-2**): the row's assertion is released and the mirror follows
-    -- ``settled_on``, its basis and ``reconciled_by_id`` go ``NULL`` while
-    the figure, its source and ``purchased_on`` (now the day of a close the
-    owner withdrew) stay -- and the next settle re-dates the same row.  So
-    a Projected row can hold one, and every reader that means the row's
-    PURCHASES reads :attr:`~app.models.transaction.Transaction.purchases`
-    (the entries less this mark) rather than ``entries`` (ruling
-    **R-BAL68**); the family readers below are the ones that keep the
-    whole collection.  Every family reader of this table -- the fold, the
+    **It exists only while its parent is paid, and always has a day**
+    (step#6229's first Decision, ruling#2030): an undo removes it, and the
+    next settle writes a new one from the plan.  The database holds both
+    halves, the CHECK ``ck_transaction_entries_payment_record_is_dated`` and
+    :mod:`app.side_band_infrastructure`.  Until that step a revert KEPT it
+    un-dated (ruling **R-BAL61**).  A reader that means the row's PURCHASES
+    reads :attr:`~app.models.transaction.Transaction.purchases` (the entries
+    less this mark) rather than ``entries`` (ruling **R-BAL68**), because a
+    settled row's entries hold the payment too; the family readers below are
+    the ones that keep the whole collection.  Every family reader of this table -- the fold, the
     ledger's movement rule, the statement matcher's pricing -- is kind-blind and
     sums by ruling **R-FM**'s identity over POSTED movements, so a covered
     bill's own leg nets to zero and its dated movement carries the money,
-    and an un-dated one carries nothing; the movement rule branches only on
+    and an un-dated purchase carries nothing; the movement rule branches only on
     the COUNTER leg, booking a transfer leg's movement against the owner's
     Transfers-in-transit account rather than a category (ruling **R-BAL45**'s
     shape C, built at plan step ``balance:X-bi-6-3``).
@@ -352,6 +355,16 @@ class TransactionEntry(
             "(settled_on IS NULL) = (settled_day_basis_id IS NULL)",
             name="ck_transaction_entries_settle_day_basis_pairing",
         ),
+        # A PAYMENT RECORD STATES THE DAY ITS MONEY MOVED (step#6229's first
+        # Decision, ruling#2030): it exists only while its parent is paid, so
+        # there is no day it could be waiting for.  A PURCHASE may have none,
+        # which is an envelope holding money the bank has not taken yet, so
+        # this reads the mark.  That its parent IS paid is two tables' fact,
+        # and :mod:`app.side_band_infrastructure`'s.
+        db.CheckConstraint(
+            "NOT covers_settlement OR settled_on IS NOT NULL",
+            name="ck_transaction_entries_payment_record_is_dated",
+        ),
         # AT MOST ONE settlement record per row (plan step **X-bi-3a**): the
         # seam writes exactly one covering movement per manual-branch settle,
         # and a second could only reach the table around it.  A partial
@@ -374,8 +387,7 @@ class TransactionEntry(
         ),
         # **A TRANSFER SIDE HOLDS ITS PAYMENT AND NOTHING ELSE**: every door
         # refuses a purchase on a transfer, so a side link names a transfer
-        # side's settlement record, and the stored mark says so.  A revert
-        # keeps the record un-dated and the mark with it (ruling **R-BAL61**).
+        # side's settlement record, and the stored mark says so.
         db.CheckConstraint(
             "(expense_transfer_id IS NULL AND income_transfer_id IS NULL) "
             "OR covers_settlement",

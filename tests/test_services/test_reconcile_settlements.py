@@ -792,6 +792,10 @@ class TestAStatementLinksEveryFactOnItsOwnAccount:
             card = _card(seed_user)
             txn = _row(seed_user, seed_periods[0])
             mark_as_credit(txn, card_account_id=card.id, day=display_today())
+            # Saved first: ``_payment`` expires the session, which threw the
+            # row's unsaved Paid status away and left its payment under a
+            # Projected row until the database refused that (step#6229).
+            db.session.commit()
             assert _payment(txn).account_id == card.id
             anchor_id = cash_ledger.governing_anchor(card.id).anchor_id
 

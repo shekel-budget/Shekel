@@ -362,9 +362,9 @@ def _populate_template(app) -> None:
        one pay entry (task#3167), the same contract.
     9. ``apply_deleted_row_infrastructure``: a deleted row takes no money
        (plan step credit_card:CC-5-4a-4), and
-       ``apply_side_band_infrastructure``: a transfer side's record is dated
-       exactly while its transfer is settled (plan step
-       balance:X-bi-6-4d-2), and ``apply_card_only_rule``: a card
+       ``apply_side_band_infrastructure``: a payment record stands only
+       under a paid transfer or row (plan step
+       balance:X-bi-6-4d-2, step#6229), and ``apply_card_only_rule``: a card
        payment's card, and a Cash back item's, is a credit card (plan step
        credit_card:CC-6, step#1038), the same contract.  Steps 4-9 are each a rule
        a FIXTURE can trip -- steps 4-6, 8 and 9 refuse a write, step 7
@@ -487,8 +487,8 @@ def _populate_template(app) -> None:
         )
         db.session.commit()
 
-        # A transfer side's record is dated exactly while its transfer is
-        # settled (plan step balance:X-bi-6-4d-2): the same HEAD contract.
+        # A payment record stands only under a paid transfer or row (plan step
+        # balance:X-bi-6-4d-2, step#6229): the same HEAD contract.
         apply_side_band_infrastructure(
             lambda statement: db.session.execute(db.text(statement)),
             arms=SIDE_BAND_ARMS,

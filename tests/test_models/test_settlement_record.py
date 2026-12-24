@@ -1,17 +1,16 @@
-"""The settlement RECORD: what a row asserts, and what it merely remembers.
+"""The settlement RECORD: what a settled row's money came to, and who said so.
 
 Plan step **X-au-c3**: *a row is a PLAN -- ``estimated_amount`` priced by
 ``amount_source_id`` -- until its money moves, and a RECORD of what moved once it
-has.*  The two are NOT one fact with one lifetime, and believing they were is
-the error this module grades the correction of.  WHAT MOVED is the row's
-COVERING MOVEMENT -- a row of ``budget.transaction_entries`` carrying the
-figure and who wrote it (``status_seam._covering``), the record's ONE home
+has.*  WHAT MOVED is the row's COVERING MOVEMENT -- a row of
+``budget.transaction_entries`` carrying the figure and who wrote it
+(``status_seam._covering``), the record's ONE home
 since plan step ``balance:X-bi-4b-2`` (ruling **R-BAL80**; through
 ``X-bi-4b-1`` the row's own ``settled_amount`` / ``settled_basis_id`` carried a
-second copy, written by the seam and, from 4b-1, read by nothing); ``settled_on``
-(with ``reconciled_by_id``) is the ASSERTION that it moved on a named day, and a
-revert withdraws the assertion while KEEPING what moved (the movement, un-dated,
-since ``X-bi-3e-2``).
+second copy, written by the seam and, from 4b-1, read by nothing).  It exists
+only while the row is paid: an undo removes it with the day (step#6229; from
+``X-bi-3e-2`` until then a revert kept it un-dated), and the database refuses
+one anywhere else (``test_a_payment_stands_only_under_a_paid_item.py``).
 
 **The reader reads the row's ENTRIES** -- ``row_valuation.settled_figure`` --
 and a settled row holding none is the ``$0.00`` record (ruling **R-BAL82**): a
@@ -51,9 +50,6 @@ The shapes under test, and the real writer each stands for:
   forgets who said so is the overload ``actual_amount`` carried;
 * **a settled row asserting a DAY and holding no entry** -- the ``$0.00``
   record, dated: legal, and read as ``0``;
-* **a Projected row still holding its un-dated movement** -- the RETAINED
-  state a revert leaves, which a draft refused and which is worth nothing to a
-  balance because the STATUS decides;
 * **the whole record together** -- the legitimate act, read off the movement
   even where the row's plan says otherwise;
 * **entering the settled band with no record at all** -- the seam's own
@@ -153,20 +149,13 @@ def _make_transaction(seed_user, seed_periods, **overrides):
 
 
 class TestTheRecordIsTheCoveringMovement:
-    """What moved lives on the movement; the assertion lives on the row.
+    """What moved lives on the movement, for a settled row and no other.
 
-    **A figure and its provenance share a lifetime; the settle DAY does not --
-    in ONE direction.**  The covering movement says what the bank took and
-    who said so: a fact about the ROW.  ``settled_on`` and ``reconciled_by_id``
-    assert that it moved on a named day and a named statement showed it, and
-    a revert withdraws exactly that.  A draft of plan step X-au-c3 paired the
-    day with the record as a BICONDITIONAL (``ck_transactions_settlement_
-    recorded``), which welded the two lifetimes together and made every revert
-    destroy the user's figure; the surviving implication
-    (``ck_transactions_settle_day_needs_a_record``) went with the row's figure
-    columns at ``X-bi-4b-2``, because a dated settled row holding no movement
-    is the ``$0.00`` record (ruling **R-BAL82**) and not a row recording
-    nothing.
+    The covering movement says what the bank took and who said so.  A dated
+    settled row holding no movement is the ``$0.00`` record (ruling
+    **R-BAL82**) and not a row recording nothing, which is why
+    ``ck_transactions_settle_day_needs_a_record`` went with the row's figure
+    columns at ``X-bi-4b-2``.
     """
 
     def test_a_dated_settled_row_holding_no_entry_is_the_zero_record(
@@ -194,44 +183,6 @@ class TestTheRecordIsTheCoveringMovement:
             assert recorded_settlement(txn) == Settlement(None, None)
             db.session.rollback()
 
-    def test_an_undated_movement_on_a_projected_row_is_the_REVERTED_state(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """What the row keeps after a revert -- legal, and worth nothing.
-
-        **A draft of this step REFUSED this state and that was the defect.**
-        ``ck_transactions_settlement_recorded`` paired the day with the record,
-        so withdrawing the assertion had to destroy the figure -- and the
-        full-edit popover instructs the user to revert in order to edit, so
-        following the app's own advice deleted a number they had read off a
-        statement.
-
-        The row is Projected here, carrying the movement it recorded when it
-        last settled, un-dated (plan step X-bi-3e-2).  Two assertions, and the
-        second is the one that makes the first safe: the record reads the
-        movement, and no valuation counts it, because ``settled_figure`` asks
-        the STATUS rather than the record.
-        """
-        with app.app_context():
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                settled_on=None,
-            )
-            db.session.add(txn)
-            db.session.flush()
-            cover_bare_settled_row(
-                db.session, txn, "300.00", submitted="300.00",
-            )
-
-            (movement,) = txn.covering_movements
-            assert movement.settled_on is None
-            assert recorded_settlement(txn) == Settlement(
-                Decimal("300.00"), MovementFigureSourceEnum.TYPED,
-            )
-            assert settled_figure(txn) is None
-            db.session.rollback()
-
     def test_a_SETTLED_row_holding_no_entry_records_ZERO_and_never_its_plan(
         self, app, db, seed_user, seed_periods,
     ):
@@ -249,7 +200,7 @@ class TestTheRecordIsTheCoveringMovement:
         ``0``, not the ``$300.00`` plan.
 
         **The row carries no settle DAY**: a settled row with no day is
-        ``integrity_check`` DC-11's first arm, not this reader's.
+        ``integrity_check`` DC-11, not this reader's.
         """
         with app.app_context():
             txn = _make_transaction(

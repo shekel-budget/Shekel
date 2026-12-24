@@ -388,13 +388,11 @@ class Transfer(
     # WHAT THIS TRANSFER'S MONEY MOVED once it settled, and who wrote the
     # figure (plan step ``balance:X-bi-6-4d-2``, rulings **R-BAL365**,
     # **R-BAL366**): ONE figure for the transfer, where until this step each
-    # side's payment record carried a copy.  NULLABLE: NULL is "no figure
-    # stored" -- a transfer that has never settled, or whose revert of a
-    # ``$0.00`` close cleared it.  KEPT across a revert of a close that moved
-    # money, as the records are (ruling **R-BAL61**), so a re-settle honours
-    # a figure somebody stated; released when the delete takes the records
-    # off.  Written by the status seam's Transfer arm alone
-    # (:mod:`app.services.status_seam._side`).
+    # side's payment record carried a copy.  NULLABLE: NULL is "not paid",
+    # and a transfer that is not settled always holds it (step#6229: an undo
+    # clears the figure with the two records, and the band rule refuses one,
+    # :mod:`app.side_band_infrastructure`).  Written by the status seam's
+    # Transfer arm alone (:mod:`app.services.status_seam._side`).
     #
     # PRIVATE and double-underscored, for the seal ``__amount`` states: read
     # through :attr:`settled_figure`, write through
@@ -511,8 +509,8 @@ class Transfer(
     # (``uq_transaction_entries_one_expense_side_record`` /
     # ``..._one_income_side_record``): where and when the from-side's money
     # left and the to-side's arrived -- never how much, which the transfer
-    # stores once (:attr:`settled_figure`) -- dated while the transfer is
-    # settled and kept un-dated across a revert (ruling **R-BAL61**).  No
+    # stores once (:attr:`settled_figure`) -- always dated, and held only while
+    # the transfer is settled (step#6229: an undo removes both).  No
     # ``delete`` cascade and ``passive_deletes="all"``: the side keys are
     # ``NO ACTION``, so deleting a
     # transfer still holding a record is REFUSED at flush, and the one act that

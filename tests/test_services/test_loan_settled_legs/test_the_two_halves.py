@@ -34,8 +34,6 @@ from ._helpers import (
     _PERIOD,
     _CLOSED_ON,
     _loan,
-    _SETTLED_UNDATED,
-    _stage_an_undated_loan_side,
 )
 
 
@@ -89,10 +87,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         * Paid, then undone through the door, its
           records gone                                -> planned;
         * Cancelled                                   -> neither;
-        * Paid, undone, then Cancelled                -> neither (excluded);
-        * Paid, its loan side's record staged
-          un-dated                                    -> refused at commit
-          (rolled back: Paid and dated, settled).
+        * Paid, undone, then Cancelled                -> neither (excluded).
 
         **A soft-deleted transfer is in NEITHER half, by design**, whatever
         its status: each half filters ``Transfer.is_deleted``.  It is no
@@ -120,16 +115,14 @@ class TestTheSettledHalfComplementsThePlanHalf:
 
         **Since plan step ``balance:X-bi-6-4d-2``** each side's record hangs
         off the transfer (ruling **R-BAL88**) and no reader reads a twin
-        (ruling **R-BAL167**).  Two plants are REFUSED at commit (class 2)
+        (ruling **R-BAL167**).  One plant is REFUSED at commit (class 2)
         and asserted so: Cancelling the Cancelled-over-records member over
         its two DATED records (the status-band rule; it was "Cancelled over a
         dated movement", and its storable neighbour -- Paid, undone and
         Cancelled through the door -- is what
-        stands, excluded as before); and un-dating the last member's loan
-        side under its Paid parent (the band again; rolled back, Paid and
-        dated, settled as it was -- the walk's refusal of it was graded
-        beside this file until plan step ``balance:X-bi-6-5``'s third leaf
-        deleted that refusal).
+        stands, excluded as before).  A last member, Paid with its loan side's
+        record un-dated, went at step#6229, which made that record unstorable
+        (``test_a_payment_stands_only_under_a_paid_item.py``).
 
         **Four members left at plan step ``balance:X-bi-6-4d-2``**, where a
         transfer became one row (ruling **R-BAL258**).  Three planted the
@@ -218,15 +211,6 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 transfer_side_record(db.session, cancelled_moved.id, account.id)
                 for account in (checking, loan)
             ] == [None, None], "the member: Cancelled, its two records gone"
-            paid_loan_side_undated = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
-                amount=Decimal("1009.00"), settled_on=_CLOSED_ON, due_date=_DUE,
-            )
-            db.session.commit()
-            _stage_an_undated_loan_side(paid_loan_side_undated, loan)
-            with refused_by_database_rule(_SETTLED_UNDATED):
-                db.session.commit()
-            db.session.rollback()
 
             halves = loan_loaders.income_legs(
                 loan.id, seed_user["scenario"].id,
@@ -234,9 +218,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             settled = sorted(leg.transfer.id for leg in halves.settled)
             planned = sorted(leg.transfer.id for leg in halves.projected)
 
-            assert settled == sorted([
-                paid.id, zero.id, paid_loan_side_undated.id,
-            ])
+            assert settled == sorted([paid.id, zero.id])
             assert planned == sorted([plain.id, reverted.id])
             assert cancelled.id not in settled + planned
             assert cancelled_moved.id not in settled + planned

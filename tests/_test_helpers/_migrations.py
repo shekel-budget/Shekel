@@ -527,6 +527,38 @@ _OLD_CREDIT_DROP_REVISION_FILE = (
 _CREDIT_STATUS_REVISION_FILE = "41dcb2a1f33f_credit_leaves_the_status_list.py"
 
 
+#: step#6229's revision, whose ``downgrade()`` lets a payment record stand
+#: with no day, and under an item that is not paid, again.
+_PAYMENT_RULE_REVISION_FILE = (
+    "a3e58c0d7b16_a_payment_stands_only_under_a_paid_item.py"
+)
+
+
+def step_down_through_the_payment_rule(db_session):
+    """Run ``a3e58c0d7b16``'s downgrade: a kept, un-dated payment is storable again.
+
+    The suite's database is built at head, where a payment record always has a
+    day and stands only under a paid item (step#6229).  Every revision below it
+    crossed data that held the other state, so a case that plants one steps down
+    first.  Skipped where the CHECK is already gone, so a case may plant twice.
+
+    It does not come back up, for
+    :func:`step_down_through_the_transfer_column_drop`'s reason: each case's
+    database is its own, and the upgrade would delete what the case planted.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    if db_session.execute(text(
+        "SELECT 1 FROM pg_constraint "
+        "WHERE conname = 'ck_transaction_entries_payment_record_is_dated'"
+    )).scalar() is None:
+        return
+    run_migration_callable(
+        load_migration_module(_PAYMENT_RULE_REVISION_FILE).downgrade, db_session,
+    )
+
+
 def step_down_through_the_old_credit_drop(db_session):
     """Run the downgrades of ``41dcb2a1f33f`` and ``b7bf7238c785``: the old Credit shape back, empty.
 
@@ -544,7 +576,9 @@ def step_down_through_the_old_credit_drop(db_session):
     ``078c307c3932`` left it, every column empty.  Credit's ``ref.statuses``
     row goes back first (its task#5818), as ``flask db downgrade`` walks them:
     those revisions' rows are stored in it, and no enum member names it, so a
-    case reads its id by name.
+    case reads its id by name.  Before either,
+    :func:`step_down_through_the_payment_rule`: every revision down there
+    crossed rows holding a kept payment.
 
     It does not come back up, for
     :func:`step_down_through_the_transfer_column_drop`'s reason: each case's
@@ -553,6 +587,7 @@ def step_down_through_the_old_credit_drop(db_session):
     Args:
         db_session: The test ``db.session``.
     """
+    step_down_through_the_payment_rule(db_session)
     for filename in (_CREDIT_STATUS_REVISION_FILE, _OLD_CREDIT_DROP_REVISION_FILE):
         run_migration_callable(load_migration_module(filename).downgrade, db_session)
 

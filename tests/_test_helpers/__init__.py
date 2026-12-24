@@ -72,6 +72,7 @@ from ._migrations import (
     constraint_name_from,
     load_migration_module,
     step_down_through_the_old_credit_drop,
+    step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )

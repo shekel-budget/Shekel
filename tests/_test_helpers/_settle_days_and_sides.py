@@ -561,9 +561,12 @@ def leave_a_kept_payment(item):
     An undo removes a payment now.  A revert KEPT it (ruling **R-BAL61**):
     un-dated, its statement link released, any bank match still naming it, and
     a transfer's ``settled_figure`` standing.  No door writes that state any
-    more, but a database can still hold rows of it, which the readers of a
-    kept payment serve until task#6500 deletes them, and the migrations older
-    than step#6229 must still cross.  Planted by SQL, each row's counter
+    more and the database refuses it, so this first steps the schema down
+    through the revision that refuses it
+    (:func:`~tests._test_helpers.step_down_through_the_payment_rule`), which
+    commits what the case has staged.  The migrations older than step#6229 must
+    still cross the state, and the readers of a kept payment serve it until
+    task#6500 deletes them.  Planted by SQL, each row's counter
     moved as the seam's write moved it.  Flushes; the caller commits.
 
     Args:
@@ -578,7 +581,9 @@ def leave_a_kept_payment(item):
     from app.enums import StatusEnum
     from app.extensions import db
     from app.models.transfer import Transfer
+    from tests._test_helpers._migrations import step_down_through_the_payment_rule
 
+    step_down_through_the_payment_rule(db.session)
     db.session.flush()
     is_transfer = isinstance(item, Transfer)
     holder = (

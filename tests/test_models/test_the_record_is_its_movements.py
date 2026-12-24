@@ -47,9 +47,10 @@ classes of ``test_amount_ownership.py`` and the pre-flight class of
 columns this migration deletes, a state no door at head can produce.  Those
 migrations' refusal, cover and restore ARMS are ungraded at head: they run only
 on an old-dump restore, and a template build replays the chain over an empty
-database.  The STATES they refused have homes -- a dateless settled row and an
-undated movement are ``integrity_check`` DC-11's two arms
-(``test_integrity_check/test_the_consistency_checks.py``); a shadow, broken or
+database.  The STATES they refused have homes -- a dateless settled row is
+``integrity_check`` DC-11 (``test_integrity_check/test_the_consistency_checks.py``);
+an undated movement is unstorable
+(``test_a_payment_stands_only_under_a_paid_item.py``); a shadow, broken or
 whole, is a row the database refuses since plan step ``balance:X-bi-6-4d-2``
 (``test_a_transfer_is_one_row/test_the_upgrade.py::TestTheUpgrade::
 test_the_database_refuses_a_twin``); a settled row recording nothing is the

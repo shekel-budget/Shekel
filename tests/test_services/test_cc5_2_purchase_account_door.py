@@ -21,15 +21,14 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, entry_service
 from app.services.row_valuation import purchases_total
 from app.services.cash_ledger import account_opening_fact
-from app.services.settle_day import SettleDay
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     create_loan_account,
     generate_row_of,
@@ -368,9 +367,7 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
             )
             on_checking = _swipe(row, owner_id, purchased_on=made_on)
             db.session.flush()
-            that_day = SettleDay(
-                day=cards_opening, basis=SettledDayBasisEnum.ENTERED,
-            )
+            that_day = an_entered_day(cards_opening)
 
             entry_service.update_entry(
                 on_checking.id, owner_id, settle_day=that_day,
@@ -389,10 +386,7 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
 
             entry_service.update_entry(
                 on_the_card.id, owner_id,
-                settle_day=SettleDay(
-                    day=cards_opening + _ONE_DAY,
-                    basis=SettledDayBasisEnum.ENTERED,
-                ),
+                settle_day=an_entered_day(cards_opening + _ONE_DAY),
             )
             db.session.flush()
             assert on_the_card.settled_on == cards_opening + _ONE_DAY

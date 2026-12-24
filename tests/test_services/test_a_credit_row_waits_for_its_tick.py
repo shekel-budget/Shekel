@@ -40,11 +40,11 @@ from app.services.balance_at import (
     cash_balance_at,
     records_balance_at,
 )
-from app.services.settle_day import SettleDay
 from tests._cards import add_savings
 from tests._events import event_of, shown
 from tests._test_helpers import (
     add_txn,
+    an_entered_day,
     create_account_via_service,
     freeze_today,
     outstanding_set_of,
@@ -412,7 +412,7 @@ class TestWhatKeepsTheDateRule:
         bill = _pharmacy(seed_user, seed_periods[1], _JAN_18, account=savings)
         transaction_service.settle_transaction(
             bill, tender_account_id=checking.id,
-            settle_day=SettleDay(day=_JAN_18, basis=SettledDayBasisEnum.ENTERED),
+            settle_day=an_entered_day(_JAN_18),
         )
         db.session.commit()
         _true_up(checking, "-945.00", _JAN_20)

@@ -11,7 +11,6 @@ from app import ref_cache
 from app.enums import (
     LedgerAccountClassEnum,
     MovementFigureSourceEnum,
-    SettledDayBasisEnum,
     StatusEnum,
 )
 from app.extensions import db
@@ -25,7 +24,6 @@ from app.services import (
 )
 from app.services.cash_ledger import settled_cash_facts
 from app.services.transfer_legs import parent_of
-from app.services.settle_day import SettleDay
 from app.services.ledger_lines import transit_key
 from tests._ledger_reads import (
     account_net,
@@ -36,6 +34,7 @@ from tests._ledger_reads import (
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import (
+    an_entered_day,
     create_loan_account,
     create_savings_account,
     generate_row_of,
@@ -388,7 +387,7 @@ class TestATransferIsCoveredOnBothLegs:
                 xfer.id, seed_user["user"].id,
                 side_days=on_both_sides(
                     xfer.from_account_id, xfer.to_account_id,
-                    SettleDay(day=corrected, basis=SettledDayBasisEnum.ENTERED),
+                    an_entered_day(corrected),
                 ),
             )
             db.session.flush()

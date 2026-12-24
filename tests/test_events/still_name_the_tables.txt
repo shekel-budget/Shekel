@@ -225,7 +225,6 @@ tests/test_services/test_anchor_settle_partition.py
 tests/test_services/test_archiving_a_salary_profile.py
 tests/test_services/test_bank_agreement/_helpers.py
 tests/test_services/test_bank_agreement/test_the_drill_down.py
-tests/test_services/test_books_boundary/_helpers.py
 tests/test_services/test_books_boundary/test_a_loan_opens_on_its_origination.py
 tests/test_services/test_books_boundary/test_the_boundary_and_its_writers.py
 tests/test_services/test_books_boundary/test_the_database_trigger.py
@@ -233,7 +232,6 @@ tests/test_services/test_books_boundary/test_the_governing_row.py
 tests/test_services/test_books_boundary/test_the_service_judges_a_loan_by_its_start.py
 tests/test_services/test_calendar_service/_helpers.py
 tests/test_services/test_card_page_figures.py
-tests/test_services/test_card_payment_dates.py
 tests/test_services/test_card_payment_follows_what_is_owed.py
 tests/test_services/test_card_payment_marked_from_checking_keeps_its_date.py
 tests/test_services/test_card_payment_price.py
@@ -305,11 +303,9 @@ tests/test_services/test_ledger_lines/test_an_accounts_corrections/test_the_walk
 tests/test_services/test_ledger_lines/test_the_target_rules.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_its_lines.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_what_its_findings_require.py
-tests/test_services/test_loan_plan_sums_definitions.py
 tests/test_services/test_loan_settled_legs/_helpers.py
 tests/test_services/test_loan_settled_legs/test_the_two_halves.py
 tests/test_services/test_loan_settled_legs/test_the_typed_days_date_each_side.py: reads one side of a transfer as the app works it out, which carries a settled_on
-tests/test_services/test_loan_timeline.py
 tests/test_services/test_opening_restatement/_helpers.py
 tests/test_services/test_opening_restatement/test_the_two_tiers.py
 tests/test_services/test_opening_restatement/test_the_writer.py

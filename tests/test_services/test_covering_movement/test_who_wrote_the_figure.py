@@ -22,7 +22,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.entry_service import EntryDetails
-from app.services.settle_day import SettleDay, record_settle_day, recorded_settle_day
+from app.services.settle_day import record_settle_day, recorded_settle_day
 from app.services.statement_match import PurchaseCreation
 from app.services.transfer_legs import parent_of
 from tests._events import (
@@ -237,7 +237,7 @@ class TestTheMirrorNeverLowersEvidence:
 
             status_seam.apply_status_change(
                 txn, txn.status_id,
-                settle_day=SettleDay(day=moved_to, basis=SettledDayBasisEnum.ENTERED),
+                settle_day=an_entered_day(moved_to),
             )
             db.session.flush()
 
@@ -366,10 +366,7 @@ class TestThePurchaseDoorsStateTheSource:
             db.session.flush()
             entry_service.update_entry(
                 entry.id, seed_user["user"].id,
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date + timedelta(days=1),
-                    basis=SettledDayBasisEnum.ENTERED,
-                ),
+                settle_day=an_entered_day(seed_periods[0].start_date + timedelta(days=1)),
             )
             assert entry.figure_source_id == _source(MovementFigureSourceEnum.OBSERVED)
 
@@ -411,10 +408,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             with pytest.raises(ValidationError, match="payment record"):
                 entry_service.update_entry(
                     record.id, seed_user["user"].id,
-                    settle_day=SettleDay(
-                        day=envelope.settled_on - timedelta(days=1),
-                        basis=SettledDayBasisEnum.ENTERED,
-                    ),
+                    settle_day=an_entered_day(envelope.settled_on - timedelta(days=1)),
                 )
             with pytest.raises(ValidationError, match="payment record"):
                 entry_service.delete_entry(record.id, seed_user["user"].id)

@@ -28,7 +28,7 @@ ever named a status.
 **R-CC65**).  A movement is money that moved (ruling **R-BAL80**), and a
 Projected envelope holding a bank-confirmed purchase is exactly as much a
 record as a Paid bill.  The ``*_holding_movements`` family below asks it of a
-definition and a recurring transfer, and :func:`holds_nothing` is
+definition's rows, and :func:`holds_nothing` is
 the clause an archive keeps such rows OUT of; the pay-period doors ask it per
 period (``pay_period_locks``).  Until that step these doors judged "history"
 by row STATUS alone, and a permanent delete permitted on that answer
@@ -36,17 +36,14 @@ destroyed the purchase with its row (finding **CC-363**, measured 2026-09-22
 on a copy of production: one recorded purchase under one definition).  The keys
 refuse such a delete now (``fk_transaction_entries_transaction_id``, NO
 ACTION), so these predicates are what turn the refusal into a designed one.
-**A TRANSFER is asked the one ``transfer_legs`` question** (plan step
-``balance:X-bi-6-4a-3``, ruling **R-BAL125**), never through its shadow
-rows, so plan step ``balance:X-bi-6-4d-2`` moved the answer in one place: a
-side's record hangs off its transfer since that step, which moved the one
-join in ``transfer_legs``.
+**A TRANSFER is never asked it** (step#6229): it holds no purchase, and it
+holds a payment only while it is settled, which its own status already says
+(:func:`transfer_template_has_paid_history`).
 """
 
 from dataclasses import dataclass
 
-from sqlalchemy import false, or_
-from sqlalchemy.orm import InstrumentedAttribute, Query
+from sqlalchemy import or_
 from sqlalchemy.sql.expression import ColumnElement
 
 from app.extensions import db
@@ -59,7 +56,6 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_legs
 
 
 def holds_a_movement():
@@ -68,23 +64,19 @@ def holds_a_movement():
     **The ONE spelling of the FILTER "does this row hold a movement"**
     (CC-5-4a-4's first review, L4): the archives' :func:`holds_nothing`
     negates it, and the pay-period doors
-    (``pay_period_locks.items_holding_a_movement``) filter their row items
-    on it.  Two readers ask more than it and join the movements themselves:
-    :func:`rows_holding_movements` aggregates WHICH kind they are, and
+    (``pay_period_locks.rows_holding_a_movement``) filter their rows on it.
+    Two readers ask more than it and join the movements themselves:
+    :func:`rows_holding_movements` aggregates what they are, and
     ``recurrence_engine._maintain``'s retire asks a wider question (an entry
-    OR a note).  The
-    relationship's own ``EXISTS`` over ``budget.transaction_entries``, hidden
+    OR a note).  The relationship's own ``EXISTS`` over ``budget.transaction_entries``, hidden
     rows included -- a row's ``is_deleted`` does not change what it holds.  A
     function rather than a module constant: building a relationship's clause
     configures the mappers, which an import must not.
 
-    **A ROW's question, not a transfer's** (plan step
-    ``balance:X-bi-6-4a-3``, ruling **R-BAL125**): a transfer is asked
-    ``transfer_legs.transfer_holds_a_movement``, because a side's record
-    hangs off its transfer, never a row, since plan step
-    ``balance:X-bi-6-4d-2``.  Until plan step ``balance:X-bi-6-4d-2`` deleted
-    the shadows (ruling **R-BAL166**), a door whose row scope could reach one
-    excluded them.
+    **A ROW's question, not a transfer's**: a side's record hangs off its
+    transfer, never a row (plan step ``balance:X-bi-6-4d-2``), and a transfer
+    holds one exactly while it is settled at a figure (step#6229), so its
+    status answers for it.
 
     Returns:
         An ``EXISTS`` clause correlated to ``Transaction``.
@@ -122,84 +114,54 @@ def holds_nothing():
     return ~or_(holds_a_movement(), holds_a_carry())
 
 
-def transfer_holds_nothing():
-    """Return :func:`holds_nothing` asked of a TRANSFER: neither leg holds one.
-
-    The transfer archive keeps a transfer either of whose legs holds a
-    payment (ruling **R-CC65**): the one ``transfer_legs`` question
-    (:func:`~app.services.transfer_legs.transfer_holds_a_movement`, ruling
-    **R-BAL125**), negated.
-
-    Returns:
-        A ``NOT EXISTS`` clause correlated to ``Transfer``.
-    """
-    return ~transfer_legs.transfer_holds_a_movement()
-
-
 @dataclass(frozen=True)
 class HeldMovements:
-    """What a set of rows holds that keeps it: payments, purchases, carried money.
+    """What a set of unpaid rows holds that keeps it: purchases, carried money.
 
-    The answer of the ``*_holding_movements`` family, carrying the one thing
-    each door's sentence needs beyond yes / no -- WHICH kind of movement, so
-    the flash names what the owner recorded (ruling **R-CC66**, "Name what it
-    holds") rather than calling an unpaid envelope's purchase payment history.
-    A PAYMENT is a settle's covering movement (``covers_settlement``), kept
-    un-dated across a revert (ruling **R-BAL61**); a PURCHASE is everything
-    else a person or the bank recorded.  A CARRY is no movement: it is an
-    earlier envelope's unspent budget, rolled into the row
-    (:func:`holds_a_carry`).
+    The answer of the ``*_holding_movements`` family, carrying what each
+    door's sentence needs beyond yes / no, so the flash names what the owner
+    recorded (ruling **R-CC66**, "Name what it holds") rather than calling an
+    unpaid envelope's purchase payment history.  **A payment is never one of
+    them** (step#6229): only a paid row holds a payment, and every door asks
+    its settled question first.  A CARRY is no movement: it is an earlier
+    envelope's unspent budget, rolled into the row (:func:`holds_a_carry`).
 
     Attributes:
-        payment: Any held movement is a payment.
-        purchase: Any held movement is a purchase.
+        purchase: A row holds a purchase.
         live_rows: How many of the holding rows are NOT soft-deleted -- the
-            rows a fallback archive leaves on the owner's budget -- counted
-            as the owner sees them: a TRANSFER once for its two legs, live
-            by its own ``is_deleted``, so a transfer whose two legs each
-            hold its payment is one.
-        carry: Any row holds money carried from another paycheck.  Never, for
-            a transfer.
+            rows a fallback archive leaves on the owner's budget.
+        carry: A row holds money carried from another paycheck.
     """
 
-    payment: bool
     purchase: bool
     live_rows: int
     carry: bool = False
 
     def __bool__(self) -> bool:
         """Whether anything is held at all."""
-        return self.payment or self.purchase or self.carry
+        return self.purchase or self.carry
 
     @property
     def noun(self) -> str:
-        """The sentence's object: 'a recorded purchase', and each other kind held."""
-        return self._kinds(
-            "a recorded payment and purchase", "a recorded payment",
-            "a recorded purchase",
-        )
+        """The sentence's object: 'a recorded purchase', and the carried money."""
+        return self._kinds("a recorded purchase")
 
-    def _kinds(self, both: str, payment: str, purchase: str) -> str:
-        """Return what is held, in the caller's words for the two movements.
+    def _kinds(self, purchase: str) -> str:
+        """Return what is held, in the caller's words for the purchases.
 
         Args:
-            both: The words for a payment and a purchase together.
-            payment: The words for payments alone.
-            purchase: The words for purchases alone.
+            purchase: The words for a purchase, or for several.
 
         Returns:
-            Those words, with the carried money said after them.
+            Those words where a purchase is held, with the carried money said
+            after them.
         """
-        said = []
-        if self.payment and self.purchase:
-            said.append(both)
-        elif self.payment or self.purchase:
-            said.append(payment if self.payment else purchase)
+        said = [purchase] if self.purchase else []
         if self.carry:
             said.append("money carried from another paycheck")
         return " and ".join(said)
 
-    def stays(self, thing: str, *, named: bool) -> str:
+    def stays(self, *, named: bool) -> str:
         """The clause saying which kept rows stay: '' when none is live.
 
         Ruling **R-CC66**'s own shape -- "the row holding it stays on your
@@ -207,7 +169,6 @@ class HeldMovements:
         has not already named it (an archive's receipt).
 
         Args:
-            thing: What a holding row is to the owner ("row", "transfer").
             named: Say what it holds (``True``), or refer back with "it"
                 (``False``).  Several rows always name it, in the plural:
                 the sentence before them said "a recorded purchase", which
@@ -220,71 +181,46 @@ class HeldMovements:
             return ""
         if self.live_rows == 1:
             what = self.noun if named else "it"
-            return f"the {thing} holding {what} stays on your budget"
-        what = self._kinds(
-            "recorded payments and purchases", "recorded payments",
-            "recorded purchases",
-        )
+            return f"the row holding {what} stays on your budget"
         return (
-            f"the {self.live_rows} {thing}s holding {what} stay on your budget"
+            f"the {self.live_rows} rows holding "
+            f"{self._kinds('recorded purchases')} stay on your budget"
         )
 
 
 def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
     """Return what the rows matching *row_scope* hold, in ONE statement.
 
-    The row body of the ``*_holding_movements`` family, and the archives'
-    own receipt (what :func:`holds_nothing` kept): :func:`_held` over every
-    matching row that holds something, each with its movements.  An OUTER
-    join, since a row may hold carried money and no movement.
+    The body of the ``*_holding_movements`` family, and the archives' own
+    receipt (what :func:`holds_nothing` kept): one aggregate over every
+    matching row that holds something, each with its movements, so the three
+    facts come back together.  An OUTER join, since a row may hold carried
+    money and no movement.  ``bool_or`` over nothing is NULL, read as
+    ``False``.
 
     Args:
         *row_scope: Clauses over ``Transaction`` selecting the rows the door
-            would remove -- soft-deleted ones included, because a delete
-            takes those too.
+            would remove, none of them settled -- soft-deleted ones included,
+            because a delete takes those too.
 
     Returns:
         The rows' :class:`HeldMovements`.
     """
-    return _held(
+    purchase, carried, live_rows = (
         db.session.query(Transaction)
         .outerjoin(Transaction.entries)
-        .filter(*row_scope, ~holds_nothing()),
-        unit=Transaction.id,
-        live=Transaction.is_deleted.is_(False),
-        carry=holds_a_carry(),
+        .filter(*row_scope, ~holds_nothing())
+        .with_entities(
+            db.func.bool_or(TransactionEntry.id.isnot(None)),
+            db.func.bool_or(holds_a_carry()),
+            db.func.count(db.distinct(Transaction.id)).filter(
+                Transaction.is_deleted.is_(False),
+            ),
+        )
+        .one()
     )
-
-
-def _held(
-    holding: Query, *, unit: InstrumentedAttribute, live: ColumnElement,
-    carry: ColumnElement,
-) -> HeldMovements:
-    """Return the :class:`HeldMovements` of *holding*, in ONE statement.
-
-    One aggregate, so the four facts come back together.  ``bool_or`` over
-    nothing is NULL, read as ``False``.
-
-    Args:
-        holding: An unexecuted query of the units that hold something, joined
-            to the ``TransactionEntry`` movements they hold.
-        unit: The column whose distinct values ``live_rows`` counts -- a
-            row's id, or a transfer's.
-        live: The clause saying a unit is not soft-deleted.
-        carry: The clause saying a unit holds carried money.
-
-    Returns:
-        The units' :class:`HeldMovements`.
-    """
-    payment, purchase, carried, live_rows = holding.with_entities(
-        db.func.bool_or(TransactionEntry.covers_settlement),
-        db.func.bool_or(TransactionEntry.covers_settlement.is_(False)),
-        db.func.bool_or(carry),
-        db.func.count(db.distinct(unit)).filter(live),
-    ).one()
     return HeldMovements(
-        payment=bool(payment), purchase=bool(purchase), live_rows=live_rows,
-        carry=bool(carried),
+        purchase=bool(purchase), live_rows=live_rows, carry=bool(carried),
     )
 
 
@@ -304,51 +240,6 @@ def template_holding_movements(template_id: int) -> HeldMovements:
         Its rows' :class:`HeldMovements`; falsy when none holds one.
     """
     return rows_holding_movements(Transaction.template_id == template_id)
-
-
-def transfer_template_holding_movements(template_id: int) -> HeldMovements:
-    """Return what a recurring transfer's legs hold -- any transfer, soft-deleted too.
-
-    A Projected transfer holds a movement only as a reverted settle's KEPT
-    payment, which may still be matched to the bank's line.  Its permanent
-    delete removes every non-settled transfer through the transfer service,
-    so one holding a payment is archived instead (ruling **R-CC65**).
-
-    Args:
-        template_id: The TransferTemplate.id to check.
-
-    Returns:
-        Its legs' :class:`HeldMovements`; falsy when none holds one.
-    """
-    return transfers_holding_movements(
-        Transfer.transfer_template_id == template_id,
-    )
-
-
-def transfers_holding_movements(*transfer_scope: ColumnElement) -> HeldMovements:
-    """Return what the legs of the transfers matching *transfer_scope* hold.
-
-    The recurring-transfer permanent delete's refusal
-    (:func:`transfer_template_holding_movements`) and the transfer archive's
-    receipt (``routes/_transfer_lifecycle.archive_transfer_definition``) ask
-    it.  Over
-    the one ``transfer_legs`` join the pay-period doors' question reads
-    (:func:`~app.services.transfer_legs.held_transfer_entries`, ruling
-    **R-BAL125**), and counted by TRANSFER, so a transfer whose two legs
-    each hold its payment is one kept transfer to the owner.
-
-    Args:
-        *transfer_scope: ``Transfer`` filter clauses.
-
-    Returns:
-        The legs' :class:`HeldMovements`; falsy when none holds one.
-    """
-    return _held(
-        transfer_legs.held_transfer_entries(*transfer_scope),
-        unit=Transfer.id,
-        live=Transfer.is_deleted.is_(False),
-        carry=false(),
-    )
 
 
 def template_has_paid_history(template_id: int) -> bool:
@@ -557,11 +448,9 @@ def account_has_history(account_id: int) -> bool:
     every card read as history and its delete archive.  Those rows are the
     payment's PLAN, which goes with the card; what is history is what the
     Recurring page's own delete keeps: a settled transfer, soft-deleted or
-    not (:func:`transfer_template_has_paid_history`, ruling **R-JE**), and
-    one either of whose legs holds a payment
-    (:func:`transfer_template_holding_movements`, ruling **R-CC65**).  So
-    the live-transfer arm leaves the payment's transfers out, and those two
-    questions are asked of the payment.  A transfer that names no definition,
+    not (:func:`transfer_template_has_paid_history`, ruling **R-JE**).  So
+    the live-transfer arm leaves the payment's transfers out, and that
+    question is asked of the payment.  A transfer that names no definition,
     an extra payment set up by hand, still counts here.
 
     Args:
@@ -570,17 +459,15 @@ def account_has_history(account_id: int) -> bool:
     Returns:
         True if the account has any non-deleted transaction history, on it or
         under one of its definitions, any live transfer from or to it but its
-        own payment's, or a settled transfer or one holding a payment under
-        its own payment.
+        own payment's, or a settled transfer under its own payment.
     """
     own_payment_id = (
         db.session.query(CardPaymentSettings.transfer_template_id)
         .filter(CardPaymentSettings.card_account_id == account_id)
         .scalar()
     )
-    if own_payment_id is not None and (
-        transfer_template_has_paid_history(own_payment_id)
-        or transfer_template_holding_movements(own_payment_id)
+    if own_payment_id is not None and transfer_template_has_paid_history(
+        own_payment_id,
     ):
         return True
     live_transfers = [

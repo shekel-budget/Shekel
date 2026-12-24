@@ -51,7 +51,6 @@ from app.routes._render_helpers import (
     amounts_against,
     fragment_basis,
     render_transaction_cell,
-    settles_at_nothing,
 )
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
@@ -222,10 +221,8 @@ def render_full_edit(txn, *, page_refusal):
         # Projected takes the payment away (step#6229), a different "Paid
         # from" pick re-points the payment (plan step
         # ``credit_card:CC-5-4a-1``, ruling **R-CC46**), and a ``$0.00``
-        # Actual, a ``$0.00`` estimate saved as Paid (ruling **R-CC129**) or
-        # Paid on a row whose purchases replace its payment takes it off the
-        # books (plan step ``credit_card:CC-5-4a-3``, rulings **R-CC54** /
-        # **R-CC56**).  Every accepted match names the row's payment, and
+        # Actual takes it off the books (plan step ``credit_card:CC-5-4a-3``,
+        # rulings **R-CC54** / **R-CC56**).  Every accepted match names the row's payment, and
         # none of these keeps it named, so all free the same lines
         # -- said BEFORE the press, the disclosure a delete makes through its
         # dialog, read through the seam's own twin of those writes
@@ -256,15 +253,11 @@ def render_full_edit(txn, *, page_refusal):
         credit_returns_it=transaction_service.credit_returns_it(
             txn, credit_cards,
         ),
-        # **Whether Paid / Received would record $0.00** (plan step
-        # ``credit_card:CC-5-4a-5``): such a settle takes a kept payment off
-        # the books exactly as a typed $0.00 does, so Paid's caption names
-        # what it withdraws (R-CC56) -- read off the two maps this card
-        # already draws, by the contract they state.  The card asks it only
-        # of a Projected row whose figure is not its purchases'.
-        paid_records_nothing=settles_at_nothing(
-            amounts.budgets[txn.id], amounts.retained[txn.id],
-        ),
+        # **Whether a settle would record $0.00**, so the card says there is
+        # nothing to put on a credit card before Credit is pressed
+        # (task#3056): the row's PLAN, which is what a settle stating no
+        # figure books.  The card asks it only where Credit is offered.
+        paid_records_nothing=amounts.budgets[txn.id] == 0,
         txn=txn,
         categories=item_controls.categories,
         # The row's OWN paycheck, as the DERIVED value (plan step C4-a-5).  The
@@ -282,17 +275,10 @@ def render_full_edit(txn, *, page_refusal):
         # the owner to correct (``credit_day``); the cards it could mean, for
         # the card it names, the picker it offers with two or more, or the ask
         # to add one with none
-        # (``credit_cards``, the producer the press itself asks); and whether
-        # it frees a bank line a match names (``credit_frees_a_line``, the
-        # producer the C key asks too, over the ``payment_withdraws`` read
-        # above), so its caption names those lines and the press posts them
-        # (ruling **R-CC127**).
+        # (``credit_cards``, the producer the press itself asks).
         credit_offered=transaction_service.credit_offered(txn, credit_cards),
         credit_on=transaction_service.credit_day(txn),
         credit_cards=credit_cards,
-        credit_frees_a_line=transaction_service.credit_frees_a_line(
-            txn, credit_cards, payment_withdraws,
-        ),
         # See ``get_quick_edit`` for why the Estimated field is primed with the
         # RESOLVED amount rather than the column, and why it is a MAP.
         #
@@ -301,19 +287,16 @@ def render_full_edit(txn, *, page_refusal):
         # rather than the column, and why it is a MAP.
         own_budgets=own.own,
         carried_in=own.carried,
-        # All three travel because :class:`RenderAmounts` is one value and a
-        # surface may not publish two of it, and this card reads every one:
-        # ``budgets``, the row's whole plan, is what the delete dialog says the
-        # balance still expects, ``settled`` primes the Actual box, and
-        # ``retained`` draws the re-book notice.  A draft of plan step X-au-c3
-        # drew that Actual box gated on ``locked`` and then deleted it as
+        # This card reads both maps of :class:`RenderAmounts`: ``budgets``, the
+        # row's whole plan, is what the delete dialog says the balance still
+        # expects, and ``settled`` primes the Actual box.  A draft of plan step
+        # X-au-c3 drew that Actual box gated on ``locked`` and then deleted it as
         # unreachable -- every ``is_settled`` status is also ``is_immutable``,
         # so it rendered ``disabled`` on 100% of the rows it appeared on.
         # Being disabled WAS the defect: a lock protects a budget decision, and
         # what the bank took is an observation.
         budgets=amounts.budgets,
         settled=amounts.settled,
-        retained=amounts.retained,
         statuses=statuses,
         periods=periods,
         # The settle-day correction's bounds (rulings R-EJ / R-EL) -- see the
@@ -560,9 +543,7 @@ def _tender_picker(txn, owner):
     (:func:`~app.services.movement_account.paid_from_accounts` over the
     OWNER's accounts, the tuple both doors gate on) **plus the account the
     row RECORDS when that is no longer among them** -- an account the owner
-    has since archived, or a card a Projected row's kept payment is still
-    on (a card bill reopened and its definition moved to checking,
-    finding#3105).  The same shape this route gives an archived category one
+    has since archived.  The same shape this route gives an archived category one
     block up, and for the same reason: a ``<select>`` whose preselected
     value is missing submits its FIRST option, so without this arm an
     untouched Save on a checking bill paid from a since-archived savings

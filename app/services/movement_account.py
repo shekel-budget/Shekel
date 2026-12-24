@@ -10,7 +10,7 @@ row's: the purchase door (``entry_service._doors.create_entry``, plan step
 where the covering movement takes the TENDER the owner names) and the
 settled row's "Paid from" correction
 (``transaction_service._door._correction_for_status``, the identity arm
-that re-points the kept movement).  All three admit exactly one set of
+that re-points the payment).  All three admit exactly one set of
 accounts, the "Paid from" list (:func:`paid_from_accounts`), and it is
 spelled ONCE here so they cannot part: a door written against another door's
 body inherits its write and none of its refusals
@@ -302,7 +302,7 @@ def re_point_movement(
       in ONE popover Save, so the movement's old day is not what it ends up
       dated); a purchase's posting day as the same save leaves it, which the
       move voids unless the owner typed it (``_doors``).  ``None`` asks
-      nothing: an un-dated movement holds no day for the books to refuse;
+      nothing: a purchase left with no day has none for the books to refuse;
     * **every MATCH naming the movement is withdrawn** (plan step
       ``credit_card:CC-5-4a-1``, ruling **R-CC46**, developer 2026-09-21): a
       match asserts that a named account's bank line IS this movement, and

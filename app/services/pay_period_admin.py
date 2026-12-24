@@ -333,12 +333,12 @@ def truncate_pay_periods(
     Two gates protect real data, checked in order before anything is deleted:
 
       1. **Hard locks (not overridable).** If any to-delete period is
-         historical, holds a settled, non-deleted row or transfer, holds a
-         row or transfer holding a payment or purchase (whatever its status,
-         since plan step ``credit_card:CC-5-4a-4``; where that is the
-         period's first lock reason the refusal names each one, its amount
-         and its row, plan step ``pay_calendar:C22``, ruling **R-PC116**),
-         raise :class:`PayPeriodLocked` and delete nothing.
+         historical, holds a settled, non-deleted row or transfer, or holds
+         a row holding a payment or purchase (whatever its status, since plan
+         step ``credit_card:CC-5-4a-4``; where that is the period's first lock
+         reason the refusal names each one, its amount and its row, plan step
+         ``pay_calendar:C22``, ruling **R-PC116**), raise
+         :class:`PayPeriodLocked` and delete nothing.
       2. **Discard gate (overridable).** If any to-delete period holds a
          row regeneration cannot reproduce -- hand-entered, override, or
          Cancelled -- and ``confirm_discard`` is False, raise
@@ -577,7 +577,7 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     Bounded for safety: it refuses if the user has ANY settled, non-deleted
     row or transfer.  Once a paycheck has settled, rewriting the schedule
     under it would corrupt history, so those users use regenerate instead.
-    **And it refuses while ANY row or transfer holds a payment or a
+    **And it refuses while ANY row holds a payment or a
     purchase** (plan step ``credit_card:CC-5-4a-4``, ruling **R-CC65**),
     whatever its status: the wipe deletes every row and transfer through
     their ``pay_period_id`` cascades, and a movement is money that moved -- a Projected envelope
@@ -602,7 +602,7 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     Steps, all in one transaction:
 
       1. Refuse if any settled, non-deleted row or transfer exists, or any
-         row or transfer holds a payment or purchase (delete nothing).
+         row holds a payment or purchase (delete nothing).
       2. (The owner's write lock is already held, so step 1's gates read
          under it: the one caller, ``POST /pay-periods/reset``, is a
          signed-in request, whose command transaction takes the lock before
@@ -699,8 +699,8 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
 
     Raises:
         PayPeriodResetBlocked: The user has at least one settled,
-            non-deleted row or transfer, or a row or transfer holding a
-            payment or purchase; nothing is changed.
+            non-deleted row or transfer, or a row holding a payment or
+            purchase; nothing is changed.
         ValidationError: ``record_paydays`` rejects the batch (an invalid
             start date or cadence).
     """
@@ -724,11 +724,11 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     if settled > 0:
         raise PayPeriodResetBlocked(settled_count=settled)
     # The second gate (plan step credit_card:CC-5-4a-4, ruling R-CC65): a row
-    # or transfer holding a movement, whatever its status, is history the wipe
-    # below would take with it -- and the movement's key refuses
-    # (fk_transaction_entries_transaction_id for a row's, the two side keys
-    # fk_transaction_entries_expense_side / _income_side for a transfer's).
-    holding = pay_period_gates.movement_holding_item_count(user_id)
+    # holding a movement, whatever its status, is history the wipe below would
+    # take with it -- and the movement's key refuses
+    # (fk_transaction_entries_transaction_id).  A transfer holds one only while
+    # it is settled (step#6229), which the first gate counts.
+    holding = pay_period_gates.movement_holding_row_count(user_id)
     if holding > 0:
         raise PayPeriodResetBlocked(holding_count=holding)
 

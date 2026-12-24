@@ -366,26 +366,16 @@ class MarkDoneSchema(BaseSchema):
     # (``status_seam.tender_account_id_of``).  Gated by the verb against the
     # ROW's owner.
     tender_account_id = RowId()
-    # The bank lines the popover's captions NAMED, posted by its Paid /
-    # Received buttons (plan step ``credit_card:CC-5-4a-5``, ruling
-    # **R-CC127**); ABSENT from the grid's one-click Mark Paid and the phone
-    # card -- the owner's withdraw silently by ruling **R-CC56**, and a
-    # companion's may free no line (ruling **R-CC130**) -- and from the
-    # reconcile panel, which loads only ``settled_amount`` here.
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
-
 
 class CreditPressSchema(BaseSchema):
-    """What the popover's Credit press posts: the day, the card, the lines it named.
+    """What the popover's Credit press posts: the day and the card.
 
     task#3056.  The day it puts the row on the card, typed or left
-    as the popover showed it (``transaction_service.credit_day``); the card,
-    when the owner has two or more to pick from; and the bank lines its
-    caption named (ruling **R-CC127**).  Each is absent from a press that
-    shows none -- the C key and the palette's Credit, which post nothing --
-    and the door then reads the row's own day and its one card.  An empty
-    box is absent too, never a cleared day.
+    as the popover showed it (``transaction_service.credit_day``), and the
+    card, when the owner has two or more to pick from.  Each is absent from a
+    press that shows none -- the C key and the palette's Credit, which post
+    nothing -- and the door then reads the row's own day and its one card.
+    An empty box is absent too, never a cleared day.
     """
 
     @pre_load
@@ -399,8 +389,6 @@ class CreditPressSchema(BaseSchema):
     settled_on = fields.Date()
     # The card named; gated by the verb as "Paid from" gates one.
     card_account_id = RowId()
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
 
 
 class TransactionDeleteSchema(BaseSchema):

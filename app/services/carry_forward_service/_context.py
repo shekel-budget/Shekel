@@ -226,13 +226,9 @@ def _build_carry_forward_context(source_period_id, target_period_id,
             Transaction.is_deleted.is_(False),
         )
         # ORDERED, as the transfers below are: the modal lists the rows in
-        # this order and names a match several envelopes share under the
-        # FIRST of them (``_preview._what_each_close_frees``, plan step
-        # ``credit_card:CC-5-4a-5``, leaf 5c-2c-2), so an unordered read could
-        # move that sentence between the modal and its redraw (the leaf's
-        # review, L5).  What the batch writes does not depend on it -- the
-        # order was arbitrary until then -- only which row a refusal names
-        # first.
+        # this order, so an unordered read could move them between the modal
+        # and its redraw.  What the batch writes does not depend on it, only
+        # which row a refusal names first.
         .order_by(Transaction.id)
         .all()
     )
@@ -583,9 +579,7 @@ def _states_and_records_nothing(row: Transaction) -> bool:
 
     The half of :func:`_empty_rows`' question a row answers by itself.  An
     amount of its OWN: a row its definition prices at `$0.00` is worth whatever
-    that price becomes, so it is not one.  And EVERY entry, not the purchases
-    alone: a payment a revert kept is taken off the books by the envelope's
-    close (ruling **R-CC54**), so a row holding one has to close.
+    that price becomes, so it is not one.
 
     Args:
         row: A still-projected envelope row.

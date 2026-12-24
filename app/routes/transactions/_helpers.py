@@ -80,9 +80,8 @@ _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 # other split a pair that belongs together.  The estimate and the actual are
 # different facts and get different boxes: the estimate is the budget decision
 # the lock protects, and the actual is what the statement says.  Locking it made
-# the only correction path revert-and-re-settle, which silently re-booked a
-# retained figure over a re-planned amount -- so the lock did not merely
-# inconvenience, it produced a wrong number.
+# the only correction path undo-and-pay-again, which takes the whole payment
+# away to change one number in it.
 _LOCKED_EDIT_FIELDS = frozenset({
     "estimated_amount", "category_id", "pay_period_id", "due_date",
 })
@@ -109,9 +108,7 @@ _mark_done_schema = MarkDoneSchema()
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
 
-# The Credit press's form (task#3056): the day and the card the
-# popover shows, and the bank lines its caption named for a kept payment the
-# press puts on the card (ruling **R-CC127**).
+# The Credit press's form (task#3056): the day and the card the popover shows.
 _credit_press_schema = CreditPressSchema()
 
 # Undo CC's: the bank lines the page named for what it frees, the payment it

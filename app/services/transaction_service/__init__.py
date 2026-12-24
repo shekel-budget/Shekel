@@ -84,8 +84,6 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
 
 from app.services.transaction_service._card_day import credit_day
 from app.services.transaction_service._credit import (
-    credit_frees_a_line,
-    credit_moves_payment,
     credit_offered,
     credit_opens_the_popover_by_key,
     credit_returns_it,
@@ -112,8 +110,6 @@ from app.services.transaction_service._row_rules import (
 from app.services.transaction_service._settle import (
     fixed_settle_amount,
     is_correction,
-    retained_amount,
-    retained_amounts_by_key,
     settle_amounts_by_key,
     settle_amounts_by_key_or_none,
     settle_transaction,
@@ -132,8 +128,6 @@ __all__ = [
     "StatedRecord",
     "apply_requested_status",
     "credit_day",
-    "credit_frees_a_line",
-    "credit_moves_payment",
     "credit_offered",
     "credit_opens_the_popover_by_key",
     "credit_returns_it",
@@ -146,8 +140,6 @@ __all__ = [
     "offerable_status_ids",
     "reject_mismatched_settled_status",
     "reject_unsettleable",
-    "retained_amount",
-    "retained_amounts_by_key",
     "settle_amounts_by_key",
     "settle_amounts_by_key_or_none",
     "settle_from_entries",

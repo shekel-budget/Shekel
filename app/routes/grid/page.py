@@ -791,16 +791,9 @@ def index():
     # X-au-c3).  A settled row shows the figure it RECORDED and an unsettled
     # one shows its plan, and the two questions have two maps because they are
     # two questions: merging them would put "has this settled" back inside a
-    # figure, which is the overload ``actual_amount`` carried.  The third map
-    # is what each item WILL book if it is marked paid, where that differs
-    # from both (plan step X-au-c3, developer 2026-08-17): a row reverted out
-    # of the settled band KEEPS what it recorded and a re-settle honours it,
-    # so its plan is what the balance counts and its retained figure is what
-    # a tick books -- two numbers, and the second was visible on no surface
-    # but the reconcile panel.  Non-``None`` for exactly the items where that
-    # gap is real, so a template draws a marker rather than deciding anything.
-    # Since leaf X-bi-6-1 each map holds the transfer LEGS too, by the same
-    # three rules over the leg's shape (``_items.build_amount_maps``).
+    # figure, which is the overload ``actual_amount`` carried.  Since leaf
+    # X-bi-6-1 each map holds the transfer LEGS too, by the same two rules
+    # over the leg's shape (``_items.build_amount_maps``).
     amounts = build_amount_maps(items, ctx.balance_ctx.amounts())
 
     # Load ALL categories (including archived) for row-key building so
@@ -847,14 +840,13 @@ def index():
 
     return render_template(
         "grid/grid.html",
-        # The THREE amount maps every cell on this page reads (plan steps
-        # X-au-c2b and X-au-c3): what the row's amount IS, what its money DID,
-        # and what a tick WOULD book where that differs from both.  Published as
+        # The TWO amount maps every cell on this page reads (plan steps
+        # X-au-c2b and X-au-c3): what the row's amount IS and what its money
+        # DID.  Published as
         # context rather than annotated onto each row, so a template cannot read
         # a stale column when a render path forgets.
         budgets=amounts.budgets,
         settled=amounts.settled,
-        retained=amounts.retained,
         # The ID, not the Scenario ROW (plan step X-v2): the template needs
         # exactly the id for its hidden create-form field, and the two sibling
         # create fragments already take ``scenario_id``.  Passing the nullable

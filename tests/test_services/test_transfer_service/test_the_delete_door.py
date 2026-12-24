@@ -44,8 +44,8 @@ class TestDeleteTransfer:
       :meth:`test_a_paid_transfer_comes_off_as_a_hidden_plan_and_restores_as_one`).
       The set-back has two edges: a ``$0.00`` close held nothing and keeps
       Paid (:meth:`test_a_zero_close_held_nothing_and_keeps_paid`), and a
-      Cancelled transfer whose kept records came off stays Cancelled
-      (:meth:`test_a_cancelled_transfer_whose_kept_records_came_off_stays_cancelled`).
+      Cancelled transfer, which holds none, stays Cancelled
+      (:meth:`test_a_cancelled_transfer_stays_cancelled`).
       A paid transfer REMOVED for good is graded in two other files and is
       not written again here: ``test_transfer_posting_lifecycle.py``'s
       ``TestDeleteAndRestore::test_hard_delete_settled_reverses_and_pairs_survive_null_links``

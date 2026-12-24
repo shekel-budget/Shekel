@@ -12,7 +12,7 @@ known, and the statement that showed it.  ``X-bi-3d`` cut every
 already-settled row over to this shape, ``X-bi-4a`` re-pointed the fold and
 the posting writer onto movements, ``X-bi-4b-1`` every other reader of the
 record (``row_valuation.settled_figure`` sums the row's entries; ``_record``'s
-retained reads take the movement's figure and source), and ``X-bi-4b-2``
+reads take the movement's figure and source), and ``X-bi-4b-2``
 deleted the row's own two columns, ``settled_amount`` / ``settled_basis_id``
 (migration ``45f10b870c8b``), so the movement is the record's ONE home
 (ruling **R-BAL80**).
@@ -32,9 +32,9 @@ would inherit the write with none of the seam's refusals.
 (``cash_ledger._events.settled_cash_facts``), the ledger books each one and
 nothing for the row (``ledger_lines.purchase_target``, over the owner's
 movements), and the statement matcher offers a settled row AS
-its covering movement, priced when dated at what it moves
-(``statement_match._valuation.settlement_prices``, rulings **R-BAL81** and
-**R-CC43**), and values an accepted payment member at
+its covering movement, priced at what it moves
+(``cash_ledger.movement_cash_leg``, rulings **R-BAL81** and **R-CC43**), and
+values an accepted payment member at
 :func:`._covering_reads.covered_cash_leg`
 on the act's account (``statement_match._accepted_view._accepted_row``); the
 mirror itself is kept out of the purchase candidates by
@@ -58,12 +58,11 @@ row's fields and told the owner to set it back to change them.  A purchase is
 not the row's payment and stays (ruling **R-BAL375**): an envelope closed
 from its purchases reopens with them.
 
-**Three records take the movement off** (:func:`_withdraw`), each through the
+**Two acts take the movement off** (:func:`_withdraw`), each through the
 ONE act that does (``movement_removal.remove_movements``, ruling **R-CC54**),
 which takes it out of every match naming it before it deletes it (finding
-**CC-358**): that undo; a ``$0.00`` figure, which
-``ck_transaction_entries_positive_amount`` lets no movement carry; and a
-``purchases`` record, whose figure the row's own purchases state.  Every
+**CC-358**): that undo, and a correction to ``$0.00``, which
+``ck_transaction_entries_positive_amount`` lets no movement carry.  Every
 purchase-meaning reader still asks
 :attr:`~app.models.transaction.Transaction.purchases`, the entries less the
 mark (ruling **R-BAL68**), and the family readers named above keep ``entries``.
@@ -135,10 +134,7 @@ where it is EXPECTED to be paid from; for a correction of a settled row, the
 account its movement is on).  A named tender re-points a settled row's
 movement (``_re_point``: both clearing links released, the day re-graded
 against the new account's opening); the row's clearing link reaches only a movement on the row's
-account (``_links_the_row``), and a statement's link reaches each fact on
-that statement's own account (:func:`record_clearing`, plan step
-``credit_card:CC-5-4b``: a card's statement links the card payment of a
-bill planned on checking, and not the bill); and a settled row is worth its
+account (``_links_the_row``); and a settled row is worth its
 covering movement's cash ON THE ACCOUNT ASKED ABOUT
 (:func:`._covering_reads.covered_cash_leg`,
 ruling **R-CC40**).
@@ -159,7 +155,7 @@ task#3075 deleted the transfer doors'.  Money is
 :class:`~app.services.status_seam._record.Settlement` the seam was handed.
 
 **One READ lives here too** (task#3114):
-:func:`pending_payment_withdrawals`, what the re-point and the withdrawal
+:func:`pending_payment_withdrawal`, what the re-point and the withdrawal
 below would take out of the matches, for the screens that say so before the
 press.  It sits beside the two writes it twins rather than in
 :mod:`._covering_reads`, whose readers ask no session.
@@ -168,7 +164,6 @@ press.  It sits beside the two writes it twins rather than in
 from __future__ import annotations
 
 import logging
-from collections.abc import Hashable
 from functools import partial
 from typing import Optional
 
@@ -177,7 +172,6 @@ from sqlalchemy.orm.attributes import flag_modified
 from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import match_withdrawal, movement_removal
@@ -242,12 +236,9 @@ def _mirror_assertion(row: Transaction, movement: TransactionEntry) -> None:
     **The row's link reaches only a movement on the ROW's account** (plan
     step ``credit_card:CC-5-3``, ruling **R-CC15**; :func:`_links_the_row`).
     A movement on another account -- the card, for a bill charged to it --
-    carries its OWN clearing link, written by :func:`record_clearing` when
-    that account's reconcile panel ticks the row from its "Paid from this
-    account" list (plan step ``credit_card:CC-5-4b``; the statement matcher
-    offers it since ``CC-5-4a-1`` and writes no link, ruling **R-FV**), and
-    the row's link stays the
-    row's: the checking statement the row's link names never showed money
+    carries its own link, if any (the statement matcher offers it since
+    ``CC-5-4a-1`` and writes no link, ruling **R-FV**), and the row's link
+    stays the row's: the checking statement the row's link names never showed money
     that moved on the card, and ``fk_transaction_entries_reconciled_by``
     holds the movement's link to the movement's account, so the copy would
     be unstorable as well as false.  **A day move still WITHDRAWS such a
@@ -309,11 +300,7 @@ def _links_the_row(row: Transaction, movement: TransactionEntry) -> bool:
     showed this movement exactly when the movement is on that account.  The
     composite key ``fk_transaction_entries_reconciled_by`` says the same in
     the storage tier; this is the seam's spelling, so the false state is
-    refused before the flush rather than by it.  :func:`record_clearing`
-    asked it too until plan step ``credit_card:CC-5-4b``, when it stopped
-    COPYING the row's link and started linking each fact on the statement's
-    own account -- the same rule said of the statement rather than of the
-    row, which is what lets it link a payment whose row is elsewhere.
+    refused before the flush rather than by it.
 
     Args:
         row: The settled transaction.
@@ -546,12 +533,10 @@ def _withdraw(
 ) -> None:
     """Take *row*'s covering movements off the books: the act leaves nothing for one to record.
 
-    Its three callers' states (module docstring): a ``$0.00`` figure, which
-    ``ck_transaction_entries_positive_amount`` lets no movement carry; a
-    ``purchases`` record, whose figure the row's own purchases already state
-    -- a mirror kept beside them would be a second statement of that money;
-    and a payment undone (:func:`_undo_payment`), which names itself in
-    *because*, the withdrawal event's sentence.
+    Its two callers' states (module docstring): a ``$0.00`` figure, which
+    ``ck_transaction_entries_positive_amount`` lets no movement carry, and a
+    payment undone (:func:`_undo_payment`), which names itself in *because*,
+    the withdrawal event's sentence.
 
     **Through the ONE act that takes a movement off the books** (plan step
     ``credit_card:CC-5-4a-3``, ruling **R-CC54**;
@@ -559,14 +544,12 @@ def _withdraw(
     deleted, and taken out of ``row.entries``.  Until that step this deleted the
     payment itself and asked no match (finding **CC-358**): the act naming it
     kept its bank line alone, and matching that line again raised on
-    ``uq_statement_match_members_line``.  The screen that offers either
-    record says what it frees first (ruling **R-CC56**: the full-edit
-    popover's Actual box and its Paid button, reading
-    ``match_withdrawal.pending_for_movements``) and posts back what it
-    named; the act refuses a press whose freed lines differ from what its page named
+    ``uq_statement_match_members_line``.  The screen that offers the act
+    says what it frees first (ruling **R-CC56**: the full-edit popover,
+    reading :func:`pending_payment_withdrawal`) and posts back what it named;
+    the act refuses a press whose freed lines differ from what its page named
     (plan step ``credit_card:CC-5-4a-5``, ruling **R-CC127**), so a door with
-    no caption withdraws only by naming what lets it stay silent -- the
-    grid's one-click Mark Paid, ruling **R-CC56**.
+    no caption withdraws nothing a match names.
 
     Args:
         row: The transaction, with ``entries`` loaded or loadable.
@@ -582,67 +565,39 @@ def _withdraw(
     _record_moved(row)
 
 
-def pending_payment_withdrawals(
-    rows: dict[Hashable, Transaction],
-) -> dict[Hashable, match_withdrawal.MatchWithdrawal | None]:
-    """Return what taking each row's payment out of its matches would withdraw, in ONE read.
-
-    **The read twin of the two writes above**: the re-point
-    (:func:`_re_point` calls ``match_withdrawal.withdraw_for_moved_movement``)
-    and the removal an undo and a ``$0.00`` or ``purchases`` record make
-    (:func:`_withdraw` calls ``movement_removal.remove_movements``), so a
-    caption that names the lines and the act under it come from one
-    derivation, the shape the delete dialog has over ``preview_deletion``.
-    One read serves both, because an act names the MOVEMENT and neither
-    write keeps it named.  Each row is answered ALONE, as its own press
-    would withdraw (``match_withdrawal.pending_for_each``), and the matches
-    of every row are read together, so a page of cells asks once
-    (task#3114: the grid's C key and palette stamps,
-    ``transaction_service.credit_opens_the_popover_by_key``).  It was the
-    full-edit popover's private ``_payment_withdrawal`` until that task: a
-    route-private function could not be its one home.
-
-    Args:
-        rows: ``{key: row}``, each row with ``entries`` loaded or loadable,
-            under whatever key the caller reads its answer back by.
-
-    Returns:
-        ``{key: MatchWithdrawal}``, one per key given; ``None`` for a row
-        holding no payment, which asks nothing of the session.
-
-    Raises:
-        ValueError: From :func:`~._record.covering_movement_of`, on a row
-            holding two covering movements.
-    """
-    held = {}
-    for key, row in rows.items():
-        movement = covering_movement_of(row)
-        if movement is not None:
-            held[key] = [movement]
-    withdrawals = match_withdrawal.pending_for_each(held) if held else {}
-    return {key: withdrawals.get(key) for key in rows}
-
-
 def pending_payment_withdrawal(
     row: Transaction,
 ) -> match_withdrawal.MatchWithdrawal | None:
     """Return what taking *row*'s payment out of its matches would withdraw, or ``None``.
 
-    :func:`pending_payment_withdrawals` for one row: the full-edit popover's
-    read, for its captions and the presses under them.
+    **The read twin of the two writes above**: the re-point
+    (:func:`_re_point` calls ``match_withdrawal.withdraw_for_moved_movement``)
+    and the removal an undo and a ``$0.00`` record make (:func:`_withdraw`
+    calls ``movement_removal.remove_movements``), so a caption that names the
+    lines and the act under it come from one derivation, the shape the delete
+    dialog has over ``preview_deletion``.  One read serves both, because an
+    act names the MOVEMENT and neither write keeps it named.
+
+    The full-edit popover's read, for its captions and the presses under
+    them.  The grid's cells asked it of many rows at once too, until step#6229
+    left Credit no payment to move.
 
     Args:
         row: The row, with ``entries`` loaded or loadable.
 
     Returns:
         A :class:`~app.services.match_withdrawal.MatchWithdrawal`, or
-        ``None`` when the row holds no payment.
+        ``None`` when the row holds no payment, which asks nothing of the
+        session.
 
     Raises:
         ValueError: From :func:`~._record.covering_movement_of`, on a row
             holding two covering movements.
     """
-    return pending_payment_withdrawals({row.id: row})[row.id]
+    movement = covering_movement_of(row)
+    if movement is None:
+        return None
+    return match_withdrawal.pending_for_movements([movement])
 
 
 def _undo_payment(
@@ -696,7 +651,7 @@ def _undo_payment(
 
 
 def record_clearing(row: Transaction, anchor_id: int) -> None:
-    """Record WHICH statement showed *row*'s money, on each fact of it that statement covers.
+    """Record WHICH statement showed *row*'s money, on the row and on its payment.
 
     The ONE writer of a transaction's ``reconciled_by_id`` outside the seam's
     own release arms (plan step **X-bi-3a**, ruling **R-FL**), for a plain
@@ -712,57 +667,24 @@ def record_clearing(row: Transaction, anchor_id: int) -> None:
     rule inert for every bill it ticks (found by ``test_cash_walk``'s
     governing-assertion case, 2026-09-16).
 
-    **ONE rule: a statement of account X links every fact on X** -- the row
-    when the row is on X, and each covering movement when it is on X (plan
-    step ``credit_card:CC-5-4b``, ruling **R-CC44**: "the PAYMENT takes the
-    statement's link and the bill does not, so ``record_clearing`` learns
-    which account's statement it records").  A link records that a named
-    statement of a named account showed this money, and
-    ``fk_transactions_reconciled_by`` / ``fk_transaction_entries_reconciled_by``
-    hold each link to its fact's own account, so the rule is also what the
-    storage tier would refuse to be told otherwise -- refused here, before
-    the flush.  Its two shapes:
-
-    * the row is on the statement's account -- a bill on the account's own
-      list: the row takes the link, and so does each covering movement on
-      that account (a bill's tick names the account as its tender).  Every
-      caller before ``CC-5-4b`` passed this shape, and for it the rule writes
-      what the old body wrote (the row unconditionally, a movement on the
-      row's account);
-    * the row is planned on ANOTHER account and its payment is on the
-      statement's -- a bill planned on Checking, paid from the card and
-      reopened, ticked on the card's "Paid from this account" list: the
-      payment takes the link and the row does not, since Checking's
-      statements never showed that money.  This is the shape the old body
-      wrote wrongly (the row's link unconditionally, and the card payment's
-      never), which the storage key would have refused at the flush.
-
-    **A tick can leave NOTHING on the statement's account, and then nothing
-    is linked.**  A typed ``$0.00`` on that list settles the row with no
-    covering movement at all (``_cover`` withdraws the kept payment: a
-    movement of nothing is not one), so no fact of the row is money this
-    statement showed.  The old body linked the row regardless, which that
-    same key refuses.
-
-    **The account is read OFF THE ASSERTION the link names**, never passed
-    beside it: a caller handing both an anchor and an account could pair one
-    account's assertion with another account, which is a second statement of
-    one fact (``CLAUDE.md`` rule 14).  One primary-key read
-    (``Session.get``, answered from the identity map when the assertion is
-    already loaded).
+    **The row and its payment are both on the statement's account.**  The
+    panel offers the rows planned on that account, and its settle names no
+    tender, so the seam books the payment there too.  The storage keys
+    ``fk_transactions_reconciled_by`` and
+    ``fk_transaction_entries_reconciled_by`` hold each link to its fact's own
+    account.  Until step#6229 a bill planned on another account could be
+    ticked here for the payment a revert had kept on this one (plan step
+    ``credit_card:CC-5-4b``, ruling **R-CC44**), and this linked that payment
+    and not its bill.  A row closed from its purchases, or at ``$0.00``, has
+    no covering movement, and the row alone is linked.
 
     Args:
         row: The settled transaction the statement showed.
         anchor_id: The ``account_anchor_history`` row that was being read.
     """
-    statement_account_id = db.session.get(
-        AccountAnchorHistory, anchor_id,
-    ).account_id
-    if row.account_id == statement_account_id:
-        row.reconciled_by_id = anchor_id
+    row.reconciled_by_id = anchor_id
     for movement in row.covering_movements:
-        if movement.account_id == statement_account_id:
-            movement.reconciled_by_id = anchor_id
+        movement.reconciled_by_id = anchor_id
 
 
 def sync_covering_movement(
@@ -787,8 +709,8 @@ def sync_covering_movement(
     * **in the band with a record** -- the row is settling, or its figure or
       tender is corrected: ensure one covering movement carries the record
       (``_cover``), or none for a ``$0.00`` figure.  A ``purchases`` record
-      covers nothing (the row's purchases are the record), and withdraws a
-      mirror it finds (``_withdraw``);
+      covers nothing: the row's purchases are the record, and only a settle
+      states one, on a row that holds no payment yet (step#6229);
     * **in the band with none** -- a settle-day correction, whose day and link
       the mirror takes, or an identity re-submit, which moves nothing
       (``_mirror_assertion``).
@@ -810,9 +732,9 @@ def sync_covering_movement(
         row: The transaction the seam just wrote.
         now_settled: Whether the row is in the settled band after the act.
         settlement: The record the seam was handed for this act, or ``None``.
-        press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
-            what the door's page named or what lets it stay silent: every arm
-            that takes a payment out of its matches (:func:`_withdraw`,
+        press: The save's :class:`~app.services.match_press.Press` (ruling
+            **R-CC135**), over what the door's page named: every arm that takes
+            a payment out of its matches (:func:`_withdraw`,
             :func:`_re_point`) is reached through here and the act asks it
             (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC81** /
             **R-CC127**).  Defaults to ``None`` -- *nothing shown* -- as
@@ -834,5 +756,3 @@ def sync_covering_movement(
     # ``purchases`` record has neither.
     if settlement.source is not None:
         _cover(row, settlement, press)
-    else:
-        _withdraw(row, press)

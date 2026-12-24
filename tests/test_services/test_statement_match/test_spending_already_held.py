@@ -49,14 +49,12 @@ import pytest
 
 from app.enums import StatusEnum
 from app.models.transaction_entry import TransactionEntry
-from app.services import transaction_service
 from app.services.statement_match import MatchCandidates, RowKind, review_set
 from app.services.statement_match._pairing import (  # pylint: disable=protected-access
     DAY_WINDOW,
 )
 
-from tests._cards import add_savings
-from tests._test_helpers import leave_a_kept_payment
+from tests._test_helpers import undo_payment
 
 from ._builders import (
     a_bank_line,
@@ -548,38 +546,25 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert [row.transaction_id for row in held.rows] == [paid.id]
         assert held.total == Decimal("-60.00")
 
-    def test_an_empty_envelope_paid_from_ANOTHER_account_and_REOPENED_is_a_plan(
+    def test_an_empty_envelope_paid_and_UNDONE_is_a_plan(
         self, app, db, seed_user,
     ):
-        """A $500.00 Savings envelope paid from Checking, then reopened: not held.
+        """The other control: the undo takes the `$60.00` back, so nothing is held.
 
-        Checking's statement offers the payment a reopened envelope keeps, with
-        no day, rather than the row, which is on Savings (ruling R-CC137).  It
-        is still only planned, whichever of the two shapes it is offered in, so
-        a $54.12 swipe at the store is not told the books may hold it.  The case
-        paid it from the card until ruling#5019 (no door pays an envelope
-        from a card).
+        The paid envelope above, set back to Projected: a $54.12 swipe at the
+        store is not told the books may hold it.
         """
-        envelope = an_envelope(seed_user, name=MERCHANT)
-        savings = add_savings(seed_user)
-        envelope.account_id = savings.id
-        envelope.template.account_id = savings.id
-        db.session.flush()
-        transaction_service.settle_transaction(
-            envelope, tender_account_id=seed_user["account"].id,
+        envelope = a_transaction(
+            seed_user, name=MERCHANT, amount="60.00", is_envelope=True,
+            status=StatusEnum.DONE,
+            settled_on=seed_user["bootstrap_period"].start_date,
         )
-        db.session.flush()
-        leave_a_kept_payment(envelope)
-        db.session.flush()
-        (payment,) = envelope.covering_movements
-        assert (payment.account_id, payment.settled_on) == (
-            seed_user["account"].id, None,
-        )
+        db.session.commit()
         line = _a_swipe(seed_user, an_import(seed_user))
+        assert _the_fact_for(seed_user, line) is not None
 
-        assert _offered(seed_user, RowKind.SETTLEMENT) == {
-            payment.id: Decimal("-500.00"),
-        }
+        undo_payment(envelope)
+
         assert _the_fact_for(seed_user, line) is None
 
     def test_an_ARRIVING_row_is_not_spending(self, app, db, seed_user):

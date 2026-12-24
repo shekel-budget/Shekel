@@ -339,10 +339,6 @@ class TestMobilePlanTab:
                 # What the row RECORDED, beside what it plans (plan step
                 # X-au-c3).  Unsettled here, so it recorded nothing.
                 settled={txn_exp.id: None},
-                # And what a tick would RE-BOOK -- nothing here, for the same
-                # reason: these rows have never settled, so they retain no
-                # record for a re-settle to honour (plan step X-au-c3).
-                retained={txn_exp.id: None},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -416,7 +412,6 @@ class TestMobilePlanTab:
                 # What the row RECORDED, beside what it plans (plan step
                 # X-au-c3).  Unsettled here, so it recorded nothing.
                 settled={txn_inc.id: None},
-                retained={txn_inc.id: None},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -500,7 +495,6 @@ class TestMobilePlanTab:
                 # What each row RECORDED, beside what it plans (plan step
                 # X-au-c3).  Both are unsettled, so both recorded nothing.
                 settled={txn_a.id: None, txn_b.id: None},
-                retained={txn_a.id: None, txn_b.id: None},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),

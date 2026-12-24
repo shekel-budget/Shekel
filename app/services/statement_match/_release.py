@@ -244,8 +244,7 @@ def _container_survives(
     # statements where 2 cost 12, which is the per-act cost :data:`~._acts._WHOLE_ACT`
     # exists to remove.  The PURCHASES, never the family (ruling R-BAL68):
     # what a container still HOLDS is what people recorded against it, and a
-    # covering movement -- its own close, or a reverted close kept un-dated
-    # -- is not a reason to keep the line.
+    # covering movement, its own close, is not a reason to keep the line.
     return any(entry.id not in going for entry in container.purchases)
 
 
@@ -299,8 +298,8 @@ def _subject_removal(
     # **Nothing here can fail to price** (ruling **R-BAL81**): a purchase is
     # worth its own movement and a row what its covering movement moves, and
     # a movement's figure is stored.  A row this act minted settled and the
-    # owner has since REVERTED (the commonest edit) is worth ``0.00`` -- its
-    # kept movement is un-dated -- and the version test below refuses the
+    # owner has since REVERTED (the commonest edit) is worth ``0.00`` -- it
+    # holds no payment -- and the version test below refuses the
     # undo as an edit, which is the sentence that tells them what to do.
     # Through ``X-bi-4a``'s first cut the row arm read ``settled_family_leg``,
     # which REFUSED a reverted row, and this caught the refusal so the review
@@ -547,7 +546,7 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     **The PURCHASE arm took another act only through the CC payback, which
     step#1034 deleted** (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2b).
     Deleting an envelope's last CARD purchase deleted its payback in the same
-    removal act, whose kept payment a second act could name; a purchase the
+    removal act, whose payment a second act could name; a purchase the
     create arm records was never such a card purchase.  Deleting a
     purchase now takes that purchase alone off the books
     (``entry_service._doors.delete_entry``).  Neither arm passes a press, so each

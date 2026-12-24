@@ -30,6 +30,7 @@ from ._helpers import (
     _ONE_DAY,
     _HOTEL,
     _hotel_bill,
+    _correct_tender,
     _movement,
     _revert,
     _per_day,
@@ -151,21 +152,14 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
 
 
 class TestTheRowsClearingLinkStaysOnTheRowsAccount:
-    """A movement on another account carries its own link; the row's never reaches it."""
+    """A movement on another account carries its own link; the row's never reaches it.
 
-    def test_record_clearing_links_the_row_and_not_a_movement_elsewhere(
-        self, app, seed_user, seed_periods,
-    ):
-        """Checking's statement links the Checking bill, not its payment from Savings."""
-        with app.app_context():
-            checking = seed_user["account"]
-            txn = _hotel_bill(seed_user, seed_periods[0])
-            settle_transaction(txn, tender_account_id=add_savings(seed_user).id)
-            anchor_id = _latest_anchor(checking.id).id
-            status_seam.record_clearing(txn, anchor_id)
-            db.session.commit()
-            assert txn.reconciled_by_id == anchor_id
-            assert _movement(txn).reconciled_by_id is None
+    The row's link is planted.  No door writes one over a payment on another
+    account since step#6229: a tick books the payment on the statement's own
+    account, and a "Paid from" correction releases the row's link with the
+    payment's.  A tick over a payment a revert had kept elsewhere wrote it
+    until then, and no key refuses it, so a stored row may hold one.
+    """
 
     def test_a_day_move_does_not_copy_the_rows_link_onto_a_movement_elsewhere(
         self, app, seed_user, seed_periods,
@@ -173,9 +167,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         """The mirror's differing-day arm: a Checking bill paid from Savings, re-dated a day later.
 
         Checking's statement had linked the row; the move releases that link,
-        and the payment on Savings takes the new day and no link.  The arm was
-        graded on a kept payment re-dated by a re-settle until step#6229 left
-        no payment to keep.
+        and the payment on Savings takes the new day and no link.
         """
         with app.app_context():
             txn = _hotel_bill(seed_user, seed_periods[0])
@@ -186,7 +178,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
                     basis=SettledDayBasisEnum.ENTERED,
                 ),
             )
-            status_seam.record_clearing(txn, _latest_anchor(txn.account_id).id)
+            txn.reconciled_by_id = _latest_anchor(txn.account_id).id
             db.session.commit()
             moved_to = seed_periods[0].start_date + timedelta(days=1)
 
@@ -217,11 +209,10 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         card until ruling#3227 took the card out of "Paid from".
         """
         with app.app_context():
-            checking = seed_user["account"]
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn, tender_account_id=add_savings(seed_user).id)
-            anchor_id = _latest_anchor(checking.id).id
-            status_seam.record_clearing(txn, anchor_id)
+            anchor_id = _latest_anchor(txn.account_id).id
+            txn.reconciled_by_id = anchor_id
             db.session.commit()
             observed = ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
             assert _movement(txn).settled_day_basis_id != observed

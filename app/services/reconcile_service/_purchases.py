@@ -42,7 +42,6 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import status_seam
 from app.services.balance_at import BalanceContext, movements_on_top
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.reconcile_service import _rows
@@ -102,16 +101,18 @@ def _outstanding_scope(
     makes the per-arm reading the obvious one: this function is not visible
     outside its own arm.
 
-    Six clauses, each load-bearing (a seventh, the old CC flag's
+    Five clauses, each load-bearing (a sixth, the old CC flag's
     ``is_credit IS FALSE``, spelled the account clause again for lines that
     carried the flag with no account of their own, until step#1034 put each
-    on the card: ruling#5552, finding#2975), the three about WHEN and WHAT KIND
-    (``settled_on``, ``covers_settlement``, ``purchased_on``) met on a card by being
-    in *on_top* instead, as a row Credit put there is, and not yet ticked: a list
-    drawn for one balance and saved after another was typed and ticked moves no tick:
+    on the card: ruling#5552, finding#2975), the two about WHEN
+    (``settled_on``, ``purchased_on``) met on a card by being in *on_top*
+    instead, as a row Credit put there is, and not yet ticked: a list drawn for
+    one balance and saved after another was typed and ticked moves no tick:
 
     * ``settled_on IS NULL`` -- the definition itself.  A purchase whose
       posting day is already recorded is not outstanding, whatever that day is.
+      It is what leaves a row's own PAYMENT out too: that one always has a day
+      (``ck_transaction_entries_payment_record_is_dated``, step#6229).
     * the PURCHASE is on THIS account -- ``TransactionEntry.account_id``, the
       account its money moved through (plan step ``credit_card:CC-5-2``,
       rulings **R-CC15** and **R-BAL75**).  It was the PARENT's account
@@ -123,17 +124,6 @@ def _outstanding_scope(
       where it was filed.  ``_refresh_stamped_purchases`` re-scopes the STAMPED
       set by the movement's account already; the offer and the tick now ask
       one column.
-    * ``NOT covers_settlement`` -- a PURCHASE, never the row's own payment
-      record (plan step ``balance:X-bi-3e-2``, ruling **R-BAL68**).  The
-      status seam's covering movement is a ``transaction_entries`` row too,
-      and since that step a revert KEEPS it, un-dated, under a Projected
-      parent -- every other clause here admits it.  Offered, it would be a
-      phantom purchase of the row's whole close (a `$100.00` envelope
-      reverted after a typed `$120.00` close would offer `$120.00`), and
-      ticking it would date and post the seam's own mirror around the seam.
-      Stated through ``status_seam.covering_clause()``, the query-side twin
-      of :attr:`~app.models.transaction.Transaction.purchases`, so this
-      scope and the fold's reservation exclude the mark by one spelling.
     * ``purchased_on <= observed_on`` -- a purchase made AFTER the day the
       balance was read cannot be inside it.  Offering one would let the user
       record a posting day earlier than the purchase, which
@@ -212,7 +202,6 @@ def _outstanding_scope(
     """
     waiting = and_(
         TransactionEntry.settled_on.is_(None),
-        ~status_seam.covering_clause(),
         TransactionEntry.purchased_on <= statement.observed_on,
     )
     if on_top:

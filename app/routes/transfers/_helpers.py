@@ -19,7 +19,6 @@ from app.models.category import Category
 from app.models.transfer import Transfer
 from app.schemas.validation import (
     SAME_ACCOUNT_TRANSFER_MESSAGE,
-    ShownLinesSchema,
     TransferTemplateCreateSchema,
     TransferTemplateUpdateSchema,
     TransferCreateSchema,
@@ -89,11 +88,6 @@ A_DUE_DATE_REPEAT_PAYS_A_CARD = (
     "statement due dates to repeat on. Choose a card that has its terms, or "
     "another way for this to repeat."
 )
-
-# Mark Paid's one parameter: the bank lines the popover's captions named (plan
-# step ``credit_card:CC-5-4a-5``, ruling **R-CC127**); absent from the grid
-# leg's one-click, which is silent by ruling **R-CC56**.
-_shown_lines_schema = ShownLinesSchema()
 
 
 def _user_owns(model, pk):

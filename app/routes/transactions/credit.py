@@ -8,9 +8,8 @@ task#2929) and Undo CC takes it off again
 own day and card would take that module (997 lines) past this project's
 1,000-line bound (ruling **balance:R-IR**: the session that breaks a module
 splits it).  The two doors
-are one concern -- the press and its undo, each posting what its caption
-named about the bank lines it frees -- and share nothing with the PATCH save
-or Mark Paid beyond the package helpers they already import.
+are one concern -- the press and its undo -- and share nothing with the PATCH
+save or Mark Paid beyond the package helpers they already import.
 """
 
 import logging
@@ -32,9 +31,9 @@ from app.routes.transactions._helpers import (
     _stale_transaction_response,
     _undo_credit_schema,
 )
-from app.routes.transactions._press import _refused
+from app.routes.transactions._press import _refused_press, _refused_settle
 from app.services import transaction_service
-from app.services.match_press import NOTHING_SHOWN, Press
+from app.services.match_press import Press
 from app.utils.auth_helpers import require_owner
 from app.utils.error_fragments import flatten_schema_errors
 
@@ -48,10 +47,7 @@ def mark_credit(txn_id):
 
     The HTTP shape of ``transaction_service.mark_as_credit``
     (task#2929, ruling#2887 / ruling#2888).
-    Putting a reverted row's kept payment on the card takes it
-    out of a match naming it, and a press naming no line frees none (ruling
-    **R-CC127**; only Mark Paid's one-click is silent, **R-CC56**).  The door
-    is the owner's, so a companion's press is a 404.
+    The door is the owner's, so a companion's press is a 404.
     Optimistic locking (commit C-18 / F-010): ``StaleDataError`` -> 409.
 
     **The popover's press posts its day and its card** (task#3056):
@@ -68,15 +64,12 @@ def mark_credit(txn_id):
             txn_id, flatten_schema_errors(errors), status=422,
         )
     press_data = _credit_press_schema.load(request.form)
-    posted = read_posted(press_data, absent=NOTHING_SHOWN)
     try:
-        with Press(posted.shown) as one_save:
-            transaction_service.mark_as_credit(
-                txn,
-                card_account_id=press_data.get("card_account_id"),
-                day=press_data.get("settled_on"),
-                press=one_save,
-            )
+        transaction_service.mark_as_credit(
+            txn,
+            card_account_id=press_data.get("card_account_id"),
+            day=press_data.get("settled_on"),
+        )
         db.session.commit()
     except StaleDataError:
         logger.info("Stale-data conflict on mark_credit id=%d", txn_id)
@@ -84,7 +77,7 @@ def mark_credit(txn_id):
     except IntegrityError:
         return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
     except (NotFoundError, ValidationError) as exc:
-        return _refused(txn_id, exc, posted)
+        return _refused_settle(txn_id, exc)
     response = render_transaction_cell(txn)
     return response, 200, {"HX-Trigger": "gridRefresh"}
 
@@ -107,9 +100,7 @@ def unmark_credit(txn_id):
         return _error_transaction_response(
             txn_id, flatten_schema_errors(errors), status=422,
         )
-    posted = read_posted(
-        _undo_credit_schema.load(request.args), absent=NOTHING_SHOWN,
-    )
+    posted = read_posted(_undo_credit_schema.load(request.args))
 
     try:
         with Press(posted.shown) as one_save:
@@ -129,6 +120,6 @@ def unmark_credit(txn_id):
         # no account, and the row was proven the owner's above.  The old
         # Undo CC re-loaded it by owner and could raise one, until step#1034
         # deleted it.
-        return _refused(txn_id, exc, posted)
+        return _refused_press(txn_id, exc, posted)
     response = render_transaction_cell(txn)
     return response, 200, {"HX-Trigger": "gridRefresh"}

@@ -191,7 +191,10 @@ def _readers(row_ids):
         answers[row_id] = (
             row.status_id, row.settled_on, settled_figure(row),
             status_seam.recorded_settlement(row),
-            status_seam.honoured_correction(row),
+            tuple(
+                (record.amount, record.figure_source_id, record.settled_on)
+                for record in row.covering_movements
+            ),
         )
     return answers
 

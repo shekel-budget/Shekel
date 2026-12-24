@@ -65,11 +65,10 @@ class AcceptedRow:
             for a match still in agreement.
         cash_amount: Its signed cash effect NOW -- what its covering movement
             or its own movement moves (ruling **R-BAL81**), ``0.00`` for a
-            member soft-deleted or reverted since.  Carried because
+            purchase whose envelope was cancelled since.  Carried because
             :func:`_still_holds` re-asks the balance the accept door checked,
-            and such a member contributes zero -- which no test over days
-            could see.  It was ``Decimal | None`` while a reverted member's
-            valuation could refuse (through ``X-bi-4a``'s first cut).
+            and neither that zero nor a corrected figure is one a test over
+            days could see.
         agrees: Whether that day is still the one the match asserted.
     """
 
@@ -603,29 +602,22 @@ def _accepted_row(
 ) -> AcceptedRow:
     """Return one member of an accepted match, valued as it stands NOW.
 
-    **The valuation is the cash ledger's, and it is what makes a soft-deleted
-    member visible.**  ``covered_cash_leg`` answers ``0.00`` for a row that
-    contributes nothing -- soft-deleted or Cancelled -- and for one
-    whose covering movement is un-dated (REVERTED since the match was
-    accepted, plan step ``X-bi-3e-2``), so a member that has quietly left
-    the balance shows up in :func:`_still_holds`'s sum even though its
-    recorded day is untouched.  A purchase takes the same gate through its
-    PARENT, which is ruling **R-FM**: a non-contributing row's purchases post
-    nothing either.  Nothing here can fail to price: a movement's figure is
-    stored (ruling **R-BAL81**).  Through ``X-bi-4a``'s first cut the
-    transaction arm read ``settled_family_leg``, which REFUSED a reverted
-    member, and this caught the refusal as ``None`` so the group was offered
-    for re-review rather than the page raising (finding **N-302**'s shape);
-    the arithmetic says the same thing now.
+    **The valuation is the cash ledger's, and it is what makes a member that
+    has left the balance visible.**  A purchase is worth ``0.00`` under a row
+    that contributes nothing (ruling **R-FM**), so one whose envelope was
+    Cancelled since shows up in :func:`_still_holds`'s sum even though its
+    recorded day is untouched.  A row's or a transfer's PAYMENT never reaches
+    that state: undoing, cancelling or deleting what it pays removes it, and
+    the match with it (step#6229).  Nothing here can fail to price: a
+    movement's figure is stored (ruling **R-BAL81**).
 
     **A member that names a row's PAYMENT is valued as that row's payment ON
     THIS ACCOUNT** (plan steps ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``,
     rulings **R-CC43**, **R-CC45**): every act names the covering movement
     rather than the row, and the member key holds the MOVEMENT to the act's
-    account.  ``covered_cash_leg`` is that movement while it is dated and
-    ``0.00`` once a revert un-dates it (a "Paid from" correction cannot leave
-    it here: the member goes with the re-point, ruling **R-CC46**); and it is
-    labelled by the row it pays.  The acts recorded before ``CC-5-4a-1``
+    account.  ``covered_cash_leg`` is that movement (a "Paid from" correction
+    cannot leave it here: the member goes with the re-point, ruling
+    **R-CC46**); and it is labelled by the row it pays.  The acts recorded before ``CC-5-4a-1``
     named the ROW and were valued by the same ``covered_cash_leg`` on the
     row, so migration ``2eabfa596ee0`` re-keyed them onto the payment
     without moving a label or a figure.  The DAY (and so the agreement) is

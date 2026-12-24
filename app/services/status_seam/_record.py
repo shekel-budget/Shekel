@@ -308,19 +308,9 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     """Return the settlement *parent* already records, or ``None`` if it has none.
 
     The read half of the record, for ``transaction_service._door``'s
-    tender-only correction, which re-points a settled row's record whole, and
-    for :func:`honoured_correction`.  Both settle verbs read it too, to honour
-    a figure a revert had kept, until step#6229: a revert keeps none.
-
-    **The retained-record fact, and its ONE branch on the parent's table**
-    (**ruling#1983**, "price the parent, draw the side").  A transfer
-    leg asks its ``transfer_legs.parent_of``, so both legs of one transfer
-    answer the same record and the side a caller names cannot choose a
-    different one.  ``recorded_leg_settlement`` was this function's
-    transfer arm spelled again for a leg (leaf ``balance:X-bi-6-4d-1``)
-    until that ruling.  Every rule above the read -- the settled-band gate
-    (``transaction_service.retained_amounts_by_key``), the stated-only
-    honour (:func:`honoured_correction`) -- is written once against a parent.
+    tender-only correction, which re-points a settled row's record whole.
+    Both settle verbs and the offers read it too, to honour a figure a revert
+    had kept, until step#6229: a revert keeps none.
 
     **A plan row's record is read off its COVERING MOVEMENT** (plan step
     ``balance:X-bi-4b-1``, ruling **R-BAL80**): the row stores no writer --
@@ -590,7 +580,7 @@ def _movement_settlement(movement) -> Settlement:
     """Return the :class:`Settlement` a row's covering movement states.
 
     The leaf :func:`recorded_settlement`'s row arm reads through.  It was
-    published from leaf ``X-bi-6-1`` for a transfer's leg, whose retained
+    published from leaf ``X-bi-6-1`` for a transfer's leg, whose recorded
     figure was read off its side's record; a transfer's figure is its own
     since plan step ``balance:X-bi-6-4d-2`` (:func:`recorded_settlement`'s
     transfer arm), so the one reader left is the row's.
@@ -609,38 +599,6 @@ def _movement_settlement(movement) -> Settlement:
     return Settlement(
         amount=movement.amount, source=_source_named(movement.figure_source_id),
     )
-
-
-def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
-    """Return the figure a RETAINED correction still states, or ``None``.
-
-    It is asked of a PARENT (**ruling#1983**), a row or a transfer.  The offers
-    and both settle verbs asked it from plan step X-au-c3 until step#6229 made
-    a revert take the payment away, so a parent out of the settled band holds
-    no record for it to read.  Its one reader is
-    ``transaction_service.retained_amount``'s display map, and task#6500
-    deletes the two together.
-
-    **It is :func:`recorded_settlement`'s one-line projection** (plan step
-    ``balance:X-bi-4b-1``), so for a row it reads the covering movement -- it
-    read the row's two columns through ``X-bi-4a`` "so a whole grid costs no
-    ``entries`` load", and the grid loads them
-    (``routes/grid/_items.load_grid_items``; ``companion_service`` likewise),
-    as every batch reader of :func:`~app.services.row_valuation.settled_figure`
-    does since the same step -- and for a transfer its own stored figure.  A
-    whole grid asks it per unsettled parent (``retained_amounts_by_key``).
-
-    Args:
-        parent: The row or transfer about to be offered or settled.
-
-    Returns:
-        The retained correction's figure, or ``None`` when *parent* holds no
-        stated record.
-    """
-    recorded = recorded_settlement(parent)
-    if recorded is None or not recorded.stated:
-        return None
-    return recorded.amount
 
 
 def correction_record(

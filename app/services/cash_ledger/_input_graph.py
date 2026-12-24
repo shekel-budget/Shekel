@@ -413,9 +413,8 @@ VALUATION: Mapping[type, tuple[PricingInput, ...]] = {
 
 #: What a SETTLE reads to say what it would book
 #: (``transaction_service.settle_amounts_by_key``): every row's entries,
-#: whatever its status -- its purchases decide whether it settles from them
-#: and its covering movement holds a retained correction -- then the
-#: valuation's pricing graph.
+#: whatever its status -- its purchases decide whether it settles from them --
+#: then the valuation's pricing graph.
 SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (_ENTRIES, *PRICING[Transaction]),
     Transfer: PRICING[Transfer],

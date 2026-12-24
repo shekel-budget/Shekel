@@ -10,7 +10,7 @@ every assertion reads after a commit and ``expire_all`` -- never the session's
 pending state.
 
 Covered here: a settle writes one record per side, filed under the transfer; a
-revert un-dates and keeps them (ruling **R-BAL61**); a ``$0.00`` close keeps
+revert takes them away (step#6229); a ``$0.00`` close keeps
 none (rulings **R-BAL82**, **R-BAL141**); a corrected ``$0.00`` close is dated
 by its due date (ruling **R-BAL169**); the transfer's counter moves
 when a side's record or day does (developer ruling 2026-08-18, the

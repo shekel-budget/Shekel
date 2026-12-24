@@ -409,10 +409,7 @@ EVT_TRANSACTIONS_RECONCILED = _register(
     "transactions_reconciled", BUSINESS,
     "User confirmed which outstanding transactions their bank statement "
     "shows; each settled through the transaction service on the day the "
-    "balance was observed, some carrying a corrected amount.  Its "
-    "requested_count is every ROW tick of the submission, a field "
-    "settlements_reconciled reads too since credit_card:CC-5-4b (ruling "
-    "R-CC116), so a settled count below it is not by itself a stale tick.",
+    "balance was observed, some carrying a corrected amount.",
 )
 EVT_TRANSFERS_RECONCILED = _register(
     "transfers_reconciled", BUSINESS,
@@ -424,22 +421,6 @@ EVT_TRANSFERS_RECONCILED = _register(
     "an analyst asking why that account's balance moved has to be able to "
     "find this without knowing to look under transactions.",
 )
-EVT_SETTLEMENTS_RECONCILED = _register(
-    "settlements_reconciled", BUSINESS,
-    "User confirmed which reopened payments recorded on this account, for "
-    "rows planned on ANOTHER account, their bank statement shows (the "
-    "reconcile panel's 'Paid from this account' list, plan step "
-    "credit_card:CC-5-4b); each row settled through the transaction service "
-    "on the day the balance was observed, its payment dated there (a typed "
-    "$0.00 withdraws it), some carrying a corrected amount.  Its own event "
-    "because the row that settles is planned on a SECOND account, so these "
-    "settles are counted apart from this account's own bills.  Its "
-    "requested_count is every ROW tick of the submission, the field it "
-    "shares with transactions_reconciled (ruling R-CC116).",
-)
-
-# ── Business events: pay periods ───────────────────────────────────
-
 EVT_PAY_PERIODS_GENERATED = _register(
     "pay_periods_generated", BUSINESS,
     # The cadence rides on the event as its kind's phrase -- "every 14

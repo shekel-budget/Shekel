@@ -623,7 +623,7 @@ def archive_template(template_id):
     if conflict is not None:
         return conflict
 
-    stays = kept.stays("row", named=True)
+    stays = kept.stays(named=True)
     flash(
         f"Recurring transaction '{template.name}' archived. "
         f"{deleted_count} projected transaction(s) removed"
@@ -850,7 +850,7 @@ def hard_delete_template(template_id):
     else:
         held = archive_helpers.template_holding_movements(template.id)
     if held:
-        stays = held.stays("row", named=False)
+        stays = held.stays(named=False)
         refusal = (
             f"'{template.name}' holds {held.noun} and cannot be permanently "
             "deleted. It has been archived instead"

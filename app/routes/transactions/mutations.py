@@ -36,7 +36,7 @@ from app.services import (
     status_seam,
     transaction_service,
 )
-from app.services.match_press import NOTHING_SHOWN, Press
+from app.services.match_press import Press
 from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
@@ -52,7 +52,7 @@ from app.routes.transactions._gates import (
     _resolve_status_change,
     _stale_form_conflict,
 )
-from app.routes.transactions._press import _mark_paid_posted, _refused
+from app.routes.transactions._press import _refused_press, _refused_settle
 from app.routes._authored_figure import figure_was_authored
 from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
@@ -307,7 +307,7 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         # refusal is the 400 it always was, and a card out of date is
         # redrawn (ruling **R-CC128**).  One arm, because this handler is at
         # pylint's return ceiling.
-        return _refused(txn_id, exc, posted)
+        return _refused_press(txn_id, exc, posted)
     except StaleDataError:
         logger.info(
             "Stale-data conflict on update_transaction id=%d", txn_id,
@@ -480,7 +480,7 @@ def update_transaction(txn, _target):
     data = schema.load(request.form)
     # Taken out here: it names no column, and the field loop below
     # ``setattr``s every key it does not recognise.
-    posted = read_posted(data, absent=NOTHING_SHOWN)
+    posted = read_posted(data)
 
     # Route-boundary FK ownership (commit C-29 / F-029).  Reject
     # cross-user ``pay_period_id`` / ``category_id`` before the
@@ -560,7 +560,7 @@ def delete_transaction(txn_id):
         )
     dialog = _delete_dialog_schema.load(request.values)
     purchases_named = dialog.pop("shown_purchases", None) or frozenset()
-    posted = read_posted(dialog, absent=NOTHING_SHOWN)
+    posted = read_posted(dialog)
 
     try:
         with Press(posted.shown) as one_save:
@@ -570,7 +570,7 @@ def delete_transaction(txn_id):
             )
         db.session.commit()
     except ValidationError as exc:
-        return _refused(txn_id, exc, posted)
+        return _refused_press(txn_id, exc, posted)
     except StaleDataError:
         logger.info(
             "Stale-data conflict on delete_transaction id=%d", txn_id,
@@ -583,7 +583,7 @@ def delete_transaction(txn_id):
     return "", 200, {"HX-Trigger": "gridRefresh"}
 
 
-def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
+def _mark_done_regular(txn, submitted, tender_account_id, target):
     """Settle a transaction.
 
     **The rule this used to hold is now a SERVICE verb** --
@@ -624,30 +624,24 @@ def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
             ``credit_card:CC-5-3``), or ``None`` when the surface carried
             none -- the cell's checkmark, the mobile card -- and the verb's
             seam books on its default, the row's own account.
-        posted: What the surface said about the bank lines the settle frees:
-            the popover's captions, or the one-click's silence (ruling
-            **R-CC56**).
         target: The :class:`~app.routes._mobile_card.RenderTarget` describing the response
             surface (mobile card vs desktop cell).
 
     Returns:
         A Flask response tuple: the success surface on commit, a 409
         conflict surface on a concurrent commit, a 404 fragment for a tender
-        that is not the row owner's, a 400 on a bad FK or a rejected
-        transition, or the popover redrawn when it was out of date (ruling
-        **R-CC128**).
+        that is not the row owner's, or a 400 on a bad FK or a rejected
+        transition.
     """
     # Read before the settle: a refusal's rollback expires the row.
     txn_id = txn.id
     try:
-        with Press(posted.shown) as one_save:
-            transaction_service.settle_transaction(
-                txn, submitted=submitted, tender_account_id=tender_account_id,
-                press=one_save,
-            )
+        transaction_service.settle_transaction(
+            txn, submitted=submitted, tender_account_id=tender_account_id,
+        )
         db.session.commit()
     except (NotFoundError, ValidationError) as exc:
-        # ONE arm, answered by the package's one refusal decision (``_refused``,
+        # ONE arm, answered by the package's one settle refusal (``_refused_settle``,
         # which is where "not found" becomes the 404): a submitted tender that
         # is not the ROW's owner's -- or does not exist -- is the verb's 404
         # (plan step ``credit_card:CC-5-3``; the security response rule: one
@@ -655,11 +649,9 @@ def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
         # purchase door's tender took at CC-5-2.  A domain refusal -- the
         # envelope branch's preconditions, the illegal transition a stale
         # surface can still reach (a Mark Paid tap on a card another device
-        # just cancelled; grid audit D2, F-047 / F-161), a companion's press
-        # that would free a line (ruling **R-CC130**) -- is the 400 fragment
-        # showing current state plus the reason; a popover out of date is
-        # redrawn (ruling **R-CC128**).
-        return _refused(txn_id, exc, posted, target)
+        # just cancelled; grid audit D2, F-047 / F-161) -- is the 400 fragment
+        # showing current state plus the reason.
+        return _refused_settle(txn_id, exc, target)
     except StaleDataError:
         logger.info(
             "Stale-data conflict on mark_done id=%d", txn_id,
@@ -748,10 +740,6 @@ def mark_done(txn, target):
         # gated by the verb against the ROW's owner, never ``current_user``
         # (ruling **R-CC11**: a companion settles the owner's row).
         mark_done_data.get("tender_account_id"),
-        # What the popover's captions named; the owner's one-click posts
-        # nothing and withdraws silently (ruling **R-CC56**), and a
-        # companion's may free no line (ruling **R-CC130**).
-        _mark_paid_posted(txn, mark_done_data),
         target,
     )
 

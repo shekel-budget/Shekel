@@ -168,7 +168,6 @@ def _grade_submitted_figure(
 
 def _dispatch_settle(
     transfer: Transfer, updates: "dict[str, object]", stated: PairDays,
-    press: Press | None,
 ) -> "bool | None":
     """Run the SETTLE when *updates* moves this transfer into the settled band.
 
@@ -199,7 +198,6 @@ def _dispatch_settle(
         updates: The update kwargs as submitted.
         stated: The days stated by side, which a settle entering the band
             admits whole.
-        press: The save's press, or ``None`` (:func:`update_transfer`).
 
     Returns:
         ``None`` when this update does not settle -- so the caller leaves every
@@ -215,7 +213,7 @@ def _dispatch_settle(
         return None
     return _settle.settle(
         transfer, updates["status_id"],
-        submitted=updates.get("figure"), stated=stated, press=press,
+        submitted=updates.get("figure"), stated=stated,
     )
 
 
@@ -434,7 +432,9 @@ def _reject_unowned_references(
         _get_owned_category(updates["category_id"], user_id)
 
 
-def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False, press):
+def _apply_transfer_updates(
+    transfer_id, user_id, updates, *, settle_only=False, press=None,
+):
     """Apply *kwargs* to a transfer and its sides' records; report the settle's answer.
 
     **The body both public doors share** -- :func:`update_transfer`, which takes
@@ -460,7 +460,8 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
             returning ``False`` to say it had booked nothing.  A caller that
             genuinely means "edit these fields on a settled transfer" says so by
             calling :func:`update_transfer`.
-        press: The save's press, or ``None`` (:func:`update_transfer`).
+        press: The save's press, or ``None`` (:func:`update_transfer`); a
+            settle needs none, since it takes no payment out of a match.
     """
     transfer = _get_transfer_or_raise(transfer_id, user_id)
     # The transfer's SHAPE, read before any write for the reason the
@@ -606,7 +607,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # own day (a ``$0.00`` close keeps none); the three kwargs it consumes are
     # then dropped so the field application below cannot write any of them a
     # second time.
-    settled = _dispatch_settle(transfer, updates, stated, press)
+    settled = _dispatch_settle(transfer, updates, stated)
     if settled is not None:
         remaining = _fields_the_settle_left(updates)
         stated = NO_DAYS
@@ -678,7 +679,6 @@ def settle_transfer(
     *,
     submitted: StatedFigure | None = None,
     side_days: "tuple[SideDay, ...]" = (),
-    press: Press | None = None,
 ) -> bool:
     """Settle a transfer: both legs and the parent, on the day the money moved.
 
@@ -719,9 +719,6 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
-        press: The save's press, or ``None`` when its door named nothing: a
-            ``$0.00`` settle takes each leg's kept payment off
-            (:func:`update_transfer`).
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -745,7 +742,7 @@ def settle_transfer(
     if side_days:
         updates["side_days"] = side_days
     _, corrected = _apply_transfer_updates(
-        transfer_id, user_id, updates, settle_only=True, press=press,
+        transfer_id, user_id, updates, settle_only=True,
     )
     return corrected
 

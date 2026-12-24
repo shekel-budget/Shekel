@@ -118,7 +118,7 @@ def _leg_candidates(
 
     * this account is one of its endpoints (either side);
     * it is Projected and live (ruling **R-JM**: a transfer leg reads its
-      parent), so neither side holds a dated movement (the status-band
+      parent), so neither side holds a movement (the status-band
       rule; ruling **R-BAL79** had the movement decide a side until plan
       step ``balance:X-bi-6-5``'s third leaf);
     * its pay period is one of the OWNER's saved periods -- the owner the
@@ -152,16 +152,12 @@ def _leg_candidates(
     legs = offered_legs(account_id, calendar.user_id, period_ids)
     # The arm's legs priced as ONE set (ruling#4557).
     prices = settle_prices(legs, basis)
-    matched = matched_elsewhere(account_id, (leg.transfer.id for leg in legs))
     for leg in legs:
         amount = prices[leg.cell_key]
         if amount is None:
             unpriceable.append((RowKind.LEG, leg.transfer.id))
             continue
-        candidate = leg_candidate(
-            leg, calendar, amount,
-            other_side_matched=leg.transfer.id in matched,
-        )
+        candidate = leg_candidate(leg, calendar, amount)
         if candidate is not None:
             candidates.append(candidate)
     candidates.sort(key=lambda row: row.row_id)
@@ -183,15 +179,11 @@ def _leg_settlement_candidates(
 
     * the MOVEMENT is on this account (a transfer's is on its own side's);
     * the transfer CONTRIBUTES and is live, and is filed in one of the
-      OWNER's saved periods;
-    * the movement is DATED -- a settled leg is its dated covering movement
-      (ruling **R-BAL80**), and a side of a still-Projected transfer is on
-      the plan (:func:`_leg_candidates`), so one side is offered once.  An
-      un-dated record under a Paid or Received transfer -- a state the
-      database refuses -- is offered by neither arm (under a Cancelled
-      one the contributing clause already excludes it);
-      :func:`~._valuation.leg_settlement_candidate` carries why, and re-asks
-      the day in Python for :func:`~._valuation.repriced`'s sake.
+      OWNER's saved periods.
+
+    One side is offered once: only a settled transfer holds records
+    (:mod:`app.side_band_infrastructure`), and a side of a still-Projected one
+    is on the plan (:func:`_leg_candidates`).
 
     No leg payment is ever unpriceable: its figure is the one its transfer
     stores (``cash_ledger.movement_cash_leg`` reads it off the transfer),
@@ -211,7 +203,6 @@ def _leg_settlement_candidates(
         Transfer.user_id == calendar.user_id,
         balance_contributing_clause(Transfer),
         Transfer.pay_period_id.in_(period_ids),
-        TransactionEntry.settled_on.isnot(None),
     )
     matched = matched_elsewhere(account_id, (leg.transfer.id for leg in legs))
     candidates = []

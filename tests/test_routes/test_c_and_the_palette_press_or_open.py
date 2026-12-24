@@ -1,14 +1,13 @@
 """
 Shekel Budget App -- C and the palette press Credit at once, or open the popover (task#3114)
 
-The C key and the command palette's Credit post no card, no day and no bank
-line, so the door reads the row's own day and its one card
-(task#3056), and a press naming no line may free none (ruling R-CC127).  They
-press at once only where that is the press the popover would make: one card,
-and no bank line a match names that the press would free.  With no card the
-popover asks for one, with two or more it asks which, and where Credit would
-unmatch a bank line it names the line first (ruling#3112, Josh
-2026-11-09: "Open the popover"); there they open the popover instead.
+The C key and the command palette's Credit post no card and no day, so the door
+reads the row's own day and its one card (task#3056).  They press at once only
+where that is the press the popover would make: one card.  With no card the
+popover asks for one, and with two or more it asks which (ruling#3112, Josh
+2026-11-09: "Open the popover"); there they open the popover instead.  The
+ruling's third case, a press that would unmatch a bank line, is reached by no
+row since step#6229: an unpaid row holds no payment for a match to name.
 
 The cell says which, as the route decided it: ``data-can-credit`` where Credit
 is offered (``transaction_service.credit_offered``, the popover's own
@@ -39,13 +38,10 @@ from app.services.grid_view_service import leg_dom_id
 from app.services.transfer_legs import cell_key, leg_of
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
-from tests._matched_payment import matched_and_reverted
 from tests._test_helpers import (
     add_txn,
-    capture_sql_statements,
     create_transfer,
     generate_row_of,
-    leave_a_kept_payment,
     make_expense_template,
 )
 
@@ -170,49 +166,6 @@ class TestTheCellSaysPressOrOpen:
         assert "there is no credit card in the app yet" in response.get_data(as_text=True)
         assert _payment(row.id)[1] is None
 
-    def test_a_matched_line_opens_the_popover(self, auth_client, seed_user):
-        """$120 Hotel Paid, matched to HOTEL -$120.00, set back: one card, yet the popover opens.
-
-        Credit would move the kept payment onto the Visa and unmatch the line
-        (ruling#3112's example), which the popover names beside Credit
-        before the press and the C key could not.
-        """
-        txn, _line, _visa = matched_and_reverted(seed_user)
-
-        span = _cell_span(auth_client, txn.id)
-
-        assert _CAN_CREDIT in span
-        assert _OPENS_POPOVER in span
-
-    def test_a_kept_payment_no_match_names_presses_at_once(self, auth_client, seed_user, seed_periods_today):
-        """$800 Paid on checking, its payment kept, never matched: the Visa alone, so it presses.
-
-        Credit moves the kept payment onto the Visa (``credit_moves_payment``
-        is true), but no match names it, so the press frees no line: 200, the
-        $800.00 on the Visa.
-        """
-        visa = add_card(seed_user)
-        db.session.commit()
-        row = _groceries(seed_user, seed_periods_today)
-        transaction_service.settle_transaction(row)
-        db.session.commit()
-        leave_a_kept_payment(row)
-        db.session.commit()
-        assert _payment(row.id)[1].account_id == seed_user["account"].id, (
-            "precondition: the payment kept on checking"
-        )
-
-        span = _cell_span(auth_client, row.id)
-
-        assert _CAN_CREDIT in span
-        assert "data-credit-opens-popover" not in span
-
-        response = _press_as_the_c_key_does(auth_client, row.id)
-
-        assert response.status_code == 200
-        _row, movement = _payment(row.id)
-        assert (movement.account_id, movement.amount) == (visa.id, _EIGHT_HUNDRED)
-
     def test_a_bill_on_a_card_presses_onto_the_other_card(
         self, auth_client, seed_user, seed_periods_today,
     ):
@@ -249,14 +202,13 @@ class TestTheCellSaysPressOrOpen:
         assert "data-can-credit" not in span
         assert "data-credit-opens-popover" not in span
 
-
     def test_a_zero_row_presses_and_the_door_says_why(
         self, auth_client, seed_user, seed_periods_today,
     ):
         """$0.00 Groceries, the Visa alone: it presses, as the ruling says, and is refused in words.
 
-        ruling#3112 opens the popover for no card, two or more, or a bank
-        line to free, and presses "on every other row".  The door refuses a
+        ruling#3112 opens the popover for no card or two or more, and presses
+        "on every other row".  The door refuses a
         press that would put $0.00 on the card (task#3056), 400
         with the sentence the popover prints beside its disabled Credit, and
         nothing is written.
@@ -377,7 +329,6 @@ class TestTheGridPageSaysTheSame:
         assert "data-can-credit" not in span
         assert "data-credit-opens-popover" not in span
 
-
     def test_an_account_override_reads_the_owner_s_cards(
         self, auth_client, seed_user, seed_periods_today,
     ):
@@ -427,35 +378,28 @@ class TestTheMapIsRequired:
             ):
                 template.render(
                     txn=txn, budgets={1: Decimal("1200.00")},
-                    settled={1: None}, retained={1: None},
+                    settled={1: None},
                 )
 
 
-class TestTheMapIsReadOnceForThePage:
-    """``credit_opens_the_popover_by_key`` over mixed rows, and its one read of the matches."""
-
-    @staticmethod
-    def _kept(seed_user, name):
-        """*name*, $800.00, Paid on checking, its payment kept, matched to nothing."""
-        row = add_txn(
-            db.session, seed_user, seed_user["bootstrap_period"], name, _EIGHT_HUNDRED,
-        )
-        db.session.commit()
-        transaction_service.settle_transaction(row)
-        db.session.commit()
-        leave_a_kept_payment(row)
-        db.session.commit()
-        return row
+class TestTheMapOverMixedRows:
+    """``credit_opens_the_popover_by_key`` answers each item of a page by its own shape."""
 
     def test_each_row_shape_answers_its_own(self, seed_user):
-        """Matched Hotel opens; a kept payment matched to nothing and a plain row press; a leg is none.
+        """The Visa and the Amex: Coffee on checking opens, Gas on the Amex presses; a leg is none.
 
-        The Visa alone (``matched_and_reverted`` adds it).
+        Coffee may go on either card, so the popover asks which; Gas lives on
+        the Amex, so the Visa is its one other card (ruling#3225).
         """
-        hotel, _line, _visa = matched_and_reverted(seed_user)
-        kept = self._kept(seed_user, "Groceries")
-        plain = add_txn(
+        add_card(seed_user)
+        amex = add_card(seed_user, name="Amex")
+        db.session.commit()
+        coffee = add_txn(
             db.session, seed_user, seed_user["bootstrap_period"], "Coffee", Decimal("4.00"),
+        )
+        gas = add_txn(
+            db.session, seed_user, seed_user["bootstrap_period"], "Gas", Decimal("40.00"),
+            account=amex,
         )
         savings = add_savings(seed_user)
         db.session.commit()
@@ -467,48 +411,10 @@ class TestTheMapIsReadOnceForThePage:
         leg = leg_of(xfer, seed_user["account"].id)
 
         answers = transaction_service.credit_opens_the_popover_by_key(
-            [hotel, kept, plain, leg],
+            [coffee, gas, leg],
             owner_accounts(seed_user["user"].id),
         )
 
         assert answers == {
-            hotel.id: True, kept.id: False, plain.id: False, cell_key(leg): None,
+            coffee.id: True, gas.id: False, cell_key(leg): None,
         }
-
-    def test_the_matches_are_read_once_however_many_rows_need_them(self, seed_user):
-        """One kept payment or three, the statements the map issues are the same count.
-
-        Measured before the batch (the review of this task): one
-        ``statement_match_members`` read per such row.  A row needing no
-        withdrawal adds none, so a map over plain rows reads no match.
-        """
-        hotel, _line, _visa = matched_and_reverted(seed_user)
-        kept = [self._kept(seed_user, name) for name in ("Groceries", "Gas")]
-        plain = add_txn(
-            db.session, seed_user, seed_user["bootstrap_period"], "Coffee", Decimal("4.00"),
-        )
-        db.session.commit()
-        owner_set = owner_accounts(seed_user["user"].id)
-        rows = [hotel, *kept, plain]
-        # Warm the identity map: what is under count is the match read.
-        transaction_service.credit_opens_the_popover_by_key(rows, owner_set)
-
-        _one, one = capture_sql_statements(
-            lambda: transaction_service.credit_opens_the_popover_by_key(
-                [hotel], owner_set,
-            ),
-        )
-        _three, three = capture_sql_statements(
-            lambda: transaction_service.credit_opens_the_popover_by_key(
-                rows, owner_set,
-            ),
-        )
-        _none, none = capture_sql_statements(
-            lambda: transaction_service.credit_opens_the_popover_by_key(
-                [plain], owner_set,
-            ),
-        )
-
-        assert one, "precondition: a kept payment's matches are read"
-        assert len(three) == len(one)
-        assert not [text for text, _params in none if "statement_match" in text]

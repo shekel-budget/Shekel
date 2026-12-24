@@ -6,8 +6,8 @@ the one the Credit press's tests share.  A card with its one payment, as the
 create door makes it (task#2933): through the door itself
 (:func:`add_card_by_its_door`), or by its acts on a calendar fixed in the past
 (:func:`add_card_with_its_payoff`).
-And the one way left to keep a BILL's payment on a card under a row that is
-not the card's (:func:`move_definition_to_checking`).  A card owing $0.00 with
+And a generated row's definition moved off the card onto checking
+(:func:`move_definition_to_checking`).  A card owing $0.00 with
 one charge put on it this paycheck, and its payoff row in each paycheck from
 this one on (:func:`payoffs_around_a_charge`).  And the owner's tick that says a balance
 typed for a card holds what was bought on it (:func:`tick_the_purchases`).
@@ -262,15 +262,7 @@ def add_savings(seed_user, name: str = "Savings", *, observed_on=None) -> Accoun
 def move_definition_to_checking(seed_user, txn: Transaction) -> None:
     """Move *txn*'s definition onto the owner's Checking through the maintain pass, and commit.
 
-    **The one way left to keep a bill's payment on a card under a row that is
-    not the card's** (ruling#3104, finding#3105).  A refund received
-    into the card and reopened keeps its money there too, but it is income and
-    never drawn Credit.  An undo takes the payment away since step#6229, so the
-    suites standing on this keep a bill's payment on the card by
-    ``tests._test_helpers.leave_a_kept_payment``, and
-    the maintain pass then moves the row with its definition while the payment
-    stays where its money moved (ruling R-CC42's moved-definition clause).
-    The pass is the door that moves a row's account in production
+    The pass is the door that moves an unpaid row's account in production
     (``recurrence_engine.regenerate_for_template``, which the template edit
     runs); it is run over *txn*'s own pay period alone, so it makes no row in
     another.

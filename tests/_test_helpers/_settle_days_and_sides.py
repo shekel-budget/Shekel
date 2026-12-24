@@ -506,7 +506,7 @@ def transfer_side_settle_day(db_session, transfer_id, account_id):
     **R-BAL167** class 4, plan step ``balance:X-bi-6-4d-2``): the
     :class:`~app.services.settle_day.SettleDay` on the side's record, or
     ``None`` when the side holds no record or its record carries no day (a
-    side never paid, a revert's kept record, a ``$0.00`` close).
+    side never paid, one paid and undone, a ``$0.00`` close).
 
     **Decoded by its own query, never the app's decoder** (the X-bi-6-4d-2
     leaf review's L-7): it read the record through
@@ -555,6 +555,50 @@ def transfer_side_settle_day(db_session, transfer_id, account_id):
     )
 
 
+def undo_payment(item):
+    """Set a paid row or transfer back to Projected as its popover's Undo does, and commit.
+
+    The undo removes the payment and withdraws a match naming nothing else
+    (step#6229), so the press names each bank line that frees, as the page's
+    caption does (ruling **R-CC127**).
+
+    Args:
+        item: A settled :class:`~app.models.transaction.Transaction` or
+            :class:`~app.models.transfer.Transfer`.
+    """
+    # pylint: disable=import-outside-toplevel -- same lazy-app-import
+    # convention every helper in this module follows.
+    from app import ref_cache
+    from app.enums import StatusEnum
+    from app.extensions import db
+    from app.models.transfer import Transfer
+    from app.services import (
+        match_press, match_withdrawal, transaction_service, transfer_service,
+    )
+
+    projected = ref_cache.status_id(StatusEnum.PROJECTED)
+    is_transfer = isinstance(item, Transfer)
+    records = item.covering_movements if not is_transfer else [
+        record for record in (
+            transfer_side_record(db.session, item.id, account_id)
+            for account_id in (item.from_account_id, item.to_account_id)
+        ) if record is not None
+    ]
+    named = match_press.Shown(
+        match_withdrawal.pending_for_movements(records).line_ids,
+    )
+    with match_press.Press(named) as press:
+        if is_transfer:
+            transfer_service.update_transfer(
+                item.id, item.user_id, status_id=projected, press=press,
+            )
+        else:
+            transaction_service.apply_requested_status(
+                item, projected, press=press,
+            )
+    db.session.commit()
+
+
 def leave_a_kept_payment(item):
     """Set a paid row or transfer back to Projected as the app did before step#6229.
 
@@ -564,10 +608,11 @@ def leave_a_kept_payment(item):
     more and the database refuses it, so this first steps the schema down
     through the revision that refuses it
     (:func:`~tests._test_helpers.step_down_through_the_payment_rule`), which
-    commits what the case has staged.  The migrations older than step#6229 must
-    still cross the state, and the readers of a kept payment serve it until
-    task#6500 deletes them.  Planted by SQL, each row's counter
-    moved as the seam's write moved it.  Flushes; the caller commits.
+    commits what the case has staged.  For ``tests/test_models`` alone: the
+    migrations older than step#6229 must still cross the state.  A test of the
+    app sets a payment back with :func:`undo_payment`.  Planted by SQL, each
+    row's counter moved as the seam's write moved it.  Flushes; the caller
+    commits.
 
     Args:
         item: A settled :class:`~app.models.transaction.Transaction` or

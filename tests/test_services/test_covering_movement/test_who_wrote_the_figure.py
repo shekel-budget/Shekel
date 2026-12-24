@@ -567,18 +567,18 @@ class TestTheCatalogueIsSeededAndResolvable:
             db.session.rollback()
 
 
-class TestTheRetainedReadTakesTheSourceOffTheMovement:
+class TestTheRecordTakesTheSourceOffTheMovement:
     """``recorded_settlement`` reads the figure AND who wrote it off the
     covering movement, and a settled row with none records its entries.
 
     Plan step X-bi-3e-1 (ruling **R-BAL61**): the row stores no writer, so
-    the retained record's source is the movement's.  Plan step
+    the record's source is the movement's.  Plan step
     ``balance:X-bi-4b-1`` (rulings **R-BAL80**, **R-BAL82**): the FIGURE is
     the movement's too, and a settled row holding no movement -- a ``$0.00``
     figure, whose movement ``ck_transaction_entries_positive_amount`` admits
     no row for -- is a close of nothing, read as a record stating no figure
     (``Settlement(None, None)``) exactly as an envelope's ``purchases``
-    record is; reverted, it retains NOTHING.  Ruling **R-BAL70**'s cutover
+    record is; undone, it records nothing at all.  Ruling **R-BAL70**'s cutover
     mapping (``derived`` -> ``resolved``, ``corrected`` -> ``typed`` off the
     row's basis column) answered that row through ``X-bi-4a`` and retired
     with the column read; the two ``$0.00`` cases below pinned it and pin
@@ -597,7 +597,7 @@ class TestTheRetainedReadTakesTheSourceOffTheMovement:
             assert retained.source is MovementFigureSourceEnum.TYPED
             assert retained.stated
 
-    def test_a_typed_zero_record_is_a_close_of_nothing_and_retains_nothing(
+    def test_a_typed_zero_record_is_a_close_of_nothing_and_an_undo_leaves_none(
         self, app, seed_user, seed_periods,
     ):
         """A ``$0.00`` typed figure holds no movement: a close of nothing.
@@ -607,8 +607,8 @@ class TestTheRetainedReadTakesTheSourceOffTheMovement:
         its entries -- none -- and the typed figure's writer is stored nowhere
         (R-BAL70 accepted that; R-BAL82 follows it through).  Worked as the
         ruling was put: 'Water' budgeted `$148.32` here, closed at a typed
-        `$0.00`, then reverted -- the panel used to OFFER and re-book
-        `$0.00` (the retained ``corrected`` column), and offers the plan now
+        `$0.00`, then undone -- the panel used to OFFER and re-book `$0.00`
+        (the ``corrected`` column a revert kept), and offers the plan now
         unless the owner re-types `$0.00`.
         """
         with app.app_context():
@@ -625,14 +625,10 @@ class TestTheRetainedReadTakesTheSourceOffTheMovement:
             retained = status_seam.recorded_settlement(txn)
             assert retained.amount is None
             assert retained.source is None
-            assert status_seam.honoured_correction(txn) is None
 
             _revert(txn)
             db.session.flush()
             assert status_seam.recorded_settlement(txn) is None
-            assert transaction_service.retained_amounts_by_key([txn]) == {
-                txn.id: None,
-            }
             basis = cash_ledger.derived_amount_basis(
                 seed_user["user"].id, seed_user["scenario"].id,
             )

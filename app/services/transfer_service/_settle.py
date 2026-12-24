@@ -68,7 +68,6 @@ Architecture (``CLAUDE.md``):
 
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
-from app.services.match_press import Press
 from app.services.stated_figure import StatedFigure
 from app.services import status_seam, transaction_service
 from app.services.status_seam import Settlement
@@ -81,8 +80,9 @@ from app.services.transfer_service._status import apply_status_to_all_three
 # **ruling#1983**'s settle fold.  They were the transfer twins of
 # ``transaction_service.reject_unsettleable`` and the settle composition
 # (``settle_amounts_by_key``, one-parent ``settle_amount`` then): the same
-# three rules -- refuse a deleted parent, honour a retained correction, else
-# what the parent is worth -- spelled over a transfer and over a leg, with a
+# three rules -- refuse a deleted parent, honour a correction a revert had
+# kept (until step#6229), else what the parent is worth -- spelled over a
+# transfer and over a leg, with a
 # refusal sentence of their own that showed the owner a transfer's id (ruling
 # **R-CC98** forbids one), and spelled a third time inside :func:`settle`.  A
 # transfer is a parent like a row, so both settle verbs and every offer ask
@@ -120,7 +120,6 @@ def settle(
     *,
     submitted: StatedFigure | None,
     stated: PairDays,
-    press: Press | None = None,
 ) -> bool:
     """Settle a transfer -- both legs and the parent -- and say whose figure it booked.
 
@@ -194,6 +193,9 @@ def settle(
     row's ``settled_basis_id`` through ``X-bi-4a``) leaves the freeze nothing to
     overwrite, and the column it was hiding in is gone.
 
+    **It takes no press** (step#6229): a transfer it can move is unpaid and
+    holds no payment, so a settle takes nothing out of a match.
+
     Mutates in place.  Does NOT flush or commit: ``update_transfer`` flushes
     and its caller commits, so a settle and an ordinary edit land through one
     statement.  (That tail reconciled the posted ledger too, until
@@ -218,8 +220,6 @@ def settle(
             stated day.  Empty derives both: each side borrows the writer's
             fallback day (``_status._fallback_day``: the owner's today, or a
             due date), as a Paid press does.
-        press: The save's press, or ``None`` when its door named nothing
-            (:func:`~._status.apply_status_to_all_three`).
 
     Returns:
         Whether this settle booked a figure the caller supplied NOW -- what the
@@ -292,7 +292,7 @@ def settle(
     # Nothing an earlier settle recorded is read: setting the pair back to
     # Projected undid that payment, so there is none (step#6229).
     apply_status_to_all_three(
-        transfer, new_status_id, stated=stated, press=press,
+        transfer, new_status_id, stated=stated,
         settlement=Settlement.from_settle(booked, correction),
     )
 

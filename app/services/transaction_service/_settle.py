@@ -45,7 +45,6 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     load_settlement_inputs,
 )
-from app.services.match_press import Press
 from app.services.movement_account import admitted_movement_account_id
 from app.services.row_valuation import purchases_total
 from app.services.settle_day import SettleDay
@@ -53,14 +52,13 @@ from app.services.stated_figure import StatedFigure
 from app.services.status_seam import (
     Settlement,
     apply_status_change,
-    honoured_correction,
     tender_account_id_of,
     tender_for_status,
 )
 from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
-from app.utils.balance_predicates import is_identity_move, settled_status_ids
+from app.utils.balance_predicates import is_identity_move
 
 from ._card_day import settle_day_on_a_card
 from ._row_rules import reject_unsettleable, settles_from_entries
@@ -98,87 +96,6 @@ def fixed_settle_amount(parent: PlanParent) -> "Decimal | None":
         # The PURCHASES, never the family (ruling R-BAL68).
         return purchases_total(parent.purchases)
     return None
-
-
-def retained_amounts_by_key(
-    items: Iterable[PlanItem],
-) -> "dict[int | tuple[int, int], Decimal | None]":
-    """Return ``{cell_key(item): the figure a re-settle would RE-BOOK}``.
-
-    The display map for the one figure a screen could not otherwise show (plan
-    step X-au-c3, developer 2026-08-17).  A row that has been reverted out of
-    the settled band keeps what it recorded, and a re-settle honours it -- so
-    the grid showing a ``$500.00`` plan while marking it paid books ``$245.32``
-    is two answers to one money question, which is the defect the reconcile
-    panel's own prefill was fixed for and which the grid and the full-edit
-    popover still had.
-
-    **Keyed by the side and valued by its parent** (**ruling#1983**,
-    "price the parent, draw the side"): a row by its id and its own record, a
-    transfer leg by its ``(transfer id, account id)`` and its transfer's one
-    stored figure, which the transfer's re-settle honours
-    (``transfer_service._settle``), so the ``retained`` map a page publishes
-    holds both shapes and both legs of one transfer read one figure.
-    ``retained_settle_amounts_by_id`` and its leg twin
-    ``leg_retained_amounts_by_key`` (leaf ``X-bi-6-1``, ruling **R-BAL87**)
-    were the two halves of it until that ruling.
-
-    ``None`` for every item where no such gap exists: a parent already SETTLED
-    (:func:`app.services.row_valuation.settled_amounts_by_key` is that item's
-    map, and the screen shows the recorded figure already), a row that settles
-    from its purchases (its entries are on screen and are the figure), and a
-    parent holding no stated record (its plan IS what a settle would book).  So
-    a non-``None`` value means exactly "this item will book something other
-    than what you can see", which is the only case worth drawing.
-
-    **It asks :func:`~app.services.status_seam.honoured_correction` rather than
-    :func:`fixed_settle_amount`, and the difference is a false caption on a
-    large class of rows.**  That function's FIRST arm is the purchases sum, so
-    delegating to it answered a figure for every unsettled ENVELOPE carrying a
-    purchase -- a `$400` envelope with one `$25` entry came back `$25.00`, and
-    every grid surface drew it under the words "the figure recorded before this
-    row was set back to Projected".  That row has never settled and records
-    nothing; the caption was false, and the cell already showed `25 / 400` two
-    lines up.  A retained CORRECTION is the one thing this map is about, and
-    ``honoured_correction`` is the arm that answers it (found by adversarial
-    review, 2026-08-18; the paragraph above already said this and the code did
-    not do it).
-
-    Args:
-        items: The rows and transfer legs a surface is about to render.
-
-    Returns:
-        ``{cell_key: Decimal | None}`` covering every item; a row's key is
-        its id.
-    """
-    return {cell_key(item): retained_amount(parent_of(item)) for item in items}
-
-
-def retained_amount(parent: PlanParent) -> "Decimal | None":
-    """Return what a re-settle of *parent* would re-book, where it is not on screen.
-
-    :func:`retained_amounts_by_key`'s value, one rule against a parent:
-    ``None`` for a parent in the settled band (its recorded figure is drawn
-    instead), else the retained correction it still states
-    (:func:`~app.services.status_seam.honoured_correction`), ``None`` when
-    it states none.
-
-    **Public since ruling#1983's route fold** for the one surface whose
-    subject is a PARENT rather than a side: the transfer popover and the
-    transfers page's cell (``routes._render_helpers
-    .transfer_settlement_amounts``) ask it of the transfer, beside
-    :func:`~app.services.row_valuation.settled_figure`, where they built a
-    leg to ask the map and read it back at the leg's key.
-
-    Args:
-        parent: A row or a transfer (``transfer_legs.parent_of``).
-
-    Returns:
-        The figure a re-settle would honour, or ``None``.
-    """
-    if parent.status_id in settled_status_ids():
-        return None
-    return honoured_correction(parent)
 
 
 def settle_amounts_by_key(
@@ -419,7 +336,6 @@ def settle_transaction(
     submitted: StatedFigure | None = None,
     settle_day: SettleDay | None = None,
     tender_account_id: int | None = None,
-    press: Press | None = None,
 ) -> bool:
     """Settle one regular transaction -- what "the money moved" MEANS for a row.
 
@@ -551,10 +467,9 @@ def settle_transaction(
             name none.  They FORCED the statement's own account (ruling
             **R-CC15**) until plan step ``credit_card:CC-5-4a-5`` -- the
             reconcile panel's tick at leaf 5c-1 (ruling **R-CC126**), the
-            matcher's transaction arm at leaf 5c-2a -- and each now offers a
-            row that settles from its figure only where its payment, if it
-            has one, is already on the statement's account, so the default
-            below books it there (a row settling from its purchases takes
+            matcher's transaction arm at leaf 5c-2a -- and each offers only
+            the rows planned on the statement's own account, which the
+            default below books on (a row settling from its purchases takes
             the entries branch, which ignores a tender).  An
             ECHO of what the row records -- the popover's picker
             untouched, which always shows the recorded tender -- names
@@ -573,13 +488,10 @@ def settle_transaction(
             ignores *submitted*: an envelope's purchases are its record and
             each carries its own account; the popover renders no picker on
             such a row and the PATCH door refuses one.
-        press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
-            the bank lines the door's page named or what lets it stay silent
-            (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC81** /
-            **R-CC127**): a settle that takes the row's kept payment off the
-            books (a ``$0.00`` figure, its purchases) or re-points it frees a
-            match, and the act refuses a line the page did not name.  The
-            default, ``None``, says the page named none.
+
+    **It takes no** :class:`~app.services.match_press.Press` (step#6229): a
+    row it can move holds no payment, so no settle takes one off the books and
+    none frees a bank line.  The seam's default still refuses to free one.
 
     Returns:
         Whether this settle booked a HUMAN's figure -- what the reconcile
@@ -660,13 +572,11 @@ def settle_transaction(
         tender = admitted_movement_account_id(txn, tender, movement="payment")
     return _settle(
         txn, submitted=submitted, settle_day=settle_day, tender=tender,
-        press=press,
     )
 
 
 def settle_onto_card(
-    txn: Transaction, card: Account, *,
-    settle_day: SettleDay, press: Press | None,
+    txn: Transaction, card: Account, *, settle_day: SettleDay,
 ) -> None:
     """Settle *txn* with its money moved on *card*: what a Credit press books.
 
@@ -688,8 +598,6 @@ def settle_onto_card(
             answered for this press.
         settle_day: The day the press puts the row on the card, and how it
             is known.
-        press: The save's :class:`~app.services.match_press.Press`, or
-            ``None`` when its door named nothing.
 
     Raises:
         ValidationError: From :func:`settle_transaction`'s own refusals but
@@ -702,13 +610,12 @@ def settle_onto_card(
         tender=tender_for_status(
             txn, settled_status_id(txn), card.id, tender_account_id_of(txn),
         ),
-        press=press,
     )
 
 
 def _settle(
     txn: Transaction, *, submitted: StatedFigure | None,
-    settle_day: SettleDay | None, tender: int | None, press: Press | None,
+    settle_day: SettleDay | None, tender: int | None,
 ) -> bool:
     """Settle *txn* on a tender its entry has read and gated: the verb's two acts.
 
@@ -759,7 +666,7 @@ def _settle(
 
     correction = None
     if settles_from_entries(txn):
-        settle_from_entries(txn, settle_day=settle_day, press=press)
+        settle_from_entries(txn, settle_day=settle_day)
     else:
         # The correction DECISION.  The echo rule -- a figure equal to what the row
         # would book anyway is not a correction -- is :func:`is_correction`'s,
@@ -818,7 +725,6 @@ def _settle(
             settlement=Settlement.from_settle(
                 booked, correction, tender=tender,
             ),
-            press=press,
         )
 
     return correction is not None

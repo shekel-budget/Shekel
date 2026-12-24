@@ -264,7 +264,7 @@ def pays_nothing(
 
     :func:`draws_blank`'s question of a payment with no row yet: the calendar's
     estimated occurrences past the last saved paycheck, which are never paid
-    and keep no figure from a close (ruling#5174).
+    (ruling#5174).
 
     Args:
         definition: The definition the payment is an occurrence of, or ``None``.
@@ -276,9 +276,7 @@ def pays_nothing(
     return figure == Decimal("0.00") and is_card_payment_definition(definition)
 
 
-def draws_blank(
-    item: GridItem, shown: Decimal, will_book: Decimal | None,
-) -> bool:
+def draws_blank(item: GridItem, shown: Decimal) -> bool:
     """Return whether *item*'s cell draws no figure: a card's payoff row with nothing to pay.
 
     Every card has one payment, a payoff row each payday made with the card,
@@ -287,7 +285,7 @@ def draws_blank(
     where every paycheck drew one before.  True for a transfer side, Projected,
     whose definition is the card's worked-out payment
     (:func:`~app.services.cash_ledger.is_card_payment_definition`), showing
-    ``$0.00`` with nothing a tick would book instead.  The grid cell, the
+    ``$0.00``.  The grid cell, the
     mobile card and the Plan row ask it, each drawing the figure a screen
     reader still reads and the click the cell still takes.
 
@@ -297,15 +295,12 @@ def draws_blank(
     keeps its cell because the payment's line is there whichever paycheck owes.
 
     False for every other item, a zero included: a ``$0.00`` bill still prints
-    its zero (finding N-344), a ``$0.00`` payoff marked Paid is a record
-    of paying nothing, and one whose tick would book a figure kept from a
-    reverted close (*will_book*) has that figure to show.
+    its zero (finding N-344), and a ``$0.00`` payoff marked Paid is a record
+    of paying nothing.
 
     Args:
         item: A row or a leg.
         shown: The figure the cell shows: what it recorded, else its plan.
-        will_book: What a tick would book where that is neither, else
-            ``None`` (the cell's ``retained`` map).
 
     Returns:
         ``True`` when the cell draws no figure.
@@ -313,7 +308,6 @@ def draws_blank(
     return (
         isinstance(item, TransferLeg)
         and is_projected(item.transfer)
-        and will_book is None
         and pays_nothing(item.transfer.template, shown)
     )
 
@@ -608,7 +602,7 @@ def due_captions_by_key(
     in: ``routes/grid/page`` for the grid and
     ``routes/_render_helpers.render_transaction_cell`` for the fragment.  It is
     the rule :class:`~app.routes._render_helpers.RenderAmounts` states for the
-    three amount maps, applied to the fourth thing a cell draws.
+    two amount maps, applied to the third thing a cell draws.
 
     **Keyed by :func:`cell_key` and INDEXED rather than guarded**, on this
     template's standing rule: Jinja's default ``Undefined`` compares unequal to

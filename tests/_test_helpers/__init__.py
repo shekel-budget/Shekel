@@ -128,6 +128,7 @@ from ._settle_days_and_sides import (
     side_records_by_key,
     transfer_side_figure,
     transfer_side_settle_day,
+    undo_payment,
     leave_a_kept_payment,
     purchases_of,
 )

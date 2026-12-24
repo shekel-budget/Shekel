@@ -31,7 +31,7 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
-from tests._test_helpers import create_transfer, leave_a_kept_payment, transfer_amount
+from tests._test_helpers import create_transfer, undo_payment, transfer_amount
 
 from .._builders import a_scope, a_submission, a_transaction
 from ._helpers import (
@@ -193,18 +193,15 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert transfer.settled_figure == PLANNED
         assert len(matches_of(seed_user)) == 1
 
-    def test_set_back_to_PROJECTED_after_the_cards_match_it_is_refused_too(
+    def test_UNDONE_after_the_cards_match_it_takes_the_banks_figure_again(
         self, app, db, seed_user,
     ):
-        """Asked again at Apply of the PLANNED side, not only of a settled one.
+        """The undo takes the card's match with the payment, so nothing disagrees any more.
 
-        Set back to Projected, the transfer keeps the card's act, so its
-        Checking side is offered as a planned leg whose other half the
-        card's statement shows at $450.00.  Apply re-reads that leg
-        (``_leg_valuation.repriced_leg``) and asks again whether the other
-        half is matched; were it not asked, the -$500.00 line with its
-        -$50.00 difference would settle the transfer at $500.00 against
-        the card's +$450.00.
+        Undone, the transfer is planned at $450.00 with no statement showing
+        either half, so the -$500.00 line with its -$50.00 difference pays it
+        at the bank's figure.  Until step#6229 the card's match outlived the
+        undo and this was refused, as the paid transfer above is.
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -212,31 +209,15 @@ class TestYesIsAMatchAtTheBanksAmount:
             seed_user, account=card, amount=str(PLANNED), ordinal=1,
         )
         _match(seed_user, cards_line, transfer, account=card)
-        leave_a_kept_payment(transfer)
         db.session.commit()
+        undo_payment(transfer)
         line = a_line(seed_user)
-        assert _held_side(seed_user, transfer).other_side_matched is True
-        scope = a_scope(seed_user)
-        submission = a_submission(
-            scope, lines=[line], transfers=[transfer], residual="-50.00",
-        )
+        assert _held_side(seed_user, transfer).other_side_matched is False
 
-        with pytest.raises(ValidationError) as caught:
-            statement_match.accept_match(submission, scope)
-        db.session.rollback()
-        db.session.expire_all()
+        accepted = _match(seed_user, line, transfer, residual="-50.00")
 
-        assert str(caught.value) == (
-            "Your bank shows -500.00 and these do not match it.  "
-            '"Transfer to Everyday Card (transfer leg)" is one half of a '
-            "transfer whose other half the other account's statement already "
-            "shows, which holds this half at -450.00.  A transfer's two halves "
-            "must stay equal, so the two statements disagree about it: check "
-            "both, and undo the other account's match first if that one is "
-            "wrong.  Nothing was changed."
-        )
-        assert transfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-        assert transfer_amount(transfer) == PLANNED
+        assert accepted.repriced_count == 1
+        assert transfer.settled_figure == MOVED
         assert len(matches_of(seed_user)) == 1
 
     def test_the_offer_says_whether_the_other_statement_has_shown_it(

@@ -28,7 +28,7 @@ from app.routes._refused_press import RedrawnCard
 from app.routes._render_helpers import (
     render_transfer_cell,
     transfer_budgets,
-    transfer_settlement_amounts,
+    transfer_settled_amount,
     transfer_side_boxes,
 )
 from app.routes.transfers._bp import transfers_bp
@@ -162,7 +162,6 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
     # X-au-c3), through the one helper, so the popover opened from the
     # transfers page and the one opened from a grid leg's cell cannot show
     # different figures for the same transfer.
-    amounts = transfer_settlement_amounts(xfer, current_user.id)
     return render_template(
         "transfers/_transfer_full_edit.html",
         card_id=full_edit_dom_id(xfer.id),
@@ -178,7 +177,7 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         # Whether the card's typed balance already includes this payment, asked
         # where another amount is typed (ruling#5127).
         balance_question=transfer_service.balance_question(xfer),
-        settled=amounts.settled, retained=amounts.retained,
+        settled=transfer_settled_amount(xfer, current_user.id),
         # One date box per side (ruling **R-BAL108**), each prefilled with
         # its side's OWN day or left empty for a side borrowing the other's
         # (ruling **R-BAL164**) -- the same producer the PATCH grades by.

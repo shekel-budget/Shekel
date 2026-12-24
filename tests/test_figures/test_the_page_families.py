@@ -176,14 +176,14 @@ class TestNotAtTheBank:
             f"row-{food.id}/bought/{first + _DAY}": "8.00",
             **{
                 f"row-{row.id}/settle/{figure}": value
-                for row, amount, kind, typed, closes in (
-                    (food, "33.00", "ENVELOPE", "False", "True"),
-                    (bill, "75.00", "BILL", "True", "False"),
+                for row, amount, kind, typed in (
+                    (food, "33.00", "ENVELOPE", "False"),
+                    (bill, "75.00", "BILL", "True"),
                 )
                 for figure, value in {
                     "attributed_on": str(world.paydays[2]), "amount": amount,
                     "cash_amount": "None", "is_correctable": typed, "is_income": "False",
-                    "kind": kind, "closes_envelope": closes,
+                    "kind": kind,
                 }.items()
             },
         }

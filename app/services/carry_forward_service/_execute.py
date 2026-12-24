@@ -22,7 +22,6 @@ from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key
-from app.services.match_press import NOTHING_SHOWN, Press, Shown
 from app.services.one_off import (
     RowToMove,
     due_date_after_move,
@@ -48,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 
 def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
-                         *, balance_ctx, shown: Shown = NOTHING_SHOWN):
+                         *, balance_ctx):
     """Carry forward all projected items from source to target period.
 
     Steps:
@@ -82,16 +81,6 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
             one).  It names the owner, so no ``user_id`` rides beside it, and
             a period id that is not in its calendar is not this owner's --
             which is how both periods are ownership-checked.
-        shown: The bank lines the confirmation NAMED before the press, as
-            its Confirm posts them back
-            (:attr:`~._preview.CarryForwardPreview.named_line_ids`, plan step
-            ``credit_card:CC-5-4a-5``, leaf 5c-2c-2; rulings **R-CC76**,
-            **R-CC127**, **R-CC135**).  The batch is ONE save, so its one
-            press compares everything it frees with this, whole, and refuses
-            with ``PageOutOfDate`` where they differ -- a match made or
-            undone in another tab since the modal was drawn.  The default is
-            a page that named nothing (*"A button with no warning sends
-            nothing"*), so a caller that says nothing withdraws no match.
 
     Returns:
         int -- the number of carried items (1 per source row processed).
@@ -125,29 +114,10 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
             costs the rest of the batch, which is recorded as a finding rather
             than fixed here: making it skip-and-report is a behaviour change to
             carry-forward's batch semantics, not to the guard.
-        PageOutOfDate: When what the batch frees differs from what *shown*
-            named (the batch's one press).  A ``ValidationError`` too, so the
-            caller's rollback above covers it.
     """
-    # ONE press for the whole batch (plan step ``credit_card:CC-5-4a-5``,
-    # ruling R-CC135, "One check per save"): every envelope's settle and
-    # every transfer's move is one call of it, and the withdrawals it makes
-    # are logged at its close, so a batch its press refuses logs none.
-    # PROMISED (leaf 5c-2c-2): the modal names exactly what the batch frees,
-    # with no kind of press to choose between, so a batch that reaches NO
-    # match step is compared too -- an envelope another tab closed since the
-    # modal was drawn refuses the page that named its line.  (A line another
-    # tab merely unmatched is refused without it: the envelope's kept payment
-    # still reaches the match step, which engages the press.)
-    with Press(shown, promised=True) as press:
-        count, carried = _carry_forward(
-            source_period_id, target_period_id, scenario_id, balance_ctx,
-            press,
-        )
-    # The batch's own event AFTER the press has closed, so a batch its close
-    # refuses does not report a carry it never made (the leaf's review, M1).
-    # It still precedes the route's commit, as every business event of a save
-    # does (ledger row balance:BAL-599).
+    count, carried = _carry_forward(
+        source_period_id, target_period_id, scenario_id, balance_ctx,
+    )
     if carried is not None:
         log_event(logger, logging.INFO, EVT_CARRY_FORWARD, BUSINESS,
                   "Carried forward unpaid items",
@@ -161,8 +131,8 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
 
 
 def _carry_forward(source_period_id, target_period_id, scenario_id,
-                   balance_ctx, press):
-    """Run :func:`carry_forward_unpaid` inside its press, which it threads.
+                   balance_ctx):
+    """Run the batch :func:`carry_forward_unpaid` reports.
 
     Returns:
         ``(count, ctx)`` -- the carried count and the batch's context, whose
@@ -305,7 +275,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
         # instead where no row would take the link.  The route catches its
         # refusals (AMBIGUOUS, CLOSED) and rolls back the session for batch
         # atomicity.
-        count += _settle_and_link_envelopes(ctx, press)
+        count += _settle_and_link_envelopes(ctx)
 
     # Move transfers via the service, one call per TRANSFER: the context
     # walks ``budget.transfers`` since plan step ``balance:X-bi-6-4c-2``, where
@@ -339,12 +309,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
         moved = {"pay_period_id": target_period_id}
         if transfer.recurs:
             moved["is_override"] = True
-        # The batch's press, so the batch stays ONE save; a period move
-        # reaches no settle and no match step today (``_update.
-        # _apply_remaining_fields`` writes the period on the transfer alone).
-        transfer_service.update_transfer(
-            transfer.id, user_id, press=press, **moved,
-        )
+        transfer_service.update_transfer(transfer.id, user_id, **moved)
         count += 1
 
     db.session.flush()
@@ -440,7 +405,7 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     )
 
 
-def _settle_and_link_envelopes(ctx, press) -> int:
+def _settle_and_link_envelopes(ctx) -> int:
     """Settle every envelope of the batch and link each to the row it rolls into.
 
     The envelope branch of Option F (see
@@ -492,23 +457,18 @@ def _settle_and_link_envelopes(ctx, press) -> int:
     second was created beside it.
 
     Mutations land on the rows in place; the caller owns the session and its
-    ``no_autoflush`` block.  Three flushes can happen inside it, each
+    ``no_autoflush`` block.  Two flushes can happen inside it, each
     index-safe: ``recurrence_engine.generate_for_template``'s, when it creates
-    a canonical; ``one_off.place_row_of``'s, when a rule-less definition's row
-    is placed (ruling **R-BAL44**), written only after ``CLOSED`` has refused
-    the states it could collide with; and, since plan step
-    ``credit_card:CC-5-4a-3``, the close's own when it takes a kept payment an
-    accepted match still names off the books
-    (``movement_removal.remove_movements``, ruling **R-CC54**).  A source's
-    settle day and its link are written together, ahead of that last one, and
-    the mapped relationship puts a new target's INSERT before the link to it.
+    a canonical; and ``one_off.place_row_of``'s, when a rule-less definition's
+    row is placed (ruling **R-BAL44**), written only after ``CLOSED`` has
+    refused the states it could collide with.  A source's settle day and its
+    link are written together, and the mapped relationship puts a new target's
+    INSERT before the link to it.
 
     Args:
         ctx: The batch's context (:func:`_build_carry_forward_context`).  Its
             ``envelope_txns`` are Projected, non-deleted, envelope-tracked rows
             of a DEFINITION, which are ``settle_from_entries``' preconditions.
-        press: The batch's one :class:`~app.services.match_press.Press`
-            (:func:`carry_forward_unpaid`).
 
     Returns:
         The number of envelopes carried, one that moved included.
@@ -541,12 +501,8 @@ def _settle_and_link_envelopes(ctx, press) -> int:
             )
         if targets[source.template_id] is source:
             continue  # It moved: the row is open, and nothing closed.
-        # Its ``purchases`` record takes a kept payment off the books, and any
-        # match left naming no row with it: the confirmation named those lines
-        # first (``_preview._what_each_close_frees``, ruling **R-CC76**), and
-        # the batch's press compares (:func:`carry_forward_unpaid`).
         transaction_service.settle_from_entries(
-            source, press=press, rolled_into=targets[source.template_id],
+            source, rolled_into=targets[source.template_id],
         )
     return len(ctx.envelope_txns)
 

@@ -151,9 +151,10 @@ def apply_requested_status(
             (:class:`StatedRecord`, whose attributes say how each arm reads
             them); :data:`NOTHING_STATED` when it states neither.
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), or
-            ``None`` when its door named nothing; handed to whichever arm runs, and
-            asked by the act that takes the payment out of its matches
-            (``status_seam.apply_status_change``, ruling **R-CC127**).
+            ``None`` when its door named nothing; asked by the act that takes
+            the payment out of its matches (``status_seam.apply_status_change``,
+            ruling **R-CC127**): an undo, a ``$0.00`` correction or a changed
+            "Paid from".  A settle meets no payment, so its verb takes none.
 
     Raises:
         ValidationError: From an illegal transition, the seam's settle-day
@@ -169,7 +170,7 @@ def apply_requested_status(
         reject_mismatched_settled_status(txn, new_status_id)
         settle_transaction(
             txn, submitted=stated.figure, settle_day=settle_day,
-            tender_account_id=stated.tender_account_id, press=press,
+            tender_account_id=stated.tender_account_id,
         )
         return
     # Everything else is ONE seam pass carrying every fact the door was given:
@@ -203,16 +204,8 @@ def apply_requested_status(
     # row and get two different boxes: editing the estimate is a budget
     # decision and touches nothing that moved, and editing the actual states
     # what the bank really took.  Correcting a figure therefore does not
-    # require reverting the row -- which matters beyond convenience, because
-    # revert-then-re-settle was the ONLY path and it silently re-booked a
-    # retained correction over a re-planned amount.
-    #
-    # This function used to own the other half of the revert too, clearing an
-    # envelope's derived ``actual_amount`` through ``_release_derived_actual``
-    # while deliberately sparing a bill's correction, because the two shared a
-    # column and only a predicate could tell them apart.  They no longer share
-    # one, and the predicate went with the sharing: nothing here is released BY
-    # KIND, because nothing here is released at all.
+    # require undoing the payment, which takes the whole of it away
+    # (step#6229) -- the one act of this door that removes what a row recorded.
     settlement = _correction_for_status(
         txn, new_status_id, stated.figure, stated.tender_account_id,
     )

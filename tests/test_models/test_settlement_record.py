@@ -338,11 +338,10 @@ class TestPurchasesIffNoStoredFigure:
     ):
         """``stated``: somebody other than the settle said the figure, stated once (X-bi-4b-1).
 
-        A payment into a card reads it (``transfer_service._card_dates``), and
-        ``status_seam.honoured_correction`` publishes a kept record exactly when somebody
-        stated the figure -- a person (``typed``) or the bank's line
-        (``observed``); the settle's own ``resolved`` pricing is re-derived,
-        and a ``purchases`` record states nothing.  It read ``basis is
+        A payment into a card reads it (``transfer_service._card_dates``).
+        Somebody is a person (``typed``) or the bank's line (``observed``);
+        the settle's own ``resolved`` pricing is re-derived, and a
+        ``purchases`` record states nothing.  It read ``basis is
         CORRECTED`` off the row's own basis column through ``X-bi-4a``, and
         a ``basis`` property derived from the source answered the seam's
         column write through ``X-bi-4b-1``; both went at ``X-bi-4b-2``.

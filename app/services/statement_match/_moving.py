@@ -82,8 +82,8 @@ def _move_transfer_side(
     * a Projected one WITH a move is settled and moved by ``update_transfer``
       stating the settling status among its other fields, the route that
       door names for a caller meaning more than a settle.  It is reached by a
-      transfer the button made and the owner set back to Projected, which
-      keeps the act that made it, and so its record, standing.
+      transfer the button made and the owner set back to Projected, whose
+      act still stands.
 
     *stated* is the bank's figure for the TRANSFER where it differs from
     what the transfer holds and no statement has shown the other side
@@ -160,22 +160,12 @@ def _apply_day(
       is an identity transition) and its type's settled status when it is
       not -- **and naming NO tender** (plan step ``credit_card:CC-5-4a-5``,
       leaf 5c-2a, ruling **R-CC137**, developer 2026-10-04: *"A bill's
-      payment then changes account only through 'Paid from'"*).  It named
-      the pass's account through that leaf (plan step ``credit_card:CC-5-3``,
-      ruling **R-CC15**), so a Projected row reverted out of a card-tendered
-      settle and matched on checking had its kept payment moved off the card
-      (``status_seam._covering._re_point``).  Such a row is not offered on
-      this account's screen any more, for two reasons that together cover
-      every row with a kept payment elsewhere: one holding no purchase is
-      withheld (``_candidates._transaction_candidates``, the reconcile
-      panel's own clause), and one holding purchases is worth ``0.00`` to
-      the offer (``_settle_price.settle_prices``: its purchases are the
-      candidates) and is never offered as a row.  So the seam's default
-      (``status_seam.tender_account_id_of``: the kept payment's account, else
-      the row's) IS this account for every member an accept can reach, and
-      R-CC15 holds by the offer set's construction rather than by a named
-      tender: a TRANSACTION is this account's row with no payment elsewhere,
-      and a SETTLEMENT is a movement ON this account -- which is how a
+      payment then changes account only through 'Paid from'"*).  The seam's
+      default (``status_seam.tender_account_id_of``: the payment's account,
+      else the row's) IS this account for every member an accept can reach,
+      and ruling **R-CC15** holds by the offer set's construction rather than
+      by a named tender: a TRANSACTION is this account's row and holds no
+      payment yet, and a SETTLEMENT is a movement ON this account -- which is how a
       checking bill's payment matched on the CARD's screen stays on the
       card, and the movement follows the row's new day
       (``status_seam._covering._mirror_assertion``).
@@ -333,13 +323,12 @@ def move_members(
     holding a purchase is worth ``$0.00`` to the offer and is never offered
     (ruling **R-BAL81**); a parent an earlier match settled on a payment takes
     no purchase while it stays settled (ruling **R-BAL78**), and set back to
-    Projected its kept payment is un-dated and counts nothing (finding
-    **CC-385**, ruling **R-CC143**).  So no submission this door accepts can
-    actually hit the interaction today, and the accept door's guard against
-    the pairing was deleted as unreachable (plan step
-    ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, finding **CC-386**, ruling
-    **R-CC144**).  **The order is kept anyway and the reason is stated rather
-    than invented**: a first draft justified it by "the parent is in a
+    Projected it holds no payment and no match names it (step#6229).  So no
+    submission this door accepts can actually hit the interaction today, and
+    the accept door's guard against the pairing was deleted as unreachable
+    (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, finding **CC-386**,
+    ruling **R-CC144**).  **The order is kept anyway and the reason is stated
+    rather than invented**: a first draft justified it by "the parent is in a
     different match accepted in the same request", which cannot happen.  Not
     because one POST accepts one match -- the statement review's batch
     accepts several in one request (:func:`~._batch.apply_reviewed`), and

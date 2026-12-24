@@ -26,7 +26,7 @@ from app.services.one_time_transfer import (
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.utils.dates import display_today
 
-from tests._test_helpers import leave_a_kept_payment
+from tests._test_helpers import undo_payment
 
 from .._builders import a_scope, a_submission
 from ._helpers import (
@@ -233,32 +233,6 @@ class TestMatchingThePayingLineMovesIt:
 
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
 
-    def test_one_set_back_to_PROJECTED_is_settled_and_moved(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Setting it back keeps the act that made it, so matching Checking's line moves it.
-
-        Its Checking side is offered as a planned leg then, so the match
-        settles it, stating the move in the same call.
-        """
-        card, transfer = _pressed_on_the_cards_line(seed_user)
-        leave_a_kept_payment(transfer)
-        db.session.commit()
-        assert len(matches_of(seed_user)) == 1
-
-        _match_checking_line(seed_user, transfer)
-
-        assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=EVE, basis=SettledDayBasisEnum.OBSERVED)
-        # The card's kept record lost its day at the revert, so it borrows
-        # Checking's now.
-        assert recorded_settle_day(side_record(transfer, card)) == SettleDay(
-            day=EVE, basis=SettledDayBasisEnum.BORROWED,
-        )
-
 
 class TestWhatAMatchLeavesWhereItIs:
     """Only a transfer the button made, still where its press left it, moves."""
@@ -352,6 +326,29 @@ class TestWhatAMatchLeavesWhereItIs:
 
         assert _placed(transfer) == (
             seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
+        )
+
+    def test_one_UNDONE_stays(self, app, db, seed_user, seed_periods):
+        """Set back to Projected, it is the owner's plan: Checking's line pays it where it is.
+
+        The undo takes the press's act away with the payment (step#6229), so
+        nothing says the button made it.  While a revert kept the act, the
+        match moved it to 01-29.  The card's side has no day of its own left,
+        so it borrows Checking's.
+        """
+        card, transfer = _pressed_on_the_cards_line(seed_user)
+        undo_payment(transfer)
+        assert matches_of(seed_user) == []
+
+        _match_checking_line(seed_user, transfer)
+
+        assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
+        assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
+        assert recorded_settle_day(
+            side_record(transfer, seed_user["account"]),
+        ) == SettleDay(day=EVE, basis=SettledDayBasisEnum.OBSERVED)
+        assert recorded_settle_day(side_record(transfer, card)) == SettleDay(
+            day=EVE, basis=SettledDayBasisEnum.BORROWED,
         )
 
     def test_one_the_owner_REDATED_stays(self, app, db, seed_user, seed_periods):

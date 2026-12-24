@@ -35,7 +35,7 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.match_press import MARK_PAID, NOTHING_SHOWN, Press
+from app.services.match_press import Press
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.db_errors import is_unique_violation
@@ -59,7 +59,6 @@ from app.routes.transfers._helpers import (
     _error_transfer_response,
     _get_owned_transfer,
     _render_post_mutation_cell,
-    _shown_lines_schema,
     _stale_transfer_response,
     _user_owns,
     _xfer_create_schema,
@@ -459,16 +458,6 @@ def mark_done(xfer_id):
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
         return "Not found", 404
-    # What the popover's captions named; the grid leg's one-click and its
-    # phone card post nothing and withdraw silently (ruling **R-CC56**).
-    errors = _shown_lines_schema.validate(request.form)
-    if errors:
-        return _error_transfer_response(
-            xfer_id, flatten_schema_errors(errors), status=422,
-        )
-    posted = read_posted(
-        _shown_lines_schema.load(request.form), absent=MARK_PAID,
-    )
 
     try:
         # **The named VERB, not a kwargs bag** (plan step X-f2-c3): this door
@@ -495,13 +484,7 @@ def mark_done(xfer_id):
         # is finding N-146 through a second door; the verb closes it twice over
         # now -- it passes no day, and an already-settled transfer is an
         # idempotent no-op that writes nothing at all.
-        #
-        # ONE press for the pair (ruling R-CC135): both sides' settles are
-        # calls of it, compared whole at its close, before the commit.
-        with Press(posted.shown) as one_save:
-            transfer_service.settle_transfer(
-                xfer.id, current_user.id, press=one_save,
-            )
+        transfer_service.settle_transfer(xfer.id, current_user.id)
         db.session.commit()
     except StaleDataError:
         logger.info(
@@ -513,9 +496,8 @@ def mark_done(xfer_id):
         # stale surface marking a settled/cancelled transfer done).
         # Previously UNCAUGHT here -- the rejection crashed the request
         # as a 500 instead of rendering a response (found during the
-        # session-4 D2 sweep); now a designed 400 fragment.  A popover out
-        # of date is redrawn (ruling **R-CC128**).
-        return _refused(xfer_id, exc, posted)
+        # session-4 D2 sweep); now a designed 400 fragment.
+        return _error_transfer_response(xfer_id, str(exc))
     except IntegrityError:
         return _error_transfer_response(xfer_id, INVALID_REFERENCE_MSG)
     logger.info("user_id=%d marked transfer %d as done", current_user.id, xfer_id)
@@ -572,7 +554,7 @@ def cancel_transfer(xfer_id):
 def _refused(xfer_id, exc, posted: Posted):
     """Answer a press a service refused, on the surface the press came from.
 
-    The transfer doors' call of the one decision
+    The transfer Save's call of the one decision
     (:func:`app.routes._refused_press.answer_refused_press`): a popover out
     of date is redrawn (ruling **R-CC128**), and every other refusal is the
     designed 400 fragment of the cell or card the press targeted.
@@ -762,7 +744,7 @@ def _execute_transfer_update(xfer, data, *, amount_authored):
     # request with no field named none.  Read HERE, beside the one call that
     # uses it; none of the gates above reads it.  ONE press for the pair
     # (ruling R-CC135), compared whole at its close, before the commit.
-    posted = read_posted(data, absent=NOTHING_SHOWN)
+    posted = read_posted(data)
     try:
         with Press(posted.shown) as one_save:
             transfer_service.update_transfer(

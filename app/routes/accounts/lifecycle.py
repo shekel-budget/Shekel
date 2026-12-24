@@ -230,14 +230,12 @@ def _archive_with_its_payment(
     if payment is None or not payment.is_active:
         conflict = commit_or_handle_stale(ctx)
         return "" if conflict is None else conflict
-    archived = archive_transfer_definition(payment, ctx)
-    if not isinstance(archived, tuple):
-        return archived
-    removed, kept = archived
-    stays = kept.stays("row", named=True)
+    removed = archive_transfer_definition(payment, ctx)
+    if isinstance(removed, Response):
+        return removed
     return (
         f", and its payment '{payment.name}' with it: {removed} projected "
-        "payment(s) removed" + (f"; {stays}" if stays else "")
+        "payment(s) removed"
     )
 
 
@@ -253,8 +251,8 @@ def archive_account(account_id):
     the refusal would hold every card, and the payment is archived WITH the
     card instead, through the transfers' own archive act
     (:func:`~app.routes._transfer_lifecycle.archive_transfer_definition`), so
-    its projected rows that hold nothing are retired as the Recurring page's
-    Archive retires them, and a row holding a recorded payment stays.  Any
+    its projected rows are retired as the Recurring page's Archive retires
+    them.  Any
     other recurring transfer naming the card still refuses.  A payment
     already archived is left as it is.  **The account a card's payment comes
     from is refused with the payment named** (task#3757,

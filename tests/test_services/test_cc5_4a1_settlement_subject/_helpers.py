@@ -18,7 +18,6 @@ from tests._cards import add_savings
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
-    leave_a_kept_payment,
     make_expense_template,
 )
 from tests.test_services.test_statement_match._builders import a_scope, a_submission
@@ -65,10 +64,11 @@ def _movement(txn):
     return movement
 
 
-def _revert(txn):
-    """Leave *txn* Projected with its payment kept, as a revert did before step#6229."""
-    leave_a_kept_payment(txn)
-    db.session.commit()
+def _press_naming_its_lines(txn):
+    """Return a press whose page named every bank line *txn*'s payment is matched to."""
+    return match_press.Press(match_press.Shown(
+        match_withdrawal.pending_for_movements(txn.covering_movements).line_ids,
+    ))
 
 
 def _correct_tender(txn, account_id):
@@ -77,11 +77,7 @@ def _correct_tender(txn, account_id):
     Posting back the lines its "Paid from" caption names, as the popover does
     since plan step ``credit_card:CC-5-4a-5`` (ruling **R-CC127**).
     """
-    with match_press.Press(match_press.Shown(
-            match_withdrawal.pending_for_movements(
-                txn.covering_movements,
-            ).line_ids,
-        )) as press:
+    with _press_naming_its_lines(txn) as press:
         transaction_service.apply_requested_status(
             txn, txn.status_id, stated=transaction_service.StatedRecord(tender_account_id=account_id),
             press=press,

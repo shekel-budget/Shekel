@@ -4,9 +4,9 @@ Shekel Budget App -- the Credit press says its day and asks which card (task#305
 The popover's Credit press shows the day it puts the row on the card and lets
 the owner type the real one, using a "Money moved on" box; with no card in the
 app it asks him to add one, and with two or more it asks which.  The door reads
-what the press posts (``CreditPressSchema``): the day, the card, and the bank
-lines its caption named.  A press posting none of them -- the C key and the
-palette's -- reads the row's own day and its one card.
+what the press posts (``CreditPressSchema``): the day and the card.  A press
+posting neither -- the C key and the palette's -- reads the row's own day and
+its one card.
 
 **The example**: $800 of groceries dated Jan 3 in the Jan 2 paycheck, on a Visa
 closing on the 5th and due on the 27th.  Each figure is the row's own.
@@ -20,9 +20,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
-from app.services.statement_match import matched_subjects
 from tests._cards import add_card
-from tests._matched_payment import matched_and_reverted
 from tests._test_helpers import add_txn
 from tests.test_services.test_card_payment_price import _card
 
@@ -248,58 +246,6 @@ class TestThePopoverSaysItsDayAndCard:
         html = _popover(auth_client, row.id)
 
         assert f'id="credit-press-{row.id}"' not in html
-
-
-class TestAMatchedLineIsNamed:
-    """A reverted row's kept payment, matched on checking: Credit names the line and frees it."""
-
-    def test_the_caption_names_the_line_and_the_press_frees_it(
-        self, auth_client, seed_user,
-    ):
-        """The caption names HOTEL -$120.00; the press posting what it drew moves it.
-
-        Posted exactly as the template emits it: Credit's ``shown_lines`` and
-        the day in its box.  200, the $120.00 on the Visa from that day, and
-        the line no longer matched on checking.
-        """
-        txn, line, visa = matched_and_reverted(seed_user)
-
-        html = _popover(auth_client, txn.id)
-
-        says = _says(html, txn.id)
-        assert says.startswith(
-            "Credit puts this on Visa on the day shown and withdraws 1 accepted match",
-        )
-        assert "HOTEL -$120.00" in says
-        assert f'"shown_lines": "{line.id}"' in _credit_button(html)
-        block = _block(html, txn.id)
-        day = block[block.index('value="', block.index('name="settled_on"')) + len('value="'):]
-        day = day[:day.index('"')]
-
-        response = auth_client.post(
-            f"/transactions/{txn.id}/mark-credit",
-            data={"shown_lines": str(line.id), "settled_on": day},
-        )
-
-        assert response.status_code == 200
-        row, movement = _read(txn.id)
-        assert (movement.account_id, movement.amount) == (visa.id, Decimal("120.00"))
-        assert row.settled_on.isoformat() == day
-        assert not matched_subjects(seed_user["account"].id).lines
-
-    def test_with_no_card_nothing_is_named_for_credit(self, auth_client, seed_user):
-        """The same matched row and no card: Credit cannot press, so it names no line.
-
-        Its block says no line, and its disabled button posts nothing.  The
-        lines the card's other captions name (a $0.00 estimate saved as Paid
-        frees this one) are theirs, unchanged.
-        """
-        txn, _line, _visa = matched_and_reverted(seed_user, card=False)
-
-        html = _popover(auth_client, txn.id)
-
-        assert "accepted match" not in _block(html, txn.id)
-        assert "hx-vals" not in _credit_button(html)
 
 
 class TestAPressOnARowAlreadyOnACard:

@@ -43,7 +43,7 @@ form-submission readings), :mod:`._record` (WHAT a settle records: the
 invariants stated as guards); :mod:`._covering` writes a row's covering
 movement (:mod:`._covering_reads`, since task#3055, holds what
 readers ask of it; the read twin of its match withdrawals,
-``pending_payment_withdrawals``, sits beside the writes instead, since it asks
+``pending_payment_withdrawal``, sits beside the writes instead, since it asks
 the session and those readers are pure) and, since plan step
 ``balance:X-bi-6-4d-2``, :mod:`._side` a
 transfer side's record (the Transfer arm).  The split is the one ``transfer_service`` and
@@ -106,7 +106,6 @@ from app.services.status_seam._record import (
     card_paid_on,
     correction_record,
     covering_movement_of,
-    honoured_correction,
     recorded_settlement,
     is_put_on_a_card,
     settled_on_a_card,
@@ -125,20 +124,16 @@ from app.services.status_seam._refusals import (
 )
 from app.services.status_seam._covering import (
     pending_payment_withdrawal,
-    pending_payment_withdrawals,
     record_clearing,
 )
 from app.services.status_seam._covering_reads import (
     covered_cash_leg,
     covering_clause,
-    holds_no_purchase_clause,
-    payment_recorded_elsewhere_clause,
 )
 from app.services.status_seam._side import (
     free_moving_side_record,
     land_moved_side_record,
     record_side_clearing,
-    release_side_figure,
     sync_side_records,
 )
 from app.services.status_seam._seam import (
@@ -154,15 +149,11 @@ __all__ = [
     "apply_status_change",
     "covered_cash_leg",
     "covering_clause",
-    "holds_no_purchase_clause",
-    "payment_recorded_elsewhere_clause",
     "pending_payment_withdrawal",
-    "pending_payment_withdrawals",
     "record_clearing",
     "free_moving_side_record",
     "land_moved_side_record",
     "record_side_clearing",
-    "release_side_figure",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
@@ -170,7 +161,6 @@ __all__ = [
     "card_paid_on",
     "correction_record",
     "covering_movement_of",
-    "honoured_correction",
     "recorded_settlement",
     "is_put_on_a_card",
     "settled_on_a_card",

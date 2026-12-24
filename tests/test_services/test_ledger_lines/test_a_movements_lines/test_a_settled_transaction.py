@@ -200,8 +200,8 @@ class TestTransactionReversal:
         """Reverting a settled transaction leaves both accounts where they began.
 
         Arithmetic: the settle books -100 (Checking) / +100 (Groceries), the
-        covering movement's lines.  The revert un-dates the movement (ruling
-        **R-BAL61**), so it books nothing: the category account nets to zero
+        covering movement's lines.  The revert takes the movement away
+        (step#6229), so it books nothing: the category account nets to zero
         and the Checking net lands back on its $1000.00 opening.
         """
         with app.app_context():
@@ -237,10 +237,10 @@ class TestTransactionReversal:
         Arithmetic:
 
           1. Settle a $100 expense in category A (Groceries): cash -100, A +100.
-          2. Revert through the seam (the movement is un-dated) and
+          2. Revert through the seam (the movement is taken away) and
              recategorize to B (Rent): nothing books.
-          3. Re-settle through the seam on the day it first settled (the
-             movement is re-dated; category now B): cash -100 / B +100.
+          3. Re-settle through the seam on the day it first settled (a new
+             movement; category now B): cash -100 / B +100.
 
         Final books: category A nets to **zero**, category B carries the
         +100.00 expense, and Checking's net sits on its $1000.00 opening (the
@@ -268,7 +268,7 @@ class TestTransactionReversal:
 
             # 3. Re-settle with the new category, on the day it first settled
             #    (period start, pre-assertion) so the absorption arithmetic
-            #    above still holds; the seam re-dates the kept movement.
+            #    above still holds; the seam writes a new movement.
             status_seam.apply_status_change(
                 txn, ref_cache.status_id(StatusEnum.DONE),
                 settle_day=an_entered_day(period.start_date),

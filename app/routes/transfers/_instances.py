@@ -349,7 +349,7 @@ def propagate_to_non_repeating_transfers(template):
     **WHAT to write is the engine's decision, not this route's**, and an
     adversarial review of R10-b is why it says so: this door applied the
     definition unconditionally, so the moment the accounts became propagable a
-    non-repeating transfer holding a retained settlement record had its pair
+    non-repeating transfer holding the owner's records had its pair
     moved in SILENCE -- while the identical edit on a recurring template was
     retained and reported.  One rule, asked in one place
     (``transfer_recurrence.propagate_to_unruled_template``); what stays here is

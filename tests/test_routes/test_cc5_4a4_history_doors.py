@@ -49,7 +49,6 @@ from app.services import (
     pay_period_admin,
     pay_period_gates,
     transaction_service,
-    transfer_legs,
     transfer_service,
 )
 from app.services.cash_ledger import settled_cash_facts
@@ -58,7 +57,7 @@ from app.services.pay_period_locks import (
     PeriodLockReason,
     classify_schedule_locks,
 )
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import matched_subjects
 from app.utils.archive_helpers import HeldMovements
 from tests._test_helpers import (
     create_loan_account,
@@ -67,7 +66,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     generate_row_of,
     generate_transfer_of,
-    leave_a_kept_payment,
     make_expense_template,
     make_transfer_template,
     one_off_row_of,
@@ -81,8 +79,6 @@ from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_later_period,
     a_one_off_envelope,
-    a_scope,
-    a_submission,
     an_import,
     filed_by,
 )
@@ -177,13 +173,14 @@ class TestTheTemplateDoors:
             db.session.expire_all()
             assert db.session.get(TransactionTemplate, template_id) is None
 
-    def test_a_kept_payment_is_named_a_payment(
+    def test_a_bill_paid_and_undone_deletes_with_its_definition(
         self, app, db, auth_client, seed_user,
     ):
-        """A reverted bill keeps its payment (R-BAL61); the sentence says so.
+        """An undone bill holds no payment, so its definition is deleted.
 
-        "Name what it holds" (ruling R-CC66): calling a kept payment a
-        purchase would be the screen stating what is false.
+        A revert kept the payment until step#6229 (R-BAL61), and the delete
+        archived instead, naming it.  The undo removes it now, so the row is
+        a plan again and goes with its definition.
         """
         with app.app_context():
             template = make_expense_template(
@@ -191,18 +188,21 @@ class TestTheTemplateDoors:
             )
             txn = generate_row_of(template, seed_user["bootstrap_period"])
             db.session.commit()
-            row_id = txn.id
-            _settle_and_revert(seed_user, txn)
+            template_id, row_id = template.id, txn.id
+            for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
+                transaction_service.apply_requested_status(
+                    txn, ref_cache.status_id(status),
+                )
+                db.session.commit()
 
-            auth_client.post(f"/templates/{template.id}/hard-delete")
+            auth_client.post(f"/templates/{template_id}/hard-delete")
 
             assert _flashes(auth_client) == [
-                "'Hotel' holds a recorded payment and cannot be permanently "
-                "deleted. It has been archived instead; the row holding it "
-                "stays on your budget."
+                "Recurring transaction 'Hotel' permanently deleted.",
             ]
             db.session.expire_all()
-            assert db.session.get(Transaction, row_id).entries
+            assert db.session.get(TransactionTemplate, template_id) is None
+            assert db.session.get(Transaction, row_id) is None
 
     def test_the_archive_hides_the_empty_row_and_keeps_the_holding_one(
         self, app, db, auth_client, seed_user,
@@ -237,25 +237,6 @@ class TestTheTemplateDoors:
             assert db.session.get(Transaction, holding.id).is_deleted is False
             assert db.session.get(Transaction, empty.id).is_deleted is True
             assert _settled_cash(seed_user) == cash_before
-
-
-def _settle_and_revert(seed_user, txn):
-    """Mark *txn* Paid on :func:`_day`, then keep its payment as a revert did before step#6229."""
-    # Pylint: ``import-outside-toplevel`` -- only the kept-payment staging
-    # needs the seam's doors; the module's other classes never touch them.
-    # pylint: disable=import-outside-toplevel
-    from app.enums import SettledDayBasisEnum
-    from app.services.settle_day import SettleDay
-    from app.services.transaction_service import settle_transaction
-
-    settle_transaction(
-        txn, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ),
-    )
-    db.session.commit()
-    leave_a_kept_payment(txn)
-    db.session.commit()
 
 
 class TestTheAccountDoor:
@@ -318,17 +299,12 @@ class TestTheAccountDoor:
             ).count() == 0
 
 
-def _kept_transfer_payment(seed_user):
-    """A $500 recurring transfer paid, its Checking leg matched, its payment kept.
+def _a_transfer_paid_and_undone(seed_user):
+    """A $500 recurring transfer to Savings, marked Paid and set back to Projected.
 
-    The example ruling R-CC65 was asked with.  Returns the template, the
-    transfer and the bank line its kept payment is matched to.
-
-    The line is posted on the Checking side's record's day and ticked as the
-    screen offers a paid side, its record; it read and ticked the side's
-    SHADOW row until leaf ``balance:X-bi-6-4d-2``, which hangs a side's
-    record off the transfer (ruling **R-BAL167**'s class 4, a shared helper
-    re-expressed).
+    Returns the template and the transfer.  Until step#6229 the undo kept its
+    payment, matched to the bank's line, and both doors below archived around
+    it: the example ruling R-CC65 was asked with.
     """
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Savings",
@@ -341,68 +317,50 @@ def _kept_transfer_payment(seed_user):
     db.session.commit()
     xfer = generate_transfer_of(template, seed_user["bootstrap_period"])
     db.session.commit()
-    transfer_service.update_transfer(
-        xfer.id, seed_user["user"].id,
-        status_id=ref_cache.status_id(StatusEnum.DONE),
-    )
-    db.session.commit()
-    record = transfer_legs.transfer_side_leg(xfer, is_income=False).record
-    line = a_bank_line(
-        seed_user, an_import(seed_user), amount="-500.00",
-        posted_on=record.settled_on, description="TRANSFER OUT",
-    )
-    db.session.commit()
-    scope = a_scope(seed_user)
-    accept_match(a_submission(scope, lines=[line], transfers=[xfer]), scope)
-    db.session.commit()
-    leave_a_kept_payment(xfer)
-    db.session.commit()
-    return template, xfer, line
+    for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
+        transfer_service.update_transfer(
+            xfer.id, seed_user["user"].id,
+            status_id=ref_cache.status_id(status),
+        )
+        db.session.commit()
+    return template, xfer
 
 
 class TestTheTransferDoors:
-    """The recurring transfer's delete archives; its archive keeps the transfer."""
+    """A recurring transfer whose payment was undone goes as one never paid does."""
 
-    def test_the_permanent_delete_archives_and_the_match_stands(
+    def test_the_permanent_delete_takes_it(
         self, app, db, auth_client, seed_user,
     ):
-        """Before this step the delete took the kept payment off the books.
-
-        Through the transfer service's removal act -- the match withdrawn,
-        the -$500.00 line unexplained again -- as a side effect of deleting
-        the definition (refused option "Reset only").
-        """
+        """No payment is recorded anywhere, so the definition and its transfer go."""
         with app.app_context():
-            template, xfer, line = _kept_transfer_payment(seed_user)
+            template, xfer = _a_transfer_paid_and_undone(seed_user)
+            template_id, xfer_id, name = template.id, xfer.id, template.name
 
-            auth_client.post(f"/transfers/{template.id}/hard-delete")
+            auth_client.post(f"/transfers/{template_id}/hard-delete")
 
             assert _flashes(auth_client) == [
-                f"'{template.name}' holds a recorded payment and cannot be "
-                "permanently deleted. It has been archived instead; the "
-                "transfer holding it stays on your budget."
+                f"Recurring transfer '{name}' permanently deleted."
             ]
             db.session.expire_all()
-            assert db.session.get(TransferTemplate, template.id).is_active is False
-            assert db.session.get(Transfer, xfer.id).is_deleted is False
-            assert line.id in matched_subjects(seed_user["account"].id).lines
+            assert db.session.get(TransferTemplate, template_id) is None
+            assert db.session.get(Transfer, xfer_id) is None
 
-    def test_the_archive_keeps_the_transfer_holding_a_payment(
+    def test_the_archive_removes_it_with_the_projected_ones(
         self, app, db, auth_client, seed_user,
     ):
-        """One transfer, both legs holding its payment, counted ONCE."""
+        """The one transfer there is counts as projected, and is hidden."""
         with app.app_context():
-            template, xfer, _line = _kept_transfer_payment(seed_user)
+            template, xfer = _a_transfer_paid_and_undone(seed_user)
 
             auth_client.post(f"/transfers/{template.id}/archive")
 
             assert _flashes(auth_client) == [
-                f"Recurring transfer '{template.name}' archived. 0 projected "
-                "transfer(s) removed; the transfer holding a recorded payment "
-                "stays on your budget."
+                f"Recurring transfer '{template.name}' archived. 1 projected "
+                "transfer(s) removed."
             ]
             db.session.expire_all()
-            assert db.session.get(Transfer, xfer.id).is_deleted is False
+            assert db.session.get(Transfer, xfer.id).is_deleted is True
 
 
 def _purchase_in(seed_user, period):
@@ -687,33 +645,21 @@ class TestTheSentencesCountWhatTheyName:
     recorded purchase", and "delete it" named one row among several.
     """
 
-    @pytest.mark.parametrize(("payment", "purchase", "named"), [
-        (False, True, False),
-        (False, True, True),
-        (True, False, False),
-        (True, True, False),
-    ])
-    def test_several_kept_rows_name_what_they_hold_in_the_plural(
-        self, payment, purchase, named,
-    ):
-        """Two live rows: the clause names the kind in the plural either way."""
-        kinds = {
-            (False, True): "recorded purchases",
-            (True, False): "recorded payments",
-            (True, True): "recorded payments and purchases",
-        }[(payment, purchase)]
-        held = HeldMovements(payment=payment, purchase=purchase, live_rows=2)
-        assert held.stays("row", named=named) == (
-            f"the 2 rows holding {kinds} stay on your budget"
+    @pytest.mark.parametrize("named", [False, True])
+    def test_several_kept_rows_name_what_they_hold_in_the_plural(self, named):
+        """Two live rows: the clause names the purchases in the plural either way."""
+        held = HeldMovements(purchase=True, live_rows=2)
+        assert held.stays(named=named) == (
+            "the 2 rows holding recorded purchases stay on your budget"
         )
 
     def test_one_kept_row_refers_back_or_names_it(self):
         """One live row keeps R-CC66's own shape, named or referred back to."""
-        held = HeldMovements(payment=False, purchase=True, live_rows=1)
-        assert held.stays("transfer", named=False) == (
-            "the transfer holding it stays on your budget"
+        held = HeldMovements(purchase=True, live_rows=1)
+        assert held.stays(named=False) == (
+            "the row holding it stays on your budget"
         )
-        assert held.stays("row", named=True) == (
+        assert held.stays(named=True) == (
             "the row holding a recorded purchase stays on your budget"
         )
 

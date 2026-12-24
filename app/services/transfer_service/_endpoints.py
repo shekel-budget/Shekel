@@ -10,8 +10,7 @@ could not** (plan step R10-b).  A generated transfer derives six columns from
 its template; :func:`app.services.transfer_service.update_transfer` could write
 four, so the recurrence engine applied a template's account change by DELETING
 every row the definition had generated and re-creating it -- taking each row's
-id, its ``notes`` and any settlement record it had retained through a revert
-along with it.  Measured on a production clone, one edit of one live template:
+id and its ``notes`` along with it.  Measured on a production clone, one edit of one live template:
 51 transfers and 102 shadow rows destroyed and rebuilt to write values identical
 to the ones already there, with 51 income legs re-pointed purely as a side
 effect.  The same gap made a NON-repeating transfer refuse an account change
@@ -104,8 +103,7 @@ def _resolve_endpoints(
     its template and :func:`update_transfer` could write four; the recurrence
     engine applied the other two -- a template's source and destination -- by
     DELETING every row the definition had generated and building replacements,
-    which took each row's id, its notes and any settlement record it had
-    retained through a revert with it.  Measured on a production clone: a single
+    which took each row's id and its notes with it.  Measured on a production clone: a single
     edit of one live template destroyed 51 transfers and 102 shadows to write
     values identical to the ones already there, and moved 51 income legs from
     one account to another purely as a side effect of the rebuild.

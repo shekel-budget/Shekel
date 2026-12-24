@@ -491,8 +491,8 @@ def apply_status_change(
             the movement carries the figure and who wrote it, and it is the
             record's ONE home since plan step ``balance:X-bi-4b-2`` deleted
             the row's own ``settled_amount`` / ``settled_basis_id`` (ruling
-            **R-BAL80**).  The settle DAY is deliberately not paired with it,
-            because a revert withdraws the day and keeps what moved.
+            **R-BAL80**).  The settle DAY is its own argument, because a
+            correction may state either without the other.
 
             **A row ENTERING the settled band must supply one**, and that
             refusal is what makes "a settled row states what moved" a property of
@@ -511,8 +511,7 @@ def apply_status_change(
             at that assignment carries the argument).
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
             what the door's page NAMED -- the bank lines an undo, a ``$0.00``
-            or ``purchases`` record or a re-point would free -- or what lets the
-            door stay silent (plan step ``credit_card:CC-5-4a-5``, rulings
+            record or a re-point would free (plan step ``credit_card:CC-5-4a-5``, rulings
             **R-CC81** / **R-CC127**).  It rides to the act that takes the
             payment out of its matches, which refuses a line the page did not
             name, and the save's close compares the rest.  It is a PRESS

@@ -35,18 +35,16 @@ task#3095).
 **The press says its day and asks which card** (task#3056).  The
 popover shows the day ``._card_day.credit_day`` gives and lets the owner type
 the real one, and asks which card when the owner has two or more; it reads
-``movement_account.credit_cards`` for the choice and :func:`credit_frees_a_line` for the
-caption naming the bank lines the press frees.  The day is a leaf of its own
+``movement_account.credit_cards`` for the choice.  The day is a leaf of its own
 since task#3234, because Paid onto a card dates a row by it too
 (ruling#3225), and on a bill that lives on a card Credit means another
 card (:func:`credit_offered`).
 
 **The C key and the palette open the popover where the press needs what only it asks**
-(task#3114, ruling#3112).  They post no card, no day and no
-line, so with no card, two or more, or a bank line the press would free, they
-open the popover; on a bill that lives on the owner's only card Credit is not
-offered, so they do nothing; on every other row they press at once
-(:func:`credit_opens_the_popover_by_key`, over the two producers above).
+(task#3114, ruling#3112).  They post no card and no day, so with no card, or
+two or more, they open the popover; on a bill that lives on the owner's only
+card Credit is not offered, so they do nothing; on every other row they press
+at once (:func:`credit_opens_the_popover_by_key`).
 Which rows offer Credit at all is :func:`credit_offered`, read by the popover
 and the cell alike.
 
@@ -56,9 +54,9 @@ Undo CC, which deleted such a row's CC Payback, went with them: Undo CC on a
 row not on a card is refused in words (:func:`undo_credit`).
 
 Architecture: no Flask imports; reads the row, the owner's cards, the day
-``._card_day`` gives, what a moved payment's matches would withdraw and, on the
-caller's read pass, the card's balance without the payment; mutates through the
-settle verb and the status door only; does not commit.
+``._card_day`` gives and, on the caller's read pass, the card's balance without
+the payment; mutates through the settle verb and the status door only; does not
+commit.
 """
 
 from __future__ import annotations
@@ -68,7 +66,6 @@ from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -88,7 +85,6 @@ from app.services.settle_day import recorded_settle_day
 from app.services.status_seam import (
     card_paid_on,
     covering_movement_of,
-    pending_payment_withdrawals,
     is_put_on_a_card,
     settle_day_for_status,
     settled_on_a_card,
@@ -104,15 +100,12 @@ from app.utils.dates import display_today
 from app.utils.log_events import BUSINESS, EVT_CREDIT_MARKED, log_event
 from app.utils.money import ZERO
 
-if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from app.services.match_withdrawal import MatchWithdrawal
-
 logger = logging.getLogger(__name__)
 
 
 def mark_as_credit(
     txn: Transaction, *, card_account_id: int | None = None,
-    day: date | None = None, press: Press | None = None,
+    day: date | None = None,
 ) -> None:
     """Put *txn* on a credit card: settle it with its money moved on the card.
 
@@ -154,9 +147,6 @@ def mark_as_credit(
             (task#3056), or ``None`` when the press named none: then
             ``._card_day.credit_day``.  Entered either way, as the press is the
             owner's statement that the money went on the card.
-        press: The save's :class:`~app.services.match_press.Press`, for the
-            settle.  A Projected row holds no payment, so the press frees no
-            bank line.
 
     Raises:
         ValidationError: On the refusals above, or when no card or more than
@@ -191,7 +181,7 @@ def mark_as_credit(
     reject_movement_before_books_open(
         card.id, settle_day.day, remedy=_past_the_opening(txn, card),
     )
-    settle_onto_card(txn, card, settle_day=settle_day, press=press)
+    settle_onto_card(txn, card, settle_day=settle_day)
     movement = covering_movement_of(txn)
     if movement is None:
         raise ValidationError(
@@ -392,73 +382,6 @@ def credit_returns_it(txn: Transaction, cards: tuple[Account, ...]) -> bool:
     return not txn.tracks_purchases and card_paid_on(txn) in cards
 
 
-def credit_moves_payment(txn: Transaction, cards: tuple[Account, ...]) -> bool:
-    """Return whether a Credit press onto one of *cards* could move *txn*'s kept payment.
-
-    A row Paid, then set back to Projected, keeps its payment un-dated
-    (ruling **R-BAL61**), and an accepted match may still name it.  Credit
-    settles with the card as the tender, and the seam moves a kept payment
-    that is on another account onto it, which takes it out of every match
-    naming it (``status_seam._covering._re_point``, ruling **R-CC46**).
-    :func:`credit_frees_a_line` asks it.
-
-    **"Could", across the cards the owner may pick**: True when some card the
-    press could put it on is another account than the payment's, because
-    the page names the lines before he picks.  A page naming a line the press
-    then does not free is not refused (a save that reaches no match step is
-    not graded, ``match_press.Press``); a press freeing one the page did not
-    name is, on every try.  No card: no press, nothing moves.
-
-    Args:
-        txn: The row, with ``entries`` loaded or loadable.
-        cards: What ``movement_account.credit_cards`` answered for it.
-
-    Returns:
-        ``True`` when the row keeps a payment and one of *cards* is another
-        account than the one it is on.
-
-    Raises:
-        ValueError: From ``status_seam.covering_movement_of``, on a row
-            holding two covering movements.
-    """
-    movement = covering_movement_of(txn)
-    return movement is not None and any(
-        card.id != movement.account_id for card in cards
-    )
-
-
-def credit_frees_a_line(
-    txn: Transaction, cards: tuple[Account, ...],
-    payment_withdraws: MatchWithdrawal | None,
-) -> bool:
-    """Return whether a Credit press on *txn* frees a bank line a match names.
-
-    **The one answer to "does Credit unmatch a bank line"**
-    (task#3056): the popover names the lines beside Credit and posts them
-    when it is true (ruling **R-CC127**), and the C key and the palette open
-    the popover instead of pressing when it is (ruling#3112,
-    task#3114).  True when the press could move the payment the row keeps
-    (:func:`credit_moves_payment`) and a match naming that payment frees a
-    line.
-
-    Args:
-        txn: The row, with ``entries`` loaded or loadable.
-        cards: What ``movement_account.credit_cards`` answered for it.
-        payment_withdraws: What taking the row's kept payment out of its
-            matches would withdraw (``status_seam.pending_payment_withdrawal``),
-            or ``None`` when it keeps none.  Read by the caller, which may
-            also draw those lines (the popover), so one read serves both.
-
-    Returns:
-        ``True`` when the press could move the payment and that frees a line.
-    """
-    return (
-        payment_withdraws is not None
-        and payment_withdraws.frees_a_line
-        and credit_moves_payment(txn, cards)
-    )
-
-
 def credit_offered(txn: Transaction, cards: tuple[Account, ...]) -> bool:
     """Return whether Credit is offered on *txn*: the popover's button, the C key, the palette.
 
@@ -504,17 +427,18 @@ def credit_opens_the_popover_by_key(
 
     **The one answer to "press at once, or open the popover"**
     (task#3114, ruling#3112, Josh 2026-11-09: "Open the popover").  A
-    press from the C key or the palette posts no card, no day and no bank
-    line, so the door reads the row's own day and its one card
-    (``movement_account.the_card``), and a press naming no line may free none (ruling
-    **R-CC127**).  They open the popover where the press needs what only the
-    popover asks: with no card it asks for one to be added, with two or more
-    it asks which (``movement_account.credit_cards``), and where Credit would unmatch a
-    bank line it names the line beside Credit first
-    (:func:`credit_frees_a_line`).  On every other row they press at once,
-    as the ruling says, a $0.00 row among them: the door refuses that press
-    in words (:func:`mark_as_credit`), the sentence the popover prints beside
-    its disabled Credit.
+    press from the C key or the palette posts no card and no day, so the door
+    reads the row's own day and its one card (``movement_account.the_card``).
+    They open the popover where the press needs what only the popover asks:
+    with no card it asks for one to be added, with two or more it asks which
+    (``movement_account.credit_cards``).  On every other row they press at
+    once, as the ruling says, a $0.00 row among them: the door refuses that
+    press in words (:func:`mark_as_credit`), the sentence the popover prints
+    beside its disabled Credit.
+
+    The ruling named a third case, a press that unmatches a bank line.  Only a
+    row set back to Projected with its payment kept made one, and an undo
+    takes the payment away now (step#6229).
 
     **Both surfaces that draw the grid's cell publish this map** (the grid
     page and ``routes/_render_helpers.render_transaction_cell``), so a cell
@@ -522,16 +446,8 @@ def credit_opens_the_popover_by_key(
     the cell INDEXES it, so a surface that forgets to publish it raises rather
     than stamping no Credit (the rule ``due_captions`` states).
 
-    **The matches are read once for the page**: only a row with one card
-    whose press would move the payment it keeps onto that card
-    (:func:`credit_moves_payment`: Paid, set back to Projected, its payment
-    still on another account) needs them, and those rows are asked together
-    (``status_seam.pending_payment_withdrawals``).  A page with none reads no
-    match.
-
     Args:
-        items: The items being drawn, rows and transfer sides, a row's
-            ``entries`` loaded or loadable.
+        items: The items being drawn, rows and transfer sides.
         owner: The rows' OWNER's ``movement_account.OwnerAccounts``, as
             ``movement_account.credit_cards`` takes them.
 
@@ -543,25 +459,13 @@ def credit_opens_the_popover_by_key(
         the card at once.
     """
     answers: dict[Hashable, bool | None] = {}
-    moving: dict[Hashable, tuple[Transaction, tuple[Account, ...]]] = {}
     for item in items:
         key = cell_key(item)
         if isinstance(item, TransferLeg):
             answers[key] = None
             continue
         cards = credit_cards(item, owner)
-        if not credit_offered(item, cards):
-            answers[key] = None
-            continue
-        if len(cards) != 1:
-            answers[key] = True
-        elif credit_moves_payment(item, cards):
-            moving[key] = (item, cards)
-        else:
-            answers[key] = False
-    withdrawals = pending_payment_withdrawals(
-        {key: row for key, (row, _cards) in moving.items()},
-    )
-    for key, (row, cards) in moving.items():
-        answers[key] = credit_frees_a_line(row, cards, withdrawals[key])
+        answers[key] = (
+            len(cards) != 1 if credit_offered(item, cards) else None
+        )
     return answers

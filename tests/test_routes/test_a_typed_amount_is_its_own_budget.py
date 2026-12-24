@@ -19,22 +19,17 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.amount_ownership import owns_its_amount
 from tests._test_helpers import (
     generate_row_of,
-    leave_a_kept_payment,
     make_expense_template,
 )
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a3_captions import (
-    _claimed,
     _form_fields,
-    _matched,
     _popover,
-    _settle,
 )
 from tests.test_routes.test_the_carried_into_cells import (
     _carry,
@@ -276,33 +271,23 @@ class TestWhatIsTypedStaysWhatWasTyped:
 
 
 class TestAZeroOfItsOwnIsNotAZeroTotal:
-    """Ruling R-CC129's caption on a row whose `$0.00` would still record the carry."""
+    """A row whose own `$0.00` still records the money carried into it."""
 
-    def test_no_caption_and_the_save_records_the_carried_money(
+    def test_the_save_records_the_carried_money(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Own `$0.00` beside Paid books the `$100.00` carried in, and the match stands.
+        """Own `$0.00` beside Paid books the `$100.00` carried in: `120 - 20 = $100.00`.
 
-        A Projected `$120.00` envelope still holds a payment matched to its bank line, as
-        a revert left it before step#6229, and the card warns that `$0.00` saved as Paid
-        would free that line.  Once `120 - 20 = $100.00` is carried in, the same save records `$100.00`,
-        which frees nothing, so a card still warning would name an act it does not do.
+        Until step#6229 the card also warned, under ruling R-CC129, where `$0.00`
+        saved as Paid would free a kept payment's bank line, and this case held the
+        warning away from a row whose total was the carry.
         """
         with app.app_context():
-            # ``seed_periods`` replaced the bootstrap paycheck the caption helpers
-            # date the payment and its bank line from; here that is the target's.
-            seed_user = {**seed_user, "bootstrap_period": seed_periods[1]}
             template = _envelope(seed_user, "120.00")
             source, target = (
                 generate_row_of(template, period) for period in seed_periods[:2]
             )
             db.session.commit()
-            _settle(seed_user, target)
-            line = _matched(seed_user, target)
-            leave_a_kept_payment(target)
-            db.session.commit()
-            caption = f'id="estimate-withdraws-{target.id}"'
-            assert caption in _popover(auth_client, target.id), "control: no carry"
             _spend(source, seed_user, "20.00")
             _carry(seed_user, seed_periods[0], seed_periods[1])
 
@@ -311,7 +296,6 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
             assert _carried_lines(html, target) == [
                 f"+ $100.00 carried from {_day_of(seed_periods[0])}",
             ]
-            assert caption not in html
             fields = _form_fields(html)
             fields["estimated_amount"] = "0.00"
             fields["status_id"] = str(ref_cache.status_id(StatusEnum.DONE))
@@ -321,5 +305,3 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
             row = db.session.get(Transaction, target.id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert sum(entry.amount for entry in row.entries) == Decimal("100.00")
-            assert db.session.query(StatementMatch).count() == 1
-            assert _claimed(seed_user, line)

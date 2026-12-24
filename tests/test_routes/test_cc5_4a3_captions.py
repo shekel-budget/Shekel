@@ -9,12 +9,13 @@ Mark Paid withdraws and logs it without a caption, as the Paid-from change
 does today."*  Ruling **R-CC54**'s one act is what the two presses reach
 (``status_seam._covering._withdraw`` -> ``movement_removal.remove_movements``).
 
-What is graded here is what the template EMITS and what its presses DO: each
-caption over a matched payment and its absence where nothing would be freed;
-the popover's own Save carrying ``$0.00`` (the form's controls, read off the
-render, not a hand-picked payload); Paid on the reverted envelope; and the
-delete dialog's sentence, whose clause this step moved into the macro the
-three captions share, byte for byte.
+What is graded here is what the template EMITS and what its presses DO: the
+Actual box's caption over a matched payment and its absence where nothing would
+be freed; the popover's own Save carrying ``$0.00`` (the form's controls, read
+off the render, not a hand-picked payload); and the delete dialog's sentence,
+whose clause this step moved into the macro the captions share, byte for byte.
+The second caption, beside Paid, went at step#6229: an unpaid row holds no
+payment for its purchases to replace.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.services import (
-    entry_service,
     transfer_legs,
     transfer_service,
 )
@@ -37,10 +37,6 @@ from app.services.transaction_service import settle_transaction
 from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
-    generate_row_of,
-    leave_a_kept_payment,
-    make_expense_template,
-    typed,
 )
 from tests.test_routes._statement_forms import ReconcileFormReader
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
@@ -88,33 +84,6 @@ def _hotel(seed_user):
     db.session.commit()
     _settle(seed_user, txn)
     return txn, _matched(seed_user, txn)
-
-
-def _reverted_envelope(seed_user, *, with_purchase, companion_visible=False):
-    """A matched $120.00 envelope, Projected, its payment kept as a revert did before step#6229.
-
-    *companion_visible* lets the owner's companion see (and press) its row.
-    """
-    template = make_expense_template(
-        db.session, seed_user, amount="120.00", name="Hotel",
-        category_key="Rent", is_envelope=True,
-        companion_visible=companion_visible,
-    )
-    txn = generate_row_of(template, seed_user["bootstrap_period"])
-    db.session.commit()
-    _settle(seed_user, txn)
-    line = _matched(seed_user, txn)
-    leave_a_kept_payment(txn)
-    db.session.commit()
-    if with_purchase:
-        entry_service.create_entry(
-            txn.id, seed_user["user"].id, entry_service.EntryDetails(
-                figure=typed(Decimal("120.00")), description="Hilton",
-                purchased_on=_day(seed_user),
-            ),
-        )
-        db.session.commit()
-    return txn, line
 
 
 def _popover(auth_client, txn_id):
@@ -183,61 +152,6 @@ class TestTheActualBoxSaysWhatAZeroWouldFree:
             payload["settled_amount"] = "0.00"
 
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
-
-            assert response.status_code == 200
-            db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 0
-            assert not _claimed(seed_user, line)
-
-
-class TestPaidSaysWhatReplacingThePaymentWouldFree:
-    """The second caption: beside Paid, on a reverted row holding purchases."""
-
-    def test_a_reverted_envelope_with_a_purchase_names_its_line(
-        self, app, auth_client, seed_user,
-    ):
-        with app.app_context():
-            txn, _line = _reverted_envelope(seed_user, with_purchase=True)
-
-            html = _popover(auth_client, txn.id)
-
-            assert f'id="purchases-withdraws-{txn.id}"' in html
-            assert (
-                f"Marking this paid from its purchases {_frees(seed_user)}"
-                in html
-            )
-            assert "zero-withdraws-" not in html, "a Projected row has no Actual box"
-
-    def test_a_reverted_row_WITHOUT_purchases_renders_no_caption(
-        self, app, auth_client, seed_user,
-    ):
-        """Paid re-dates the kept payment there, and frees nothing."""
-        with app.app_context():
-            txn, line = _reverted_envelope(seed_user, with_purchase=False)
-
-            html = _popover(auth_client, txn.id)
-
-            assert "purchases-withdraws-" not in html
-            response = auth_client.post(f"/transactions/{txn.id}/mark-done")
-            assert response.status_code == 200
-            db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 1
-            assert _claimed(seed_user, line)
-
-    def test_pressing_paid_withdraws_the_match(
-        self, app, auth_client, seed_user,
-    ):
-        """A Paid POST with no field: the purchases replace the payment.
-
-        Since plan step CC-5-4a-5 an empty POST is the GRID's one-click Mark
-        Paid, silent by ruling R-CC56; the popover's own Paid posts the lines
-        its caption named, graded in ``test_cc5_4a5_popover_presses``.
-        """
-        with app.app_context():
-            txn, line = _reverted_envelope(seed_user, with_purchase=True)
-            assert _claimed(seed_user, line)
-
-            response = auth_client.post(f"/transactions/{txn.id}/mark-done")
 
             assert response.status_code == 200
             db.session.expire_all()

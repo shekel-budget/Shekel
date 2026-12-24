@@ -255,16 +255,17 @@ def _follow_figure(
 
     * A settle or a correction (the act carries a *settlement*): the figure
       and who wrote it, ``0.00`` for a close of nothing (ruling **R-BAL365**).
-    * Out of the band: released, whether the undo took two records off or the
+    * Out of the band: cleared, whether the undo took two records off or the
       close was of nothing, so the next settle prices from the plan (step#6229,
       ruling#2030); the delete's return to plan is the same move, after its own
-      removal act.
+      removal act.  The figure's lifetime is its records' (the build plan's
+      O4), and a ``$0.00`` close still SETTLED keeps its ``0.00``.
     * Otherwise kept: an act in the band stating no figure leaves it alone.
     """
     if settlement is not None:
         _state_figure(transfer, settlement)
-    elif not now_settled:
-        release_side_figure(transfer)
+    elif not now_settled and transfer.settled_figure_pair is not None:
+        transfer.settled_figure_pair = None
 
 
 def _state_figure(transfer, settlement: Settlement) -> None:
@@ -279,22 +280,6 @@ def _state_figure(transfer, settlement: Settlement) -> None:
     )
     if transfer.settled_figure_pair != stated:
         transfer.settled_figure_pair = stated
-
-
-def release_side_figure(transfer) -> None:
-    """Clear *transfer*'s settled figure: no record is left to have moved it.
-
-    The figure's lifetime is its records' (the build plan's O4): released when
-    the transfer leaves the settled band, and by the delete, whose
-    removal act takes every record off (``transfer_service._delete``, which
-    asks this for a transfer its writer does not move).  A ``$0.00`` close
-    still SETTLED keeps its ``0.00``: it never held a record.
-
-    Args:
-        transfer: The :class:`~app.models.transfer.Transfer` whose figure goes.
-    """
-    if transfer.settled_figure_pair is not None:
-        transfer.settled_figure_pair = None
 
 
 def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
@@ -432,17 +417,18 @@ def _withdraw_sides(
 def record_side_clearing(leg: "TransferLeg", anchor_id: int) -> None:
     """Record WHICH statement showed one side of a transfer (ruling **R-FL**).
 
-    The side twin of :func:`._covering.record_clearing`, under its one rule:
-    a statement of account X links every fact on X -- here the side's record,
-    whose account is its endpoint.  Per SIDE and never mirrored to the other:
-    a transfer leaves one bank and arrives at another, and the other
-    account's statement is a document nobody read in this act.  A side
-    holding no record -- a ``$0.00`` close -- keeps no link (ruling
-    **R-BAL141**): there is no money on that account for the statement to
-    have shown.  The caller settles first, so the record it links exists.
+    The side twin of :func:`._covering.record_clearing`.  A statement of
+    account X links the record on X, whose account is its side's endpoint.
+    Per SIDE and never mirrored to the other: a transfer leaves one bank and
+    arrives at another, and the other account's statement is a document nobody
+    read in this act.  A side holding no record -- a ``$0.00`` close -- keeps
+    no link (ruling **R-BAL141**): there is no money on that account for the
+    statement to have shown.  The caller settles first, so the record it links
+    exists.
 
     The account is read off the assertion the link names, never passed beside
-    it, for the row arm's reason (rule 14).
+    it: a caller handing both could pair one account's assertion with another
+    account (rule 14).
 
     Args:
         leg: The side, its record read as it stands now (live, off the

@@ -290,8 +290,8 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
     """The TRANSFER half of finding **C1**, which nothing graded.
 
     The settle composition (``transaction_service.settle_amounts_by_key``;
-    one-parent ``settle_amount`` until step#4093) answers a retained
-    ``corrected`` record before it prices anything, for a row and (since
+    one-parent ``settle_amount`` until step#4093) answered a retained
+    ``corrected`` record before it priced anything, for a row and (since
     ruling#1983's
     settle fold deleted ``transfer_service.leg_settle_amount``) a transfer, so
     the reconcile panel's PREFILL equals what a tick BOOKS on either kind of

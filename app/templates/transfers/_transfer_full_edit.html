@@ -5,11 +5,12 @@
    Contains amount, status, category, notes, and quick status action buttons.
    Form submits via HTMX PATCH targeting the original cell by ID.
 
-   Expected context: xfer, statuses, categories, budgets, settled, retained.
+   Expected context: xfer, statuses, categories, budgets, settled.
    ``budgets`` is ``{transfer_id: what this transfer's amount IS}`` from
-   ``routes._render_helpers.transfer_budgets``; ``settled`` and ``retained``
-   come from ``transfer_settlement_amounts``.  Two producers rather than one
-   because the quick edit renders a plan and no record.
+   ``routes._render_helpers.transfer_budgets``; ``settled`` is
+   ``{transfer_id: what it recorded}`` from ``transfer_settled_amount``.  Two
+   producers rather than one because the quick edit renders a plan and no
+   record.
    ``balance_question`` is ``transfer_service.balance_question``'s answer.
    Optional: leg_account_id -- when opened from a transfer LEG's grid cell
    (plan step balance:X-bi-6-1, ruling R-BAL87: the account that leg is on),
@@ -38,18 +39,8 @@
     Actual, and Status set back to Projected (step#6229), each take BOTH legs'
     payments off the books, so each names the lines `payment_withdraws` frees
     -- the route's one read of that -- and the card posts those ids back
-    (`shown_lines`, below) exactly when they rendered.  Paid names nothing and
-    posts that, and the one way it could take a payment off is a price of
-    $0.00 over a kept, matched payment: a stated price is positive
-    (ck_transfers_positive_amount,
-    ck_template_amount_versions_transfer_positive_amount), and a derived loan
-    payment is $0.00 only where its level P&I -- priced from the loan's
-    ORIGINAL principal (loan_resolver/_periods.py) -- ROUNDS to zero with no
-    escrow or extra: `calculate_monthly_payment` gives $0.00 for $1.00 at 0%
-    or $0.50 at 5% over 360 months.  Such a loan whose kept payment was booked
-    above zero and matched would have this Paid refused as out of date
-    (R-CC127), and the grid leg's one-click Mark Paid withdraw it silently
-    under R-CC56 -- never this card unnamed. -#}
+    (`shown_lines`, below) exactly when they rendered.  Paid frees nothing and
+    posts nothing: only a paid transfer holds payments. -#}
 {% set payment_captions = payment_withdraws and payment_withdraws.frees_a_line
    and xfer.status and xfer.status.is_settled %}
 {#- The root's id is what a press refused as out of date redraws (ruling
@@ -78,10 +69,8 @@
     {#- **What this card's caption NAMED** (plan step
         credit_card:CC-5-4a-5, ruling R-CC127): the lines `payment_withdraws`
         frees when the two captions rendered, else nothing -- posted on every
-        Save and, through `hx-include`, by Paid.  ALWAYS rendered: a card that
-        named nothing says so, where the grid leg's one-click Mark Paid posts
-        no field at all (R-CC56). -#}
-    <input type="hidden" name="shown_lines" id="xfer-shown-lines-{{ xfer.id }}"
+        Save.  ALWAYS rendered: a card that named nothing says so. -#}
+    <input type="hidden" name="shown_lines"
            value="{{ shown_line_ids(payment_withdraws) if payment_captions else '' }}">
 
     {# Pass leg_account_id so the transfer route handler renders the
@@ -220,28 +209,6 @@
     </div>
     {% if balance_question %}
     {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id) }}
-    {% endif %}
-
-    {# The figure a re-settle will RE-BOOK, on the surface that tells the user to
-       revert (plan step X-au-c3, developer 2026-08-17).  This card's own notice
-       says "Set Status to Projected to edit the amount", so the transfer a user
-       is most likely looking at here is exactly the one carrying a retained
-       figure -- and without this the card would show the plan for a pair that
-       will book something else.  It reads the SAME rule the settle verb
-       honours (``status_seam.honoured_correction`` of the transfer, its one
-       figure, via ``transaction_service.retained_amount(xfer)`` through
-       ``routes._render_helpers.transfer_settlement_amounts``; the verb reads
-       it off the transfer, ruling#1983), so what this promises
-       and what a tick books cannot drift.  Read-only: the
-       record has one write door, which is a settle. #}
-    {% set will_book = retained[xfer.id] %}
-    {% if will_book is not none %}
-    <div class="alert alert-info py-1 px-2 mb-2 small" role="status">
-      <i class="bi bi-arrow-repeat"></i> Marking this paid will record
-      <strong>{{ money(will_book) }}</strong> -- the figure recorded before this
-      transfer was set back to Projected. Type a different amount when you tick
-      it on the reconcile screen to replace that.
-    </div>
     {% endif %}
 
     {# Status selector.  Pre-hint (grid audit D2, ruled 2026-07-11):
@@ -471,7 +438,6 @@
             hx-post="{{ url_for('transfers.mark_done', xfer_id=xfer.id) }}"
             hx-target="#{{ target_id }}" hx-swap="innerHTML"
             {% if leg_account_id %}hx-vals='{"leg_account_id": "{{ leg_account_id }}"}'{% endif %}
-            hx-include="#xfer-shown-lines-{{ xfer.id }}"
             hx-disabled-elt="this"
             aria-label="Mark as paid">
       <i class="bi bi-check-circle"></i> Paid

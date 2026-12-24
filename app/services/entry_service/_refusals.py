@@ -400,10 +400,9 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
     Plan step **X-bi-3a**, ruling **R-BAL39**: a bill (or an envelope closed
     empty) settling on the MANUAL branch has its figure mirrored as ONE
     covering movement, written and kept in step by the status seam alone --
-    the settle re-prices it, a revert un-dates it and keeps it (plan step
-    **X-bi-3e-2**, ruling **R-BAL61**), a day correction on the row re-dates
-    it, and only a ``$0.00`` or a ``purchases`` record withdraws it.  Since
-    that step no purchase list renders it (every purchase-meaning reader
+    the settle writes it, a day or figure correction on the row moves it, and
+    an undo or a ``$0.00`` correction takes it off the books (step#6229).
+    Since plan step **X-bi-3e-2** no purchase list renders it (every purchase-meaning reader
     asks ``Transaction.purchases``, ruling **R-BAL68**), so a door reaches it
     by a crafted id alone; an edit or delete would still move the row's
     money out from under its own record: the day the money moved is the

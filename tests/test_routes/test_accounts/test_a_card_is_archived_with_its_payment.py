@@ -20,10 +20,9 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
-from tests._test_helpers import create_account_of_type, leave_a_kept_payment
+from tests._test_helpers import create_account_of_type
 
 from ._helpers import (
     _add_card,
@@ -65,35 +64,33 @@ class TestArchivingACardArchivesItsPayment:
             assert db.session.get(TransferTemplate, payment.id).is_active is False
             assert _live_rows(payment.id) == []
 
-    def test_a_row_holding_a_recorded_payment_stays(
+    def test_a_row_paid_and_undone_goes_with_the_rest(
         self, app, auth_client, seed_user,
     ):
-        """A Projected payment row still holding its payment on each leg stays.
+        """A payment row marked Paid, then set back to Projected, is retired like any other.
 
-        A revert kept them until step#6229 (ruling R-BAL61), so
-        the row is history the archive leaves on the budget, as the Recurring
-        page's Archive does (ruling R-CC65).  The card is re-typed from a
-        Savings account owing $500.00 so its first row is dated this paycheck
-        and prices $500.00.
+        The undo removes its payment (step#6229), so it holds nothing the
+        archive would lose; it stayed on the budget while a revert kept one
+        (ruling R-CC65).  The card is re-typed from a Savings account owing
+        $500.00 so its first row is dated this paycheck and prices $500.00.
         """
         with app.app_context():
             savings, payment = _retype_into_a_card(auth_client, seed_user)
-            first, *later = _live_rows(payment.id)
-            transfer_service.update_transfer(
-                first, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-            )
-            leave_a_kept_payment(db.session.get(Transfer, first))
-            db.session.commit()
+            rows = _live_rows(payment.id)
+            for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
+                transfer_service.update_transfer(
+                    rows[0], seed_user["user"].id,
+                    status_id=ref_cache.status_id(status),
+                )
+                db.session.commit()
 
             auth_client.post(f"/accounts/{savings.id}/archive")
 
             assert _flashes(auth_client) == [
                 "Account 'Visa' archived, and its payment 'Pay off Visa' with "
-                f"it: {len(later)} projected payment(s) removed; the row "
-                "holding a recorded payment stays on your budget."
+                f"it: {len(rows)} projected payment(s) removed."
             ]
-            assert _live_rows(payment.id) == [first]
+            assert _live_rows(payment.id) == []
 
     def test_another_recurring_transfer_into_the_card_still_refuses(
         self, app, auth_client, seed_user,

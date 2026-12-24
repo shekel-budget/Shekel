@@ -633,7 +633,7 @@ def update_transfer_template(template_id):
     # side's payment record goes with it), so the refusal has no cause left
     # and :func:`propagate_to_non_repeating_transfers` states the accounts with
     # the rest of the definition; a transfer holding the owner's records (a
-    # note or a payment record) is retained there rather than moved
+    # note) is retained there rather than moved
     # (``transfer_recurrence.propagate_to_unruled_template``).
     edit_form = RedirectTarget(
         "transfers.edit_transfer_template", {"template_id": template_id},

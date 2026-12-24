@@ -16,7 +16,11 @@ from app.extensions import db as _db
 from app.models.pay_stub import PayStub
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import pay_period_admin, transfer_service
+from app.services import (
+    pay_period_admin,
+    transaction_service,
+    transfer_service,
+)
 from app.services.ledger_lines import linked_key
 from app.models.amount_ownership import AmountOwnership
 from tests._ledger_reads import (
@@ -30,12 +34,9 @@ from tests._test_helpers import (
     add_txn,
     create_loan_account,
     create_savings_account,
-    leave_a_kept_payment,
     make_salary_profile,
-    refused_by_database_rule,
     restate_account_opening,
     settle_cash_row,
-    transfer_side_record,
 )
 
 from ._helpers import (
@@ -216,20 +217,14 @@ class TestWhatAPaycheckMayHold:
                 "from 2025-12-05 or earlier."
             )
 
-    def test_a_template_row_paid_then_set_back_is_refused(
+    def test_a_template_row_paid_then_undone_goes_with_the_paycheck(
         self, app, db, seed_user, seed_periods,
     ):
-        """The revert keeps the payment on the row: history, refused (R-PC115).
+        """The undo removes the payment, so the row is an untouched one again.
 
-        Since plan step balance:X-bi-3e-2 a revert keeps the settlement mark,
-        un-dated, under the Projected row (``Transaction.purchases`` excludes
-        it, R-BAL68), and since credit_card:CC-5-4a-4 no row's delete takes
-        its movements (R-CC54).  Ruling **R-PC115** (developer 2026-09-29,
-        "Refuse, like every door") refuses it in the ruled words, naming the
-        row, and keeps the payment; deleting the row is the remedy.  *Until
-        that ruling this case asserted the row went with its paycheck, the
-        ledger pair netting to $0.00 -- which, once CC-5-4a-4 met C21, raised
-        the database's refusal instead (measured at X-bn's dev merge).*
+        It was refused in the ruled words (R-PC115, "Refuse, like every
+        door") while a revert kept the payment on the row (R-BAL61).  Since
+        step#6229 nothing the owner entered is left on it.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -239,48 +234,30 @@ class TestWhatAPaycheckMayHold:
             row = db.session.query(Transaction).filter_by(
                 pay_period_id=head[1].id,
             ).one()
+            row_id = row.id
             settle_cash_row(row, settled_on=head[1].start_date)
             db.session.commit()
-            # Set back through the seam, as the route's status verb does it.
-            leave_a_kept_payment(row)
+            transaction_service.apply_requested_status(
+                row, ref_cache.status_id(StatusEnum.PROJECTED),
+            )
             db.session.commit()
-            assert row.entries and not row.purchases, (
-                "the revert must leave the covering mark and no purchase"
-            )
-            row_id = row.id
-            paydays, eras = _paydays(user_id), _stored_eras(user_id)
 
-            assert _held(user_id, seed_periods[0]) == (
-                "The 2025-12-19 paycheck holds 1 item you entered or changed "
-                "(Rent). Delete or move it first."
-            )
-            _unchanged(user_id, paydays, eras)
-            assert _db.session.get(Transaction, row_id).entries, (
-                "the refusal must keep the row's payment"
-            )
+            assert pay_period_admin.remove_earlier_pay_periods(
+                user_id, seed_periods[0].id,
+            ) == 2
+            db.session.commit()
 
-    @pytest.mark.parametrize("deleted", [False, True])
-    def test_a_transfer_done_then_set_back_is_refused_once(
-        self, app, db, seed_user, seed_periods, deleted,
+            assert db.session.query(Transaction).filter_by(
+                id=row_id,
+            ).count() == 0
+
+    def test_a_transfer_paid_then_undone_goes_with_the_paycheck(
+        self, app, db, seed_user, seed_periods,
     ):
-        """Both sides keep their payment; the transfer is named once (R-PC115).
+        """The transfer's twin: both sides' records go at the undo, so nothing refuses.
 
-        Measured at X-bn's dev merge, before the ruling: after the revert
-        each leg holds one entry and no purchase, and the removal raised the
-        database's refusal.  Each SIDE keeps its record since plan step
-        ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**; ruling **R-BAL167**
-        class 1).  With ``deleted`` the occurrence was then deleted as the
-        grid's delete did it (``delete_transfer(soft=True)``): its legs
-        hidden and STILL holding their payments -- finding **BAL-532**.  That
-        step ended it: the delete takes the payments off (ruling **R-CC75**)
-        and the database refuses a transfer hidden holding one, so the hide
-        is asserted refused (class 2) and rolled back, and the live transfer
-        it leaves, both records kept, is still named once.  The case also hid
-        both twins around the service, before the refused hide and again
-        after it, and read the legs' purchases and delete flags, until plan
-        step ``balance:X-bi-6-4d-2`` made a transfer one row (ruling
-        **R-BAL258**): each update touched no row and the legs were an empty
-        list on both params (measured), so they went.
+        Each side kept its record through a revert until step#6229, and the
+        transfer was named once in the refusal (R-PC115).
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -293,42 +270,23 @@ class TestWhatAPaycheckMayHold:
             _monthly_transfer_from(seed_user, savings, date(2025, 12, 20))
             db.session.commit()
             head = _added_head(user_id, 2)
-            transfer = db.session.query(Transfer).filter_by(
+            transfer_id = db.session.query(Transfer).filter_by(
                 pay_period_id=head[1].id,
-            ).one()
-            transfer_service.settle_transfer(transfer.id, user_id)
-            db.session.commit()
-            leave_a_kept_payment(transfer)
-            db.session.commit()
-            if deleted:
-                db.session.execute(
-                    _db.text(
-                        "UPDATE budget.transfers SET is_deleted = TRUE "
-                        "WHERE id = :t"
-                    ),
-                    {"t": transfer.id},
+            ).one().id
+            for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
+                transfer_service.update_transfer(
+                    transfer_id, user_id, status_id=ref_cache.status_id(status),
                 )
-                with refused_by_database_rule(
-                    "was deleted while it still holds a recorded payment",
-                ):
-                    db.session.commit()
-                db.session.rollback()
-            assert [
-                transfer_side_record(db.session, transfer.id, account_id)
-                is not None
-                for account_id in (
-                    transfer.from_account_id, transfer.to_account_id,
-                )
-            ] == [True, True], (
-                "each side must keep its payment through the revert"
-            )
-            paydays, eras = _paydays(user_id), _stored_eras(user_id)
+                db.session.commit()
 
-            assert _held(user_id, seed_periods[0]) == (
-                "The 2025-12-19 paycheck holds 1 item you entered or changed "
-                "(To Savings). Delete or move it first."
-            )
-            _unchanged(user_id, paydays, eras)
+            assert pay_period_admin.remove_earlier_pay_periods(
+                user_id, seed_periods[0].id,
+            ) == 2
+            db.session.commit()
+
+            assert db.session.query(Transfer).filter_by(
+                id=transfer_id,
+            ).count() == 0
 
     def test_template_rows_alone_go_with_the_paycheck(
         self, app, db, seed_user, seed_periods,

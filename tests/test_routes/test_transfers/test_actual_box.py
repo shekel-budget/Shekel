@@ -152,9 +152,9 @@ class TestTransferActualBox:
     inconsistent with itself** (developer ruling, 2026-08-17): a settled
     transfer's DAY was correctable in place while its FIGURE was not, so the
     only way to restate what the bank moved was to revert, edit and settle
-    again -- and a revert RETAINS the recorded figure, so the re-settle silently
-    re-booked the old number over the re-planned one.  The lock produced a wrong
-    figure, not friction.
+    again -- and a revert RETAINED the recorded figure until step#6229, so the
+    re-settle silently re-booked the old number over the re-planned one.  The
+    lock produced a wrong figure, not friction.
 
     The rule the whole class grades: **a lock protects a BUDGET DECISION from
     being rewritten; an OBSERVED FACT gets corrected when the statement
@@ -895,7 +895,8 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
 
         The submission rule read the STATUS alone, so a figure the user had just
         retyped was dropped exactly like an untouched prefill -- and because a
-        revert RETAINS what moved, the stale record then governed the re-settle.
+        revert RETAINED what moved until step#6229, the stale record then
+        governed the re-settle.
         An echo still drops (the unlock path must keep working); a change is
         refused, naming both acts.
         """

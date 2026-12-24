@@ -427,9 +427,11 @@ answered as section 6.1 says. Among them:
 - what editing the amount of a matched payment does. Today the match stands and its page says it no
   longer agrees. Rule 1 of section 6.2 refuses that state, so the writer must free the line or
   refuse the edit;
-- what an envelope's own payment record becomes. An envelope can hold one beside its purchases, and
-  production has one that counts. As a share of that envelope it counts the same, on the same day,
-  but nothing then tells it from a purchase;
-- whether the share goes on saying who stated its amount. One thing decides by it today, the figure
-  kept when a paid item is set back to Projected (`app/services/status_seam/_record.py`,
-  `Settlement.stated`), and step#6229 ends that.
+- what an envelope's own payment record becomes. An envelope closed with no purchases holds one, and
+  production has one that counts. It never holds one beside purchases: a row with purchases is paid
+  from them, a figure typed over them is refused, and so is a purchase added to a row that holds a
+  payment. As a share of that envelope the record counts the same, on the same day, but nothing then
+  tells it from a purchase;
+- whether the share goes on saying who stated its amount. Nothing decides by what is stored since
+  step#6229: the one thing that did was the figure kept when a paid item was set back to Projected,
+  and an undo removes the payment now.

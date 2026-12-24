@@ -21,9 +21,9 @@ from app.services.reconcile_service import OutstandingGroup, outstanding_set
 from tests.figures.names import fields_of, figures_text, plan_name
 from tests.figures.owners import Owner, accounts_of
 
-#: What a tick is named by, and what its caption says of matches and balances: the page family
-#: reads the page that prints it.
-_NOT_FIGURES = ("key", "withdraws", "shared", "balance_question")
+#: What a tick is named by, and what its caption asks about a card's typed balance: the page
+#: family reads the page that prints it.
+_NOT_FIGURES = ("key", "balance_question")
 
 
 def read(owner: Owner) -> "Iterator[tuple[tuple[int | str | date, ...], Decimal | str]]":

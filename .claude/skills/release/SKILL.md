@@ -2,9 +2,10 @@
 name: release
 description: >
   Ship dev to production on Josh's word: pin the cut, judge it with tools/release, compare
-  every stored row and run each money mover's kit on a same-day production dump, ask Josh to
-  approve, merge into main, deploy after his "Logged out, deploy now", verify, record and clean
-  up. Invoke only when Josh says to release. Not `quill release`, which deletes a card's claim.
+  every stored row and every figure and run each money mover's kit on a same-day production dump,
+  ask Josh to approve, merge into main, deploy after his "Logged out, deploy now", verify, record
+  and clean up. Invoke only when Josh says to release. Not `quill release`, which deletes a card's
+  claim.
 ---
 
 # /release: ship dev to production
@@ -16,7 +17,8 @@ mover is rehearsed by its card's kit or refused, and every other change to what 
 NAMED unrehearsed in the approval question until the general kit exists (R-BAL281, the interim as
 he confirmed it 2026-10-13). A migration needs no kit: every release runs production's deploy step
 and the cut's on the same-day dump and compares every stored row, which rehearses each migration
-the cut adds (ruling#2873, ruling#3200). `tools/release` is this skill's tested half;
+the cut adds (ruling#2873, ruling#3200), and compares every figure the two versions show from it
+(step#6262). `tools/release` is this skill's tested half;
 everything with a person or a judgment in it is here.
 
 ## 0. Before anything
@@ -241,10 +243,11 @@ The answer moves the cut, so this comes before any rehearsal.
   and ask "Both together", "Cut before the second" (the `newest cut adding at most one migration`
   line; absent or `none`, leave the option out) or "Stop".
 
-## 4. Rehearse: the row comparison, and each money mover's kit
+## 4. Rehearse: the row comparison, the figure comparison, and each money mover's kit
 
-Every release takes the same-day dump and runs the row comparison on it once (ruling#3200); a
-release carrying a money mover runs that card's kit on the same dump too.
+Every release takes the same-day dump and runs two comparisons on it, one after the other: every
+stored row (ruling#3200), then every figure (step#6262). A release carrying a money mover runs that
+card's kit on the same dump too.
 
 **The same-day dump**, taken by production's own deploy and nowhere else (never a hand
 `docker exec ... pg_dump`):
@@ -313,6 +316,66 @@ removes. Read `rows.txt`:
 
 The trace, each table and column with the change that explains it, goes in the record's README
 (step 13).
+
+**The figure comparison**, from production's commit to the cut, on `$DUMP`, once the row comparison
+has ended (both build each version's packages in one cache). Rows are what is stored; figures are
+what Josh is shown from them, on the dump's day and 45 days on (its module docstring,
+`tools/rehearsal/figures.py`, says what it reads and how). First list each step the release carries
+that says what it means to move, one file a step, under the merge that brought it:
+
+```bash
+. ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
+: "${R:?}" "${BASE:?}" "${CUT:?}"
+git log --first-parent --reverse --diff-filter=A --format='%H %s' --name-only "$BASE..$CUT" \
+    -- 'tests/figures/moves/*.py' > "$R/figures_moves.txt"; echo "exit=$?"
+cat "$R/figures_moves.txt"
+```
+
+**With no file listed, or one**, one run holds the release. In the background (8 to 13 minutes,
+measured 2026-12-23, eight processes at once), into `$R/figures`, a folder it makes and refuses to
+reuse:
+
+```bash
+. ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
+: "${R:?}" "${DUMP:?}" "${BASE:?}" "${CUT:?}"
+.venv/bin/python -m tools.rehearsal.figures --dump "$DUMP" --base "$BASE" --head "$CUT" \
+    --out "$R/figures" > "$R/figures.txt" 2>&1; echo "exit=$?"
+```
+
+**With two or more**, that run refuses (exit 2, `head holds <n> new modules saying what moves`),
+since each file reads the records of the version just before its own step. Compare in turn instead,
+one run a file, each ended before the next starts: the first from `$BASE` to the merge that brought
+the first file, each next from the merge the last one ended at to the merge that brought its own,
+and the last to `$CUT` in place of its merge, so no change of the release falls between two runs.
+Each has an `--out` and a text file of its own: `$R/figures_1` and `$R/figures_1.txt`, and so on.
+
+It tears down all it makes but the readings, so step 12 has nothing of its to remove. Read each
+run's text file, which holds counts and paths and no figure:
+
+- **Exit 2** measured nothing, whatever else the file prints; its line opening `[rehearsal]` says
+  why: STOP and report it.
+- **Exit 0 or 1** is a measured result only when the file ends with the line opening `exit 0:` or
+  `exit 1:`. Any other exit, or no such line, is a crash: STOP and report it.
+- `head says what moves in <file>`: the cut's figures were held, to the cent, to what that step
+  says it moves. The approval question says what that is, from the file's docstring. `head says
+  nothing moves` holds every figure to production's.
+- `files of the two readers that differ:` names files, or `none`. Read what changed in each (`git
+  diff "$BASE" "$CUT" -- <file>`; in turn, that run's two commits). Each version is read by its own
+  reader, so a reader that gained a page or a figure shows it as `new`, and one changed beside the
+  code it reads could hide a move that no line then shows. One that could is a STOP: tell Josh.
+- **Exit 1: a figure differs.** The file counts them by family (`changed`, `gone`, `new`), and
+  `differences_pinned.txt` and `differences_later.txt` in the run's folder hold a line each, its
+  name and its value before and after. Each is explained by two things together: the change in the
+  cut that moves it, and the words of a card the release carries that mean it to move (its body, a
+  ruling, a Decision). A slip that moves a balance has the first and not the second. One with either
+  missing is a STOP: tell Josh what differs.
+- Its `not measured:` line says what no run reads. The first thing it names matters most here:
+  anything Josh does after the deploy. What a save does is graded by a kit alone.
+
+The trace, each family and screen that moved with the change and the card that explain it, goes in
+the record's README beside the rows'. Then, or once a failed run is read, delete the readings, which
+are production's own figures: `rm -r "$R/figures"`, or each `$R/figures_<n>` of runs in turn. The
+text files stay.
 
 **Each money mover's kit**, by the command its README names, on `$DUMP`, its exit read unpiped and
 appended:
@@ -387,7 +450,8 @@ Header "Release ok". The question lists, in plain words with each id after its w
   every file production runs: the image's and those outside it that build or run it). Name each
   pull request `production.txt` lists whose change no money mover's kit rehearsed, in plain words
   with how many files it changes (the file, kept in the record, holds each path): the row
-  comparison reads what a migration does to stored rows, never the code beside it. Name each file
+  comparison reads what the deploy does to stored rows and the figure comparison what the new code
+  shows from them, and neither what the new code does when he saves something. Name each file
   under its `changed by no pull request's own change` heading too, saying in plain words what
   `git diff "$BASE" "$CUT" -- <file>` shows the release does to it: a merge's resolution kept or
   dropped a side there, and a hotfix a resync dropped leaves production. This skill keeps no list
@@ -428,6 +492,10 @@ Header "Release ok". The question lists, in plain words with each id after its w
   each `ADDED` migration that moved no row, in plain words, with what it changes that the
   comparison cannot see; and, where its rollback line says so, that undoing the release is a
   restore of the pre-deploy dump;
+- the figure comparison's verdict, whatever the release carries: that every figure he is shown is
+  the same in both versions, or how many move, on which screens and in which reports, each with the
+  card step 4 traced it to; what each step that says what it moves says, in plain words; and that it
+  reads what is shown, never what a save does;
 - each money mover's kit verdict, or that no card the release carries moves money.
 
 Options: "Approve this release" or "Not now". "Not now" merges nothing (step 0's early end).
@@ -793,12 +861,13 @@ With kits, the guard names `"${KITS:?}"` too, and each directory gets a `--kit` 
 `$R/README.md`: the base (production's commit), the cut, the release branch, the PR, the merge
 sha, the resync PR and its merge sha (`RS`, `RM`), the image digest old -> new, the dry run's
 stamp, the dump's path, the host steps run and their snapshot (`HS`), step 4's trace of each changed
-table and column, and each verdict with its exit (plan, the row comparison, each kit, the checks,
-each queue run, the build, each host step, the install, the dry run, the deploy, verify, main's CI,
-the census);
+table and column and of each figure that moved, and each verdict with its exit (plan, the row
+comparison, each figure comparison, each kit, the checks, each queue run, the build, each host step,
+the install, the dry run, the deploy, verify, main's CI, the census);
 a run that ended early says where and why, and names what it left open. Beside it:
 `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
-`dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
+`dump_err.txt`, `rows.txt`, `rows_report.txt`, `figures_moves.txt`, `figures.txt` (or each
+`figures_<n>.txt`), `rehearsal.txt` (when a kit ran), each
 `before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`

@@ -50,11 +50,14 @@ def _least_payment_paying_it(left_once: "Callable[[Decimal], Decimal]") -> Decim
     window holds the due date is still priced, and nothing is left only once
     every such row reads $0.00; the overdue rows still priced then each count
     the one before them, so they drop one at a time and nothing comes back.
-    Measured 2026-11-14 by task#4185's review on this pricing, with cards
-    built for the purpose: 8,676 draws of that shape and its kin (9,812
+    Measured 2026-11-14 by task#4185's review on the pricing of that day, with
+    cards built for the purpose: 8,676 draws of that shape and its kin (9,812
     offers) found no amount leaving nothing followed by a larger one leaving
     something, and in the 86 offers whose figure rose, no cent below the
-    answer left nothing.
+    answer left nothing.  Measured again 2026-12-24 once a statement's ceiling
+    became what is left of it (step#6524), on 1,200 random cards with one to
+    three true-ups each (3,051 offers): every offer left nothing, a cent less
+    left something, and none of seven larger amounts did.
 
     **While the card's own rows absorb the payment one for one, what is left
     stays put**, and stepping by it would take a step per such amount: a

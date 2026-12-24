@@ -382,9 +382,11 @@ class TestAPayoffRow:
 
         The card company took the $800 on the date: 1,800 - 800 = $1,000.00 from Jan
         27, which the true-up states, and the day Paid records for it too
-        (ruling#2889).  Ticked on checking's Feb 8 statement, it stays there.  The
-        control: treated as a payoff sent by hand it lands Feb 8, after the true-up
-        that held it, 1,000 - 800 = $200.00 owed.
+        (ruling#2889).  The true-up says the $800 went, so the row reads $0.00 until
+        he types it over (ruling#2948; it read $800.00 until step#6524, the $1,000
+        hiding the drop).  Ticked then on checking's Feb 8 statement, it stays on
+        Jan 27.  The control: treated as a payoff sent by hand it lands Feb 8, after
+        the true-up that held it, 1,000 - 800 = $200.00 owed.
         """
         card = _card(seed_user)
         template = _scheduled(seed_user, card)
@@ -393,6 +395,8 @@ class TestAPayoffRow:
         row = _row(template, _JAN_27)
         _true_up(card, "1000.00", _JAN_30)
         _checking_true_up(seed_user, "200.00", _FEB_8)
+        assert _price(template, _JAN_27, _FEB_9) == _ZERO
+        _type_over(row, "800.00")
 
         assert _tick(
             _statement(seed_user, seed_user["account"]), transfers={row.id},

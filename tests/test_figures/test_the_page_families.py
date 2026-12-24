@@ -320,9 +320,7 @@ class TestPages:
         typed.  A loan has no such page, and no plan is shared with the companion.
         """
         companion = seed_companion["user"].id
-        job, card = make_salary_profile(seed_user, db.session).id, add_card(seed_user).id
-        for begin in (None, _TERMS_FROM):
-            set_terms(card, world.user_id, begin, _terms(due_day=27, days=22))
+        job, terms = make_salary_profile(seed_user, db.session).id, _add_terms(seed_user)
         enable_mfa(db.session, companion)
         said = {
             f"transactions/row-{world.groceries}/cell": "40.00, 40.00, 40.00",
@@ -335,7 +333,6 @@ class TestPages:
         }
         db.session.commit()
         named, share, windows = ask_a_share(world.user_id)
-        terms = {f"accounts/{card}/card/terms/{begin}/edit" for begin in ("starting", _TERMS_FROM)}
         assert terms | said.keys() <= named
         _the_windows_are_all_there(named, world, job)
         page = read("page")
@@ -452,6 +449,14 @@ class TestPages:
 
         assert before.keys() == after.keys() and len(after) > 1
         assert [name for name in after if after[name] != before[name]] == ["grid"]
+
+
+def _add_terms(seed_user):
+    """Give the owner a card, its terms stated twice, and return the pages that edit them."""
+    card = add_card(seed_user).id
+    for begin in (None, _TERMS_FROM):
+        set_terms(card, seed_user["user"].id, begin, _terms(due_day=27, days=22))
+    return {f"accounts/{card}/card/terms/{begin}/edit" for begin in ("starting", _TERMS_FROM)}
 
 
 def _the_windows_are_all_there(named, world, job):

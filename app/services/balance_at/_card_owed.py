@@ -255,8 +255,8 @@ class _CardOwed:
         """
         return max(
             (
-                fact.observed_on for fact in self.walk.anchor_facts
-                if fact.observed_on <= day
+                fact.observed_on.civil for fact in self.walk.anchor_facts
+                if fact.observed_on.civil <= day
             ),
             default=date.min,
         )
@@ -265,8 +265,8 @@ class _CardOwed:
         """Return the first day from *day* on a balance was typed for; ``None`` with none."""
         return min(
             (
-                fact.observed_on for fact in self.walk.anchor_facts
-                if fact.observed_on >= day
+                fact.observed_on.civil for fact in self.walk.anchor_facts
+                if fact.observed_on.civil >= day
             ),
             default=None,
         )
@@ -293,7 +293,7 @@ class _CardOwed:
         typed = owed(sum(
             (
                 correction.delta for correction in self.corrections
-                if after < correction.observed_on <= through
+                if after < correction.observed_on.civil <= through
             ),
             ZERO,
         ))

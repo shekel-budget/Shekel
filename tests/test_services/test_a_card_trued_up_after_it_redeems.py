@@ -360,7 +360,7 @@ class TestTheBooks:
         books = card_books(card, _pass(card))
 
         assert books.redemptions == (_auto(2, 4),)
-        assert (books.corrections[-1].observed_on, books.corrections[-1].delta) == (
+        assert (books.corrections[-1].observed_on.civil, books.corrections[-1].delta) == (
             _FEB_10, _ZERO,
         )
 

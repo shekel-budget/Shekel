@@ -6,15 +6,9 @@ or the two would diverge (step B2's parallel run was an EQUALITY).  That day is
 the day the event HAPPENED, and it is the day each line carries in its
 ``entry_date``:
 
-* a **PAYMENT** is visible from its **settled date** -- the STORED
-  ``settled_on`` of the loan-side covering movement its leg carries as its
-  record (plan step ``balance:X-bi-6-4b``; the shadow's own column until
-  then, which the status seam keeps equal to its movement), read through the
-  leg's own :attr:`~app.services.transfer_legs.TransferLeg.settled_on`.  It
-  was refused when missing (ruling **R-BAL147**) until plan step
-  ``balance:X-bi-6-5``'s third leaf: a settled transfer's records are dated
-  (the status-band rule, :mod:`app.side_band_infrastructure`), so a record
-  under one carries its day.  It is the day
+* a **PAYMENT** is visible from its **settled date** -- the day the loan's own
+  bank took the money, read by the one reader of money that moved
+  (:func:`app.services.money_moved.reached_by_transfer`, step#6231).  It is the day
   the ledger books the loan-side movement's line on (plan step
   ``balance:X-bi-6-3``) and the day the cash walk folds that movement on.  It
   is the LOAN side's own day (plan step ``balance:X-bi-6-4c-3``, ruling
@@ -23,7 +17,7 @@ the day the event HAPPENED, and it is the day each line carries in its
   own on the loan side, so the loan and checking move together (ruling R-A);
   a loan side that holds its own day moves on that day, and the ledger holds
   the difference in Transfers-in-transit.  A payment that moved NO money -- a ``$0.00``
-  close, whose leg carries no record -- is visible from the installment it
+  close -- is visible from the installment it
   skips (ruling **R-BAL139**): its INTERVAL's installment (ruling
   **R-R107**), the one the replay charges it against.
 
@@ -99,8 +93,7 @@ prefer, because claiming it before it was true is how
 from datetime import date
 
 from app.services.installment_calendar import installment_paid_by
-from app.services.loan_loaders import loan_payment_due_date
-from app.services.transfer_legs import TransferLeg
+from app.services.loan_loaders import SettledPayment, loan_payment_due_date
 
 
 def anchor_visible_on(anchor_date: date) -> date:
@@ -129,25 +122,20 @@ def anchor_visible_on(anchor_date: date) -> date:
 
 
 def payment_visible_on(
-    leg: TransferLeg, origination_date: date, payment_day: int,
+    payment: SettledPayment, origination_date: date, payment_day: int,
 ) -> date:
     """Return the date a settled payment's principal becomes visible to a read.
 
-    Its **settled date** (step C2, ruling R-A): the STORED ``settled_on`` of
-    the leg's record -- the loan-side covering movement -- read through the
-    leg's own :attr:`~app.services.transfer_legs.TransferLeg.settled_on`.
-    That movement is
+    The day the loan's own bank took the money (step C2, ruling R-A;
+    :attr:`app.services.loan_loaders.SettledPayment.arrived_on`).  That side is
     what the cash fold counts AND what the ledger books the loan-side line
     on (plan step ``balance:X-bi-6-3``), so the day the fold counts this
     payment and the day the ledger's statements count it cannot drift.  It is
     the LOAN side's own day (plan step ``balance:X-bi-6-4c-3``, ruling
     **R-BAL142**) -- the checking outflow's day while the loan side
-    borrows it, its own day when it holds one.  It read the SHADOW's
-    ``settled_on`` until plan step balance:X-bi-6-4b; the status seam keeps
-    each shadow equal to its own movement (measured equal on all 20 settled
-    income shadows of the 2026-09-23 21:17 production dump).
+    borrows it, its own day when it holds one.
 
-    **A leg with NO record is a ``$0.00`` close, and it is dated by the
+    **A payment no money arrived for is a ``$0.00`` close, dated by the
     installment it skips** (ruling **R-BAL139**, extending **R-BAL90**: no
     transfer stores a day).  That installment is its INTERVAL's (ruling
     **R-R107**, amending R-BAL139): the latest installment due on or before the
@@ -187,12 +175,8 @@ def payment_visible_on(
     against which anchor.
 
     Args:
-        leg: The settled payment's to-side
-            :class:`~app.services.transfer_legs.TransferLeg`, its record
-            pre-loaded (:func:`app.services.loan_loaders.settled_income_legs`
-            loads it).  A record-less leg's ``due_date`` and ``pay_period``
-            are read, so its parent's period must be loaded -- the producer
-            loads it as its sort key.
+        payment: The payment
+            (:func:`app.services.loan_loaders.settled_payments`).
         origination_date: The loan's origination
             (:attr:`app.models.loan_params.LoanParams.origination_date`), where
             its installment grid starts; read only by R-BAL139's arm.
@@ -204,9 +188,9 @@ def payment_visible_on(
     Returns:
         The date from which a balance read counts this payment's principal.
     """
-    if leg.record is None:
+    if payment.arrived_on is None:
         return installment_paid_by(
             origination_date, payment_day,
-            loan_payment_due_date(leg, payment_day),
+            loan_payment_due_date(payment.leg, payment_day),
         )
-    return leg.settled_on
+    return payment.arrived_on.civil

@@ -195,7 +195,7 @@ figure offered by as much, to $0.00 at the least, and a page
 drawn before it is stale (:mod:`app.services.card_statement_payment`).  **A
 due date whose balance is already stated offers nothing**: a payment dated by
 the card's last true-up is inside that figure (ruling#2963,
-:func:`~._cash_plan._held_by_a_true_up`), so one planned for a statement due on
+:meth:`~._cash_plan.CardDates.balance_holds`), so one planned for a statement due on
 the day of a true-up would pay none of it.
 
 **A true-up after a statement's balance was taken leaves its minimum**
@@ -264,7 +264,7 @@ from ._card_payment_rule import (
 )
 from ._card_pricing import _CardPricing, row_payment
 from ._card_rewards import AutomaticRedemption
-from ._cash_plan import _held_by_a_true_up, _stated_through, dated_on_a_card
+from ._cash_plan import CardDates, dated_on_a_card
 from ._least_payment import _least_payment_paying_it
 from ._raised_payments import RaisedPayment, payments_raised_by_interest
 from ._statements_due import (
@@ -527,9 +527,7 @@ class CardPayments:
         Raises:
             AmountUnresolvable: The card has no terms, so no statement.
         """
-        if _held_by_a_true_up(
-            statement.due_on, _stated_through(self.pricing.owed.walk),
-        ):
+        if CardDates.of(self.pricing.owed.walk).balance_holds(statement.due_on):
             return StatementChoices(
                 offered=(), due_date_stated=True, above_what_is_left={},
                 enough_for_the_minimum=None,
@@ -575,7 +573,7 @@ class CardPayments:
         fold would read it: a transfer into the card dated *asked*'s due date,
         landing where *asked* does (ruling R-G, :func:`app.utils.plan_landing.landing_day`),
         and dated after the card's last true-up, which the caller has asked
-        (:func:`~._cash_plan._held_by_a_true_up`), so it is no part of that
+        (:meth:`~._cash_plan.CardDates.balance_holds`), so it is no part of that
         figure.  Every worked-out row dated by that day is priced again around
         it, so a row that counts it drops as it would.  A row dated later
         cannot move *asked*'s figure: it is held after the last day the rule

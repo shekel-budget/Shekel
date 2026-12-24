@@ -145,7 +145,7 @@ def _cash_side(account):
         ),
         "cash_anchor_facts": [
             {
-                "observed_on": f.observed_on.isoformat(),
+                "observed_on": f.observed_on.civil.isoformat(),
                 "anchor_balance": str(f.anchor_balance),
                 "recorded_on": f.recorded_on.isoformat(),
                 "is_opening": f.is_opening,

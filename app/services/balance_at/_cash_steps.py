@@ -159,7 +159,7 @@ def _actual_steps(
     """
     steps = recorded_steps(walk, laid_on)
     steps.extend(
-        (correction.observed_on, correction.delta)
+        (correction.observed_on.civil, correction.delta)
         for correction in corrections
     )
     return steps

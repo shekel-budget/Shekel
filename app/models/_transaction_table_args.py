@@ -126,7 +126,7 @@ transaction_table_args = (
     # day costs nothing and removes the only residue an undo could leave on
     # the row.  ``settled_day_basis_id`` is
     # written only through
-    # :func:`app.services.settle_day.record_settle_day`, which assigns or
+    # :func:`app.services.settle_day_writer.record_settle_day`, which assigns or
     # clears both columns in one statement; this is the storage tier that
     # makes that door's discipline a property of the table.
     #

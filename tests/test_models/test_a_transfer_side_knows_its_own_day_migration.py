@@ -57,7 +57,8 @@ from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
-from app.services.settle_day import SettleDay, record_settle_day
+from app.services.settle_day import SettleDay
+from app.services.settle_day_writer import record_settle_day
 from app.utils.dates import display_today
 from tests._test_helpers import (
     an_asserted_day,

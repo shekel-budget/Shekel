@@ -237,11 +237,10 @@ class LoanCalendars:
                 else loan_event_stream(
                     contract.anchor_facts,
                     # The stream needs no load past the producer's: it reads
-                    # each leg's parent's due date and pay period and its
-                    # RECORD, the covering movement the producer's one join
-                    # attaches (plan step balance:X-bi-6-4b), and traverses
-                    # no pricing relationship (plan step balance:X-bl-2a).
-                    loan_loaders.settled_income_legs(
+                    # each payment's money and its transfer's due date and pay
+                    # period, and traverses no pricing relationship (plan step
+                    # balance:X-bl-2a).
+                    loan_loaders.settled_payments(
                         loan_account_id, scenario_id,
                     ),
                     contract.calendar,

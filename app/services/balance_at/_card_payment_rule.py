@@ -45,6 +45,7 @@ from app.services.card_statement import (
 from app.services.card_terms import load_card_term_versions
 from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import repeats_on_paydays
+from app.services.transfer_legs import PlanItem, TransferLeg
 from app.utils.plan_landing import landing_day
 
 from ._card_credits import _Credit
@@ -96,7 +97,7 @@ class _CardTerms:
         """What the card's imported files say it was charged, read once a close would charge."""
         return charges_shown(self.card_id)
 
-    def close_charged(self, row_id: "int | None", day: date) -> "date | None":
+    def close_charged(self, plan: PlanItem, day: date) -> "date | None":
         """Return the close money out of the card on *day* is the interest of.
 
         The last on or before the day, or one closing within two days of it
@@ -104,14 +105,17 @@ class _CardTerms:
         card's Interest item alone: a fee is for no close (step#1247's Decisions).
 
         Args:
-            row_id: The row the money is under.
+            plan: What the money is under: a row, or one side of a transfer, which is
+                never one of its items.
             day: The day the card took it in.
 
         Returns:
             The close; ``None`` for money that is no interest, and for a card with
             no terms, which has no close.
         """
-        if self.items.get(row_id) is not CardItemKindEnum.INTEREST or not self.loaded:
+        if isinstance(plan, TransferLeg) or not self.loaded:
+            return None
+        if self.items.get(plan.id) is not CardItemKindEnum.INTEREST:
             return None
         return close_charged_on(self.loaded, day)
 

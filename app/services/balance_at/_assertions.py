@@ -61,12 +61,14 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
+from app.enums import SettledDayBasisEnum
 from app.services.cash_ledger import (
     CashAnchorFact,
     CashLedgerWalk,
-    CashSourceFact,
     StatementCoverage,
 )
+from app.services.money_moved import Share
+from app.utils.kinds_of_day import ObservedOn
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -142,17 +144,17 @@ class CashAnchorCorrection:
     balance_before: Decimal
 
     @property
-    def observed_on(self) -> date:
+    def observed_on(self) -> ObservedOn:
         """Return the civil day this correction is the closing balance FOR.
 
-        The assertion twin of
-        :attr:`~app.services.cash_ledger.CashSourceFact.settled_on`, and the
+        The assertion twin of a side's bank day
+        (:attr:`app.services.money_moved.Side.bank_day`), and the
         same rule: the day is resolved ONCE on the fact this correction wraps
         (ruling R-DH) and every consumer reads that one field rather than
         re-deriving one from a timestamp.
 
         Returns:
-            The civil day of the assertion this correction books.
+            The day of the assertion this correction books.
         """
         return self.anchor.observed_on
 
@@ -170,9 +172,7 @@ class CashAnchorCorrection:
         the period view's assertion component
         (``_cash_periods.period_view_of``, plan step X-c1) -- and until X-c1 the
         fold RE-DERIVED it, which its own docstring had to pin with a test.  A
-        property on the record retires that re-derivation, exactly as
-        :class:`~app.services.cash_ledger.CashSourceFact` already carries its
-        own ``settled_on`` / ``delta``.
+        property on the record retires that re-derivation.
 
         Returns:
             The signed correction as a ``Decimal``, in the same LEDGER-NATIVE
@@ -181,23 +181,34 @@ class CashAnchorCorrection:
         return self.anchor.anchor_balance - self.balance_before
 
 
-@dataclass(frozen=True)
-class _PlannedLine:
-    """One row a card counts from its date, as the clearing rule asks.
+def _on_the_owners_word(share: Share) -> bool:
+    """Return whether only its owner says a share's money moved on its account, and when.
 
-    A :class:`~app.services.cash_ledger.ClearableLine`: nothing has recorded a
-    statement showing a row the owner has not marked, so the date rule answers.
+    A purchase, or a row's own payment on another account than the row is planned
+    on (a row Credit put on a card, or a refund planned on checking and Received
+    into it), dated by the owner (``entered``) and not by a bank line
+    (``observed``).  On a card its tick says which balance typed for the card holds
+    it (**ruling#5060** and **ruling#5061**; :func:`_true_up_holding`); a bank
+    line's own day outranks the tick.  A bill paid on the account it lives on is not
+    one of these (**ruling#2926**), nor is a transfer's side, whose leg is on its
+    side's own account.
 
-    Attributes:
-        settled_on: The day the row counts from.
-        reconciled_by_id: Always ``None``.
+    True off a card too, for a bill planned on Savings and paid from checking,
+    where both callers have asked first whether the account is a card.
+
+    Args:
+        share: Money the bank took.
+
+    Returns:
+        ``True`` for such a share, ticked or not.
     """
+    return (
+        (share.is_purchase or share.side.account_id != share.plan.account_id)
+        and share.side.bank_day.basis is SettledDayBasisEnum.ENTERED
+    )
 
-    settled_on: date
-    reconciled_by_id: None = None
 
-
-def _waits_to_post(source: CashSourceFact, *, on_a_card: bool) -> bool:
+def _waits_to_post(share: Share, *, on_a_card: bool) -> bool:
     """Return whether a recorded movement on a card is waiting to post.
 
     A row Credit put on the card, or money Received into it, not ticked on the
@@ -209,7 +220,7 @@ def _waits_to_post(source: CashSourceFact, *, on_a_card: bool) -> bool:
     recorded movement but the plan's (:attr:`~._cash_plan.OwnDatedItem.counts_on_top`).
 
     Args:
-        source: The movement.
+        share: Money the bank took.
         on_a_card: Whether the account is a card.
 
     Returns:
@@ -218,20 +229,20 @@ def _waits_to_post(source: CashSourceFact, *, on_a_card: bool) -> bool:
     """
     return (
         on_a_card
-        and source.on_the_owners_word
-        and source.reconciled_by_id is None
-        and not source.is_purchase
+        and _on_the_owners_word(share)
+        and share.side.balance_id is None
+        and not share.is_purchase
     )
 
 
 def _true_up_holding(
-    source: CashSourceFact, coverage: StatementCoverage, *, on_a_card: bool,
+    share: Share, coverage: StatementCoverage, *, on_a_card: bool,
 ) -> "int | None":
     """Return the assertion a recorded movement not waiting to post is inside.
 
     The clearing rule for every movement but one kind on a card, a purchase ticked
     CC or a row Credit put there, ticked on the card's list while only the owner has
-    dated it (:attr:`~app.services.cash_ledger.CashSourceFact.on_the_owners_word`).
+    dated it (:func:`_on_the_owners_word`).
     The day is then the day the money was spent and not the day it posted, so the
     date rule would put it in the first balance typed from that day, which may have
     left it out: **ticked, it is inside the balance it was ticked on, that one
@@ -250,12 +261,12 @@ def _true_up_holding(
     same state read $250.00.*
 
     A bill that lives on the card goes by its own date, ticked or not
-    (ruling#2926, "marked or not").  Every such line, recorded or planned, asks the one
-    rule (:meth:`~app.services.cash_ledger.StatementCoverage.anchor_holding`), so
+    (ruling#2926, "marked or not"), by the rule a planned one's day is asked
+    (:meth:`~app.services.cash_ledger.StatementCoverage.planned_anchor_holding`), so
     marking a payment paid moves it into no balance and out of none.
 
     Args:
-        source: The movement, not waiting to post.
+        share: The movement, not waiting to post.
         coverage: The account's clearing rule.
         on_a_card: Whether the account is a card.
 
@@ -264,11 +275,11 @@ def _true_up_holding(
         yet.
     """
     if (
-        on_a_card and source.on_the_owners_word
-        and source.reconciled_by_id is not None
+        on_a_card and _on_the_owners_word(share)
+        and share.side.balance_id is not None
     ):
-        return coverage.named_anchor_id(source)
-    return coverage.anchor_holding(source, source.after_balance_id)
+        return coverage.named_anchor_id(share.side)
+    return coverage.anchor_holding(share.side)
 
 
 def _card_line_held_by(
@@ -288,7 +299,7 @@ def _card_line_held_by(
     """
     if line.counts_on_top:
         return None
-    return coverage.anchor_holding(_PlannedLine(line.day), line.after_balance_id)
+    return coverage.planned_anchor_holding(line.day, line.after_balance_id)
 
 
 def day_held(walk: CashLedgerWalk, line: CardLine) -> "date | None":
@@ -309,7 +320,7 @@ def day_held(walk: CashLedgerWalk, line: CardLine) -> "date | None":
     return _day_of(walk, _card_line_held_by(walk.coverage, line))
 
 
-def day_recorded_held(walk: CashLedgerWalk, source: CashSourceFact) -> "date | None":
+def day_recorded_held(walk: CashLedgerWalk, share: Share) -> "date | None":
     """Return the day of the balance typed for a card that first holds a recorded charge.
 
     :func:`day_held` for a movement the walk records, by the rule the replay places it
@@ -319,25 +330,19 @@ def day_recorded_held(walk: CashLedgerWalk, source: CashSourceFact) -> "date | N
 
     Args:
         walk: The card's walk.
-        source: One of its movements, not waiting to post (:func:`_waits_to_post`), as
+        share: One of its movements, not waiting to post (:func:`_waits_to_post`), as
             no interest charge is: it is an entry under the card's Interest item, whose
             row budgets nothing of its own.
 
     Returns:
         The day, or ``None`` where no balance typed holds it.
     """
-    return _day_of(walk, _true_up_holding(source, walk.coverage, on_a_card=True))
+    return _day_of(walk, _true_up_holding(share, walk.coverage, on_a_card=True))
 
 
 def _day_of(walk: CashLedgerWalk, anchor_id: "int | None") -> "date | None":
     """Return the day the assertion *anchor_id* was typed for; ``None`` for ``None``."""
-    return next(
-        (
-            anchor.observed_on for anchor in walk.anchor_facts
-            if anchor.anchor_id == anchor_id
-        ),
-        None,
-    )
+    return None if anchor_id is None else walk.coverage.day_of(anchor_id).civil
 
 
 @dataclass(frozen=True)
@@ -417,14 +422,14 @@ def _lines(
     coverage = walk.coverage
     on_a_card = card_lines is not None
     lines = []
-    for source in walk.source_facts:
-        waiting = _waits_to_post(source, on_a_card=on_a_card)
+    for share in walk.moved:
+        waiting = _waits_to_post(share, on_a_card=on_a_card)
         lines.append(_Line(
-            day=source.settled_on, amount=source.delta, waiting=waiting,
+            day=share.side.bank_day.civil, amount=share.amount, waiting=waiting,
             held_by=None if waiting
-            else _true_up_holding(source, coverage, on_a_card=on_a_card),
-            came_after=source.after_balance_id is not None,
-            movement_id=source.entry_id, name=None,
+            else _true_up_holding(share, coverage, on_a_card=on_a_card),
+            came_after=share.side.after_balance_id is not None,
+            movement_id=share.side.id, name=None,
         ))
     lines.extend(
         _Line(
@@ -563,7 +568,7 @@ def on_top_by(
     """
     typed_by_then = {
         anchor.anchor_id for anchor in walk.anchor_facts
-        if anchor.observed_on <= day
+        if anchor.observed_on.civil <= day
     }
     on_top = [
         line for line in _lines(walk, card_lines)
@@ -589,7 +594,7 @@ def assertion_corrections(
     (:attr:`~app.services.cash_ledger.CashLedgerWalk.opening`) and, per
     assertion in business-date order, advances it by every settled source that
     assertion CLEARED
-    (:meth:`app.services.cash_ledger.StatementCoverage.clearing_anchor_id`),
+    (:meth:`app.services.cash_ledger.StatementCoverage.anchor_holding`),
     records what the balance was JUST BEFORE, then RESETS it to the asserted
     value.
 
@@ -644,9 +649,8 @@ def assertion_corrections(
     ``cash_anchor_facts`` returns assertions ascending by
     ``(observed_on, created_at, id)`` -- BUSINESS date first, which is what the
     coverage rule bisects and what makes "the FIRST is the opening" true -- and
-    ``settled_cash_facts`` returns sources ascending by
-    ``(settled_on, entry_id)``, which keeps the replay
-    reproducible.  Neither is load-bearing for WHICH assertion absorbs what.
+    ``money_moved.moved_on`` returns the money that moved in the bank's order,
+    which keeps the replay reproducible.  Neither is load-bearing for WHICH assertion absorbs what.
 
     **It is not the whole of what an assertion means, and plan step X-f3c is
     why.**  A caller applying these deltas to its step list has chosen the RESET

@@ -35,11 +35,8 @@ from app.models.transaction import Transaction
 from app.services import pay_period_service
 from app.services.match_press import Press
 from app.services.planned_rows_books import reject_revert_below_the_books
-from app.services.settle_day import (
-    SettleDay,
-    record_settle_day,
-    submitted_settle_day,
-)
+from app.services.settle_day import SettleDay, submitted_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.state_machine import verify_transition
 from app.services.stated_figure import StatedFigure
 from app.services.status_seam._record import (
@@ -673,7 +670,7 @@ def apply_status_change(
     row.status_id = new_status_id
 
     # Settle-day maintenance -- the day AND the basis that says how it is known,
-    # written as one pair by ``settle_day.record_settle_day`` (plan step
+    # written as one pair by ``settle_day_writer.record_settle_day`` (plan step
     # **X-az**).  An explicit day wins; otherwise derive from the new status:
     # clear when leaving the settled band, stamp the user's today on the first
     # entry into it, and leave an existing day untouched on a re-settle (so

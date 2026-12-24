@@ -356,6 +356,7 @@ from ._cash_flow import (
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
 from ._card_books import CardBooks, card_books, movements_on_top
+from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
 from ._card_rewards_door import card_rewards, payments_lowered_on
 from ._item_cash import cash_moved_by_item, expenses_paid_from
@@ -521,6 +522,7 @@ __all__ = [
     "GridColumn",
     "GridRowFlags",
     "GrowthPoint",
+    "InterestCharge",
     "LoanFigures",
     "LoanPaymentPeriod",
     "LoanTerms",

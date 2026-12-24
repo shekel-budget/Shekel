@@ -167,9 +167,9 @@ A credit card, from scratch, is:
   the feed -- as level rows, so the card cockpit shows "the app says `$1,234.56`, Capital One says
   `$1,240.06`, `$5.50` unexplained" and names the four remedies the checking reconcile already has
   (a missing purchase; a wrong opening; a wrong observation; an accepted unexplained line);
-- **whose interest is a real row** on the card when grace fails, worked out from the card's APR
-  history and daily balances (`R-CC8`, 3.6), and **whose cash back is a derived figure**, each
-  redemption recorded on the card a real entry (3.7).
+- **whose interest is a derived line** of its books at each close when grace fails, worked out from
+  the card's APR history and daily balances (`R-CC8`, 3.6), and
+  **whose cash back is a derived figure**, each redemption recorded on the card a real entry (3.7).
 
 ## 2. What the tree already gives the card, for free
 
@@ -209,7 +209,7 @@ Each row is a direction the card must ride rather than duplicate or contradict:
 | `bank_import:X-gl` | one disposition row per bank line naming its VERB; "TRANSFER is the verb the disposition exists to admit, and `credit_card` is what makes TRANSFER real" | a card payment line on either statement is disposed TRANSFER against the payment transfer's leg (3.5); `R-GJ`'s parking retires |
 | `bank_import:X-gg` | the envelope-semantics loop; it waits on the card's entry shape | 3.2 IS that shape (a card swipe is a purchase entry on the card); the loop designs over it once Q1 is ruled, and its scope grows by the matcher readers 3.2 lists |
 | `recurrence:R16-d` | ONE total `accrued_interest(balance, rate, from, to, convention)` with a `ref` table of conventions | nothing, as built: the card stores no convention, so its daily rule is a function a daily loan will share, not a member of that table (3.6, step#1246's first decision); whether R16-d is pulled up the order was Q4 (ruled: it is not, `R-CC19`) |
-| `recurrence:R5` | `due_on` beside `occurs_on`; `compute_due_date` deleted | the payment's due date and the finance charge's close are `due_on` of a monthly rule; the card states no date rule of its own |
+| `recurrence:R5` | `due_on` beside `occurs_on`; `compute_due_date` deleted | the payment's due date is `due_on` of a monthly rule, and interest follows the close the card's terms give (3.6); the card states no date rule of its own |
 | `recurrence:R7f` | what a PROGRAMMATICALLY created recurrence starts on is RULED | the card payment setup flow seats its transfer template at the NEXT due date, never the opening bound, under whatever R7f rules |
 | `recurrence:R11` | a LEAD placement is expressible | the payment is placed by its due date (R-CC12); a lead needs nothing card-specific |
 | `balance:X-ci` | a transfer has exactly one definition; the ad-hoc door closes | the payment is rows of a transfer DEFINITION from birth; an extra payment is a placed one-off of that shape |
@@ -633,15 +633,28 @@ regeneration of its projected rows through the maintain pass, stated so because 
 Capital One payment on the CHECKING statement is disposed TRANSFER against the transfer's checking
 leg; the same payment on the CARD statement against its card leg.
 
-### 3.6 Interest is a real row of a card-owned definition, worked out from the card's own balance
+### 3.6 Interest is worked out at each close and owed from that day, never stored
 
-When grace fails the card charges interest; the statement will show it as a line. From scratch it is
-a row of a DEFINITION the card owns (`credit_card_params.finance_charge_template_id`, the
-`SalaryProfile.template_id` precedent: a definition whose rows are priced by a relation, rule 2
-being a subset of rule 3), monthly on the statement close (step#1247). The cycle ends with its
-closing day (3.4), so a charge posted that day is on the statement that closes then and prices that
-statement's own cycle. `$0.00` when grace held, which is an honest projected row and writes no
-movement when it settles at zero (R-BAL40's rule).
+When grace fails the card charges interest; the statement will show it as a line. The app works it
+out for every close and adds it to what the card owes on the closing day, as it does a redemption
+the card makes by itself (3.7): a line of the card's books and no row (step#1247's first decision,
+which departs from ruling#302's pricing link for it). The statement that closes, its minimum and
+every payment after it hold it. The cycle ends with its closing day (3.4), so the charge is on the
+statement that closes then and prices that statement's own cycle. A close that charges nothing adds
+nothing.
+
+*This section first had a stored row for each close, of a repeating definition the card owned
+(`credit_card_params.finance_charge_template_id`).* The amount and the day both derive from the
+terms and the balance, so a stored row is a copy to keep in step: a change of terms leaves it on a
+day that is no close, and it can be cancelled or marked paid by hand. `$800.00` at 29% with
+`$500.00` paid is charged `$7.48`; found later to be `$600.00` paid, `$4.99` at once.
+
+**Payments and closes are priced in one walk by date** (`balance_at/_card_walk.py`), because a
+payment asks for the charges before it and a charge rests on the payments before it. The circle is
+broken by statement: asked whether one was paid, a balance typed since is measured with the charges
+through that statement's close and none later. A balance typed on or after the closing day is taken
+to hold the charge. The walk goes on past the last saved paycheck. The ledger books each charge on
+its closing day as money spent, under Uncategorized.
 
 **The figure is the card agreement's** (ruling#6125; step#1246, whose decisions hold the options and
 why). Each day of the cycle, `balance x APR / 365` accrues on what the card owes that day, and joins
@@ -689,15 +702,9 @@ which it did: `recurrence:R16-d` shipped first. The option text as picked:
 > the remainder, and the real charge arrives on the feed. No loan step is pulled forward for the
 > card's sake."
 
-Until step#1247 makes the row, the cockpit's grace state and the remainder are the card's whole
-interest surface, and a real charge arriving on the feed settles as an unplanned card row; 3.5's
-sentence that a remainder carried past a due date "accrues 3.6's interest" and `R-CC3`'s "plus a
-projected finance charge" both read as AFTER step#1247, and the re-mint records `R-CC3` as amended
-by `R-CC18` with that clause deferred by `R-CC19`. Confirming the real charge is the ordinary
-settle: the feed's line matches the row, or the owner ticks it. No `system_origin_id` column (R-IY:
-the row's definition already says what it is), no sync that creates and deletes a conditional row,
-no fourth pricing FK (the step `CC4d` is re-opened: the row carries `template_id` and satisfies
-`ck_transactions_one_pricing_link` at `<= 1` today and at `= 1` after `X-bi-7d`).
+3.5's sentence that a remainder carried past a due date "accrues 3.6's interest" and `R-CC3`'s "plus
+a projected finance charge" hold from step#1247. The step `CC4d`'s pricing link was for the row this
+section no longer has, so there is nothing to link.
 
 ### 3.7 Cash back is one walk from the books' opening; a redemption is an entry under one item
 
@@ -730,7 +737,7 @@ going from 1.5% to 2% on Mar 1, `$100.00` bought Feb 28 and posted Mar 2 earns `
 Rounding each purchase on its own is the issuer's way, measured on the owner's statements; which way
 it takes a half cent was not measured, and they hold no change of rate, so the rate's day is a
 choice. A payment, income on the card and a redemption earn nothing. An interest or fee charge is
-counted as earning, which the issuer never pays, until 3.6's definition tells it from a purchase
+counted as earning, which the issuer never pays, until the card has items of its own for them
 (finding#5582). Rejected: one rounding over the whole history, or one for each statement, which both
 drift from the issuer's figure; the posting day's rate.
 
@@ -939,7 +946,9 @@ inbox on the card account, and the balance is a level in the held sign, negative
   `statement_match/_vocabulary.py` holds them.
 - **A refund line**, any other money coming in, goes back into the envelope the owner names, or the
   one a merchant rule names. It is a negative purchase on the card, never income.
-- **An interest line** matches the finance-charge row.
+- **An interest line** has no row to match, since the app's own charge is worked out (3.6). It is
+  recorded as money the card spent; step#1247 gives it an item of the card's and has the real charge
+  take the worked-out one's place.
 - **A cash-back line**, in or out, is recorded with no press, as an entry under the card's Cash back
   item, unless the books may already hold it (3.7, ruling#5675).
 

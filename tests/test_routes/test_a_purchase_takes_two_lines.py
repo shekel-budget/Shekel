@@ -56,18 +56,43 @@ def _payday(seed_user):
     return seed_user["bootstrap_period"].start_date
 
 
-def _page(client, row, **query):
-    """The purchase list of *row*, as a tree of elements."""
+def _page(client, url):
+    """The purchase list at *url*, as a tree of elements."""
     db.session.commit()
-    response = client.get(f"/transactions/{row.id}/entries", query_string=query)
+    response = client.get(url)
     assert response.status_code == 200
     return parsed(response.get_data(as_text=True))
+
+
+def _list(client, row):
+    """The purchase list of *row*, as its card draws it."""
+    return _page(client, f"/transactions/{row.id}/entries")
 
 
 def _purchases(page):
     """Each purchase's element in the list, by its store: the ``.text-break`` it opens with."""
     rows = [row for row in page.inside("border-bottom") if "small" in row.classes]
     return {next(row.inside("text-break")).text(): row for row in rows}
+
+
+def _edit_form(client, row, store):
+    """The form *store*'s pencil opens, from the address the pencil asks for."""
+    purchase = _purchases(_list(client, row))[store]
+    pencil = next(
+        button for button in purchase.inside("btn")
+        if button.attributes["aria-label"] == "Edit entry"
+    )
+    page = _page(client, pencil.attributes["hx-get"])
+    opened = next(line for line in page.inside("border-bottom") if "small" not in line.classes)
+    return next(form for form in opened.children if "hx-patch" in form.attributes)
+
+
+def _names(element):
+    """The name of each control inside *element*, at any depth, in page order."""
+    return [
+        name for child in element.children
+        for name in filter(None, [child.attributes.get("name"), *_names(child)])
+    ]
 
 
 def _marks(purchase):
@@ -91,7 +116,7 @@ class TestTheStoreHasTheFirstLine:
             account=add_card(seed_user), description=_LONG_STORE,
         )
 
-        purchase = _purchases(_page(auth_client, groceries))[_LONG_STORE]
+        purchase = _purchases(_list(auth_client, groceries))[_LONG_STORE]
 
         first, second = purchase.children
         assert [part.text() for part in first.children] == [_LONG_STORE, "$1,204.50"]
@@ -106,7 +131,7 @@ class TestTheStoreHasTheFirstLine:
             groceries, Decimal("8.00"), payday, description=_LONG_STORE,
         )
 
-        purchase = _purchases(_page(auth_client, groceries))[_LONG_STORE]
+        purchase = _purchases(_list(auth_client, groceries))[_LONG_STORE]
 
         store = next(purchase.inside("text-break"))
         assert not [name for name in store.classes if name.startswith(_CUTS)]
@@ -127,7 +152,7 @@ class TestOneMarkNamesTheAccount:
                 account=account, description=store,
             )
 
-        purchases = _purchases(_page(auth_client, groceries))
+        purchases = _purchases(_list(auth_client, groceries))
 
         assert {store: _marks(row) for store, row in purchases.items()} == {
             "Kroger": [("badge-credit", "On Visa", "Visa")],
@@ -159,9 +184,40 @@ class TestTheCompanionsNoteIsItsPurchases:
             kroger,
         )
 
-        purchases = _purchases(_page(companion_client, groceries))
+        purchases = _purchases(_list(companion_client, groceries))
 
         note = "Matched to the bank statement: only the account owner can delete it."
         assert {store: note in row.text() for store, row in purchases.items()} == {
             "Kroger": True, "Publix": False,
         }
+
+
+class TestTheEditFormsStoreHasItsOwnLine:
+    """The pencil's form gives the store a line, and posts what it did before."""
+
+    def test_the_store_stands_apart_from_the_amount_and_the_direction(
+        self, auth_client, payday, groceries,
+    ):
+        """The store box is the form's own child; the amount shares its line with the direction."""
+        bought(groceries, Decimal("12.34"), payday, description=_LONG_STORE)
+
+        form = _edit_form(auth_client, groceries, _LONG_STORE)
+
+        assert [
+            box.attributes["value"] for box in form.children
+            if box.attributes.get("name") == "description"
+        ] == [_LONG_STORE]
+        assert [
+            names for line in form.children if "amount" in (names := _names(line))
+        ] == [["amount", "direction"]]
+
+    def test_the_form_posts_the_fields_it_did(self, auth_client, payday, groceries):
+        """With no card to tick: its version, the lines it named, and the five a person sets."""
+        bought(groceries, Decimal("12.34"), payday, description="Kroger")
+
+        form = _edit_form(auth_client, groceries, "Kroger")
+
+        assert sorted(_names(form)) == [
+            "amount", "description", "direction", "purchased_on", "settled_on",
+            "shown_lines", "version_id",
+        ]

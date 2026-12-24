@@ -37,6 +37,7 @@ from app.services.money_moved import (
     rows_moving_money_on,
     share_of,
 )
+from app.services.settle_day import SettleDay
 from app.services.transfer_legs import transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
@@ -102,6 +103,11 @@ def _read(shares):
     return [(share.name, share.amount) for share in shares]
 
 
+def _taken(share):
+    """The day the bank took *share* and how it is known, as a door is told a day."""
+    return SettleDay(share.side.bank_day.civil, share.side.bank_day.basis)
+
+
 def _amounts(shares):
     """What each share moved its account by, smallest first."""
     return sorted(share.amount for share in shares)
@@ -124,7 +130,7 @@ class TestWhichMoney:
             ("Kroger", Decimal("-40.25")), ("Electric", Decimal("-120.00")),
         ]
         assert _amounts(moved[2:]) == [Decimal("-500.00"), Decimal("2572.78")]
-        assert [share.side.bank_day.day for share in moved] == [
+        assert [share.side.bank_day.civil for share in moved] == [
             day_of(seed_user, 3), day_of(seed_user, 3),
             day_of(seed_user, 4), day_of(seed_user, 4),
         ]
@@ -153,7 +159,7 @@ class TestWhichMoney:
 
         (share,) = moved_on(world.savings.id, scenario_id)
 
-        assert (share.amount, share.side.bank_day.day) == (
+        assert (share.amount, share.side.bank_day.civil) == (
             Decimal("500.00"), day_of(seed_user, 5),
         )
         assert share.plan.transfer is world.transfer
@@ -237,7 +243,7 @@ class TestTheTwoDays:
 
         assert kroger.is_purchase
         assert kroger.happened == HappenedDay(day_of(seed_user, 2), DayKnown.OWN)
-        assert kroger.side.bank_day == an_entered_day(day_of(seed_user, 3))
+        assert _taken(kroger) == an_entered_day(day_of(seed_user, 3))
 
     def test_a_purchase_on_its_way_has_that_day_alone(self, world, seed_user):
         """The refund came back on day 4, and the bank has not shown it."""
@@ -253,7 +259,7 @@ class TestTheTwoDays:
 
         assert not electric.is_purchase
         assert electric.happened == HappenedDay(day_of(seed_user, 3), DayKnown.BY_THE_BANK)
-        assert electric.side.bank_day == an_entered_day(day_of(seed_user, 3))
+        assert _taken(electric) == an_entered_day(day_of(seed_user, 3))
 
     def test_each_side_of_a_transfer_answers_for_its_own_account(self, world, seed_user):
         """Checking's bank says day 4 and Savings' says day 5, and neither borrows."""
@@ -298,7 +304,7 @@ def test_the_balance_it_was_ticked_in(world, seed_user):
     in_balance(balance, target)
 
     (share,) = moved_on(world.card.id, scenario_id)
-    assert (share.name, share.side.balance_id, share.side.bank_day.day) == (
+    assert (share.name, share.side.balance_id, share.side.bank_day.civil) == (
         "Target", balance.id, day_of(seed_user, 2),
     )
     assert on_its_way(world.card.id, scenario_id) == []

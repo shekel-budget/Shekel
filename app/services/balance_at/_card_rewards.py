@@ -620,7 +620,7 @@ def _recorded(
     for share in walk.moved:
         if isinstance(share.plan, TransferLeg) or share.amount == ZERO:
             continue
-        posted_on = share.side.bank_day.day
+        posted_on = share.side.bank_day.civil
         if share.plan.id in redemptions:
             yield _redemption_step(posted_on, share.amount)
         elif not share.plan.is_income:

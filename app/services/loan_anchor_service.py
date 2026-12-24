@@ -482,7 +482,7 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
     """
     return min(
         (
-            payment.arrived_on
+            payment.arrived_on.civil
             for scenario_id in loan_loaders.scenarios_with_loan_payments(
                 account.id,
             )

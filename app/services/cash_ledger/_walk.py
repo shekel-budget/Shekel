@@ -478,6 +478,6 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
         ``[(day, delta), ...]`` ascending by day.  Empty for a walk no money
         moved in.
     """
-    steps = [(share.side.bank_day.day, share.amount) for share in walk.moved]
+    steps = [(share.side.bank_day.civil, share.amount) for share in walk.moved]
     steps.sort(key=lambda step: step[0])
     return steps

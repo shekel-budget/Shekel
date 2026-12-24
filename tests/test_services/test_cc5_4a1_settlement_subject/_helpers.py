@@ -123,7 +123,7 @@ def _per_day(account_id, scenario_id):
     """Sum the settled cash facts on *account_id* per settle day."""
     sums = {}
     for share in moved_on(account_id, scenario_id):
-        day = share.side.bank_day.day
+        day = share.side.bank_day.civil
         sums[day] = sums.get(day, Decimal("0")) + share.amount
     return sums
 

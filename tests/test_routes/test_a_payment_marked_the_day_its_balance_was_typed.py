@@ -209,7 +209,7 @@ class TestThePayoffStaysPaid:
         steps = [
             *((item.day, item.net) for item in books.on_their_dates),
             *cash_ledger.dated_deltas(walk),
-            *((c.observed_on, c.delta) for c in books.corrections),
+            *((c.observed_on.civil, c.delta) for c in books.corrections),
         ]
         for day, owed in ((_JAN_16, "800.00"), (_JAN_17, "0.00")):
             held = walk.opening.opening_equity + sum(

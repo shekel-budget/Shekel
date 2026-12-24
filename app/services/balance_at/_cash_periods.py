@@ -485,7 +485,7 @@ def _assertion_sums(
     """
     asserted = _zeroed(window)
     for correction in corrections:
-        period_id = _column_for(window, correction.observed_on)
+        period_id = _column_for(window, correction.observed_on.civil)
         if period_id is not None:
             asserted[period_id] += correction.delta
     return asserted

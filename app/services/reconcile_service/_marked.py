@@ -129,7 +129,7 @@ def marked_payments(statement: Statement) -> MarkedPayments:
             left_out += amount
             continue
         holder = coverage.anchor_holding(share_of(leg.record).side)
-        if holder is None or coverage.day_of(holder) != statement.observed_on:
+        if holder is None or coverage.day_of(holder).civil != statement.observed_on:
             continue
         held.append(MarkedPayment(
             transfer_id=leg.transfer.id,

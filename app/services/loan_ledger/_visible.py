@@ -193,4 +193,4 @@ def payment_visible_on(
             origination_date, payment_day,
             loan_payment_due_date(payment.leg, payment_day),
         )
-    return payment.arrived_on
+    return payment.arrived_on.civil

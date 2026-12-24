@@ -181,8 +181,8 @@ class TestTheClosingBalancePartition:
         }
         # One civil day for the assertion and both settles -- which is exactly
         # the information the rule acts on.
-        assert facts[earlier.id].side.bank_day.day == date(2026, 7, 24)
-        assert facts[later.id].side.bank_day.day == date(2026, 7, 24)
+        assert facts[earlier.id].side.bank_day.civil == date(2026, 7, 24)
+        assert facts[later.id].side.bank_day.civil == date(2026, 7, 24)
         assert to_display_date(asserted_at) == date(2026, 7, 24)
 
         before, _delta = _corrections(account, scenario)[asserted_at]

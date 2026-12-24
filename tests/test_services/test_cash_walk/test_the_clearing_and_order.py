@@ -266,7 +266,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             ).moved
             if share.side.id == entry.id
         ]
-        assert (fact.side.bank_day.day, fact.amount, fact.side.balance_id) == (
+        assert (fact.side.bank_day.civil, fact.amount, fact.side.balance_id) == (
             date(2026, 2, 10), Decimal("-100.00"), None,
         )
 
@@ -373,7 +373,7 @@ class TestTheSourceOrderIsLoadBearing:
         # property.
         assert before == Decimal("900.00")
         # The facts themselves arrive in DAY order, id breaking a same-day tie.
-        assert [share.side.bank_day.day for share in _money_facts(moved_on(
+        assert [share.side.bank_day.civil for share in _money_facts(moved_on(
             account.id, scenario.id,
         ))] == [date(2026, 2, 10), date(2026, 2, 20)]
 
@@ -419,7 +419,7 @@ class TestTheSameDayTieBreakIsTheMovementId:
 
         facts = [
             share for share in moved_on(account.id, scenario.id)
-            if share.side.bank_day.day == date(2026, 2, 10)
+            if share.side.bank_day.civil == date(2026, 2, 10)
         ]
 
         assert [share.plan.id for share in facts] == [

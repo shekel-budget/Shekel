@@ -174,7 +174,7 @@ class TestSourceFactValuation:
         db.session.commit()
 
         [purchase_fact] = moved_on(account.id, scenario.id)
-        assert (purchase_fact.side.bank_day.day, purchase_fact.amount) == (
+        assert (purchase_fact.side.bank_day.civil, purchase_fact.amount) == (
             date(2026, 1, 5), Decimal("-120.00"),
         )
         assert purchase_fact.side.id is not None
@@ -186,7 +186,7 @@ class TestSourceFactValuation:
         # nothing else would catch it.
         assert budgeted_nets_by_day(
             db.session, linked_key(account), scenario.id,
-        ) == {purchase_fact.side.bank_day.day: purchase_fact.amount}
+        ) == {purchase_fact.side.bank_day.civil: purchase_fact.amount}
 
     def test_a_settled_transfer_out_reduces_the_walk_like_any_other_row(
         self, db, seed_user, seed_periods,
@@ -300,7 +300,7 @@ class TestAttributionIsOneKey:
 
         assert txn.settled_on == date(2026, 3, 3)
         share, = _money_facts(moved_on(account.id, scenario.id))
-        assert share.side.bank_day.day == date(2026, 3, 3)
+        assert share.side.bank_day.civil == date(2026, 3, 3)
 
 
 class TestTheWalkSeesOnlyItsOwnRows:
@@ -575,7 +575,7 @@ class TestASourceCannotPredateTheBooks:
         walk = walk_cash_ledger(account.id, scenario.id)
         assert walk.opening.opened_on == date(2026, 1, 31)
         assert sorted(
-            (share.side.bank_day.day, share.amount) for share in _money_facts(walk.moved)
+            (share.side.bank_day.civil, share.amount) for share in _money_facts(walk.moved)
         ) == [
             (date(2026, 2, 5), Decimal("-500.00")),
             (date(2026, 2, 20), Decimal("-120.00")),

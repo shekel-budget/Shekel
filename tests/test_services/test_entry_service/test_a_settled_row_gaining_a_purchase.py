@@ -144,7 +144,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 for item in money_moved.on_its_way(account_id, scenario_id)
             ] == [(held.id, Decimal("-50.00"))]
             dated_before = [
-                (fact.side.bank_day.day, fact.amount)
+                (fact.side.bank_day.civil, fact.amount)
                 for fact in money_moved.moved_on(account_id, scenario_id)
             ]
 
@@ -167,7 +167,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 for item in money_moved.on_its_way(account_id, scenario_id)
             ] == [(held.id, Decimal("-50.00"))]
             assert [
-                (fact.side.bank_day.day, fact.amount)
+                (fact.side.bank_day.civil, fact.amount)
                 for fact in money_moved.moved_on(account_id, scenario_id)
             ] == dated_before + [(display_today(), Decimal("-30.00"))]
             assert cash_ledger.posted_purchase_sum(txn) == Decimal("30.00")

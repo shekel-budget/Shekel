@@ -195,7 +195,7 @@ def moved_on(account_id: int, scenario_id: int) -> list[Share]:
 def _in_bank_order(shares: list[Share]) -> list[Share]:
     """Return *shares*, each with a bank day, ascending by that day and then by side."""
     return sorted(
-        shares, key=lambda share: (share.side.bank_day.day, share.side.id),
+        shares, key=lambda share: (share.side.bank_day, share.side.id),
     )
 
 

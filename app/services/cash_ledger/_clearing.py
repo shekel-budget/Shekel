@@ -88,6 +88,7 @@ from datetime import date
 from typing import Iterable, Protocol
 
 from app.services.money_moved import Side
+from app.utils.kinds_of_day import ObservedOn
 
 
 class AssertedStatement(Protocol):
@@ -100,11 +101,11 @@ class AssertedStatement(Protocol):
     Attributes:
         anchor_id: The ``budget.account_anchor_history`` row's own id -- the
             value a cleared line names.
-        observed_on: The civil day the asserted balance was true for.
+        observed_on: The day the asserted balance was true for.
     """
 
     anchor_id: int
-    observed_on: date
+    observed_on: ObservedOn
 
 
 @dataclass(frozen=True)
@@ -125,13 +126,13 @@ class StatementCoverage:
         anchor_ids: The account's assertion ids in walk order -- the order
             :func:`~._events.cash_anchor_facts` loads,
             ``(observed_on, created_at, id)`` ascending.
-        observed_days: Each assertion's civil day, parallel to
+        observed_days: Each assertion's day, parallel to
             :attr:`anchor_ids` and therefore ASCENDING, which is what lets the
             UNKNOWN arm bisect instead of scan.
     """
 
     anchor_ids: tuple[int, ...]
-    observed_days: tuple[date, ...]
+    observed_days: tuple[ObservedOn, ...]
 
     def clearing_anchor_id(self, side: Side) -> "int | None":
         """Return the id of the assertion that cleared *side*, or ``None``.
@@ -176,28 +177,44 @@ class StatementCoverage:
             return self._recorded_anchor_id(side)
         return self._first_covering(_day_taken(side))
 
-    def _first_covering(self, settled_on: "date | None") -> "int | None":
-        """Return the earliest assertion closing on or after *settled_on*.
+    def _closing_over(self, day: date) -> int:
+        """Return where the first assertion closing on or after *day* stands.
 
-        The DATE rule -- ruling R-DH (a) -- as a bisect over the ascending
+        **The one expression that orders money's day against a balance's**
+        (finding#1338), by the plain dates of both: a bisect over the ascending
         ``observed_days``.
 
         Args:
-            settled_on: The day the money moved, or ``None`` when nothing has
+            day: The day the money moved, or is planned to.
+
+        Returns:
+            Its index in :attr:`anchor_ids`, past the end where none does.
+        """
+        return bisect_left(
+            self.observed_days, day, key=lambda observed: observed.civil,
+        )
+
+    def _first_covering(self, day: "date | None") -> "int | None":
+        """Return the earliest assertion closing on or after *day*.
+
+        The DATE rule -- ruling R-DH (a).
+
+        Args:
+            day: The day the money moved, or ``None`` when nothing has
                 been observed to move.
 
         Returns:
             The assertion's id, or ``None`` when no assertion closes over it.
         """
-        if settled_on is None:
+        if day is None:
             return None
-        index = bisect_left(self.observed_days, settled_on)
+        index = self._closing_over(day)
         if index == len(self.anchor_ids):
             return None
         return self.anchor_ids[index]
 
-    def first_after(self, anchor_id: int, settled_on: date) -> "int | None":
-        """Return the first assertion after *anchor_id* closing on or after *settled_on*.
+    def _first_after(self, anchor_id: int, day: date) -> "int | None":
+        """Return the first assertion after *anchor_id* closing on or after *day*.
 
         The clearing rule of money known NOT to be in one assertion: a payment into
         a card marked paid after the card's balance was typed (task#5093;
@@ -209,7 +226,7 @@ class StatementCoverage:
 
         Args:
             anchor_id: The assertion the money came after.
-            settled_on: The day the money moved.
+            day: The day the money moved, or is planned to.
 
         Returns:
             The assertion's id, or ``None`` when none made since closes over it.
@@ -220,7 +237,7 @@ class StatementCoverage:
         """
         index = max(
             self.anchor_ids.index(anchor_id) + 1,
-            bisect_left(self.observed_days, settled_on),
+            self._closing_over(day),
         )
         return self.anchor_ids[index] if index < len(self.anchor_ids) else None
 
@@ -228,7 +245,7 @@ class StatementCoverage:
         """Return the assertion that holds money that moved, or ``None`` where none does.
 
         The clearing rule (:meth:`clearing_anchor_id`), but a payment into a card
-        that came after a balance is held by none up to it (:meth:`first_after`,
+        that came after a balance is held by none up to it (:meth:`_first_after`,
         task#5093).  Asked by the fold's replay (``balance_at._assertions``) and by
         the card's list of payments already marked paid
         (``reconcile_service._marked``), so what the list shows ticked is what the
@@ -241,7 +258,7 @@ class StatementCoverage:
             The assertion's id, or ``None``.
         """
         if side.after_balance_id is not None:
-            return self.first_after(side.after_balance_id, side.bank_day.day)
+            return self._first_after(side.after_balance_id, _day_taken(side))
         return self.clearing_anchor_id(side)
 
     def planned_anchor_holding(
@@ -263,7 +280,7 @@ class StatementCoverage:
             The assertion's id, or ``None``.
         """
         if after_balance_id is not None:
-            return self.first_after(after_balance_id, day)
+            return self._first_after(after_balance_id, day)
         return self._first_covering(day)
 
     def _recorded_anchor_id(self, side: Side) -> "int | None":
@@ -375,8 +392,8 @@ class StatementCoverage:
             )
         return side.balance_id
 
-    def day_of(self, anchor_id: int) -> date:
-        """Return the civil day of one of this account's assertions.
+    def day_of(self, anchor_id: int) -> ObservedOn:
+        """Return the day one of this account's assertions was true for.
 
         Args:
             anchor_id: An id in :attr:`anchor_ids`.
@@ -389,7 +406,7 @@ class StatementCoverage:
 
 def _day_taken(side: Side) -> "date | None":
     """Return the day the bank took *side*'s money, or ``None`` while it has not been seen to."""
-    return None if side.bank_day is None else side.bank_day.day
+    return None if side.bank_day is None else side.bank_day.civil
 
 
 def statement_coverage(

@@ -276,7 +276,7 @@ def _recorded_credit_date(share: Share, calendar: PayCalendar) -> date:
         row_day = calendar.require_period(
             FiledRow.for_row(parent_of(share.plan)),
         ).attribution_day(None)
-    return min(row_day, share.side.bank_day.day)
+    return min(row_day, share.side.bank_day.civil)
 
 
 def _transfer_id(item: PlanItem | Share) -> int | None:
@@ -299,7 +299,7 @@ def _recorded_credits(
     return [
         _Credit(
             dated_on=_recorded_credit_date(share, calendar),
-            held_from=share.side.bank_day.day,
+            held_from=share.side.bank_day.civil,
             amount=share.amount,
             transfer_id=_transfer_id(share.plan),
             is_payment=isinstance(share.plan, TransferLeg),

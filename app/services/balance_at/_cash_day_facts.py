@@ -209,7 +209,7 @@ def day_facts(
     # precisely the day a reader needs to see it.
     asserted = _day_sums(
         [
-            (correction.observed_on, correction.delta)
+            (correction.observed_on.civil, correction.delta)
             for correction in folded.corrections
         ]
     )

@@ -493,7 +493,7 @@ def _stated_through(walk: CashLedgerWalk) -> date:
         That day.
     """
     if walk.anchor_facts:
-        return walk.anchor_facts[-1].observed_on
+        return walk.anchor_facts[-1].observed_on.civil
     return walk.opening.opened_on
 
 
@@ -730,9 +730,9 @@ def _day_it_counts_from(item: _PlanItem, card: CardDates) -> "date | None":
     after = item.after_balance_id
     if after is None:
         return own if _held_by_a_true_up(own, card.stated_through) else None
-    if card.balances.first_after(after, own) is None:
+    if card.balances.planned_anchor_holding(own, after) is None:
         return None
-    return max(own, card.balances.day_of(after))
+    return max(own, card.balances.day_of(after).civil)
 
 
 def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:

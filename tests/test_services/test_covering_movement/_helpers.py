@@ -69,7 +69,7 @@ def _per_day(shares):
     """Sum what moved per bank day."""
     sums = defaultdict(Decimal)
     for share in shares:
-        sums[share.side.bank_day.day] += share.amount
+        sums[share.side.bank_day.civil] += share.amount
     return dict(sums)
 
 

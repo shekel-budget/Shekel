@@ -26,7 +26,6 @@ Flask-isolated, reads only, no commits.
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import or_
@@ -45,6 +44,7 @@ from app.utils.balance_predicates import (
     is_projected_clause,
     settled_status_ids,
 )
+from app.utils.kinds_of_day import MovedOn
 from app.utils.money import ZERO
 
 
@@ -68,9 +68,9 @@ class SettledPayment:
         return ZERO if self.arrived is None else self.arrived.amount
 
     @property
-    def arrived_on(self) -> date | None:
+    def arrived_on(self) -> MovedOn | None:
         """The day this account's bank took the money in, or ``None`` where none moved."""
-        return None if self.arrived is None else self.arrived.side.bank_day.day
+        return None if self.arrived is None else self.arrived.side.bank_day
 
 
 def settled_payments(account_id: int, scenario_id: int) -> list[SettledPayment]:

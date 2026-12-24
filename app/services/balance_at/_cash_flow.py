@@ -508,8 +508,8 @@ def cash_last_record_on(
     """
     _require_scenario(ctx)
     walk = _cash_fold.assembled_fold(account, ctx).walk
-    days = [share.side.bank_day.day for share in walk.moved]
-    days.extend(fact.observed_on for fact in walk.anchor_facts)
+    days = [share.side.bank_day.civil for share in walk.moved]
+    days.extend(fact.observed_on.civil for fact in walk.anchor_facts)
     return max((day for day in days if day <= ctx.as_of), default=None)
 
 
@@ -842,7 +842,7 @@ def cash_anchor_history(
     # ``correction=correction.delta`` reads as a self-reference.
     rows = [
         CashAnchorRow(
-            observed_on=booked.observed_on,
+            observed_on=booked.observed_on.civil,
             recorded_at=booked.anchor.asserted_at,
             recorded_on=booked.anchor.recorded_on,
             recorded=booked.anchor.anchor_balance,

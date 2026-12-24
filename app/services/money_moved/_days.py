@@ -11,12 +11,13 @@ out from its evidence, change what is here and no caller.
 from __future__ import annotations
 
 from app.models.transaction_entry import TransactionEntry
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.utils.kinds_of_day import MovedOn
 
 from ._share import DayKnown, HappenedDay
 
 
-def _bank_day(entry: TransactionEntry) -> SettleDay | None:
+def _bank_day(entry: TransactionEntry) -> MovedOn | None:
     """Return the day the bank took *entry*'s money and how that is known.
 
     Args:
@@ -26,11 +27,12 @@ def _bank_day(entry: TransactionEntry) -> SettleDay | None:
         The day with its basis, or ``None`` while the bank has not been seen to
         take it, which only a purchase can say.
     """
-    return recorded_settle_day(entry)
+    stated = recorded_settle_day(entry)
+    return None if stated is None else MovedOn(stated.day, stated.basis)
 
 
 def _happened(
-    entry: TransactionEntry, bank_day: SettleDay | None,
+    entry: TransactionEntry, bank_day: MovedOn | None,
 ) -> HappenedDay:
     """Return the day *entry*'s money was spent or paid, and how that is known.
 
@@ -50,4 +52,4 @@ def _happened(
     """
     if not entry.covers_settlement:
         return HappenedDay(entry.purchased_on, DayKnown.OWN)
-    return HappenedDay(bank_day.day, DayKnown.BY_THE_BANK)
+    return HappenedDay(bank_day.civil, DayKnown.BY_THE_BANK)

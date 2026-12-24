@@ -270,7 +270,7 @@ def _movement_lines(moved: list[Share]) -> list[LedgerLine]:
         for line in booking_lines(
             purchase_target(share),
             budgeted_period_id=share.plan.pay_period_id,
-            entry_date=share.side.bank_day.day,
+            entry_date=share.side.bank_day.civil,
         )
     ]
 

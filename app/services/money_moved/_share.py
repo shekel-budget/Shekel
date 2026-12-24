@@ -16,8 +16,8 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum
 
-from app.services.settle_day import SettleDay
 from app.services.transfer_legs import PlanItem
+from app.utils.kinds_of_day import MovedOn
 
 
 class DayKnown(Enum):
@@ -53,7 +53,8 @@ class Side:
         account_id: The account.  Never the plan's: a Groceries envelope on
             checking holds a purchase made on the card (ruling **R-BAL75**).
         bank_day: The day the bank took the money here and how that day is
-            known, or ``None`` while it has not been seen to.
+            known, or ``None`` while it has not been seen to.  A type of its own,
+            which no operator puts against a typed balance's day (finding#1338).
         balance_id: The balance typed for the account that it was marked as in
             (ruling **R-FL**), or ``None``.  Beside :attr:`bank_day` and not
             instead of it: one says when it moved and the other which balance
@@ -66,7 +67,7 @@ class Side:
 
     id: int
     account_id: int
-    bank_day: SettleDay | None
+    bank_day: MovedOn | None
     balance_id: int | None
     after_balance_id: int | None
 

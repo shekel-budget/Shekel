@@ -44,6 +44,7 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.balance_predicates import owner_declared_clause
 from app.utils.dates import utc_instant
+from app.utils.kinds_of_day import ObservedOn
 
 from ._amounts import ReconciledThrough
 from ._clearing import StatementCoverage, statement_coverage
@@ -153,7 +154,7 @@ class CashAnchorFact:
     anchor_id: int
     account_id: int
     anchor_balance: Decimal
-    observed_on: date
+    observed_on: ObservedOn
     asserted_at: datetime
     recorded_on: date
     is_opening: bool
@@ -175,7 +176,7 @@ class CashAnchorFact:
             The :class:`~app.services.cash_ledger.ReconciledThrough` for this
             assertion's own civil day.
         """
-        return ReconciledThrough(self.observed_on)
+        return ReconciledThrough(self.observed_on.civil)
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -280,7 +281,7 @@ def _anchor_facts_by_account(
             # ``to_display_date(created_at)`` until the column existed, and the
             # backfill is that derivation verbatim -- so the switch moved no
             # figure and every row keeps the day the engine already gave it.
-            observed_on=row.observed_on,
+            observed_on=ObservedOn(row.observed_on),
             asserted_at=utc_instant(row.created_at),
             # The day it was TYPED, stored rather than converted out of
             # ``created_at`` -- finding N-299.  See the attribute's docstring:

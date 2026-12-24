@@ -35,6 +35,7 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.services.cash_ledger import CashAnchorFact, CashLedgerWalk
+from app.utils.kinds_of_day import ObservedOn
 from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
@@ -99,7 +100,7 @@ def _typed_for(
     anchors = folded.walk.anchor_facts
     unsaved = CashAnchorFact(
         anchor_id=_NOT_SAVED, account_id=account.id, anchor_balance=ZERO,
-        observed_on=day,
+        observed_on=ObservedOn(day),
         asserted_at=datetime.combine(day, time.min, tzinfo=timezone.utc),
         recorded_on=day, is_opening=False,
     )
@@ -197,7 +198,7 @@ def records_balance_at(
     walk, laid_on = _typed_for(account, ctx, as_of)
     of_the_day = [
         correction for correction in assertion_corrections(walk, laid_on)
-        if correction.observed_on == as_of
+        if correction.observed_on.civil == as_of
     ]
     taken_in_since = sum(
         (

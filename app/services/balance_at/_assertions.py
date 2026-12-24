@@ -68,6 +68,7 @@ from app.services.cash_ledger import (
     StatementCoverage,
 )
 from app.services.money_moved import Share
+from app.utils.kinds_of_day import ObservedOn
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -141,7 +142,7 @@ class CashAnchorCorrection:
     balance_before: Decimal
 
     @property
-    def observed_on(self) -> date:
+    def observed_on(self) -> ObservedOn:
         """Return the civil day this correction is the closing balance FOR.
 
         The assertion twin of a side's bank day
@@ -151,7 +152,7 @@ class CashAnchorCorrection:
         re-deriving one from a timestamp.
 
         Returns:
-            The civil day of the assertion this correction books.
+            The day of the assertion this correction books.
         """
         return self.anchor.observed_on
 
@@ -358,7 +359,7 @@ def _lines(
     for share in walk.moved:
         waiting = _waits_to_post(share, on_a_card=on_a_card)
         lines.append(_Line(
-            day=share.side.bank_day.day, amount=share.amount, waiting=waiting,
+            day=share.side.bank_day.civil, amount=share.amount, waiting=waiting,
             held_by=None if waiting
             else _true_up_holding(share, coverage, on_a_card=on_a_card),
             came_after=share.side.after_balance_id is not None,
@@ -504,7 +505,7 @@ def on_top_by(
     """
     typed_by_then = {
         anchor.anchor_id for anchor in walk.anchor_facts
-        if anchor.observed_on <= day
+        if anchor.observed_on.civil <= day
     }
     on_top = [
         line for line in _lines(walk, card_lines)

@@ -26,7 +26,7 @@
             {%- endif %}>
     <legend class="form-label mb-1 small">
       Is this payment already in the {{ money(question.owed) }} you typed for
-      {{ question.balance.observed_on.strftime('%b %-d') }}?
+      {{ question.balance.observed_on.civil.strftime('%b %-d') }}?
     </legend>
     {% for already_in, label in [(true, 'Yes, already in it'), (false, 'No, not in it')] %}
     {%- set answer_id = amount_id ~ ('-in' if already_in else '-out') %}

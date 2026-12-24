@@ -182,14 +182,11 @@ class ReconciledThrough:
     balance contains, and modelling it again double counts); that consumer is
     one of the two this type now exists for.
 
-    **What is NOT fenced, stated because a fence whose limits are unstated
-    reads as stronger than it is.**  :attr:`~._events.CashAnchorFact.observed_on`
-    and a side's bank day (``money_moved.Side.bank_day``) are still plain ``date``
-    fields -- they have to be, to key a day, sort a stream and date a journal
-    entry -- so ``x <= fact.observed_on`` compiles today in any new module.
-    That is the shape a lint checker over the assertion-day vocabulary WOULD
-    catch, and this type would not: the two fences are complementary rather
-    than substitutes (``anchor_settle_partition.md`` Section 14.5).
+    **The two days it stands between are types too** (finding#1338):
+    :attr:`~._events.CashAnchorFact.observed_on` and a side's bank day
+    (``money_moved.Side.bank_day``) were plain ``date`` fields until step#6231,
+    so ``x <= fact.observed_on`` compiled in any module.  It raises now
+    (:mod:`app.utils.kinds_of_day`).
 
     **It is a TYPE rather than a bare date because the mistake it prevents is
     the one that cost production ``$4,001.42``.**  The question had FOUR

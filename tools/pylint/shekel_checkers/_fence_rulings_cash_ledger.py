@@ -479,9 +479,9 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # they are one question at three surfaces:
     # ``clearing_anchor_id`` names the assertion that cleared ONE line,
     # ``named_anchor_id`` names it for a card's ticked purchase, which only
-    # its tick puts inside one (ruling#5060), ``first_after`` names it for
-    # a payment into a card known to have come after one (task#5093),
-    # ``anchor_holding`` asks the two of them for money that moved (task#5130),
+    # its tick puts inside one (ruling#5060),
+    # ``anchor_holding`` asks it for money that moved, a payment into a card
+    # known to have come after one among it (task#5093, task#5130),
     # ``planned_anchor_holding`` for money a card counts from its date with no
     # record (step#6231), ``statement_coverage`` builds the rule from an account's
     # assertion facts, ``coverage_for`` is its database twin for a caller
@@ -503,7 +503,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "coverage",
     "coverage_for",
     "day_of",
-    "first_after",
     "named_anchor_id",
     "planned_anchor_holding",
     "statement_coverage",

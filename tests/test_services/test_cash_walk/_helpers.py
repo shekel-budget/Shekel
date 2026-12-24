@@ -225,7 +225,7 @@ def _replay_terminal_balance(account, scenario):
     return last.anchor_balance + sum(
         (
             share.amount for share in walk.moved
-            if share.side.bank_day.day > last.observed_on
+            if share.side.bank_day.civil > last.observed_on.civil
         ),
         Decimal("0.00"),
     )

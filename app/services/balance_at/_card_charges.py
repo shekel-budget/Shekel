@@ -115,7 +115,7 @@ def _recorded_charges(walk: CashLedgerWalk) -> "list[CardCharge]":
     """
     return [
         CardCharge(
-            on=share.side.bank_day.day, bought_on=share.happened.day,
+            on=share.side.bank_day.civil, bought_on=share.happened.day,
             name=share.name, owed=owed(share.amount), recorded=True,
         )
         for share in walk.moved

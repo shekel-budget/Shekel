@@ -50,7 +50,7 @@ def _splits(loan, seed_user):
 def _payments(account, scenario_id):
     """``(amount, day it arrived)`` of each of *account*'s payments that have happened."""
     return [
-        (payment.amount, payment.arrived_on)
+        (payment.amount, payment.arrived_on and payment.arrived_on.civil)
         for payment in loan_loaders.settled_payments(account.id, scenario_id)
     ]
 

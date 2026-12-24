@@ -1,11 +1,13 @@
 """A purchase reaches the bank a day later than recorded.
 
 The account holds its amount one day longer, so that day's figures are higher by it and every
-other day's are not.  Both days are in one paycheck and one month, so no total of either moves:
-this speaks for every family but ``page``, whose pages it does not read.
+other day's are not.  Both days are in one paycheck and one month, so no total of either moves, nor
+what is held at the end of either: this speaks for every family but ``page``, whose pages it does
+not read.
 
 The purchase is one the bank's own record covers on both days, or the bank's side could not show
-it, and no balance was typed on either, which would restate the books that day and hide it.
+it, on an account the grid can show, or ``cash`` could not.  No balance was typed on either, which
+would restate the books that day and hide it.
 """
 
 from datetime import date, timedelta
@@ -73,6 +75,7 @@ def planted(figures, records):
         ]
         if (
             all(line in figures for line, _ in purchase.lines(purchase.day))
+            and f"cash/{purchase.account}/each-day/{purchase.day}" in figures
             and all(figures.get(name, "None") != "None" for name in compared)
         ):
             records.execute(_A_DAY_LATER, (purchase.id,))
@@ -89,6 +92,7 @@ def _becomes(figures, purchase, day, later):
         put_amount(becomes, line, amount)
     raise_by(
         becomes, purchase.amount, f"balance/{purchase.account}/{day}",
+        f"cash/{purchase.account}/each-day/{day}",
         f"sheet/{day}/assets/linked-Asset-{purchase.account}",
         *(f"sheet/{day}/{part}" for part in _ON_A_SHEET),
         *(f"bank/{purchase.account}/{day}/{figure}" for figure in (*_MOVED, *_HELD)),

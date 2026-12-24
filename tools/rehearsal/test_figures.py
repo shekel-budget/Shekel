@@ -176,9 +176,12 @@ def test_a_version_that_asks_no_count_measures_nothing(planted):
 
 
 def test_how_many_addresses_answered_no_page_is_said(planted, capsys):
-    """Two versions that both refuse a page read alike, so the run says it: one here of two."""
+    """Two versions that both refuse a page read alike, so the run says it: one here of two.
+
+    What a page opens on is a figure of the page, and no address was asked for it."""
     for tree in (planted.base, planted.head):
-        _tree(tree, {**_HELD, "page/gone": "answered 404", "plan/8": "answered 404"})
+        _tree(tree, {**_HELD, "page/gone": "answered 404", "plan/8": "answered 404",
+                     "page/grid/opens-on": "none of its windows"})
     assert figures.rehearse(planted.made, planted.out) == 0
     assert "base's addresses that answered no page: 1 of 2\n" in capsys.readouterr().out
 

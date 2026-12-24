@@ -623,6 +623,16 @@ document.addEventListener('keydown', function(e) {
         return;
     }
 
+    // Enter in the small box's dropdown saves it, as Enter in its text fields
+    // does: a browser submits a form from those and never from a dropdown, so
+    // the pick would have to be followed by a trip back to the amount.
+    if (e.key === 'Enter' && e.target.matches
+        && e.target.matches('.txn-quick-edit select')) {
+        e.preventDefault();
+        e.target.form.requestSubmit();
+        return;
+    }
+
     // F2 in quick edit/create → open full edit/create popover.
     if (e.key === 'F2') {
         const quickInput = document.activeElement;

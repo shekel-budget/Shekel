@@ -317,8 +317,9 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
         """Whether its minimum was paid by the end of :attr:`due_on` (ruling#5785).
 
         None of the minimum's figure left then (:attr:`left_by_due_date`):
-        payments by then are its X (ruling#4258), and what the card owed then
-        caps it, so a true-up that cleared the card by then meets it, and a
+        payments by then are its X (ruling#4258), and what was left of the
+        statement then caps it, so true-ups that lowered the card by all of it
+        meet it, whatever was bought since its close (step#6524), and a
         payment made after the due date never does.  Before the due date, the
         plan's answer.
         """
@@ -332,9 +333,10 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
         statement balance's figure left then (:attr:`left_by_due_date`).
         Payments in by then and refunds and true-ups dated by then count, as
         each lowers what is owed, and a payment that arrived late never does,
-        though its row was dated in time (finding#6106).  A true-up that
-        cleared the card keeps it: owing nothing, no interest is charged,
-        whether the drop was a payment or a statement entered too high.
+        though its row was dated in time (finding#6106).  True-ups
+        that lowered the card by all that was left of it keep it, with purchases
+        made since still owed (step#6524): no interest is charged, whether the
+        drop was a payment or a statement entered too high.
         Before the due date, the plan's answer.  The card's page states it of
         its latest statement (ruling#5543, step#1035).
         """

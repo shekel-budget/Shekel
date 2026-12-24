@@ -125,7 +125,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from functools import cached_property, partial
@@ -816,9 +816,15 @@ def _payments_unredeemed(folded: AssembledCashFold) -> CardPayments:
 
     What a payment's marker compares its price with (ruling#5805,
     :mod:`._lowered_payments`): the same walk and plan, the books holding no
-    automatic redemption and the true-ups measured again without one.  So a
-    redemption a true-up holds lowers nothing after it: the balance typed is
-    typed either way.
+    automatic redemption and the running total reset to each balance typed all
+    the same.  So a redemption a true-up holds lowers no payment priced from that
+    balance: the balance typed is typed either way.
+
+    **What the true-ups moved is the real books'** (step#6524's third Decision),
+    which what is left of a statement reads
+    (:meth:`~._card_owed._CardOwed.left_of_statement`): money nobody recorded, the
+    same whether or not the card redeems.  Measured over these books, a true-up
+    would show a drop of the redemption it holds, which nobody made.
 
     Args:
         folded: The card's fold.
@@ -826,8 +832,11 @@ def _payments_unredeemed(folded: AssembledCashFold) -> CardPayments:
     Returns:
         The :class:`~._card_payment.CardPayments`, priced when asked.
     """
-    return _payments_over(
-        folded.card_payments.terms, folded.walk, folded.plan, folded.calendar, (),
+    return replace(
+        _payments_over(
+            folded.card_payments.terms, folded.walk, folded.plan, folded.calendar, (),
+        ),
+        corrections=folded.corrections,
     )
 
 

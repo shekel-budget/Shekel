@@ -37,9 +37,11 @@ after the last true-up its price read
 payments landing after it have come down by is counted against those.  $25.00
 redeemed Feb 4 and $1,225.00 typed Feb 10: a payment of everything owed asks
 $1,225.00 whether or not the card redeems by itself, and says nothing.  A payment
-of the statement that closed Feb 5, with $500.00 more bought since and $1,725.00
-typed, asks that statement's $1,225.00 and not $1,250.00: its price read the
-balance of Feb 4, before the true-up, so it names the redemption.
+of the statement that closed Feb 5 asks that statement's $1,225.00 and not
+$1,250.00: its price read the balance of Feb 5, before the true-up, so it names the
+redemption, whatever was typed since.  What a true-up says went with nothing
+recorded comes off it in both pricings alike (:func:`~._cash_fold._payments_unredeemed`):
+$925.00 typed asks $925.00, and still $25.00 less for the redemption.
 
 A payment that comes down with no such redemption counted is not named: what
 lowers it is a payment before it that was raised, and no redemption of its own.

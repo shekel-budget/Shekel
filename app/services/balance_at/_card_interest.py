@@ -9,8 +9,9 @@ each day of it, handed to the one walk of those days
 date (:attr:`~._statements_due.StatementToFallDue.grace_kept`): the one the cycle
 opened on, and the last to fall due by the day it opened, which says whether
 grace was already lost.  With ``old`` what is left at a day's end of what the
-cycle opened on, and ``new`` what has been charged since (step#1246's Decisions
-10 and 12):
+cycle opened on, the figure that answer reads too
+(:meth:`~._card_payment.CardPayments.left_of_statement`), and ``new`` what has
+been charged since (step#1246's Decisions 10 and 12):
 
 * **both paid**: nothing accrues, and the charge is ``0.00``;
 * **the first missed**: ``new``, and ``old`` as it stood at the end of the missed
@@ -69,8 +70,7 @@ from app.services.liability_sign import owed
 from app.utils.money import ZERO
 
 from ._card_charges import CardCharge, card_charges_in
-from ._card_credits import _money_coming
-from ._cash_fold import AssembledCashFold, assembled_fold, balances_at
+from ._cash_fold import AssembledCashFold, assembled_fold
 from ._statements_due import moved_by_true_ups
 
 if TYPE_CHECKING:
@@ -208,30 +208,18 @@ class _Owing:
     """What a card owes over one cycle, by day, split as its interest reads it.
 
     Attributes:
-        owed_on: What it owes at the end of each day, each payment counted from
-            the day it arrived (:attr:`~._card_credits._Credit.arrived_on`).
+        old_on: What is left at the end of each day of the statement the cycle
+            opened on (:meth:`~._card_payment.CardPayments.left_of_statement`):
+            negative once more than it has gone, which comes off what is new.
         moved_on: What the balance updates since the cycle opened have moved
-            that by, by the end of each day
+            what is owed by, by the end of each day
             (:func:`~._statements_due.moved_by_true_ups`).
         charges: The charges its balance took in during the cycle.
     """
 
-    owed_on: "dict[date, Decimal]"
+    old_on: "dict[date, Decimal]"
     moved_on: "dict[date, Decimal]"
     charges: "list[CardCharge]"
-
-    def old(self, day: date) -> Decimal:
-        """Return what is left at the end of *day* of what the cycle opened on.
-
-        What the card owes less what is new since: every charge taken in, and a
-        net rise by balance updates.  A net drop stays off it.  Negative for a
-        card in credit.
-        """
-        return (
-            self.owed_on[day]
-            - sum((charge.owed for charge in self.charges if charge.on <= day), ZERO)
-            - max(ZERO, self.moved_on[day])
-        )
 
     def new(self, day: date, known_by: date) -> Decimal:
         """Return what has been charged since the cycle opened, by *day*.
@@ -247,11 +235,7 @@ class _Owing:
 def _owing(
     fold: AssembledCashFold, cycle: CycleWindow, charges: "list[CardCharge]",
 ) -> _Owing:
-    """Return what the card owes over *cycle*, read off its one balance.
-
-    The balance, less any money that counts by a day and joins the balance
-    later: a payment dated by then and not yet marked paid, or a refund made by
-    then and not yet posted.
+    """Return what the card owes over *cycle*, what it opened on apart from what is new.
 
     Args:
         fold: The card's fold.
@@ -261,12 +245,10 @@ def _owing(
     Returns:
         The :class:`_Owing`.
     """
-    held = balances_at(fold, cycle.days)
     payments = fold.card_payments
-    money_in = [credit.as_arrived() for credit in payments.money_in]
     return _Owing(
-        owed_on={
-            day: owed(held[day]) - _money_coming(money_in, day, day)
+        old_on={
+            day: payments.left_of_statement(cycle.previous_close, day)
             for day in cycle.days
         },
         moved_on={
@@ -297,7 +279,7 @@ def _accruing(
     for day in cycle.days:
         read_on = max(day, repaid_by)
         new = owing.new(day, known_by=read_on) if purchases_accrue else ZERO
-        accruing[day] = owing.old(read_on) + new
+        accruing[day] = owing.old_on[read_on] + new
     return accruing
 
 

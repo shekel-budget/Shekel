@@ -432,3 +432,22 @@ class TestTheMarker:
         ))
 
         assert self._lowered(card) == {_FEB_27: (_25, (_auto(2, 4),))}
+
+    @pytest.mark.parametrize("typed", ["1225.00", "925.00"])
+    def test_it_names_it_whatever_the_balance_typed_says(
+        self, seed_user, seed_periods, typed,
+    ):
+        """$1,225.00 typed Feb 10 asks $1,225.00, and $300 paid unrecorded $925.00: $25.00 less.
+
+        The statement held 1,250 - 25 = $1,225.00, and what the balance typed says
+        went is the same with the redemption or without (step#6524's third
+        decision): $0.00, then $300.00.
+        """
+        card = _visa(seed_user)
+        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        _happened(seed_user, seed_periods, card, _Case(
+            "", "", "", bought=(("1250.00", _FEB_3),), typed=((typed, _FEB_10),),
+        ))
+
+        assert _price(template, _FEB_27, _FEB_10) == Decimal(typed)
+        assert self._lowered(card) == {_FEB_27: (_25, (_auto(2, 4),))}

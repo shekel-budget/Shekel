@@ -13,7 +13,7 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     status_enum=None, is_income=False,
     due_date=None, category_key=None, is_deleted=False,
     settled_amount=None, account=None, scenario=None,
-    settled_on=_UNSET_SETTLED_ON,
+    settled_on=_UNSET_SETTLED_ON, is_envelope=False,
 ):
     """Create a projected (default) transaction on the seed user's account.
 
@@ -24,7 +24,8 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     and status.  Flushes; the caller commits.
 
     **A row built in a SETTLED status gets a settle day here, and the default
-    is the pay period's ``start_date``** (plan step X-f1).  It is deliberately
+    is the pay period's ``start_date``** (plan step X-f1), or today in a period
+    still to come (:func:`default_settle_day`).  It is deliberately
     the period start and not today: this builder never set ``paid_at``, so
     every settled row it produced used to reach the readers as
     ``to_display_civil_date(None, period.start_date)`` -- the period start --
@@ -75,9 +76,11 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         scenario: The :class:`~app.models.scenario.Scenario` the row lives in;
             defaults to the seed user's baseline.  Pass a non-baseline scenario
             to exercise multi-scenario isolation.
+        is_envelope: Whether the plan is an envelope, the only plan that takes
+            purchases: pass ``True`` for a row a purchase goes under.
         settled_on: The civil day the row's money moved.  Omit it for the
-            default described above (``period.start_date`` for a settled
-            status, ``None`` for any other).  Pass a day to place the cash
+            default described above (:func:`default_settle_day`; ``None``
+            for a status that is not settled).  Pass a day to place the cash
             somewhere specific -- the shape a fixture needs when it grades WHICH
             day a balance steps on.  Passing ``None`` explicitly builds the
             broken settled-with-no-day row on purpose, which is what a negative
@@ -117,7 +120,7 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         period, name=name, amount=amount,
         user_id=period.user_id, account_id=account.id,
         scenario_id=scenario.id, transaction_type_id=type_id,
-        category_id=cat_id, due_date=due_date,
+        category_id=cat_id, due_date=due_date, is_envelope=is_envelope,
     )
     bare_state = dict(
         status_id=status_id,
@@ -543,3 +546,32 @@ def unheld_status_id(db_session):
     # pylint: disable=import-outside-toplevel  -- the module convention.
     from app.models.ref import Status
     return max(status_id for (status_id,) in db_session.query(Status.id)) + 1
+
+
+def cancelled_by_hand(db_session, txn):
+    """Write Cancelled on *txn* past every door, whatever it holds, and commit.
+
+    The state the app refuses to make (step#6230): a cancelled plan that holds a
+    purchase.  Only a hand-written statement reaches it, so a test that asks what
+    the readers of money that moved say of it writes one.
+
+    Args:
+        db_session: The session to write through.
+        txn: The row.
+
+    Returns:
+        The row, read back.
+    """
+    # pylint: disable=import-outside-toplevel  -- the module convention.
+    from app import ref_cache
+    from app.enums import StatusEnum
+    from app.models.transaction import Transaction
+    row_id = txn.id
+    db_session.execute(
+        Transaction.__table__.update()
+        .where(Transaction.__table__.c.id == row_id)
+        .values(status_id=ref_cache.status_id(StatusEnum.CANCELLED)),
+    )
+    db_session.commit()
+    db_session.expire_all()
+    return db_session.get(Transaction, row_id)

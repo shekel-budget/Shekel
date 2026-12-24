@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app.models.amount_ownership import AmountOwnership
 
-from ._settle_days_and_sides import _UNSET_SETTLED_ON, typed, settlement_if_settling
+from ._settle_days_and_sides import typed, settlement_if_settling
 from ._rows import one_off_row_of
 
 
@@ -431,7 +431,7 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     seed_user, period, amount,
     *, account=None, scenario=None, is_income=False,
     category=None, settled_amount=None, name="Cash Txn",
-    settled_on=_UNSET_SETTLED_ON,
+    settled_on=None,
 ):
     """Create an ordinary (non-transfer) transaction and settle it go-forward.
 
@@ -496,7 +496,7 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
 
 
 def settle_cash_row(
-    txn, *, is_income=False, settled_amount=None, settled_on=_UNSET_SETTLED_ON,
+    txn, *, is_income=False, settled_amount=None, settled_on=None,
 ):
     """Settle the Projected row *txn* go-forward.
 
@@ -522,9 +522,8 @@ def settle_cash_row(
             row's own -- which :func:`settlement_if_settling` records as the
             panel's prefill coming back untouched (``derived``).
         settled_on: The civil day the money moved.  Omit it for the seam's
-            own stamp; pass a day to pin the cash somewhere specific, through
-            the app's own pair writer and the seam's mirror (see the comment).
-            Passing ``None`` explicitly leaves the seam's stamp too.
+            own stamp, today; pass a day to pin the cash somewhere specific.
+            The seam refuses a day after today.
 
     Returns:
         *txn*, settled and flushed.
@@ -534,8 +533,7 @@ def settle_cash_row(
     from app.enums import SettledDayBasisEnum, StatusEnum
     from app.extensions import db
     from app.services import status_seam
-    from app.services.settle_day import SettleDay, record_settle_day
-    from app.services.status_seam._covering import sync_covering_movement
+    from app.services.settle_day import SettleDay
 
     # Settle through the real go-forward path: the seam flips the status and
     # stamps settled_on, and the optional manual actual is applied AFTER (as the
@@ -549,36 +547,20 @@ def settle_cash_row(
     # ``from_settle`` with the raw submission recorded ``corrected`` for it --
     # two fixture doors answering one rule two ways, which is the drift this
     # helper exists to prevent (found by adversarial review, 2026-08-17).
+    #
+    # A pinned day goes through the same door (step#6465), which refuses one
+    # after today: a case that needs a later day moves its own today there.
+    # Until then the day was laid on after the settle, around that refusal, for
+    # suites that settled a day or three ahead of the server's clock.
     status_seam.apply_status_change(
         txn, ref_cache.status_id(settled_status),
+        settle_day=None if settled_on is None else SettleDay(
+            day=settled_on, basis=SettledDayBasisEnum.ENTERED,
+        ),
         settlement=settlement_if_settling(
             txn, ref_cache.status_id(settled_status), settled_amount,
         ),
     )
-    if settled_on is not _UNSET_SETTLED_ON:
-        # Through the app's OWN pair writer (plan step **X-az**), never as a
-        # bare column assignment: the day and its basis are welded by
-        # ``ck_transactions_settle_day_basis_pairing``, and a fixture that moved
-        # one and left the other would build a row the app cannot write.  The
-        # seam above already stamped ``entered``; re-stating it keeps the pair
-        # written in one act whichever day wins.
-        #
-        # **Pinned AROUND the seam on purpose, and the seam's mirror is then
-        # asked to follow** (plan step **X-bi-3a**).  The seam refuses a day
-        # that has not happened (ruling R-EJ), and the anchor-reconciliation
-        # suites build their civil-day partitions on a server-now origin with
-        # events a day or three after it -- so the pin stays a bare one, as it
-        # always was.  What may NOT stay bare is the row's covering movement:
-        # the seam wrote it dated with its own stamp, and a row moved to
-        # another day while its movement kept today's is a state no door can
-        # produce (the ledger partitioned one spend on two sides of an anchor,
-        # measured on five cases 2026-09-15).  So the pin is followed by the
-        # seam's own mirror -- one rule, not a fixture's restatement of it.
-        record_settle_day(
-            txn,
-            SettleDay(day=settled_on, basis=SettledDayBasisEnum.ENTERED),
-        )
-        sync_covering_movement(txn, now_settled=True, settlement=None)
     # The flush the ledger sync's queries gave this helper by autoflush until
     # task#3132, kept explicit so the row returns flushed, as the
     # docstring says.

@@ -13,6 +13,7 @@ define but the four globals the database clock rebinds as it runs, so
 from ._html_and_paths import APP_PACKAGE_DIR, select_option_values, field_is_disabled
 from ._clock import (
     freeze_today,
+    today_is,
     _DB_CLOCK_INSERT_ATTRS,
     _DB_CLOCK_BOUND_ENGINES,
     _DB_CLOCK_CALL_RX,
@@ -136,6 +137,7 @@ from ._settle_days_and_sides import (
 )
 from ._rows import (
     add_txn,
+    cancelled_by_hand,
     cover_bare_settled_row,
     generate_row_of,
     one_off_row_of,

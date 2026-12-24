@@ -38,7 +38,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.settle_day import SettleDay
-from app.services.statement_match import accept_match
+from app.services.statement_match import accept_match, release_match
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._test_helpers import create_account_of_type, create_transfer, typed
 
@@ -227,7 +227,7 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
         """The other direction: the match was undone in another tab after the page drew."""
         with app.app_context():
             hotel, line, match_id = _matched_hotel(seed_user)
-            db.session.delete(db.session.get(StatementMatch, match_id))
+            release_match(match_id, seed_user["user"].id, seed_user["account"].id)
             db.session.commit()
 
             with pytest.raises(ValidationError, match="out of date"):

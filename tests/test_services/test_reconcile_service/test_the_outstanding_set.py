@@ -6,22 +6,23 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import account_service, reconcile_service, status_seam, transaction_service
+from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import PayCalendar, calendar_for
+from tests._events import event, shown
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     an_entered_day,
+    cancelled_by_hand,
     create_account_of_type,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
     record_paydays_across_a_hole,
     rhythm_of,
-    settle_day_columns,
     settlement_if_settling,
 )
 from app.services.settle_day import record_settle_day
@@ -43,7 +44,7 @@ class TestTheOutstandingSet:
     The reconcile step's reader and its writer share
     ``reconcile_service._purchases._outstanding_scope``, and that sharing is the security
     property, not a tidiness one: a purchase the panel does not OFFER can never
-    be stamped by a forged id, because the writer re-applies the same five
+    be stamped by a forged id, because the writer re-applies the same
     clauses to whatever ids arrive from the form.  So each clause is graded
     from BOTH doors -- listed-or-not, and stamped-or-not -- and a clause that
     held on one side only would fail here.
@@ -227,38 +228,30 @@ class TestTheOutstandingSet:
                 TransactionEntry, entry.id,
             ).settled_on == _OBSERVED_ON
 
-    def test_a_purchase_on_a_cancelled_parent_matches_nothing(
+    def test_a_purchase_on_a_cancelled_parent_is_still_offered(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
-        """A Cancelled row is not in the plan, so its purchases are not either.
+        """A purchase waiting for the bank waits whatever became of its plan.
 
-        Its purchase survives on the row (cancelling takes nothing off the
-        books), so without the contributing filter it would be offered for an
-        envelope the user has already cancelled.  **This graded a SOFT-DELETED
-        parent until plan step** ``credit_card:CC-5-4a-4``: the database now
-        refuses a row hidden while it holds a purchase (ruling **R-CC92**),
-        and a row's delete takes its purchases off first (ruling **R-CC75**),
-        so no deleted parent holds one to offer.  The filter's other half is
-        the one a parent can still reach.  Re-expressed under rule 5,
-        developer-confirmed 2026-09-23.
+        The forecast goes on holding the $50.00 back (step#6230), so the list
+        that releases it goes on offering it, and its tick records the
+        statement's day.  Until step#6230 the parent had to contribute, and
+        this case pinned the purchase listed nowhere and stamped by nothing;
+        that step's first Decision rules the change.  The door refuses to
+        cancel a plan that holds a purchase, so the cancel is written by hand.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _outstanding_debit(txn, seed_user)
-            transaction_service.apply_requested_status(
-                db.session.get(Transaction, txn.id),
-                ref_cache.status_id(StatusEnum.CANCELLED),
-            )
-            db.session.commit()
-            assert db.session.get(TransactionEntry, entry.id) is not None
+            cancelled_by_hand(db.session, txn)
 
-            assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [entry.id]) == 0
+            assert self._listed(seed_user) == [entry.id]
+            assert self._reconcile(seed_user, [entry.id]) == 1
 
             db.session.expire_all()
             assert db.session.get(
                 TransactionEntry, entry.id,
-            ).settled_on is None
+            ).settled_on == _OBSERVED_ON
 
     def test_another_accounts_purchase_matches_nothing(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -330,6 +323,7 @@ class TestTheOutstandingSet:
             card = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Rewards Card",
                 anchor_balance=Decimal("-500.00"),
+                observed_on=seed_periods[0].start_date,
             )
             txn = seed_entry_template["transaction"]
             assert txn.account_id == seed_user["account"].id
@@ -576,16 +570,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _outstanding_debit(txn, seed_user, amount="-45.00")
-            # **BOTH columns, because they are ONE fact.**
-            # ``ck_transaction_entries_settle_day_basis_pairing`` is a
-            # biconditional, so naming only the day is an ``IntegrityError``
-            # rather than a row -- and ``observed`` is the basis the bank
-            # import writes (plan step **X-az**), which is the state this case
-            # is about.
-            for column, value in settle_day_columns(
-                _BEFORE_THE_STATEMENT, SettledDayBasisEnum.OBSERVED,
-            ).items():
-                setattr(entry, column, value)
+            shown(event(entry.id), Decimal("45.00"), _BEFORE_THE_STATEMENT)
             db.session.commit()
 
             offered = outstanding_set_of(_reconciled(seed_user))
@@ -655,15 +640,15 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
     """
 
     @staticmethod
-    def _bill(seed_user, period, name="Electricity"):
-        """Create one projected bill in *period*, due on its payday.
+    def _bill(seed_user, period, name="Electricity", *, is_envelope=False):
+        """Create one projected bill in *period*, due on its payday, or an envelope.
 
         The engine's row of an every-paycheck definition, which
         ``compute_due_date`` dates on the paycheck's own start.
         """
         template = make_expense_template(
             db.session, seed_user, amount="180.00",
-            name=name, category_key="Groceries",
+            name=name, category_key="Groceries", is_envelope=is_envelope,
         )
         return generate_row_of(template, period)
 
@@ -763,7 +748,9 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
         offered either.
         """
         with app.app_context():
-            later = self._bill(seed_user, seed_periods[1], "Internet")
+            later = self._bill(
+                seed_user, seed_periods[1], "Spending money", is_envelope=True,
+            )
             _make_entry(later, seed_user["user"], amount="30.00")
             db.session.commit()
 

@@ -4,15 +4,15 @@ Shekel Budget App -- Status Seam: the refusals
 The invariants of a settlement stated as GUARDS, so every caller of the seam
 inherits them rather than each door remembering one.  They are gathered here
 because they are one subject -- what a row may and may not assert about its own
-money -- and because :func:`._seam.apply_status_change` runs seven of them
+money -- and because :func:`._seam.apply_status_change` runs them
 ahead of any mutation, so a refused call leaves the row untouched; the two
 form readings beside it (``figure_for_status``, ``tender_for_status``) run
-the other two for the edit doors, ahead of the seam.
+their own two for the edit doors, ahead of the seam.
 
 Split out of the single ``status_seam`` module at plan step **X-au-c3**; see
 :mod:`._record` for the ground the split was made on.
 
-Seven of the nine are this project's answer to a rule that cannot be a CHECK
+Most are this project's answer to a rule that cannot be a CHECK
 constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
@@ -21,6 +21,8 @@ another table (:func:`reject_stated_figure_over_purchases`), the $0.00 close
 on a card's is which account the row's payment is on
 (:func:`reject_nothing_moved_on_the_card`), and the spent carry's is ANOTHER
 row's status (:func:`reject_revert_of_a_spent_carry`).
+**One stands for no invariant**: :func:`reject_cancelling_held_purchases` helps
+the owner, and the balance is right without it.
 One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says what
 :mod:`app.deleted_row_infrastructure` refuses.  (Another,
 ``reject_settle_day_without_a_record``, was the one that MIRRORED a CHECK --
@@ -28,7 +30,8 @@ One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says w
 that CHECK and the row's figure columns at plan step ``balance:X-bi-4b-2``.)
 
 Each reads columns and the settled-status predicate, then raises or returns.
-No mutation and no Flask.  Four of them read the session as well: the
+No mutation and no Flask.  Some read the session as well: the two that ask
+for the row's purchases load its entries, where the caller has not; the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
 it is refusing; :func:`reject_revert_of_a_spent_carry` reads the row a
@@ -49,16 +52,17 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     unspent_budget,
 )
+from app.services.row_valuation import purchases_total
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
     card_paid_on,
     is_put_on_a_card,
 )
-from app.utils.balance_predicates import settled_status_ids
+from app.utils.balance_predicates import enters_cancelled, settled_status_ids
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
-from app.utils.money import ZERO
+from app.utils.money import ZERO, money_text
 
 
 #: The rows this seam accepts.  ``Transfer`` carries no ``settled_on`` column --
@@ -486,6 +490,55 @@ def spent_carry_refusal(row: Transaction) -> Optional[str]:
         f'What "{row.name}" had left was carried into "{target.name}" in the '
         f"{payday} paycheck, and that one is already paid. Undo or reopen "
         "that one first, then this one."
+    )
+
+
+def reject_cancelling_held_purchases(
+    row: Transaction, new_status_id: int,
+) -> None:
+    """Refuse cancelling a plan that holds a purchase, naming what it holds.
+
+    **ruling#2033**, step#6230.  Cancelling says that nothing will be spent on
+    a plan, and a purchase under it says that something was.  Worked: Groceries
+    plans `$100.00` and holds one `$40.00` purchase, with `$960.00` left in
+    checking of `$1,000.00`.  Cancelled, the `$40.00` would sit under a plan
+    the grid says counts for nothing (ruling#6683).
+
+    **The words name only what the owner can do today** (**ruling#6721**, in
+    place of ruling#2033's own): remove the purchase, where
+    it was never real, or mark the plan paid, which closes it at the `$40.00`
+    spent and gives the other `$60.00` back.  Moving it to another plan, which
+    ruling#2033's words offered, joins them once a screen does it (step#6660).
+
+    **No trigger stands behind it, and no balance rests on it**: money that
+    moved counts whatever became of its plan
+    (``cash_ledger._movement_scope._movements_of``), so checking stays at
+    `$960.00` if this is ever passed.
+
+    **It asks whether there is a purchase, never what they come to**: a
+    `$40.00` purchase and its `$40.00` refund come to `$0.00` and are still two
+    records.  Only ENTERING Cancelled is refused, so saving a row that is
+    cancelled already is never stopped.  A transfer holds no purchase, and is
+    not asked.
+
+    Args:
+        row: The row whose status is about to change, not yet changed.
+        new_status_id: The ``ref.statuses.id`` it is moving to.
+
+    Raises:
+        ValidationError: When *row* enters Cancelled holding a purchase, dated
+            or not, on any account.  A 400.
+    """
+    if not enters_cancelled(row, new_status_id):
+        return
+    held = row.purchases
+    if not held:
+        return
+    noun, them = ("purchase", "it") if len(held) == 1 else ("purchases", "them")
+    raise ValidationError(
+        f"{row.name} holds {len(held)} {noun} "
+        f"({money_text(purchases_total(held))}). Remove {them}, then cancel, "
+        f"or mark {row.name} paid to close it at what was spent."
     )
 
 

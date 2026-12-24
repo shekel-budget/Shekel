@@ -19,16 +19,22 @@ from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service import settle_from_entries
+from tests._events import in_balance
 from tests._ledger_reads import (
     ledger_net,
     linked_key_of,
 )
 from tests._test_helpers import (
+    capture_sql_statements,
     create_savings_account,
     planted_basis,
     state_template_price,
     typed,
 )
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import _source, _bill, _settle, _revert, _only_movement, _per_day, _latest_anchor
 
@@ -78,15 +84,12 @@ class TestASettleWritesTheMovementItRecords:
     def test_a_callers_settle_day_is_the_movements_day(
         self, app, seed_user, seed_periods,
     ):
-        """The reconcile panel's shape: an asserted day, stated by the caller."""
+        """The reconcile panel's tick: an asserted day, stated by the caller."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            day = SettleDay(
-                day=seed_periods[0].start_date,
-                basis=SettledDayBasisEnum.ASSERTED,
+            in_balance(
+                an_assertion(seed_user, observed_on=seed_periods[0].start_date), txn,
             )
-            _settle(txn, settle_day=day)
-            db.session.flush()
 
             movement = _only_movement(txn)
             assert movement.settled_on == seed_periods[0].start_date
@@ -519,12 +522,17 @@ class TestAMoveOutsideTheBandReadsNoRecord:
     assigns the status and calls the covering arm only for a move it answers
     True for, as the transfer's status writer asks it before it loads the
     sides' records (``test_no_path_reads_a_sides_record_alone``'s cancel
-    case, task#2138).  Each case holds a bill paid and undone, whose family a
-    call of the arm would load.  Graded at the bare seam,
+    case, task#2138).  The restore case holds a bill paid and undone, whose
+    family a call of the arm would load.  Graded at the bare seam,
     chosen while a transaction's door loaded the row's entries for its ledger
-    reconcile whatever the seam read (until task#3097).  Measured at task#2139: calling the
-    arm for every move fails both cases, and the predicate answering True
-    for a cancel fails the cancel case and the transfer's together.
+    reconcile whatever the seam read (until task#3097).  Measured at step#6230: calling the
+    arm for every move fails the restore case, and the predicate answering True
+    for a cancel fails the transfer's.
+
+    **A row's cancel reads the family once, and could not tell since
+    step#6230**: ruling#2033 refuses the cancel of a plan that holds a
+    purchase, which the row's own list says.  Its case pinned no read at all
+    until then, and pins the one that refusal costs now.
     """
 
     @staticmethod
@@ -538,20 +546,24 @@ class TestAMoveOutsideTheBandReadsNoRecord:
         db.session.expire_all()
         return txn
 
-    def test_a_cancel_reads_none_of_the_rows_entries(
+    def test_a_cancel_reads_the_rows_entries_once(
         self, app, seed_user, seed_periods,
     ):
-        """Projected -> Cancelled leaves the row's entries unloaded, and the row holds none."""
+        """Projected -> Cancelled asks for the row's purchases, in one statement."""
         with app.app_context():
             row = self._undone_bill(seed_user, seed_periods[0])
 
-            status_seam.apply_status_change(
-                row, ref_cache.status_id(StatusEnum.CANCELLED),
+            _, statements = capture_sql_statements(
+                lambda: status_seam.apply_status_change(
+                    row, ref_cache.status_id(StatusEnum.CANCELLED),
+                ),
             )
 
             assert row.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
-            assert "entries" in inspect(row).unloaded
-            db.session.flush()
+            assert len([
+                sql for sql, _ in statements
+                if "FROM budget.transaction_entries" in sql
+            ]) == 1
             assert row.entries == []
 
     def test_a_restore_reads_none_of_the_rows_entries(

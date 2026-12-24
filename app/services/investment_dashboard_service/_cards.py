@@ -13,14 +13,14 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, all money is
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import AcctTypeEnum, EmployerContributionTypeEnum
-from app.extensions import db
+from app.enums import EmployerContributionTypeEnum
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
 from app.services.account_projection import is_payroll_deduction_funded
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_template,
 )
+from app.services.transfer_sources import sources_into
 from app.utils.money import percent_complete, round_money
 
 from ._context import _ProjectionContext
@@ -186,35 +186,6 @@ def _compute_suggested_contribution(ctx: _ProjectionContext) -> Decimal:
     return round_money(remaining_limit / max(remaining_periods, 1))
 
 
-def _load_transfer_source_accounts(
-    user_id: int, exclude_account_id: int,
-) -> tuple[list[Account], int | None]:
-    """Return source accounts for a contribution transfer plus a default ID.
-
-    The default is the first checking-type account in the list,
-    matching the pre-Commit-28 selection order.  Returns
-    ``(accounts, default_source_id)`` where ``default_source_id``
-    is ``None`` when no checking account is found.
-    """
-    source_accounts = (
-        db.session.query(Account)
-        .filter(
-            Account.user_id == user_id,
-            Account.is_active.is_(True),
-            Account.id != exclude_account_id,
-        )
-        .order_by(Account.sort_order, Account.name)
-        .all()
-    )
-    checking_type_id = ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
-    default_source_id: int | None = None
-    for acct in source_accounts:
-        if acct.account_type_id == checking_type_id:
-            default_source_id = acct.id
-            break
-    return source_accounts, default_source_id
-
-
 def _has_active_recurring_transfer_to(account_id: int, user_id: int) -> bool:
     """Return True iff an active recurring transfer targets *account_id*."""
     return active_recurring_transfer_template(account_id, user_id) is not None
@@ -327,7 +298,7 @@ def _compute_contribution_prompt(
     # Transfer-path: compute the suggested per-period amount and
     # load eligible source accounts.
     result["suggested_amount"] = _compute_suggested_contribution(ctx)
-    result["source_accounts"], result["default_source_id"] = (
-        _load_transfer_source_accounts(user_id, account.id)
-    )
+    sources = sources_into(account)
+    result["source_accounts"] = sources.accounts
+    result["default_source_id"] = sources.opens_on_id
     return result

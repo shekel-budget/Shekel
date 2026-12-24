@@ -26,6 +26,7 @@ from app.services.one_time_transfer import (
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.utils.dates import display_today
 
+from tests._events import shown
 from tests._test_helpers import undo_payment
 
 from .._builders import a_scope, a_submission
@@ -407,13 +408,7 @@ class TestWhatAMatchLeavesWhereItIs:
             ),
             scenario_id=seed_user["scenario"].id, due_date=PAYDAY,
         )
-        transfer_service.settle_transfer(
-            transfer.id, seed_user["user"].id,
-            side_days=(transfer_service.SideDay(
-                card.id,
-                SettleDay(day=PAYDAY, basis=SettledDayBasisEnum.OBSERVED),
-            ),),
-        )
+        shown(transfer, MOVED, PAYDAY, account=card)
         db.session.commit()
         assert transfer.amount_ownership == derived_ownership(
             AmountSourceEnum.TEMPLATE,

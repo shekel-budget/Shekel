@@ -194,7 +194,9 @@ def locked_edit_refusal(
     for those alone: a repeating item's due date is its definition's, paid or
     not, and its door refuses that first.  A paid row is told to undo first
     where the undo would be accepted, and otherwise why it would not be
-    (:func:`undo_refusal`); a cancelled one keeps its way back to Projected.
+    (:func:`undo_refusal`); a cancelled one the same of its cancel
+    (``planned_rows_books.revert_refusal``, the one refusal it can meet: it
+    holds no payment and carried nothing).
 
     Args:
         row: The row or transfer being saved, its status loaded, before any
@@ -223,7 +225,7 @@ def locked_edit_refusal(
     if row.status_id in settled_status_ids():
         way = undo_refusal(row) or f"To change {them}, {undo_act(row)} first."
     else:
-        way = f"To change {them}, set it back to Projected first."
+        way = revert_refusal(row) or f"To change {them}, undo the cancel first."
     return (
         f"{row.name or 'This transfer'} is {row.status.name.lower()}, so its "
         f"{named} {are} "

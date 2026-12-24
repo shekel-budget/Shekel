@@ -25,6 +25,7 @@ from tests._ledger_reads import (
 )
 from tests._test_helpers import (
     add_txn,
+    cancelled_by_hand,
     create_envelope_txn,
     create_settled_cash_transaction,
     figure_source_columns,
@@ -339,32 +340,28 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
 
 
 # ---------------------------------------------------------------------------
-# A CANCELLED envelope's DATED purchase is worth nothing on either arm
+# A CANCELLED envelope's DATED purchase still counts on both arms
 # ---------------------------------------------------------------------------
 
 
-class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
-    """The contributing gate, graded on the per-row twin and the sweep.
+class TestACancelledEnvelopesDatedPurchaseStillCounts:
+    """What the bank took is no fact about the plan (step#6230, ruling#2033).
 
-    The worked-out ledger books a dated purchase only under a contributing
-    parent (``cash_ledger``'s one movement scope, ruling **R-FM**): cancelling the
-    envelope takes the purchase's line off.  The SQL oracle filters the same
-    gate; the per-row twin the counter arm uses must too, or a read that
-    dropped the term
-    would leave ``+40`` on the Groceries counter that the twin's ``-40``
-    exactly explains, and only the linked arm would fire (the X-bi-4a M1
-    fix's review, 2026-09-18).  So the twin is asserted at ``0`` DIRECTLY
-    while the purchase is still dated, beside the sweep.
+    The worked-out ledger books a dated purchase whatever became of its
+    envelope.  Until step#6230 a cancel took the purchase's line off and this
+    case pinned Checking back at its $1,000.00 opening while the bank said
+    $960.00; ruling#2033 has the cancel refused and Checking stay at $960.00,
+    and the first Decision on step#6230 has the readers say so with no door's
+    help.  So the cancel here is written by hand, past the refusal, and the
+    ledger, the SQL oracle, the per-row twin and the sweep must each stay put.
     """
 
-    def test_cancelling_the_parent_zeroes_both_arms(self, app, db, seed_user):
+    def test_cancelling_the_parent_moves_neither_arm(self, app, db, seed_user):
         """A $40 dated purchase under a $100 envelope, then the envelope Cancelled.
 
         Arithmetic: the purchase posts ``Checking -40.00 / Groceries +40.00``
-        on its bank day; the cancel takes the pair off (Checking back to its
-        $1000.00 opening, Groceries 0.00).  The purchase keeps its
-        ``settled_on``; the parent's exclusion is what makes the family worth
-        ``0`` -- on the SQL oracle, on the per-row twin, and in the sweep.
+        on its bank day, so Checking is ``1,000.00 - 40.00 = $960.00``.  The
+        cancel says nothing about the bank, so it leaves both where they are.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -394,32 +391,24 @@ class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
             ) == Decimal("960.00")
             assert _signed_cash_effect(txn) == Decimal("-40.00")
 
-            cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
-            status_seam.apply_status_change(
-                txn, cancelled_id,
-                settlement=settlement_if_settling(txn, cancelled_id),
-            )
-            db.session.commit()
-            db.session.expire_all()
-            txn = db.session.get(Transaction, txn.id)
+            txn = cancelled_by_hand(db.session, txn)
             (purchase,) = txn.purchases
             assert purchase.settled_on == posted_on  # still dated
             assert txn.status_id in balance_excluded_status_ids()
 
-            # The twin, directly: without the gate this reads -40.00.
-            assert _signed_cash_effect(txn) == Decimal("0")
+            assert _signed_cash_effect(txn) == Decimal("-40.00")
             assert _independent_movement_effect(
                 checking.id, scenario_id,
-            ) == Decimal("0.00")
+            ) == Decimal("-40.00")
             assert account_net(
                 _db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
+            ) == Decimal("960.00")
             groceries_counter = category_key(
                 txn.category_id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
-            ) == Decimal("0.00")
+            ) == Decimal("40.00")
             _assert_full_reconciliation(scenario_id)
 
 

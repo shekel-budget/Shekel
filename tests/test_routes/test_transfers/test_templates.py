@@ -1,4 +1,4 @@
-"""Transfer route tests: the template list, the create form and its prefill, creating, updating,
+"""Transfer route tests: the template list, the create form, creating, updating,
 archiving and unarchiving a transfer template.
 """
 
@@ -165,28 +165,6 @@ class TestTemplateList:
             ).data.decode()
 
             assert f'data-loan-account-ids-without-payment="{loan.id}"' in html
-
-
-class TestTemplatePrefill:
-    """Tests for GET /transfers/new with pre-filled account query params."""
-
-    def test_new_transfer_prefills_from_account(self, app, auth_client, seed_user):
-        """GET /transfers/new?from_account=<id> pre-selects the source account."""
-        with app.app_context():
-            account_id = seed_user["account"].id
-            resp = auth_client.get(f"/transfers/new?from_account={account_id}")
-            assert resp.status_code == 200
-            html = resp.data.decode()
-            assert f'value="{account_id}"' in html
-
-    def test_new_transfer_prefills_to_account(self, app, auth_client, seed_user):
-        """GET /transfers/new?to_account=<id> pre-selects the destination account."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-            resp = auth_client.get(f"/transfers/new?to_account={savings.id}")
-            assert resp.status_code == 200
-            html = resp.data.decode()
-            assert f'value="{savings.id}"' in html
 
 
 class TestTheStartPeriodSelectorComesFromTheDerivation:

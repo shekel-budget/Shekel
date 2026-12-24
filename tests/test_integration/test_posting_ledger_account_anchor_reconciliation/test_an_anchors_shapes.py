@@ -177,12 +177,11 @@ class TestNegativelyAnchoredLiability:
                 anchor_balance=Decimal("-500.00"),
             )
             db.session.commit()
-            # The civil day an hour after the origination instant -- verbatim
-            # what the deleted derivation computed for the instant this fixture
-            # used to pass, so the figures below are unchanged (plan step X-f1).
+            # Today, the day after the opening's own.  No hours are added: late
+            # in the evening that day is tomorrow, which no door settles on.
             _settle_expense(
                 seed_user, card, "120.00",
-                observed_day_of(_origin_instant(card) + timedelta(hours=1)),
+                observed_day_of(_origin_instant(card)),
             )
             db.session.commit()
 

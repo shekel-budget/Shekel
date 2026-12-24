@@ -61,7 +61,8 @@ def _add_kinds(seed_user, periods, savings, first, count):
     """Add *count* of each kind of plan item, numbered from *first*.
 
     Committed, so every instance is expired and the next render loads it
-    afresh.
+    afresh.  An envelope's purchase is made on its paycheck's first day, or
+    today in a paycheck still to come.
 
     Args:
         seed_user: The ``seed_user`` fixture's dict.
@@ -72,6 +73,7 @@ def _add_kinds(seed_user, periods, savings, first, count):
         count: How many of each kind to add.
     """
     user_id = seed_user["user"].id
+    today = display_today()
     for number in range(first, first + count):
         envelope = make_expense_template(
             db.session, seed_user, amount="100.00", name=f"Envelope {number}",
@@ -93,7 +95,7 @@ def _add_kinds(seed_user, periods, savings, first, count):
         for index, period in enumerate(periods):
             add_entry(
                 db.session, seed_user, generate_row_of(envelope, period),
-                Decimal("10.00"), period.start_date,
+                Decimal("10.00"), min(period.start_date, today),
             )
             row = generate_row_of(bill, period)
             transfer = generate_transfer_of(transfer_template, period)

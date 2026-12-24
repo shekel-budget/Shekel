@@ -28,6 +28,7 @@ from app.services.spending_report_service._window import (
 )
 from tests._test_helpers import (
     eras_of,
+    freeze_today,
     last_covered_day,
     pay_periods_hydrated,
     record_paydays_across_a_hole,
@@ -135,13 +136,17 @@ class TestHero:
             assert report.hero.vs_prior.delta == Decimal("800.00")
             assert report.hero.vs_prior.pct is None
 
-    def test_vs_average_over_six_windows(self, app, seed_user, seed_periods, db):
+    def test_vs_average_over_six_windows(
+        self, app, seed_user, seed_periods, db, monkeypatch,
+    ):
         """vs-average uses the trailing six same-type windows.
 
         period[0..5] spend 100,200,300,400,500,600; window = period[6] spends
         1000.  Trailing average = 2100/6 = 350.00; delta 650; pct
         650/350*100 = 185.71.
         """
+        # The last paycheck's first day, the day its row is paid.
+        freeze_today(monkeypatch, seed_periods[6].start_date)
         with app.app_context():
             for idx, amt in enumerate([100, 200, 300, 400, 500, 600]):
                 _txn(db, seed_user, seed_periods[idx], f"P{idx}", "Rent",
@@ -462,7 +467,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             assert report.breakdown == [] and report.changes == []
 
     def test_the_report_reads_pay_periods_exactly_once(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """A report reads one ``budget.pay_periods`` row set and hydrates none.
 
@@ -498,6 +503,8 @@ class TestTheChartReadsTheDerivedOrdinal:
         from a second ``budget.pay_periods`` query -- one that C4-c deleted with
         the column it orders by.  ``seed_user`` has the row.
         """
+        # The last paycheck's first day, the day its row is paid.
+        freeze_today(monkeypatch, seed_periods[9].start_date)
         with app.app_context():
             for idx in range(10):
                 _txn(db, seed_user, seed_periods[idx], f"P{idx}", "Rent",

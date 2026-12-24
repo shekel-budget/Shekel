@@ -23,7 +23,8 @@ class FormControls(HTMLParser):
 
     Repeated names (the stub form's one-off rows) keep every value in order;
     an ``<input>`` submits its ``value`` and a ``<select>`` its ``selected``
-    option, else its first, and a select with no option submits nothing.  A
+    option, else its first that is not disabled, and a select with no option
+    submits nothing.  A
     checkbox or radio submits its ``value`` (``on`` when it states none) only
     while ``checked``, and every one, checked or not, is listed in
     :attr:`choices`, so a test can tick one the form renders and never one it
@@ -78,8 +79,10 @@ class FormControls(HTMLParser):
                 raise AssertionError(f"the reader does not post {attributes}")
             self._select, self._chosen = attributes.get("name"), None
         elif self._select is not None and tag == "option":
-            if "value" not in attributes or "disabled" in attributes:
+            if "value" not in attributes or {"disabled", "selected"} <= attributes.keys():
                 raise AssertionError(f"the reader does not post the option {attributes}")
+            if "disabled" in attributes:
+                return  # A browser offers it to nobody and opens the list on none of them.
             if self._chosen is None or "selected" in attributes:
                 self._chosen = attributes["value"]
 

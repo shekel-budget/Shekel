@@ -361,27 +361,28 @@ class TestBothFormsRenderTheSameControls:
     @pytest.mark.parametrize(
         "url", ["/templates/new", "/transfers/new"],
     )
-    def test_the_interval_box_does_not_submit_on_a_create_form(
+    def test_the_interval_box_is_drawn_enabled_on_a_create_form(
         self, app, auth_client, seed_user, seed_periods_today, url,
     ):
         """Property 3, at the "Does not repeat" default.
 
-        A disabled control does not submit, and an interval beside no unit
-        states half a cadence.  On a create form no cadence is chosen, so it
-        must not submit.
+        The script turns the box off beside no unit; the server draws
+        ``disabled`` only on a control it locks (step#4991), because after
+        the browser's Back Chromium puts no typed value back into a control
+        that is disabled when it looks.  What a form sent as drawn saves is
+        ``test_a_recurrence_form_sent_as_drawn.py``'s.
 
         **There were TWO controls posting ``interval_n`` until plan step
         R7c-c** -- a free number box and a ``<select>`` of the month intervals
         the closed set could name -- with exactly one enabled, because two
         spellings of one field must never reach the schema together.  Every
-        interval is authorable on every unit now, so there is one control and
-        the question is whether a cadence was chosen at all.
+        interval is authorable on every unit now, so there is one control.
         """
         assert seed_periods_today
         resp = auth_client.get(url)
         body = resp.data.decode()
 
-        assert "disabled" in _tag(body, "interval_n")
+        assert "disabled" not in _tag(body, "interval_n")
 
     @pytest.mark.parametrize(
         "cadence",
@@ -393,9 +394,8 @@ class TestBothFormsRenderTheSameControls:
     ):
         """Property 3 on the form that starts with a cadence chosen.
 
-        The server renders the state matching the stored rule, so the form is
-        correct before any script runs -- which is what a user with a slow
-        connection submits.  Swept over a paycheck cadence and two calendar
+        A user with a slow connection submits the form as the server drew it.
+        Swept over a paycheck cadence and two calendar
         ones because the ENABLED state used to depend on which of the two
         controls a unit used, and a rule that only exercised one unit would
         have missed the other's control being left disabled.

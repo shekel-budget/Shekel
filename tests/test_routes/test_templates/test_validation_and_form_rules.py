@@ -734,10 +734,14 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             assert 'value="2"' in control
             assert "disabled" not in control
 
-    def test_the_edit_form_renders_the_box_disabled_beside_a_monthly_rule(
+    def test_the_edit_form_draws_the_box_empty_beside_a_monthly_rule(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A calendar-month rule's box starts disabled, so it posts nothing."""
+        """A calendar-month rule's box holds nothing, which states no ceiling.
+
+        The script turns it off; the server draws ``disabled`` only on a lock
+        (step#4991).
+        """
         with app.app_context():
             template = _create_template(seed_user, cadence=MONTHLY)
             db.session.commit()
@@ -749,7 +753,8 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             control = re.search(
                 r'<input[^>]*id="max_per_month"[^>]*>', body,
             ).group(0)
-            assert "disabled" in control
+            assert 'value=""' in control
+            assert "disabled" not in control
 
     def test_the_preview_skips_the_third_paycheck_under_a_ceiling(
         self, app, auth_client, seed_user, seed_periods,

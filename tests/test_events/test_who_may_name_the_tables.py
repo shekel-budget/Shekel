@@ -6,15 +6,22 @@ say what moved through :mod:`tests._events`.  ``still_name_the_tables.txt`` hold
 do not yet, and those that stay because the storage is what they test.  A new file is refused,
 and so is a line whose file no longer needs it.  **step#6237 deletes this module and the list.**
 
-**What counts as naming them** (the Decision on step#6463): a model, a table or a column that a
-file imports, reads off something, passes by name, or spells in a string or in SQL, where a
-table's name also counts inside a constraint's.  Four more names count only when read off
-something, as in ``row.settled_on``: a value the app works out can carry them too, and a file
-listed for that alone says so.  Comments, docstrings and a file's own variables do not count.
+**What counts as naming them** (two Decisions on step#6463): a model, a table or a column that
+a file imports, reads off something, passes by name, or spells in a string or in SQL, where a
+table's name also counts inside a constraint's.  Five more names count only when read off
+something, as in ``row.settled_on``, or in SQL that also names the bills' or the transfers'
+table: a value the app works out can carry them too, and a file listed for that alone says so.
+Comments, docstrings and a file's own variables do not count.
 
-**What it cannot see**: a stored row a helper hands over, read by its id, amount or account
-alone (14 files, 2026-12-23, by a recorder on the mapped columns over the whole suite).  Nor can
-it tell a line added to the list from one that was always there: whoever reads the diff does.
+**What it cannot see**:
+
+* a stored row a helper hands over, read by a name every table has, such as its id, amount or
+  account, or copied whole.  Fourteen files did so on 2026-12-23, by a recorder on the mapped
+  columns over the whole suite;
+* one of the five passed by name, as in ``filter_by(settled_on=day)``, or in a string alone, as
+  in ``getattr(row, "settled_on")``: a form's field and a helper's argument are spelled the same.
+  On 2026-12-24 every file that did so was listed for another name;
+* a line added to the list, from one that was always there: whoever reads the diff does.
 """
 
 import ast
@@ -45,11 +52,12 @@ _MADE_BY_A_MATCH = (
 )
 
 #: What to use in place of each name.  One written with a dot counts only where it is read off
-#: something in code.
+#: something in code, or in SQL that names :data:`_THEIR_TABLES`.
 _INSTEAD = {
     "TransactionEntry": _WHAT_MOVED,
     "transaction_entries": _WHAT_MOVED,
     ".entries": _WHAT_MOVED,
+    ".purchases": _WHAT_MOVED,
     "covering_movements": _WHAT_MOVED,
     "covers_settlement": _WHAT_MOVED,
     "expense_movements": _WHAT_MOVED,
@@ -87,8 +95,22 @@ _IN_TEXT = re.compile(
     + ")(?![A-Za-z])"
 )
 
+#: The tables that stay, whose SQL can read a name written with a dot in :data:`_INSTEAD`.
+_THEIR_TABLES = re.compile(r"\bbudget\.(?:transactions|transfers)\b")
+_IN_THEIR_SQL = re.compile(
+    r"\b(?:" + "|".join(name[1:] for name in _INSTEAD if name.startswith(".")) + r")\b"
+)
+
 #: Any spelling at all, to pass over a file without parsing it.
-_ANYWHERE = re.compile("|".join(re.escape(name) for name in _INSTEAD))
+_ANYWHERE = re.compile("|".join(name.lstrip(".") for name in _INSTEAD))
+
+
+def _in_text(text: str, query: str) -> list[str]:
+    """Each of the names *text* spells: a string, or a line of the SQL *query*."""
+    spelled = _IN_TEXT.findall(text)
+    if _THEIR_TABLES.search(query):
+        spelled += [f".{name}" for name in _IN_THEIR_SQL.findall(text)]
+    return spelled
 
 
 def _in_python(source: str) -> Iterator[tuple[str, int]]:
@@ -102,7 +124,7 @@ def _in_python(source: str) -> Iterator[tuple[str, int]]:
             case ast.alias(name=name) | ast.keyword(arg=name):
                 spelled = [name]
             case ast.Constant(value=str() as text) if id(node) not in prose:
-                spelled = _IN_TEXT.findall(text)
+                spelled = _in_text(text, text)
             case _:
                 continue
         for name in spelled:
@@ -112,8 +134,10 @@ def _in_python(source: str) -> Iterator[tuple[str, int]]:
 
 def _in_sql(source: str) -> Iterator[tuple[str, int]]:
     """Each of the names *source* spells outside a comment, with its line."""
-    for number, line in enumerate(source.splitlines(), start=1):
-        for name in _IN_TEXT.findall(line.partition("--")[0]):
+    lines = [line.partition("--")[0] for line in source.splitlines()]
+    query = "\n".join(lines)
+    for number, line in enumerate(lines, start=1):
+        for name in _in_text(line, query):
             yield name, number
 
 
@@ -214,6 +238,12 @@ class TestItFires:
         ("WHAT = f'{x} {row.settled_figure}'\n", "settled_figure", "share_for()"),
         ("from app.models import statement_match as m\nm.StatementMatch()\n",
          "StatementMatch", "matched()"),
+        ("def test_it(row):\n    assert row.purchases[0].amount == 1\n",
+         "purchases", "purchases_of()"),
+        ("X = 1\nSQL = 'SELECT t.settled_on FROM budget.transactions t'\n",
+         "settled_on", "happened_on"),
+        ("SQL = f'SELECT settled_figure FROM budget.transfers WHERE id = {ID}'\n",
+         "settled_figure", "share_for()"),
     ])
     def test_on_a_new_file(self, tmp_path, source, name, instead):
         """Each way a file can name them, at the first line that does."""
@@ -231,10 +261,13 @@ class TestItFires:
         """And not on its comments."""
         naming = _planted(
             tmp_path, "counts/new.sql",
-            "-- budget.transaction_entries\nselect 1 from budget.statement_matches;\n",
+            "-- budget.transaction_entries\nselect 1 from budget.statement_matches;\n"
+            "select settled_on -- purchased_on\n  from budget.transactions;\n",
         )
 
-        assert naming == {"tests/counts/new.sql": {"statement_matches": 2}}
+        assert naming == {
+            "tests/counts/new.sql": {"statement_matches": 2, ".settled_on": 3},
+        }
 
     def test_on_a_file_that_left_the_list(self, naming, listed):
         """A line taken off while its file still names them: each file here, one at a time."""
@@ -258,14 +291,16 @@ class TestItFires:
     "NAME = 'StatementMatchSchema'\n",
     "make(settled_on=None)\n",
     "FORM = {'settled_on': '2026-01-05', 'purchased_on': '2026-01-05'}\n",
+    "SQL = 'SELECT entries, purchases FROM budget.another'\n",
     "reconciled_by_id = 1\ndef f(covers_settlement):\n    return covers_settlement\n",
     "ref_cache.movement_figure_source_id(1)\n",
 ], ids=[
     "module docstring", "comment", "docstring", "longer class", "longer class in a string",
-    "argument", "form fields", "own variables", "an id of a table that stays",
+    "argument", "form fields", "SQL of another table", "own variables",
+    "an id of a table that stays",
 ])
 def test_what_only_looks_like_one_is_not_refused(tmp_path, source):
-    """Prose, a longer name, and the four shared names where nothing is read off a row."""
+    """Prose, a longer name, and the five shared names where nothing is read off a row."""
     assert not _planted(tmp_path, "test_new/test_it.py", source)
 
 

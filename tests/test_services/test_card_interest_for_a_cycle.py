@@ -18,8 +18,10 @@ day rate of ``0.29 / 365``, to the digits shown:
 days  growth
 ====  ===========
 2     0.001589672
+4     0.003181872
 7     0.005574918
 8     0.006373868
+9     0.007173453
 11    0.008774528
 12    0.009576020
 13    0.010378149
@@ -444,6 +446,42 @@ class TestACycleCutShort:
         _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 10))
 
         assert _charge(card, _MAR_5) == Decimal("8.30")
+
+    @pytest.mark.parametrize("paid", [None, "1300.00"])
+    def test_what_is_paid_after_the_close_never_moves_its_charge(
+        self, seed_user, seed_periods, paid,
+    ):
+        """finding#6671: $800 bought Jan 10 and missed, $500 on Feb 21: $13.49 either way.
+
+        At Mar 5's close Feb 20's statement is unpaid, so the new $500.00 accrues
+        too: 13 days of $1,300.00, x 0.010378149 = 13.491594.  $1,300.00 paid on
+        Mar 10, by its Mar 15 due date, made it $8.30, the $800.00 alone.
+        """
+        card = self._card(seed_user)
+        _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 10))
+        _spent(seed_user, card, seed_periods[3], "500.00", date(2026, 2, 21))
+        if paid is not None:
+            mar_10 = date(2026, 3, 10)
+            _paid(seed_user, card, seed_periods[4], (paid, mar_10, mar_10))
+
+        assert _charge(card, _MAR_5) == Decimal("13.49")
+
+    def test_paid_by_the_close_new_purchases_accrue_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """The same, $800.00 paid Feb 25: the statement is paid, so only what was owed accrues.
+
+        Feb 21 to 24, 4 days of $800.00: x 0.003181872 = 2.545497, then 9 days on that
+        interest alone: x 0.007173453 = 0.018260.  Together 2.563757; the $500.00
+        accruing 13 days would add 5.19.
+        """
+        card = self._card(seed_user)
+        _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 10))
+        _spent(seed_user, card, seed_periods[3], "500.00", date(2026, 2, 21))
+        feb_25 = date(2026, 2, 25)
+        _paid(seed_user, card, seed_periods[3], ("800.00", feb_25, feb_25))
+
+        assert _charge(card, _MAR_5) == Decimal("2.56")
 
 
 class TestADueDateThatIsTheClosingDay:

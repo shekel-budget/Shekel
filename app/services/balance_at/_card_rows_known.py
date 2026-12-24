@@ -16,7 +16,9 @@ left the price whole, and the statement read as paid.
    true-up and no money dated after T; and together, the oldest first, for no
    more than the first day after T with a balance typed shows the card went down
    by, that day's balances netted;
-3. where none was typed since, for what they ask now.
+3. where none was typed since, for what they ask now: from its own date, but from
+   the day the plan lands it for one a balance typed on or after its date shows had
+   not gone (finding#6661).
 
 $900 owed, a row for all of it dated Jan 16 and unmarked, due Jan 27.  $0 typed Jan
 28: all $900 had gone.  $300 typed: $600 had.  $900 typed: nothing had.
@@ -29,6 +31,14 @@ made: $800 owed and unmarked, $900 bought and paid since, $0 typed.  With no bal
 typed nothing tells the two apart, and what the row asks now leaves that money
 out: the side a late fee is on (ruling#4159).  *It reads the second one wrong,
 as the plan prices that row* (step#6610).
+
+**A payment a balance shows had not gone has lost its own date**, the only day that
+said it was made.  What it asks now is what that balance left of it, so with none
+typed since, the one day left for it is the plan's, the day after today, when the
+card's balance takes it in: $800 owed, Jan 27's row unmarked, $800 typed Feb 10 and
+read Feb 20 is owed through Feb 20.  Taken as made on Feb 11, it stopped accruing
+interest (step#1247's Decision).  One typed since says that it went, and rule 2
+counts it from the first.
 
 **Only the first later balance is read**, because it says what had gone by its own
 day, and each one after it measures what moved since that one: a purchase nobody
@@ -68,8 +78,7 @@ def rows_known_by(
     """Return a card's worked-out rows, those dated by *day* as the end of it knew them.
 
     Args:
-        day: The day (the module docstring's T).  With no balance typed for it
-            or since, as for a day still to come, *rows* are the answer.
+        day: The day (the module docstring's T).
         rows: Every worked-out row at its price now.
         corrections: The card's true-ups' corrections, the fold's own.
         priced_then: The rows dated by *day*, oldest first, priced reading no
@@ -79,7 +88,8 @@ def rows_known_by(
     Returns:
         One credit per row.  One dated after *day* is at its price now: it is
         no money in by then, and the first of them is the payment that comes
-        next.
+        next.  With no balance typed for *day* or since, each is at its price
+        now, dated as rule 3 says (:func:`_from_the_day_known`).
     """
     typed_on = min(
         (
@@ -89,13 +99,40 @@ def rows_known_by(
         default=None,
     )
     if typed_on is None:
-        return rows
+        return [_from_the_day_known(credit, corrections) for credit in rows]
     # Typed for *day* itself, nothing went between the two: rule 1 is rule 2's cap at $0.00.
     went = max(ZERO, -moved_by_true_ups(corrections, day, typed_on))
     return [
         *_capped_together(priced_then(), went),
         *(credit for credit in rows if credit.dated_on > day),
     ]
+
+
+def _from_the_day_known(
+    credit: _Credit, corrections: "Sequence[CashAnchorCorrection]",
+) -> _Credit:
+    """Return *credit*, a row at its price now, dated the day it can be taken as made.
+
+    Its own date, unless a balance was typed for that day or after it: that
+    balance held all that had gone, so what the row still asks had not, and it
+    counts from the day the plan lands it.
+
+    Args:
+        credit: The row at its price now, no balance typed for the day asked
+            about or since.
+        corrections: The card's true-ups' corrections.
+
+    Returns:
+        The credit, its date moved to :attr:`~._card_credits._Credit.held_from`
+        where a balance shows it had not gone.
+    """
+    shown_not_gone = any(
+        credit.dated_on <= correction.observed_on < credit.held_from
+        for correction in corrections
+    )
+    if shown_not_gone:
+        return replace(credit, dated_on=credit.held_from)
+    return credit
 
 
 def _capped_together(payments: "list[_Credit]", at_most: Decimal) -> "list[_Credit]":

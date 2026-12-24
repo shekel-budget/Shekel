@@ -8,12 +8,15 @@ each day of it, handed to the one walk of those days
 **Two statements decide it**, each by whether it was paid in full by its due
 date (:attr:`~._statements_due.StatementToFallDue.grace_kept`): the one the cycle
 opened on, and the last to fall due by the day it opened, which says whether
-grace was already lost.  With ``old`` what is left at a day's end of what the
-cycle opened on, worked out as that answer works it out
-(:meth:`~._card_payment.CardPayments.left_of_statement`), and ``new`` what has
-been charged since (step#1246's Decisions 10 and 12).  The two part only where a
-change of terms makes two statements fall due on one day, as that answer is asked by
-the due date and this by the close (step#6611):
+grace was already lost.  **The one the cycle opened on is asked by the close
+where that comes before its due date** (finding#6671): the card company works the
+charge out at the close, from what it knows then, so nothing paid later moves it.
+
+With ``old`` what is left at a day's end of what the cycle opened on, worked out as
+that answer works it out (:meth:`~._card_payment.CardPayments.left_of_statement`),
+and ``new`` what has been charged since (step#1246's Decisions 10 and 12).  The two
+part only where a change of terms makes two statements fall due on one day, as that
+answer is asked by the due date and this by the close (step#6611):
 
 * **both paid**: nothing accrues, and the charge is ``0.00``;
 * **the first missed**: ``new``, and ``old`` as it stood at the end of the missed
@@ -148,9 +151,11 @@ def card_interest(
     if earlier < opening.opened_on and owed(opening.opening_equity) > ZERO:
         return StatementNotKnown(closes=earlier)
     before = _paid_in_full(fold, ctx.as_of, earlier)
-    opened_on = _paid_in_full(fold, ctx.as_of, cycle.previous_close)
     due_on = due_date_for(versions, cycle.previous_close)
-    if before and (opened_on or due_on >= closes):
+    if before and due_on >= closes:
+        return _ZERO_MONEY
+    opened_on = _paid_by_the_close(fold, ctx.as_of, cycle, due_on)
+    if before and opened_on:
         return _ZERO_MONEY
     owing = _owing(fold, cycle, card_charges_in(card, ctx, cycle))
     return cycle_interest(
@@ -204,6 +209,29 @@ def _paid_in_full(fold: AssembledCashFold, as_of: date, closes: date) -> bool:
     return fold.card_payments.statement_closed_on(
         closes, as_of, fold.card_estimate.payments_after,
     ).grace_kept
+
+
+def _paid_by_the_close(
+    fold: AssembledCashFold, as_of: date, cycle: CycleWindow, due_on: date,
+) -> bool:
+    """Return whether the statement *cycle* opened on was paid in full, as its close knows it.
+
+    By its due date (:func:`_paid_in_full`), or by the cycle's last day where a
+    change of terms puts the due date after it.
+
+    Args:
+        fold: The card's fold.
+        as_of: The read pass's day.
+        cycle: The cycle a charge closes.
+        due_on: The due date of the statement it opened on.
+
+    Returns:
+        Whether nothing was left of it by then.
+    """
+    opened_on = cycle.previous_close
+    if due_on <= cycle.closes or opened_on < fold.walk.opening.opened_on:
+        return _paid_in_full(fold, as_of, opened_on)
+    return fold.card_payments.left_of_statement(opened_on, cycle.closes) <= ZERO
 
 
 @dataclass(frozen=True)

@@ -183,6 +183,7 @@ from ._prices_and_rules import (
 )
 from ._templates import (
     create_envelope_txn,
+    create_spent_envelope,
     make_expense_template,
     make_income_template,
     make_projected_envelope_expense,

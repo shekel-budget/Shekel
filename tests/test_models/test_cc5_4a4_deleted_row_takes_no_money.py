@@ -42,7 +42,7 @@ from app.deleted_row_infrastructure import DELETED_ROW_TRIGGERS
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
-from tests._events import bought
+from tests._events import bought, planted
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
@@ -220,7 +220,10 @@ class TestAMovementCannotArriveUnderADeletedRow:
             db.session.commit()
             db.session.expire_all()
             with refused_by_database_rule(_ARRIVAL_REFUSED):
-                bought(hidden, Decimal("12.34"), _day(seed_user))
+                planted(
+                    hidden, Decimal("12.34"), _day(seed_user),
+                    reason="the database's own refusal is what this grades",
+                )
             db.session.rollback()
             assert _held_by(hidden.id) == 0
 

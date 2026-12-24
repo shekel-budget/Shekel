@@ -392,7 +392,7 @@ class TestThePayPeriodDoors:
         with app.app_context():
             periods = seed_periods_today
             row = _purchase_in(seed_user, periods[7])
-            bought(row, Decimal("40.00"), periods[3].start_date)
+            bought(row, Decimal("40.00"), periods[3].start_date, description="purchase")
             db.session.commit()
             user_id = seed_user["user"].id
             locks = classify_schedule_locks(

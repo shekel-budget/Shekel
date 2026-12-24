@@ -102,11 +102,8 @@ from app.models.credit_card_params import CreditCardParams
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_statement import terms_in_effect
-from app.services.cash_ledger import (
-    CashLedgerWalk,
-    CashOpeningFact,
-    InFlightMovement,
-)
+from app.services.cash_ledger import CashLedgerWalk, CashOpeningFact
+from app.services.money_moved import Share
 from app.services.pay_calendar import PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.books_boundary import books_hold
@@ -118,7 +115,7 @@ from ._assertions import CardLine
 from ._card_credits import _Credit
 from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
-from ._cash_plan import _CashPlan, dated_on_a_card
+from ._cash_plan import _CashPlan, dated_on_a_card, plan_of
 
 _ONE_DAY = timedelta(days=1)
 
@@ -620,14 +617,15 @@ def _recorded(
     Yields:
         Each :class:`_Step`: positive earned, negative taken back or redeemed.
     """
-    for fact in walk.source_facts:
-        if fact.transfer_id is not None or fact.delta == ZERO:
+    for share in walk.moved:
+        if isinstance(share.plan, TransferLeg) or share.amount == ZERO:
             continue
-        if fact.transaction_id in redemptions:
-            yield _redemption_step(fact.settled_on, fact.delta)
-        elif not fact.is_income:
+        posted_on = share.side.bank_day.civil
+        if share.plan.id in redemptions:
+            yield _redemption_step(posted_on, share.amount)
+        elif not share.plan.is_income:
             yield _Step(
-                fact.settled_on, _earned(versions, fact.purchased_on, -fact.delta),
+                posted_on, _earned(versions, share.happened.day, -share.amount),
                 redeems=False,
             )
 
@@ -666,12 +664,13 @@ def _planned(
     held.extend((item, day) for day, items in plan.by_day.items() for item in items)
     for item, day in held:
         net = plan.deltas[item]
-        if isinstance(item, TransferLeg) or net == ZERO:
+        row = plan_of(item)
+        if isinstance(row, TransferLeg) or net == ZERO:
             continue
-        in_flight = isinstance(item, InFlightMovement)
-        if in_flight and item.transaction_id in redemptions:
+        in_flight = isinstance(item, Share)
+        if in_flight and row.id in redemptions:
             yield _redemption_step(day, net)
-        elif not item.is_income:
+        elif not row.is_income:
             yield _Step(
                 landing_day(day, as_of) if in_flight else day,
                 _earned(versions, dated_on_a_card(item, calendar), -net),

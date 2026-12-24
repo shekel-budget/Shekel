@@ -406,7 +406,9 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         carries a dated movement (ruling **R-BAL79**), a planned one none.  What
         ``Transaction.settled_on`` states as a column for a row, for the
         readers that ask both shapes when a bill was paid
-        (``spending_analysis.payment_timeliness_from_txns``).
+        (``spending_analysis.payment_timeliness_from_txns``), until step#6232
+        has them ask the one reader (:mod:`app.services.money_moved`), as every
+        balance does.
 
         **One settled state has NO day here: the $0.00 close** (ruling
         **R-BAL82**, a close with no movement), which a transfer reaches

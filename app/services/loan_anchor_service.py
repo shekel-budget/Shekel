@@ -410,13 +410,12 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
     moved.  The answer is composed from the two homes those facts already
     have, and restates neither:
 
-    * WHICH payments: the loan walk's own set of the payments that have
-      happened, :func:`app.services.loan_loaders.settled_income_legs`, so
-      this refusal and the walk share one candidate set and every exclusion
-      -- a deleted or balance-excluded transfer is out;
+    * WHICH payments: the loan walk's own list of the payments that have
+      happened, :func:`app.services.loan_loaders.settled_payments`, so
+      this refusal and the walk share one candidate set;
     * WHETHER and WHEN its money moved:
-      :attr:`app.services.transfer_legs.TransferLeg.settled_on`, the stored
-      day of the leg's covering movement.  A ``$0.00`` close holds no movement
+      :attr:`app.services.loan_loaders.SettledPayment.arrived_on`, the day the
+      loan's bank took it.  A ``$0.00`` close moved none
       and answers ``None``, so it counts from no day at all (R-BAL155: the
       tracking-start button "stops counting $0.00 payments now").  It is the
       one settled transfer whose loan side holds none: a settled transfer
@@ -483,12 +482,12 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
     """
     return min(
         (
-            leg.settled_on
+            payment.arrived_on.civil
             for scenario_id in loan_loaders.scenarios_with_loan_payments(
                 account.id,
             )
-            for leg in loan_loaders.settled_income_legs(account.id, scenario_id)
-            if leg.settled_on is not None
+            for payment in loan_loaders.settled_payments(account.id, scenario_id)
+            if payment.arrived_on is not None
         ),
         default=None,
     )

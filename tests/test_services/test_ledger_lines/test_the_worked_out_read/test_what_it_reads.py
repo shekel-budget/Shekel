@@ -224,7 +224,7 @@ class TestWhoseRecordsItReads:
         owner's scenario at all: a read takes one pass (task#4583), and a
         pass pairing one owner with another's scenario is refused as it is
         built.  The owner clause beneath it
-        (``cash_ledger._movement_scope._of_owner``) is asked of the loader
+        (``money_moved._read._of_owner``) is asked of the loader
         itself, which takes the two ids apart: in the second owner's scenario
         it hands the first owner no movement, of either arm.
         """
@@ -265,7 +265,7 @@ class TestWhoseRecordsItReads:
                     user_id=owner_id, scenario=seed_second_user["scenario"],
                     as_of=_TODAY,
                 )
-            assert owner_cash_records(owner_id, other_scenario_id, []).movements == []
+            assert owner_cash_records(owner_id, other_scenario_id, []).moved == []
 
 
 class TestItsStatementsDoNotGrowWithItsSources:

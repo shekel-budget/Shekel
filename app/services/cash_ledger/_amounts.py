@@ -89,7 +89,7 @@ replaced, read from the parent without the shadow in between).
 What money that really MOVED is worth is the other, and it is deliberately
 neither of the above:
 
-  * :func:`._cash_leg.movement_cash_leg` is a movement's whole figure in its
+  * :func:`app.services.money_moved.movement_cash_leg` is a movement's whole figure in its
     parent's direction, signed by the parent's transaction type (ruling
     **R-BAL35**) -- what the cash WALK folds for every dated movement and the
     ledger WRITER books for it, through one function.  A settled ROW is
@@ -182,14 +182,11 @@ class ReconciledThrough:
     balance contains, and modelling it again double counts); that consumer is
     one of the two this type now exists for.
 
-    **What is NOT fenced, stated because a fence whose limits are unstated
-    reads as stronger than it is.**  :attr:`~._events.CashAnchorFact.observed_on`
-    and :attr:`~._events.CashSourceFact.settled_on` are still plain ``date``
-    fields -- they have to be, to key a day, sort a stream and date a journal
-    entry -- so ``x <= fact.observed_on`` compiles today in any new module.
-    That is the shape a lint checker over the assertion-day vocabulary WOULD
-    catch, and this type would not: the two fences are complementary rather
-    than substitutes (``anchor_settle_partition.md`` Section 14.5).
+    **The two days it stands between are types too** (finding#1338):
+    :attr:`~._events.CashAnchorFact.observed_on` and a side's bank day
+    (``money_moved.Side.bank_day``) were plain ``date`` fields until step#6231,
+    so ``x <= fact.observed_on`` compiled in any module.  It raises now
+    (:mod:`app.utils.kinds_of_day`).
 
     **It is a TYPE rather than a bare date because the mistake it prevents is
     the one that cost production ``$4,001.42``.**  The question had FOUR
@@ -545,7 +542,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
         stream and the ledger, on its own day (ruling **R-FM**, plan step
         X-f3b); an UN-DATED one is a movement in flight, a plan item of its
         own that the projection holds from tomorrow
-        (:func:`~._events.in_flight_movements`).  Neither is this row's to
+        (:func:`app.services.money_moved.on_its_way`).  Neither is this row's to
         hold, so the row holds only what is unspent.
       - A purchase on a card reduces the reservation like any other -- the
         envelope's budget is spent -- and its money is a movement ON the

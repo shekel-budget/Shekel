@@ -41,19 +41,17 @@ from decimal import Decimal
 from functools import cached_property
 
 from app.models.account import Account
-from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import (
     AmountRule,
     CashLedgerWalk,
-    InFlightMovement,
     AmountBasis,
     account_opening_fact,
     planned_cash_rows,
     planned_deltas,
     transfer_amount_rule,
 )
+from app.services.money_moved import Share
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent_of
 from app.utils.books_boundary import books_hold, first_movement_day
@@ -62,7 +60,20 @@ from app.utils.plan_landing import landing_day
 
 from ._assertions import CardLine
 
-_PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
+#: One plan item: a row or a transfer's side still planned, or money on its way.
+_PlanItem = PlanItem | Share
+
+
+def plan_of(item: _PlanItem) -> PlanItem:
+    """Return the budgeted item *item* is or was spent under.
+
+    Args:
+        item: A plan item.
+
+    Returns:
+        A share's plan, else *item* itself.
+    """
+    return item.plan if isinstance(item, Share) else item
 
 
 @dataclass(frozen=True)
@@ -110,9 +121,7 @@ class OwnDatedItem:
         movement takes once recorded: a row's category, or a purchase's envelope's
         (task#4583).
         """
-        if isinstance(self.item, InFlightMovement):
-            return self.item.parent
-        return self.item
+        return plan_of(self.item)
 
     @property
     def parent(self) -> PlanParent:
@@ -129,13 +138,13 @@ class OwnDatedItem:
         False for a bill on the card, which a balance typed on or after its day
         holds, marked or not (ruling#2926).
         """
-        return isinstance(self.item, InFlightMovement)
+        return isinstance(self.item, Share)
 
     def as_line(self) -> CardLine:
         """Return it as the line of the card's books it is (:class:`~._assertions.CardLine`)."""
         return CardLine(
             day=self.day, net=self.net, counts_on_top=self.counts_on_top,
-            movement_id=self.item.entry_id if self.counts_on_top else None,
+            movement_id=self.item.side.id if self.counts_on_top else None,
             name=self.item.name,
         )
 
@@ -180,7 +189,7 @@ class _CashPlan:
             :class:`~app.services.transfer_legs.TransferLeg` per
             still-projected transfer the account is on (ruling
             **R-BAL13**), and one
-            :class:`~app.services.cash_ledger.InFlightMovement` per un-dated
+            :class:`~app.services.money_moved.Share` per un-dated
             purchase on the account (ruling **R-BAL77**).
         by_day: The same items keyed by the day each LANDS on (ruling R-G's
             clamp; a movement in flight's floor is the day it happened) --
@@ -528,7 +537,7 @@ def counted_day(
     )
 
 
-def _own_date(item: "_PlanItem | TransactionEntry") -> "date | None":
+def _own_date(item: _PlanItem) -> "date | None":
     """Return the date a plan item on a card carries as its own, or ``None``.
 
     The DATE half of :func:`own_day_on_a_card`, whose bullets say why each kind
@@ -540,13 +549,13 @@ def _own_date(item: "_PlanItem | TransactionEntry") -> "date | None":
     reconcile tick asks only the date (:func:`tick_day_on_a_card`).
 
     Args:
-        item: A plan item on a card, or a purchase in flight as it is stored.
+        item: A plan item on a card.
 
     Returns:
         That date, or ``None`` where the item has none of its own.
     """
-    if isinstance(item, (InFlightMovement, TransactionEntry)):
-        return item.purchased_on
+    if isinstance(item, Share):
+        return item.happened.day
     if item.due_date is None or item.tracks_purchases:
         return None
     return item.due_date
@@ -608,10 +617,7 @@ class OwnDay:
 
     @classmethod
     def on_books_from(
-        cls,
-        item: "_PlanItem | TransactionEntry",
-        day: "date | None",
-        opened_on: date,
+        cls, item: _PlanItem, day: "date | None", opened_on: date,
     ) -> "OwnDay | None":
         """Return *day* as books opening on *opened_on* count *item* from it, or ``None``.
 
@@ -632,14 +638,12 @@ class OwnDay:
         """
         if day is None:
             return None
-        if isinstance(item, (InFlightMovement, TransactionEntry)):
+        if isinstance(item, Share):
             return cls(max(day, first_movement_day(opened_on)), moves=True)
         return cls(day, books_hold(opened_on, day))
 
 
-def own_day_on_a_card(
-    item: "_PlanItem | TransactionEntry", opened_on: date,
-) -> "OwnDay | None":
+def own_day_on_a_card(item: _PlanItem, opened_on: date) -> "OwnDay | None":
     """Return the day a card counts *item* from by itself, or ``None`` for R-G's.
 
     The fold's answer (:func:`counted_day`), ruling#2926, item by item:
@@ -716,7 +720,7 @@ def card_books_open_on(account: Account) -> "date | None":
 
 
 def tick_day_on_a_card(
-    item: "_PlanItem | TransactionEntry", *, opened_on: date,
+    item: _PlanItem, *, opened_on: date,
 ) -> "date | None":
     """Return the day a card dates *item* by itself, or ``None`` where it has none.
 
@@ -743,8 +747,8 @@ def tick_day_on_a_card(
     dated outside its paycheck moved when ticked.
 
     Args:
-        item: A plan item on a card, a worked-out payment's leg among them, or a
-            purchase in flight as it is stored (the purchase arm's tick).
+        item: A plan item on a card, a worked-out payment's leg and a purchase
+            on its way among them.
         opened_on: The day the card's books opened (:func:`card_books_open_on`).
 
     Returns:
@@ -777,8 +781,8 @@ def _planned_day(item: _PlanItem, calendar: PayCalendar) -> date:
     Raises:
         RuntimeError: Its parent names a pay period *calendar* does not hold.
     """
-    if isinstance(item, InFlightMovement):
-        return item.purchased_on
+    if isinstance(item, Share):
+        return item.happened.day
     period = calendar.require_period(FiledRow.for_row(parent_of(item)))
     return period.attribution_day(item.due_date)
 

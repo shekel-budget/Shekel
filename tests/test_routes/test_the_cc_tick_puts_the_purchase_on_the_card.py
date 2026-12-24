@@ -23,7 +23,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, transaction_service
+from app.services import cash_ledger, money_moved, transaction_service
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._test_helpers import generate_row_of, make_expense_template, planted_basis
@@ -273,11 +273,11 @@ class TestAPartCardEnvelope:
                 row: Decimal("-680.00"),
             }
             scenario_id = seed_user["scenario"].id
-            on_the_card = cash_ledger.in_flight_movements(visa.id, scenario_id)
+            on_the_card = money_moved.on_its_way(visa.id, scenario_id)
             assert [
-                (m.entry_id, m.delta, m.purchased_on) for m in on_the_card
+                (m.side.id, m.amount, m.happened.day) for m in on_the_card
             ] == [(entry.id, Decimal("-120.00"), display_today())]
-            assert cash_ledger.in_flight_movements(
+            assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
 
@@ -304,8 +304,8 @@ class TestAPartCardEnvelope:
                 fresh = db.session.get(Transaction, row.id)
                 return (
                     cash_ledger.planned_deltas([fresh], planted_basis(fresh))[fresh],
-                    [m.delta for m in cash_ledger.in_flight_movements(visa.id, scenario_id)],
-                    cash_ledger.in_flight_movements(seed_user["account"].id, scenario_id),
+                    [m.amount for m in money_moved.on_its_way(visa.id, scenario_id)],
+                    money_moved.on_its_way(seed_user["account"].id, scenario_id),
                 )
 
             before = _state()

@@ -1,109 +1,36 @@
-"""The cash fold's EVENT STREAM: what happened to an account, when it happened.
+"""The balances an owner typed for an account, as facts, in the order they close.
 
-A cash account's balance is a fold over its event stream, and this module builds
-that stream.  Two kinds of fact enter it, and nothing else:
+A cash account's balance is a fold over two kinds of fact.  One is **money that
+moved**, which :mod:`app.services.money_moved` reads for every reader alike.
+The other is here: an **ASSERTION**, the owner declaring "my real balance is now
+$X", one :class:`~app.models.account.AccountAnchorHistory` row.  What an
+assertion then does to a running total is the seam's
+(``balance_at._assertions``), because it differs by account kind and this
+package asks no kind (ruling **R-J**).
 
-* an **ASSERTION** -- the user declaring "my real balance is now $X", one
-  :class:`~app.models.account.AccountAnchorHistory` row, RESETTING the running
-  balance at its assertion instant.  The first row is the account's OPENING (the
-  origination row ``account_service.create_account`` appends); every later row is
-  a TRUE-UP.
-* an **ACTUAL** -- a DATED MOVEMENT, whatever became of its plan: the
-  record that cash really moved, one ``budget.transaction_entries`` row on
-  the account its money moved through (ruling **R-BAL75**).  A purchase the
-  bank has been seen to take, the covering movement the status seam writes
-  when a bill, a paycheck or a transfer leg settles -- each is one fact, and
-  a plan row is never one (plan step ``balance:X-bi-4a``, ruling
-  **R-BAL80**).  Through ``X-bi-3e`` the settled ROW was a fact too, worth
-  its record less its own dated movements, and the two homes agreed by
-  ruling R-FM's identity because the seam mirrored one record into both;
-  the row's record is the stale cache ``X-bi-4b`` deletes.  A SETTLED
-  transfer's effect arrives as each LEG's covering movement -- the RECORD
-  half of Transfer Invariant 5 as restated at plan step X-bi-6a (ruling
-  R-BAL13) -- read with its transfer and side
-  (:func:`app.services.transfer_legs.recorded_transfer_legs`, leaf
-  ``X-bi-6-4a``), so its budget column and direction are
-  the TRANSFER's, and so is its figure: a side's record holds none, and the
-  transfer stores it once (plan step ``balance:X-bi-6-4d-2``,
-  :attr:`~app.models.transfer.Transfer.settled_figure`, read by
-  :func:`._cash_leg.movement_cash_leg`).  The movement hangs off its
-  transfer by a side link since plan step ``balance:X-bi-6-4d-2``
-  re-parented it from the shadow row (ruling **R-BAL88**).
-  A still-PROJECTED transfer's legs are derived from the parent
-  (:mod:`app.services.transfer_legs`) by the plan half below.
+**Still-projected plans are not facts of either kind** (ruling **R-G**): a plan
+cannot have already happened, so the day it lands depends on the READER's day,
+and nothing in this package reads a clock.  A walk that took an ``as_of`` once
+made the persisted ledger a function of the moment a sync happened to run (plan
+step A3, ``4e46a0a8``).
 
-**PLANNED (still-Projected) rows are deliberately NOT here** (ruling R-G).  A
-plan cannot have already happened, so a projected row's effective date is
-``max(its attribution date, as_of + 1 day)`` -- it depends on the READER's
-as-of, and this leaf reads no clock.  The projected tier therefore lives in the
-seam's fold, exactly as the loan plan's PLANNED tier lives in ``balance_at._plan``
-rather than in ``loan_ledger`` (plan step C6a's ruling, restated for cash).
-**Neither is a movement IN FLIGHT** -- a purchase recorded and not yet seen
-to leave (ruling **R-BAL77**): this module LOADS it (:func:`in_flight_movements`,
-the un-dated half of the one movement stream) and the plan half places it,
-because where it lands is ``max(the day it happened, as_of + 1)``, a
-function of the reader's as-of like every other plan item's.
+**One civil day per fact, and an assertion is the CLOSING balance for its day**
+(ruling **R-DH**, ``docs/audits/balance_architecture/archive/anchor_settle_partition.md``).
+It takes in every movement the bank dated that day, whatever order the two were
+recorded in, the opening included (finding N-133 / F1).  The rule before it
+compared two recording INSTANTS, so click order decided it: on production
+2026-07-31 an ordinary bookkeeping session (read the bank, type the balance,
+tick off what cleared) subtracted ``$4,001.42`` of payments already inside the
+typed balance a second time.
 
-**Every fact enters the stream, whatever its date, and nothing here reads the
-clock.**  Deciding which facts have HAPPENED as of a date is a READER's job.  The
-loan half learned this the expensive way: a walk that took an ``as_of`` made the
-persisted ledger a function of the wall clock at the moment the sync happened to
-run, which is a corruption generator rather than a cache (plan step A3,
-``4e46a0a8``).
-
-**ONE CIVIL DAY per fact, and it is the USER'S day** (ruling R-DH,
-``docs/audits/balance_architecture/archive/anchor_settle_partition.md``).  A movement
-carries :attr:`CashSourceFact.settled_on` and an assertion carries
-:attr:`CashAnchorFact.observed_on`; both are resolved ONCE at construction, and
-every consumer -- the partition, the fold's sampling, the period bucketing (and
-the posting writer's entry dating, until task#3133) -- reads that one
-field.  Two independently-derived
-keys for one question is finding N-34's shape (the loan split keyed its rate on
-the pay period while its ordering keyed on the due date, and the two disagreed by
-$500.00 on a single payment).  Here they cannot: there is one key.
-
-**This module carried INSTANTS until 2026-07-31, and the change is ruling R-DH.**
-An assertion is the CLOSING BALANCE for its civil day, so it absorbs every
-movement dated that day whatever order the two were recorded in -- EVERY
-assertion, with no exception for the opening (finding N-133 / F1, whose
-one-day-old exception is recorded in ``anchor_settle_partition.md`` at R-DH (a)
-along with the ``$2,057.42`` it cost).  The instant partition it
-replaces decided that question by CLICK ORDER -- neither
-``Transaction.paid_at`` (``db.func.now()`` at the click, deleted at plan step
-X-f1) nor ``AccountAnchorHistory.created_at`` measures when
-money moved -- and on production 2026-07-31 an ordinary bookkeeping session
-(read the bank, enter the anchor, tick off what cleared) subtracted ``$4,001.42``
-of already-cleared payments a second time, rendering the grid's projected end
-balance at ``-$4,021.37`` against a true ``-$19.95``.  Measured over four months
-of real data, the day partition cuts the correction the model must plug at its
-53 true-ups from ``$40,554.34`` gross / ``-$6,998.90`` net to ``$15,367.94`` /
-``-$940.06``, and it is the only rule under which the walk lands on the balance
-the bank shows.
-
-**The day is ``America/New_York``, not UTC, and that is ruling R-DH (b).**
-``pay_periods.start_date`` / ``end_date`` and ``transactions.due_date`` are plain
-``DATE`` columns meaning the USER's civil days, so deriving an event's day in UTC
-and comparing it against them compares two different calendars.  Measured: 22 of
-139 real settled rows land on a different day under UTC, 5 of them in a different
-pay period (a ``$1,910.95`` mortgage payment twice), and two Eastern evenings had
-ONE bookkeeping session split across two UTC days -- the shape that would defeat
-the partition above.  Storage is unchanged; every instant is still stored UTC.
-
-**Nothing here DERIVES a day any more, and that is plan step X-f1** (ruling
-R-EC).  A movement stores the civil day its money moved in
-``transaction_entries.settled_on``, so this module reads a fact where it used
-to convert ``paid_at``'s instant into the display timezone and fall back to the
-pay period's ``start_date`` when the instant was NULL.  That fallback was a
-guess -- 8 live settled rows relied on it -- and it is gone with the
-derivation: the settled stream's query admits no NULL day, and an un-dated
-movement is a fact of a different kind (in flight) rather than one dated by
-this module's opinion.
+**The day is ``America/New_York``, never UTC** (ruling **R-DH** (b)), and it is
+READ, never derived: ``account_anchor_history.observed_on`` is the owner's own
+day, as a movement's bank day and every plan date are.  Every instant is still
+stored in UTC.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01).  Plain data
 in, frozen dataclasses out; no Flask symbol, no writes.  All money is
 :class:`~decimal.Decimal`.
-
-Plan step **X-a** (shipped at ``929b3a72``).
 """
 
 from __future__ import annotations
@@ -115,23 +42,13 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
-from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.services.transfer_legs import TransferLeg
 from app.utils.balance_predicates import owner_declared_clause
 from app.utils.dates import utc_instant
+from app.utils.kinds_of_day import ObservedOn
 from app.utils.money import ZERO
 
 from ._amounts import ReconciledThrough
-from ._cash_leg import movement_cash_leg
 from ._clearing import StatementCoverage, statement_coverage
-from ._movement_scope import (
-    _dated_arms,
-    _in_flight,
-    _movements_of,
-    _on_account,
-    on_the_owners_word,
-)
 
 #: The id of a balance nobody has saved.  Every stored one is a serial from 1.
 _NOT_SAVED = 0
@@ -148,7 +65,7 @@ class CashAnchorFact:
     takes descending, and the FIRST is the account's OPENING.
 
     **That order is a CONTRACT the one replay depends on, not a convenience.**
-    :class:`~._clearing.StatementCoverage` bisects it for a source no statement
+    :class:`~._clearing.StatementCoverage` bisects it for a side no statement
     was recorded as showing, and
     :func:`app.services.balance_at.assertion_corrections` measures each
     assertion against the one before -- the read fold's replay, and the
@@ -188,10 +105,10 @@ class CashAnchorFact:
             above it; classifying asset vs liability belongs to the net-worth
             consumers.
         observed_on: The civil day this balance was TRUE (ruling R-DH) -- the
-            business date the whole partition turns on.  A source whose
-            :attr:`CashSourceFact.settled_on` is at or before it is already
-            INSIDE the asserted balance, because an assertion is the CLOSING
-            balance for its day.  **Read from the stored
+            business date the whole partition turns on.  Money the bank took on
+            or before it (:attr:`app.services.money_moved.Side.bank_day`) is
+            already INSIDE the asserted balance, because an assertion is the
+            CLOSING balance for its day.  **Read from the stored
             ``account_anchor_history.observed_on``, not derived** (plan step 2,
             the opening half): the user supplies it when creating an account,
             and a true-up defaults it to today in the display timezone.  It was
@@ -241,7 +158,7 @@ class CashAnchorFact:
     anchor_id: int
     account_id: int
     anchor_balance: Decimal
-    observed_on: date
+    observed_on: ObservedOn
     asserted_at: datetime
     recorded_on: date
     is_opening: bool
@@ -260,7 +177,7 @@ class CashAnchorFact:
         """
         return cls(
             anchor_id=_NOT_SAVED, account_id=account_id, anchor_balance=ZERO,
-            observed_on=day,
+            observed_on=ObservedOn(day),
             asserted_at=datetime.combine(day, time.min, tzinfo=timezone.utc),
             recorded_on=day, is_opening=False,
         )
@@ -282,188 +199,7 @@ class CashAnchorFact:
             The :class:`~app.services.cash_ledger.ReconciledThrough` for this
             assertion's own civil day.
         """
-        return ReconciledThrough(self.observed_on)
-
-
-@dataclass(frozen=True)
-class CashSourceFact:  # pylint: disable=too-many-instance-attributes
-    """One dated movement's signed effect on the account, when, and whose column.
-
-    Pylint: ``too-many-instance-attributes`` (14/7) -- one movement, its two
-    parent links (a plan row's, a transfer's), what the fold reads of it and
-    what it is called.
-    A leg's fact carries both until ``X-bi-6-4d`` (its shadow's id and its
-    transfer's); from then the table takes an exactly-one-parent shape
-    (ruling **R-BAL88**), and one tagged field would hide it.
-
-    The ACTUAL half of the event stream: cash that really moved.  ONE kind of
-    row produces one (plan step ``balance:X-bi-4a``, ruling **R-BAL80**): a
-    ``budget.transaction_entries`` row carrying a ``settled_on`` -- a purchase
-    the bank was seen to take (ruling **R-FM**, plan step X-f3b), or the
-    covering movement the status seam writes when a bill, a paycheck or a
-    transfer leg settles (rulings **R-BAL39**, **R-BAL41**).  Its delta is the
-    SHARED :func:`app.services.cash_ledger.movement_cash_leg` -- its whole
-    figure in its PARENT's direction (plan step X-bi-3b, ruling **R-BAL35**;
-    a transfer side's figure is its transfer's, which its record does not
-    hold), the same figure the ledger books for it
-    (``ledger_lines.purchase_target``) -- so the walk and the
-    ledger value one movement identically by construction, not by two rules
-    that happen to agree.
-
-    **The settled ROW produced one of these through ``X-bi-3e``, and its
-    absence is the ruling.**  That fact was worth ``settled_cash_leg`` -- the
-    row's recorded figure less its own dated movements -- and it was ZERO for
-    every covered bill and paycheck by R-FM's identity, and for a
-    ``purchases``-basis envelope it was the envelope's un-dated purchases
-    booked on the close day.  Ruling **R-BAL77** reads those as movements in
-    flight (:class:`InFlightMovement`), so no row has a leg of its own and
-    the stream is movements alone.  A settled transfer enters as its two
-    side records (a ``$0.00`` close holds none and enters as nothing), each
-    on its own account and in its own direction, and since leaf
-    ``X-bi-6-4a`` (ruling **R-BAL106**) each is read as a LEG of its
-    transfer -- budget column and type the TRANSFER's and
-    its side's (the shadow row's until then), and its figure the
-    TRANSFER's since plan step ``balance:X-bi-6-4d-2`` -- through
-    :func:`app.services.transfer_legs.recorded_transfer_legs`; the ledger
-    books each of them as its own pair against the owner's transit account
-    since plan step ``balance:X-bi-6-3`` (ruling **R-BAL45**,
-    :func:`app.services.ledger_lines.purchase_target`), so the fold and the
-    ledger read one movement each.
-
-    **It carries TWO clocks, and the second one is not decoration** (plan step
-    X-c1).  :attr:`settled_on` is the CASH clock -- the day the money moved,
-    which is what a balance is folded on -- while :attr:`pay_period_id` is the
-    BUDGET clock, the column the parent row was budgeted in.  They are the same
-    period for most movements and different for the rest, and that difference
-    IS the grid's Reconciliation row: a movement dated outside its parent's pay
-    period moves the balance in one column while its income / expense subtotal
-    sits in another.  Carrying both here is what lets ONE valued set be grouped
-    on either clock, rather than a second load answering the second question
-    (ruling R-K).  :attr:`is_income` is the leg the budget clock sorts the
-    movement into, and it is the parent's TYPE rather than the sign of
-    :attr:`delta` because the two can disagree: a REFUND (a negative purchase,
-    ruling **bank_import:R-II**) under an expense row has a POSITIVE delta and
-    is still an expense that came back, while
-    :func:`app.services.cash_ledger.movement_cash_leg` derives the sign FROM
-    the type in the first place -- reading it back off the sign is inverting a
-    lossy function.
-
-    Attributes:
-        transaction_id: The movement's own ``transaction_id`` column: the
-            plan row it records money for (ruling **R-BAL35**; never a fact
-            of its own).  ``None`` for a transfer side's record, which hangs
-            off its transfer by a side link since plan step
-            ``balance:X-bi-6-4d-2``; the fold reads no parent through it.
-            Its one reader is the bank-agreement screen's name lookup
-            (``bank_agreement._day_detail._rows_on`` / ``_row_names``), which
-            keys both sides by this column, so a NULL matches a NULL.  The
-            sort's tie-break read it until leaf ``X-bi-6-4d-1`` re-keyed that
-            on :attr:`entry_id`, because a ``None`` beside an ``int`` does
-            not sort.
-        transfer_id: The transfer the movement is a LEG of, ``None`` for a
-            plan row's (leaf ``X-bi-6-4a``): what tells a leg's item from a
-            row's (``balance_at._item_cash.item_cash``).
-        entry_id: The ``budget.transaction_entries`` row, and the fact's
-            identity: one fact per movement, and an envelope's posted
-            purchases are distinct movements sharing one parent.  The sort
-            breaks a same-day tie with it.
-        pay_period_id: The BUDGET clock -- the ``budget.pay_periods`` row the
-            PARENT is attributed to (NOT NULL on its column).  A movement
-            takes its parent's because it spends or receives in the parent's
-            column and has none of its own; that is what keeps the budget-clock
-            regrouping (``balance_at._item_cash.item_cash``) reading a
-            partially-spent envelope at its whole cost -- the dated part as
-            these facts, the un-dated part as movements in flight, the rest as
-            the envelope's unspent budget.  Never used to date the event; the
-            cash clock is :attr:`settled_on` alone.
-        is_income: Whether the PARENT is an INCOME transaction (its
-            ``transaction_type_id``), so a budget-clock reduction can split the
-            income and expense legs by type rather than by the sign of
-            :attr:`delta`.
-        settled_on: The civil day this movement's cash MOVED -- the one date
-            the assertion partition compares against, the fold samples on, and
-            the period index buckets by.  Read from the stored
-            ``transaction_entries.settled_on``, never derived (plan step X-f1,
-            ruling R-EC); the query admits no NULL, so no fact is dated by a
-            fallback.
-        reconciled_by_id: WHICH statement was recorded as showing this
-            movement -- the ``account_anchor_history`` id its
-            ``reconciled_by_id`` names, or ``None`` when none has been (ruling
-            **R-FL**).  It sits beside :attr:`settled_on` rather than replacing
-            it because the two are different facts: one is when the money
-            moved, the other is which statement was seen to show it, and a
-            statement legitimately shows a line that moved days earlier.  What
-            the walk does with the pair is
-            :class:`~._clearing.StatementCoverage`'s rule and not this record's.
-        delta: The signed cash effect
-            (:func:`app.services.cash_ledger.movement_cash_leg`): ``-amount``
-            for a purchase against an envelope or a bill's covering movement,
-            ``+amount`` for a paycheck's or a transfer's incoming leg.
-        parent_due_date: The PARENT's ``due_date``, ``None`` for a parent with
-            none: the day it was planned for, beside :attr:`settled_on`, the
-            day it moved.  Its one reader is the card rule, which dates money
-            into the card by the earlier of the two, so a payment made late
-            still counts from the day it was due, never its paycheck's clamp
-            of that day (``balance_at._card_credits._recorded_credit_date``,
-            task#4588).
-        purchased_on: The day the movement was MADE, never after
-            :attr:`settled_on` (``ck_transaction_entries_settled_not_before_purchase``).
-            Read on a card alone: a refund counts from the day it was made
-            whether or not it has posted, as it does in flight
-            (:attr:`InFlightMovement.purchased_on`), a purchase accrues interest
-            from it (``balance_at._card_charges``), and cash back is earned at
-            the rate in effect on it (``balance_at._card_rewards``).
-        is_purchase: Whether the movement is a purchase recorded against an
-            envelope rather than its parent's own payment, a bill's, a paycheck's
-            or a transfer side's (``covers_settlement``).  Its one reader is the
-            fold's assertion replay, where a purchase on a card whose posting day
-            the owner typed goes by that day with no tick (ruling#5060;
-            ``balance_at._assertions``).
-        on_the_owners_word: Whether only its owner says the money moved here, and
-            when (:func:`._movement_scope.on_the_owners_word`): a purchase, or a
-            row Credit put on a card, that no bank line has dated.  Its one reader
-            is that replay too, where such a movement ticked on a card is inside
-            the balance it was ticked on alone (ruling#5060 and
-            ruling#5061).
-        after_balance_id: The last balance typed for this account that the movement
-            is known not to be in, for a payment into a card marked paid after it and
-            for one the paying account's bank had yet to take
-            (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
-            ``None`` for every other.  Its one reader is that replay
-            (:meth:`~._clearing.StatementCoverage.first_after`).
-        description: What the movement is called: the purchase's own
-            description, or for a covering movement the plan's name as it read
-            at the settle (``status_seam``), a transfer side's its leg's label.
-            Read off the movement the walk already loaded, so a reader listing
-            the walk's movements by name issues no query for them.  Its one
-            reader is a card's charges (``balance_at._card_charges``, step#1035).
-
-    **There is no instant on this record, and its absence is the ruling** (R-DH).
-    It carried ``occurred_at`` -- ``paid_at`` normalized to UTC -- until
-    2026-07-31, and every consumer that wanted a DAY re-derived one from it.  The
-    instant was never a fact about the money: ``paid_at`` was stamped
-    ``db.func.now()`` when the user clicked and the API refused any other
-    value (it was ``dump_only``), so its sub-day precision described
-    bookkeeping keystrokes and
-    the partition that consumed it decided ``$4,001.42`` of real money by click
-    order.  Storing only what is known keeps a consumer from reaching for
-    precision the datum does not have.
-    """
-
-    transaction_id: "int | None"
-    transfer_id: "int | None"
-    entry_id: int
-    pay_period_id: int
-    is_income: bool
-    settled_on: date
-    reconciled_by_id: "int | None"
-    delta: Decimal
-    parent_due_date: "date | None"
-    purchased_on: date
-    is_purchase: bool
-    on_the_owners_word: bool
-    after_balance_id: "int | None"
-    description: str
+        return ReconciledThrough(self.observed_on.civil)
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -568,7 +304,7 @@ def _anchor_facts_by_account(
             # ``to_display_date(created_at)`` until the column existed, and the
             # backfill is that derivation verbatim -- so the switch moved no
             # figure and every row keeps the day the engine already gave it.
-            observed_on=row.observed_on,
+            observed_on=ObservedOn(row.observed_on),
             asserted_at=utc_instant(row.created_at),
             # The day it was TYPED, stored rather than converted out of
             # ``created_at`` -- finding N-299.  See the attribute's docstring:
@@ -584,29 +320,15 @@ def _anchor_facts_by_account(
 def coverage_for(account_id: int) -> StatementCoverage:
     """Return *account_id*'s clearing rule, loading its assertions.
 
-    The DATABASE twin of :func:`~._clearing.statement_coverage`, for the callers
-    that do not already hold an account's facts -- the entry list's indicator,
-    reached from the grid (``entry_service.build_entry_lists_dict``) and from
-    the HTMX refresh (``routes/entries.py``).  Neither the entry RESERVATION nor
-    the reconcile panel is one of them: ruling **R-FM** dissolved the
-    reservation's question at plan step X-f3b, the panel takes the governing
-    assertion itself (``cash_ledger.governing_anchor``), and since plan step
-    X-f3c-1 the ONE reader of ``walk.coverage`` in ``app/`` is the fold's
-    assertion replay (``balance_at._assertions.assertion_corrections``).  It exists for the
-    reason :func:`~._facts.reconciled_through` exists beside
-    :attr:`~._walk.CashLedgerWalk.reconciled_through` -- a caller holding the
-    walk must not pay a query, and a caller rendering one template row must not
-    walk an account -- and it is a WRAPPER rather than a second rule, so the two
-    cannot come to disagree.
+    The DATABASE twin of :func:`~._clearing.statement_coverage`, for a caller that
+    holds no walk: the card's list of payments already marked paid
+    (``reconcile_service._marked``).  A caller holding the walk reads
+    :attr:`~._walk.CashLedgerWalk.coverage` and pays no query.  Both build from one
+    loader's order, so the two cannot come to disagree.
 
-    **It loads ROWS where the boundary it replaces was one ``MAX``**, and that
-    cost belongs to the fact rather than to this function: which statement
-    cleared a line is a question about a PARTICULAR assertion, so an aggregate
-    over the day column cannot answer it.  It is one indexed read per ACCOUNT
-    (``idx_anchor_history_account`` leads on ``account_id``) and every caller
-    already memoises per account -- ``entry_service.build_entry_lists_dict``
-    because a grid render passes ~60 envelopes across ~6 accounts, and the
-    reservation because its basis is built once per account per read pass.
+    It loads ROWS and not one ``MAX``: which statement cleared a line is a question
+    about a PARTICULAR assertion.  One indexed read per account
+    (``idx_anchor_history_account`` leads on ``account_id``).
 
     Args:
         account_id: The account whose clearing rule to build.
@@ -618,247 +340,3 @@ def coverage_for(account_id: int) -> StatementCoverage:
         day.
     """
     return statement_coverage(cash_anchor_facts(account_id))
-
-
-def settled_cash_facts(
-    account_id: int, scenario_id: int,
-) -> list[CashSourceFact]:
-    """Return an account's cash movements as dated facts.
-
-    The ACTUAL events the walk folds: **every DATED movement on the account,
-    whatever became of its plan, and nothing else** (plan step
-    ``balance:X-bi-4a``, ruling **R-BAL80**; step#6230).  A purchase the bank has been
-    seen to take, a bill's or a paycheck's covering movement, a transfer
-    leg's -- each is one fact, valued by
-    :func:`~._cash_leg.movement_cash_leg` (its whole figure in its PARENT's
-    direction, ruling **R-BAL35**; a transfer side's figure is its
-    transfer's, which its record does not hold), dated on its own
-    ``settled_on``, filed
-    under its parent's budget column and type, and linked to the statement
-    that showed it.  ``opening + SUM(these)`` is the balance, and that
-    identity is provable against the pre-state rather than a second balance
-    semantics running beside the first.
-
-    **The settled ROW is no longer a fact.**  Through ``X-bi-3e`` this stream
-    carried one fact per settled row worth ``settled_cash_leg`` -- the row's
-    recorded figure less what its own dated movements already carried -- and
-    the two agreed by ruling **R-FM**'s identity because the status seam
-    mirrored one record into both homes.  That leg was ZERO for every covered
-    bill and paycheck, and for a ``purchases``-basis envelope it was the
-    envelope's UN-DATED purchases, booked on the day the row closed.  Ruling
-    **R-BAL77** says what those are: movements in flight, held in the
-    projection and absent from the actual until the bank is seen to take
-    them (:func:`in_flight_movements`).  So the row's own leg is nothing on
-    every kind of row, and this stream reads movements alone.  The row's
-    record columns are the stale cache ``X-bi-4b`` deletes.
-
-    **Two arms** (:func:`._movement_scope._dated_arms`, which states each): a
-    plan row's movements and a transfer leg's, dated -- taken over this one
-    account (``_on_account``), the scope the worked-out ledger takes over an
-    owner (:func:`._movement_scope._of_owner`, task#2526).
-
-    **It loads its own rows and takes no period window, deliberately.**  An
-    argument a caller can get wrong is a defect, not a contract (plan Section
-    8): the loan fold once TOOK the period list its visibility rule needed,
-    and the grid passing a WINDOW moved a balance by $150,000.00 (plan step
-    B1).  A fold over a windowed event stream is a fold over a different
-    account.
-
-    Args:
-        account_id: The account whose movements to load.
-        scenario_id: The budget scenario the parent rows live in.
-
-    Returns:
-        One :class:`CashSourceFact` per dated movement, ASCENDING by
-        ``(settled_on, entry_id)`` -- the order the walk consumes them in,
-        the movement's id breaking a same-day tie deterministically.
-        Order WITHIN a day moves no figure: the walk only sums a day's
-        sources before its assertions close it (ruling R-DH), and the fold
-        reads a day's boundary after every step on it, so only the day's
-        total enters a balance.  One reader SHOWS it: the bank-agreement
-        screen lists a day's movements stable-sorted by size
-        (``bank_agreement._day_detail._rows_on``), so two of equal size on one day keep
-        this order -- which the re-key on the movement id at leaf
-        ``X-bi-6-4d-1`` may flip (a declared change; 0 listings moved on the
-        2026-09-30 00:11 production dump).  The sort is total anyway,
-        because a nondeterministic order in a financial replay is a
-        reproducibility defect even where it is arithmetically inert.
-    """
-    return _settled_facts_by_account(
-        *_dated_arms(_on_account(account_id), scenario_id),
-    ).get(account_id, [])
-
-
-def _settled_facts_by_account(
-    rows: list[TransactionEntry], legs: list[TransferLeg],
-) -> dict[int, list[CashSourceFact]]:
-    """Return the dated movements *rows* and *legs* hold, as each account's facts.
-
-    The facts of the movements :func:`._movement_scope._dated_arms` loaded,
-    over one account (:func:`settled_cash_facts`) or every account one owner
-    holds (:func:`~._walk.owner_cash_records`, **ruling#2623**), so the
-    owner's read builds each account's facts from the movements it already
-    loaded for their lines rather than loading them a second time.  Each
-    movement is filed under the account its money moved through (ruling
-    **R-BAL75**, the scope :func:`._movement_scope._on_account` states), so
-    an account's list here is the one its own read returns.
-
-    Args:
-        rows: The plan-row movements, each with ``.transaction`` populated.
-        legs: The transfer legs, each holding its movement as its record.
-
-    Returns:
-        ``{account id: its CashSourceFact list}``, each ASCENDING by
-        ``(settled_on, entry_id)`` (:func:`settled_cash_facts` says why);
-        an account holding no dated movement is absent.
-    """
-    by_account: dict[int, list[CashSourceFact]] = {}
-    for entry in rows:
-        by_account.setdefault(entry.account_id, []).append(
-            _source_fact(entry, entry.transaction, transfer_id=None),
-        )
-    for leg in legs:
-        by_account.setdefault(leg.record.account_id, []).append(
-            _source_fact(leg.record, leg, transfer_id=leg.transfer.id),
-        )
-    for facts in by_account.values():
-        # The movement's own id breaks a same-day tie: it is the fact's
-        # identity (a primary key) and the one id every fact carries, where
-        # a transfer leg's ``transaction_id`` is NULL since ``X-bi-6-4d-2``
-        # re-parented it onto its transfer -- a ``None`` beside an ``int``
-        # does not sort.
-        facts.sort(key=lambda fact: (fact.settled_on, fact.entry_id))
-    return by_account
-
-
-def _source_fact(entry, parent, *, transfer_id: "int | None") -> CashSourceFact:
-    """Return ONE dated movement as a fact, its parent a plan row or a leg.
-
-    The construction both arms of :func:`settled_cash_facts` share: the
-    movement gives its day, clearing link and identity; the PARENT (a row, or
-    a :class:`~app.services.transfer_legs.TransferLeg` answering off its
-    transfer and side) gives the budget column, the type and, through
-    :func:`movement_cash_leg`, the direction and gate (ruling **R-BAL35**).
-
-    Args:
-        entry: The dated movement.
-        parent: Its plan row, or the transfer leg whose record it is.
-        transfer_id: The leg's transfer, ``None`` for a plan row's movement.
-
-    Returns:
-        The :class:`CashSourceFact`.
-    """
-    return CashSourceFact(
-        transaction_id=entry.transaction_id,
-        transfer_id=transfer_id,
-        entry_id=entry.id,
-        pay_period_id=parent.pay_period_id,
-        is_income=parent.is_income,
-        settled_on=entry.settled_on,
-        reconciled_by_id=entry.reconciled_by_id,
-        delta=movement_cash_leg(parent, entry),
-        parent_due_date=parent.due_date,
-        purchased_on=entry.purchased_on,
-        is_purchase=not entry.covers_settlement,
-        on_the_owners_word=on_the_owners_word(entry, parent),
-        after_balance_id=(
-            None if transfer_id is None else parent.after_balance_id
-        ),
-        description=entry.description,
-    )
-
-
-@dataclass(frozen=True)
-class InFlightMovement:
-    """A movement the bank has not been seen to take: money on its way out.
-
-    The PLANNED tier's third item kind (plan step ``balance:X-bi-4a``, ruling
-    **R-BAL77**), beside a still-Projected row and a still-projected
-    transfer leg: a purchase recorded against an envelope whose
-    ``settled_on`` is NULL.  It has HAPPENED (``purchased_on``, ruling R-M)
-    and has not been OBSERVED to leave, so it is in neither the actual (the
-    settled stream reads dated movements alone) nor the plan's unspent
-    budget; the projection holds it back on its own, whatever its parent's
-    status.  Through ``X-bi-3e`` a Projected envelope's reservation carried
-    it inside ``max(estimated - dated - card, undated)`` and a CLOSED
-    envelope's row leg booked it on the close day; the identity
-    ``max(a, b) = b + max(a - b, 0)`` splits the first into this item plus
-    the envelope's unspent budget (:func:`~._carry.unspent_budget`),
-    and the ruling deletes the second.
-
-    Attributes:
-        parent: The envelope the purchase was recorded against, whose paycheck,
-            direction and category are the purchase's.  It carried three of the
-            parent's columns as copies until task#4582, when the
-            seam's card books (``balance_at.card_books``) came to hand each
-            item's parent to a reader that files it.
-        entry_id: The ``budget.transaction_entries`` row.
-        purchased_on: The day it happened, the floor the plan's landing day is
-            clamped up from (``balance_at._cash_plan._cash_plan``), and on a card
-            the day it counts from.
-        delta: :func:`~._cash_leg.movement_cash_leg` -- its whole figure in
-            the parent's direction, signed as the settled stream would sign it
-            the day it is dated.
-        name: What the owner called the purchase, so a reader listing plan items
-            asks ``name`` of a row, a leg and this alike.
-    """
-
-    parent: Transaction
-    entry_id: int
-    purchased_on: date
-    delta: Decimal
-    name: str
-
-    @property
-    def transaction_id(self) -> int:
-        """The parent's ``budget.transactions.id``."""
-        return self.parent.id
-
-    @property
-    def pay_period_id(self) -> int:
-        """The BUDGET clock: the parent's paycheck, as a :class:`CashSourceFact`'s is."""
-        return self.parent.pay_period_id
-
-    @property
-    def is_income(self) -> bool:
-        """The parent's type, so a budget-clock reduction files it on the parent's leg."""
-        return self.parent.is_income
-
-
-def in_flight_movements(
-    account_id: int, scenario_id: int,
-) -> list[InFlightMovement]:
-    """Return the account's movements in flight -- ruling **R-BAL77**.
-
-    The un-dated half of the movement stream :func:`settled_cash_facts` holds
-    the dated half of, scoped by the same
-    :func:`._movement_scope._movements_of` so the two
-    partition one set; what this half adds is ``settled_on IS NULL``.  Only a
-    purchase can have no day: a row's own covering movement always states one
-    (``ck_transaction_entries_payment_record_is_dated``, step#6229).
-
-    Args:
-        account_id: The account the movements are on.
-        scenario_id: The budget scenario the parent rows live in.
-
-    Returns:
-        One :class:`InFlightMovement` per un-dated purchase on the account,
-        in ``entry_id`` order.
-    """
-    return [
-        InFlightMovement(
-            parent=entry.transaction,
-            entry_id=entry.id,
-            purchased_on=entry.purchased_on,
-            delta=movement_cash_leg(entry.transaction, entry),
-            name=entry.description,
-        )
-        for entry in sorted(
-            _movements_of(
-                _on_account(account_id),
-                scenario_id,
-                _in_flight(),
-            ),
-            key=lambda entry: entry.id,
-        )
-    ]

@@ -1,7 +1,8 @@
 """What NEITHER half of a loan's payments holds: a deleted payment, another scenario's, a plain row.
 
-:func:`app.services.loan_loaders.income_legs` partitions the transfers into a
-loan into its SETTLED and PROJECTED halves, and ``test_the_two_halves.py``
+:func:`app.services.loan_loaders.settled_payments` and
+:func:`app.services.loan_loaders.projected_income_legs` are the SETTLED and
+PROJECTED halves of the payments into a loan, and ``test_the_two_halves.py``
 grades that every payment it holds lands in exactly one.  These three cases
 grade the other claim, that a row which is not this scenario's live payment
 reaches neither half.  They were graded through the loan's priced payment list
@@ -20,25 +21,14 @@ from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.scenario import Scenario
-from app.services import loan_loaders, transfer_service
+from app.services import transfer_service
 from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     one_off_row_of,
 )
 
-from ._helpers import _PERIOD, _loan
-
-
-def _halves(loan, scenario_id):
-    """Return ``(settled, projected)``: the transfer ids in each half of *loan*'s payments."""
-    legs = loan_loaders.income_legs(
-        loan.id, scenario_id,
-    )
-    return (
-        [leg.transfer.id for leg in legs.settled],
-        [leg.transfer.id for leg in legs.projected],
-    )
+from ._helpers import _PERIOD, _halves, _loan
 
 
 class TestWhatNeitherHalfHolds:

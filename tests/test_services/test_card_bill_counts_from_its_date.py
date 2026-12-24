@@ -504,7 +504,7 @@ class TestATrueUpIncludesARowDatedByIt:
 
         corrections = assembled_fold(card, _pass(seed_user, _JAN_25)).corrections
 
-        assert [(c.observed_on, c.delta) for c in corrections[1:]] == [
+        assert [(c.observed_on.civil, c.delta) for c in corrections[1:]] == [
             (_JAN_4, _ZERO), (_JAN_10, Decimal("300.00")),
         ]
         assert _card_at(seed_user, card, _JAN_25, _JAN_10) == Decimal("-500.00")

@@ -180,7 +180,7 @@ def records_balance_at(
     walk, laid_on = _typed_for(account, ctx, as_of)
     of_the_day = [
         correction for correction in assertion_corrections(walk, laid_on)
-        if correction.observed_on == as_of
+        if correction.observed_on.civil == as_of
     ]
     taken_in_since = sum(
         (

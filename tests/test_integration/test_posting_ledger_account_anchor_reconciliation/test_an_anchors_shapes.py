@@ -370,7 +370,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
             db.session.commit()
 
             facts_before = cash_ledger.cash_anchor_facts(savings.id)
-            assert [(f.observed_on, f.is_opening) for f in facts_before] == [
+            assert [(f.observed_on.civil, f.is_opening) for f in facts_before] == [
                 (opening_day, True),
             ], "precondition: exactly one assertion, and it is the opening"
 
@@ -383,7 +383,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
             # The flag MOVED -- this is the behaviour the ruling allows, and it
             # is asserted rather than merely tolerated.
             facts_after = cash_ledger.cash_anchor_facts(savings.id)
-            assert [(f.observed_on, f.is_opening) for f in facts_after] == [
+            assert [(f.observed_on.civil, f.is_opening) for f in facts_after] == [
                 (earlier, True), (opening_day, False),
             ], "the earlier assertion must become the account's opening"
 

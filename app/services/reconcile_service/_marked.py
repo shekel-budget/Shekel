@@ -40,6 +40,7 @@ from app.exceptions import PageOutOfDate
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import cash_ledger, transfer_legs, transfer_service
+from app.services.money_moved import share_of
 from app.services.reconcile_service._offers import BALANCE_ANSWER_PREFIX
 from app.services.reconcile_service._rows import Statement
 from app.services.row_valuation import settled_contribution
@@ -128,8 +129,8 @@ def marked_payments(statement: Statement) -> MarkedPayments:
         if leg.after_balance_id == statement.anchor.anchor_id:
             left_out += amount
             continue
-        holder = coverage.anchor_holding(leg.record, leg.after_balance_id)
-        if holder is None or coverage.day_of(holder) != statement.observed_on:
+        holder = coverage.anchor_holding(share_of(leg.record).side)
+        if holder is None or coverage.day_of(holder).civil != statement.observed_on:
             continue
         held.append(MarkedPayment(
             transfer_id=leg.transfer.id,

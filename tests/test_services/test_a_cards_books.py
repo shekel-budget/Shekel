@@ -172,7 +172,7 @@ class TestACardsTrueUps:
 
         corrections = card_books(card, _pass(seed_user, _JAN_25)).corrections
 
-        assert [(c.observed_on, c.balance_before, c.delta) for c in corrections] == [
+        assert [(c.observed_on.civil, c.balance_before, c.delta) for c in corrections] == [
             (_JAN_2, _ZERO, _ZERO),
             (_JAN_10, Decimal("-800.00"), Decimal("200.00")),
         ]

@@ -19,7 +19,7 @@
           {%- if option_id is not none %} data-shown-by="{{ option_id }}"{% if not ask.is_open(opened.consent) %} hidden disabled{% endif %}{% endif %}>
   <legend class="form-label mb-1">
     Is this payment already in the {{ money(about.owed) }} you typed for
-    {{ about.balance.observed_on.strftime('%b %-d') }}?
+    {{ about.balance.observed_on.civil.strftime('%b %-d') }}?
   </legend>
   {{ balance_answers(
        about, 'balance_answer-' ~ names, 'balance-answer-' ~ names, ask.chosen,

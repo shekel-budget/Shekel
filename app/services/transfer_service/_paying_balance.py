@@ -69,7 +69,7 @@ class PayingQuestion:
         Args:
             sent_on: The day it was sent.
         """
-        return sent_on <= self.balance.observed_on
+        return sent_on <= self.balance.observed_on.civil
 
     def answer(self, already_out: bool) -> BalanceAnswer:
         """Return the answer the page posts for one of the two choices.
@@ -94,7 +94,7 @@ class PayingQuestion:
         """Return what a save that needs the answer and has none is told."""
         return (
             "Nothing was saved. Say whether this payment was already out of the balance "
-            f"you typed for {self.account_name} for {said_as(self.balance.observed_on)}."
+            f"you typed for {self.account_name} for {said_as(self.balance.observed_on.civil)}."
         )
 
     @property
@@ -124,7 +124,7 @@ def paying_question(transfer: Transfer) -> PayingQuestion | None:
     record = transfer_sides(transfer)[0].record
     if record is None or not question.asks_of(record.settled_on):
         return None
-    read_on = question.balance.observed_on
+    read_on = question.balance.observed_on.civil
     if (
         recorded_settle_day(record).basis is SettledDayBasisEnum.OBSERVED
         and record.settled_on < read_on
@@ -149,7 +149,7 @@ def last_balance_of(account: Account) -> PayingQuestion | None:
         and so hold no payment made by then.
     """
     facts = cash_anchor_facts(account.id)
-    if not facts or not records_reach(account, facts[-1].observed_on):
+    if not facts or not records_reach(account, facts[-1].observed_on.civil):
         return None
     return PayingQuestion(
         account_name=account.name,

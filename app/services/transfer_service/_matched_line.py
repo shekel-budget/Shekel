@@ -93,7 +93,8 @@ class LineAsks:
         Args:
             said: What the page posted, or ``None`` for nothing.
         """
-        card, read_on = self.transfer.to_account.name, self.about.balance.observed_on
+        card = self.transfer.to_account.name
+        read_on = self.about.balance.observed_on.civil
         if said is None:
             return ValidationError(
                 f"Say whether your payment to {card} is already in the balance you typed "
@@ -107,7 +108,7 @@ class LineAsks:
         if said.paying is None:
             return ValidationError(
                 f"Say whether your payment to {card} was already out of the balance you "
-                f"typed for {payer} for {said_as(self.paying.balance.observed_on)}. "
+                f"typed for {payer} for {said_as(self.paying.balance.observed_on.civil)}. "
                 f"{_NOTHING_CHANGED}"
             )
         return _typed_since(payer) if self.paying.heard(said.paying) is None else None
@@ -142,14 +143,14 @@ def line_asks(
     about = balance_question(transfer, calendar)
     if about is None or about.already_in is not None:
         return None
-    read_on, day = about.balance.observed_on, line.day.day
+    read_on, day = about.balance.observed_on.civil, line.day.day
     on_the_card = line.account_id == transfer.to_account_id
     if day < read_on or (on_the_card and day > read_on):
         return None
     paying = paying_question(transfer)
     if paying is not None and not (
         paying.asks_of(day) if on_the_card
-        else day == paying.balance.observed_on
+        else day == paying.balance.observed_on.civil
     ):
         paying = None
     return LineAsks(transfer=transfer, about=about, paying=paying)

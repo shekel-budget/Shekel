@@ -39,10 +39,12 @@ A bank line matched to a payment asks beside it, on the Reconcile page (**ruling
 
 **The answer is the stored key's** (:attr:`~app.models.transfer.Transfer.after_balance_id`,
 task#5093): No names that balance, and every reader already reads it.  Yes names none, so
-the balance holds the payment by its day, and keeps an earlier balance's No.  So nothing
-here is a second home of the answer.  Undoing the payment takes its records and figure
-away (step#6229) and leaves this key: it says what a balance the owner typed held, which
-the undo does not change.
+the balance holds the payment by its day, and keeps an earlier balance's No.  What the
+person said has this one home.  What the page shows of a PAID payment does not:
+:func:`_its_day_is_by` compares the days itself, and can part from the clearing rule until
+step#6237 (finding#6793).  Undoing the payment takes its records and figure away
+(step#6229) and leaves this key: it says what a balance the owner typed held, which the
+undo does not change.
 
 Flask-isolated; it writes one column and neither flushes nor commits.
 """
@@ -213,7 +215,7 @@ class BalanceQuestion:
         """Return what a save that needs the answer and has none is told."""
         return (
             "Nothing was saved. Say whether this payment is already in the balance "
-            f"you typed for this card for {said_as(self.balance.observed_on)}."
+            f"you typed for this card for {said_as(self.balance.observed_on.civil)}."
         )
 
 
@@ -288,7 +290,7 @@ def balance_question(
     if not is_revolving(transfer.to_account):
         return None
     last = cash_anchor_facts(transfer.to_account_id)[-1]
-    if not records_reach(transfer.to_account, last.observed_on):
+    if not records_reach(transfer.to_account, last.observed_on.civil):
         return None
     named_out = transfer.after_balance_id == last.anchor_id
     if transfer.status_id in settled_status_ids():
@@ -297,7 +299,7 @@ def balance_question(
         return BalanceQuestion(
             balance=last, already_in=not named_out, decides=True, sent_on=None,
         )
-    if not may_be_in(transfer, last.observed_on):
+    if not may_be_in(transfer, last.observed_on.civil):
         return None
     return BalanceQuestion(
         balance=last,
@@ -356,13 +358,13 @@ def filled_in_day(
         The day, never after *balance*'s.
     """
     paycheck = calendar.require_period(FiledRow.for_row(transfer))
-    if paycheck.end_date < balance.observed_on:
-        return balance.observed_on
+    if paycheck.end_date < balance.observed_on.civil:
+        return balance.observed_on.civil
     day = dated_from(transfer)
     named = named_balance(transfer)
     if named is None or named.anchor_id == balance.anchor_id:
         return day
-    return max(day, named.observed_on)
+    return max(day, named.observed_on.civil)
 
 
 def _its_day_is_by(transfer: Transfer, balance: CashAnchorFact) -> bool:
@@ -378,7 +380,7 @@ def _its_day_is_by(transfer: Transfer, balance: CashAnchorFact) -> bool:
     legs = transfer_sides(transfer)
     if all(leg.record is None for leg in legs):
         return False
-    return days_by_date(legs).income.day <= balance.observed_on
+    return days_by_date(legs).income.day <= balance.observed_on.civil
 
 
 def mark_as_sent(transfer: Transfer, updates: "dict[str, object]") -> None:
@@ -541,9 +543,9 @@ def day_after_its_balance(transfer: Transfer, day: SettleDay) -> SettleDay:
         The :class:`~app.services.settle_day.SettleDay`, on the same basis.
     """
     named = named_balance(transfer)
-    if named is None or day.day >= named.observed_on:
+    if named is None or day.day >= named.observed_on.civil:
         return day
-    return replace(day, day=named.observed_on)
+    return replace(day, day=named.observed_on.civil)
 
 
 def days_a_statement_shows(
@@ -570,7 +572,7 @@ def days_a_statement_shows(
         answer is None or not answer.already_in
         or shown.account_id == transfer.to_account_id
         or transfer.due_date is not None
-        or shown.day.day <= question.balance.observed_on
+        or shown.day.day <= question.balance.observed_on.civil
     ):
         return (shown,)
     return (shown, SideDay(
@@ -649,7 +651,7 @@ def key_after(
     """
     if not answer.already_in:
         return answer.balance_id
-    read_on = balance.observed_on
+    read_on = balance.observed_on.civil
     if answer.sent_on is not None and answer.sent_on > read_on:
         raise AnswerRefused(
             f"Nothing was saved. A payment sent {said_as(answer.sent_on)} cannot be "
@@ -681,11 +683,11 @@ def _shown_before(
         ``True`` for such a day before it.  A day equal to it does not say the hour.
     """
     if stated.income is not None:
-        return stated.income.day < named.observed_on
+        return stated.income.day < named.observed_on.civil
     return (
         stated.expense is not None
         and stated.expense.basis is SettledDayBasisEnum.ENTERED
-        and stated.expense.day < named.observed_on
+        and stated.expense.day < named.observed_on.civil
         and not _has_a_day_of_its_own(transfer)
     )
 

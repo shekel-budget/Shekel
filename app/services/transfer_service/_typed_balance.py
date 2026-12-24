@@ -260,7 +260,7 @@ def payments_asked(
     if not is_revolving(card):
         return ()
     facts = cash_anchor_facts(card.id)
-    since = [fact for fact in facts if fact.observed_on > read_on]
+    since = [fact for fact in facts if fact.observed_on.civil > read_on]
     by_then = facts[:len(facts) - len(since)]
     typed = (
         by_then[-1]
@@ -324,7 +324,7 @@ def record_payment_answers(
         return False
     facts = cash_anchor_facts(card.id)
     at = max(
-        index for index, fact in enumerate(facts) if fact.observed_on == read_on
+        index for index, fact in enumerate(facts) if fact.observed_on.civil == read_on
     )
     balance = facts[at]
     asked = {
@@ -374,7 +374,7 @@ def _unanswered(
     balance = since[0]
     scenario = get_baseline_scenario(card.user_id)
     # An owner with no scenario has no transfer: each names one.
-    if scenario is None or not records_reach(card, balance.observed_on):
+    if scenario is None or not records_reach(card, balance.observed_on.civil):
         return []
     answered = {fact.anchor_id for fact in since}
     legs = [
@@ -383,7 +383,7 @@ def _unanswered(
             card.id, scenario.id, options=(joinedload(Transfer.pay_period),),
         )
         if leg.is_income
-        and may_be_in(leg.transfer, balance.observed_on)
+        and may_be_in(leg.transfer, balance.observed_on.civil)
         and has_an_amount_of_its_own(leg.transfer)
         and leg.transfer.after_balance_id not in answered
     ]

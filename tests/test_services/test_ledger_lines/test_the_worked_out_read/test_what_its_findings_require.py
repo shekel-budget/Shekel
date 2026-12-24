@@ -23,7 +23,8 @@ from app.models.account import AccountAnchorHistory
 from app.models.loan_params import LoanParams
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service, transfer_service
-from app.services.cash_ledger import account_opening_fact, settled_cash_facts
+from app.services.cash_ledger import account_opening_fact
+from app.services.money_moved import moved_on
 from app.services.ledger_lines import (
     LedgerLine,
     category_key,
@@ -31,7 +32,7 @@ from app.services.ledger_lines import (
     loan_key,
     transit_key,
 )
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.transfer_legs import transfer_sides
 from tests._test_helpers import (
     an_entered_day,
@@ -331,16 +332,16 @@ class TestAMovedSettleDayIsReadWhereItLands:
 def _folded_cash(account, movement, scenario_id):
     """Return the cash fold's delta for *movement* on *account*: its one fact's.
 
-    The fold's own producer (``settled_cash_facts``, through
+    The fold's own producer (``money_moved.moved_on``, through
     ``movement_cash_leg``), so a line equal to it is the balance's valuation
     of the same movement.  A movement the fold holds no fact for, or two,
     fails the unpacking.
     """
-    (fact,) = [
-        fact for fact in settled_cash_facts(account.id, scenario_id)
-        if fact.entry_id == movement.id
+    (share,) = [
+        share for share in moved_on(account.id, scenario_id)
+        if share.side.id == movement.id
     ]
-    return fact.delta
+    return share.amount
 
 
 class TestATransferHasOneRule:
@@ -355,7 +356,7 @@ class TestATransferHasOneRule:
         ``{Savings +250.00, Transit -250.00}``, each in the
         transfer's paycheck on its own record's day; the transit line nets
         to zero.  No other line comes from a movement.  Each side's cash line
-        is the cash fold's fact for the same movement (``settled_cash_facts``,
+        is the cash fold's fact for the same movement (``money_moved.moved_on``,
         through ``movement_cash_leg``), so the posted effect and the balance
         are one valuation, not two rules that agree.
         """

@@ -81,12 +81,13 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
             db.session.commit()
             scenario_id = seed_user["scenario"].id
 
-            legs = loan_loaders.settled_income_legs(
+            payments = loan_loaders.settled_payments(
                 loan.id, scenario_id,
             )
-            assert len(legs) == 1
-            assert legs[0].record is None, "a $0.00 close carries no movement"
-            assert payment_visible_on(legs[0], _ORIGINATION, _PAYMENT_DAY) == _DUE
+            assert len(payments) == 1
+            assert payments[0].arrived is None, "a $0.00 close carries no movement"
+            assert payment_visible_on(payments[0], _ORIGINATION, _PAYMENT_DAY) == _DUE
+            legs = [payments[0].leg]
 
             [outcome] = walk_loan_ledger(loan.id, scenario_id).settled_splits
             assert (outcome.due_date, outcome.visible_on) == (_DUE, _DUE)
@@ -191,12 +192,12 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             db.session.commit()
             scenario_id = seed_user["scenario"].id
 
-            [leg] = loan_loaders.settled_income_legs(
+            [payment] = loan_loaders.settled_payments(
                 loan.id, scenario_id,
             )
-            assert leg.record is None, "a $0.00 close carries no movement"
+            assert payment.arrived is None, "a $0.00 close carries no movement"
             assert payment_visible_on(
-                leg, _OFF_DAY_ORIGINATION, _OFF_DAY_PAYMENT_DAY,
+                payment, _OFF_DAY_ORIGINATION, _OFF_DAY_PAYMENT_DAY,
             ) == installment
 
             [outcome] = walk_loan_ledger(loan.id, scenario_id).settled_splits
@@ -207,12 +208,12 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
                 Decimal("0.00"), Decimal("500.00"), Decimal("-500.00"),
             )
 
-            assert _seen_by(loan, scenario_id, installment) == [leg]
+            assert _seen_by(loan, scenario_id, installment) == [payment.leg]
             assert _seen_by(loan, scenario_id, date(2026, 2, 21)) == []
             # The read pass's bound, which takes its origination and due day
             # off the loan's calendar: seen from 02-22, not before.
             [seen] = _record_as_of(loan, scenario_id, installment).seen.payments
-            assert (seen.source, seen.visible_on) == (leg, installment)
+            assert (seen.source, seen.visible_on) == (payment.leg, installment)
             assert _record_as_of(
                 loan, scenario_id, date(2026, 2, 21),
             ).seen.payments == []
@@ -251,11 +252,11 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             db.session.commit()
             scenario_id = seed_user["scenario"].id
 
-            [leg] = loan_loaders.settled_income_legs(
+            [payment] = loan_loaders.settled_payments(
                 loan.id, scenario_id,
             )
             assert payment_visible_on(
-                leg, _OFF_DAY_ORIGINATION, _OFF_DAY_PAYMENT_DAY,
+                payment, _OFF_DAY_ORIGINATION, _OFF_DAY_PAYMENT_DAY,
             ) == due
             [outcome] = walk_loan_ledger(loan.id, scenario_id).settled_splits
             assert (outcome.visible_on, outcome.charge_date) == (due, None)
@@ -294,13 +295,13 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
             )
             db.session.commit()
             scenario_id = seed_user["scenario"].id
-            [leg] = loan_loaders.settled_income_legs(
+            [payment] = loan_loaders.settled_payments(
                 loan.id, scenario_id,
             )
-            assert leg.due_date is None, "the close must store no due date"
+            assert payment.leg.due_date is None, "the close must store no due date"
 
             seen = _record_as_of(loan, scenario_id, _DUE).seen
-            assert [event.source for event in seen.payments] == [leg]
+            assert [event.source for event in seen.payments] == [payment.leg]
             assert [event.visible_on for event in seen.payments] == [_DUE]
             assert _record_as_of(
                 loan, scenario_id, date(2026, 2, 28),

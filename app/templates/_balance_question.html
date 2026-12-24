@@ -56,7 +56,7 @@
   {% endif %}
   {% if paying is not none %}
   <fieldset class="mt-2"
-            {%- if day is not none %} data-shown-while-day="{{ answer_id }}-day" data-is-by="{{ paying.question.balance.observed_on.isoformat() }}"{% endif %}
+            {%- if day is not none %} data-shown-while-day="{{ answer_id }}-day" data-is-by="{{ paying.question.balance.observed_on.civil.isoformat() }}"{% endif %}
             {%- if not asks_payer %} hidden disabled{% endif %}>
     <legend class="form-label mb-1 small">
       Was it already out of the {{ money(paying.question.typed) }} you typed for
@@ -105,7 +105,7 @@
 {%- set day = {
   'field': 'balance_sent_on',
   'value': question.sent_on,
-  'max': question.balance.observed_on,
+  'max': question.balance.observed_on.civil,
 } %}
 {%- set if_not = 'It is marked Paid, and comes off what the card owes after that balance.'
   if paid_waits else 'It stays unpaid, still to leave ' ~ paid_from ~ '.' %}
@@ -117,7 +117,7 @@
             {%- if tick_id is not none or not question.decides %} hidden disabled{% endif %}>
     <legend class="form-label mb-1 small">
       Is this payment already in the {{ money(question.owed) }} you typed for
-      {{ question.balance.observed_on.strftime('%b %-d') }}?
+      {{ question.balance.observed_on.civil.strftime('%b %-d') }}?
     </legend>
     {{ balance_answers(
          question, field, amount_id, question.already_in, day, if_not,

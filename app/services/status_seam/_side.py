@@ -26,7 +26,7 @@ for both sides, under ONE press.
   (``app.side_band_infrastructure.FIGURE_ARM``) holds the figure to the
   records at commit;
 * the DAY and how it is known -- the side's resolved day
-  (``transfer_service._side_days``) through ``settle_day.record_settle_day``,
+  (``transfer_service._side_days``) through ``settle_day_writer.record_settle_day``,
   so the books boundary refuses a day the account's books do not reach; a
   payment's purchase day IS its settle day (ruling **R-BAL39**), so
   ``purchased_on`` follows a day that moves;
@@ -81,12 +81,8 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import match_withdrawal, movement_removal
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
-from app.services.settle_day import (
-    SettleDay,
-    is_evidence,
-    record_settle_day,
-    recorded_settle_day,
-)
+from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.status_seam._covering import raises_basis
 from app.services.status_seam._record import Settlement
 from app.services.status_seam._refusals import (
@@ -138,7 +134,7 @@ def sync_side_records(
     refused act leaves both records untouched.  That includes the books
     boundary: each day this act will write is graded against its side's
     endpoint here (``cash_ledger.reject_movement_before_books_open``, the
-    producer ``settle_day.record_settle_day`` asks again at the write), so a
+    producer ``settle_day_writer.record_settle_day`` asks again at the write), so a
     day the second side's books do not reach is refused before the first
     side is written (the cp2a review's L1, measured: a settle naming the
     from-side's day onto a to-side whose books open later left the new
@@ -558,7 +554,7 @@ def land_moved_side_record(
     learns what a cascade writes, and the books boundary below reads the
     column).  The record takes *day* -- the moved side's day, now
     ``borrowed`` (ruling **R-BAL168**: its evidence was about the old
-    account) -- through ``settle_day.record_settle_day``, whose books boundary
+    account) -- through ``settle_day_writer.record_settle_day``, whose books boundary
     refuses, by the day's name, a day the NEW account's books do not reach
     before any flush, rather than meeting the deferred
     ``ck_movement_after_books_open`` at COMMIT.  This is the one place a

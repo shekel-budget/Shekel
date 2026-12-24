@@ -33,7 +33,7 @@ class TransactionEntry(
 
     **A purchase carries TWO days, and the second one is not decoration.**
     They answer different questions and the app needs both, exactly as
-    ``cash_ledger.CashSourceFact`` carries a cash clock beside a budget clock
+    ``money_moved.Share`` carries a cash clock beside a budget clock
     and a loan payment carries a ``due_date`` beside its pay period.  A single
     ``entry_date`` carried both until 2026-08-01 and that ambiguity was the
     root defect ruling R-M and ruling R-DH (e) were fighting over: R-M defined
@@ -547,14 +547,14 @@ class TransactionEntry(
     # (step#6528, ruling#6763), said by its owner as it is marked Paid or in its popup
     # (``transfer_service._paying_balance``).  A balance closes its own day, so a day
     # cannot say that the bank had yet to take money sent that day; from here on only a
-    # later balance holds it (``StatementCoverage.first_after``).  NULL is every other
+    # later balance holds it (``StatementCoverage.anchor_holding``).  NULL is every other
     # movement, and a payment its day places.  It goes with the record when the payment
     # is undone, and when a bank line or a typed day dates the money before that balance
     # (``status_seam._side``).
     after_balance_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read
-    # on this account by the fold (``cash_ledger._movement_scope._on_account``)
+    # on this account by the fold (``money_moved._read._on_account``)
     # and the worked-out ledger (``ledger_lines.purchase_target``), whatever
     # account its parent row names.  (The stored ledger's anchor self-heal read
     # it off the legs posted on this account's linked row from

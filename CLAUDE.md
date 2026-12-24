@@ -88,12 +88,21 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
 
 Several sessions work this repo at once, each in its own worktree (`~/projects/shekel-*`), and none
 coordinates the others. Begin implementation work with `/charter`, decide a design choice or ask one
-of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/handoff`.
+of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a stop is due.
 
 - **Josh starts each session with one word, `lane`** (ruling#5775), typed in a terminal of its own:
   it picks the work as `quill next` answers it, by the sessions open on this machine, claims a new
   step, and starts the session in the card's worktree. A session works in the folder it was started
   in and never moves to another worktree: that folder is how `lane` knows its card is at work.
+- **A session carries its work to its end** (ruling#6542): a card until it has landed in `dev`, a
+  release or a planner's run through its skill's last step. Claude Code compacts a full session by
+  itself, and a compaction is not a stop; nor is a filling context, or a piece's end, which is its
+  commit with its task's file, a push, and the start of the next. What no record holds (a decision,
+  a trap, a thing made outside git) goes into the work's record as it is learned, since a compaction
+  keeps a summary alone. A session that needs Josh's answer (rule 8) asks and waits for it where it
+  is. It hands off before its work's end only when every task left waits on another card, when one
+  problem still fails after repeated fixes, or on his word. Where its skill says STOP, it stops
+  there and says why.
 - **The tracker says what to do next.** All live work is cards in the plan server, Shekel's tracker
   on this machine, read and written only through its client, the installed `quill` (Commands), and
   the next step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's

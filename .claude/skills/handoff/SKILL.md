@@ -1,33 +1,35 @@
 ---
 name: handoff
 description: >
-  A lane's stop at a boundary: commit and push what is clean, write the stop's note (only
-  what git and the card cannot say), have the handoff-checker agent grade it against git and
-  the card, post it with `quill note` on the task the next session starts, then alert Josh
-  that the session can be closed and `lane` typed. A stop writes no status into memory; once the
-  card lands, the lane retires its memory file. Invoke at every leaf boundary and at every
-  forced stop.
+  A lane's stop, before its card has landed or after: commit and push what is clean, write the
+  stop's note (only what git and the card cannot say), have the handoff-checker agent grade it
+  against git and the card, post it with `quill note` on the task the next session starts, then
+  alert Josh that the session can be closed and `lane` typed. A stop writes no status into memory;
+  once the card lands, the lane retires its memory file. Invoke when CLAUDE.md's Multi-session
+  operation says to hand off, and once the card has landed.
 ---
 
-# /handoff: stop clean at a boundary
+# /handoff: stop clean
 
 Card `step#9` (X-cx L9b); the note left its file for the card in step#1861 (ruling#1921,
-ruling#1922). Josh closes a session at a boundary and types `lane`, which starts a fresh one,
-because a filling context degrades (his rule, 2026-09-18). Within a goal `lane` goes on with a
-stopped card before it starts a new one, but a goal he ranks higher goes first while it has room;
-`lane step#N` goes on with card N at once. It gives the fresh session its prompt, `Resume task#T`
-(`Resume step#N` once none of the card's tasks is left to build), the line `quill note` prints;
-nobody writes it a separate one (R-BAL282). It resumes from three things (`/charter` item 0): the
-card, whose spec and tasks in order are the plan; git, which says where the work stands and which
-tasks are done; and this note, which says only what neither can. `/charter` item 4 says when to
-stop; this says how.
+ruling#1922). A session carries its card until it has landed, through every compaction, and stops
+sooner only for what CLAUDE.md, Multi-session operation, names (ruling#6542). Josh then closes it
+and types `lane`, which starts a fresh one. Within a goal `lane` goes on with a stopped card before
+it starts a new one, but a goal he ranks higher goes first while it has room; `lane step#N` goes on
+with card N at once. It gives the fresh session its prompt, `Resume task#T` (`Resume step#N` once
+none of the card's tasks is left to build), the line `quill note` prints; nobody writes it a
+separate one (R-BAL282). It resumes from three things (`/charter` item 0): the card, whose spec and
+tasks in order are the plan; git, which says where the work stands and which tasks are done; and
+this note, which says only what neither can.
 
-## 1. Stop at a clean boundary
+**A card that has landed** has no work to leave clean and no note to write: go straight to the last
+paragraph of section 5, then sections 6 and 7.
 
-A clean boundary is a piece finished (its task's file committed), or a design loop closed (every
-fork decided, its decision recorded, or ruled, its ruling filed as a card and the spec edited to
-it). Let a task already running finish (a suite, a review); start nothing new. A stop forced
-mid-piece commits what is clean, and its note says what of the piece is not.
+## 1. Leave the work clean
+
+Let a task already running finish (a suite, a review), and finish the piece in progress where what
+stops the session allows it; start nothing new. A stop mid-piece commits what is clean, and its note
+says what of the piece is not.
 
 The note goes on the card the lane claimed, `card/N`. A lane on any other branch claims its card
 first: `quill claim step#N --here` makes `card/N` at the work checked out.
@@ -92,14 +94,15 @@ Spawn the `handoff-checker` agent: a fresh agent by that name, never a fork, and
 isolated agent's `git -C` into any other worktree (measured 2026-10-14). Give it the note's path,
 the worktree's path, the card (`step#N`), each task this session finished (`task#T`), and the list
 of every worktree, branch and database clone this session made, taken from the session's own tool
-results. Give it the card too, and the note this session resumed from: the checker runs no quill
-command, so save `quill show step#N` and, when the session's prompt was `Resume task#T`, `quill
-show task#T` each to a file in the scratchpad and give it their paths. Its report opens with the
-worktree, its toplevel and its HEAD; a report without them is VOID: run it once more, and a second
-VOID is a failed check. PASS ends the check. A list: fix each item, then run it ONCE more; a second
-list is a failed check, and its items go in the note's last lines, so the next session reads them.
-When they would take the note past 2,000 characters, cut its other lines first, then each item to
-its number and what differs.
+results and, where it was compacted, from its summary and the card's comments, which hold what those
+results no longer do. Give it the card too, and the note this session resumed from: the checker runs
+no quill command, so save `quill show step#N` and, when the session's prompt was `Resume task#T`,
+`quill show task#T` each to a file in the scratchpad and give it their paths. Its report opens with
+the worktree, its toplevel and its HEAD; a report without them is VOID: run it once more, and a
+second VOID is a failed check. PASS ends the check. A list: fix each item, then run it ONCE more; a
+second list is a failed check, and its items go in the note's last lines, so the next session reads
+them. When they would take the note past 2,000 characters, cut its other lines first, then each item
+to its number and what differs.
 
 ## 5. Post the note
 
@@ -118,12 +121,7 @@ in full.
 Once the card's pull request has landed, the card has shipped and `dev` holds its branch's tip, so
 `quill note` refuses and no session resumes the card. Then nothing is posted: remove what the
 session and the note it resumed from left standing, say in the session's last output what could
-not be removed and the check's items, retire the lane's memory file (step 6), and the alert
-(step 7) says the card landed.
-
-A lane that kept a handoff file before step#1861 moves it into the archive once its first note is
-posted, so no session follows its stale section 0:
-`mv ~/projects/shekel-handoffs/HANDOFF-<lane>.md ~/projects/shekel-handoffs/archive/`.
+not be removed, retire the lane's memory file (step 6), and the alert (step 7) says the card landed.
 
 ## 6. Memory
 

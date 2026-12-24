@@ -1,12 +1,11 @@
 ---
 name: charter
 description: >
-  Josh's standing work brief for executing a task or plan step: resume from the
-  card, trace before claiming, verify the plan against the code and its fix
-  against the root cause before any build task, file the pieces as the card's
-  tasks and work from them, decompose across sessions, and run one neutral
-  adversarial review before the pull request. Invoke at the start of any
-  implementation work.
+  Josh's standing work brief for executing a task or plan step: resume from
+  the card, trace before claiming, verify the plan against the code and its
+  fix against the root cause before any build task, file the pieces as the
+  card's tasks and build them in order, and run one neutral adversarial review
+  before the pull request. Invoke at the start of any implementation work.
 ---
 
 # The work charter
@@ -69,11 +68,12 @@ session has not. Then hold the work to this brief:
    above the finishing tasks the claim filed ("Release kit" for a card that moves money,
    "Adversarial review", "Full suite and pull request"), or above `--before task#T`. A card
    labelled moves-money after its claim gets its "Release kit" from `quill claim step#N` run
-   again on `card/N`. Then each piece in turn: `quill start task#T` begins it
-   (the commit hook refuses a commit while no task is in progress, and stamps each with the one
-   that is), build it, and finish it with its file, `quill task-file task#T`, in its last commit.
-   Re-plan on the card, never in a file: a piece added or split is filed where it is built
-   (`--before`), and one not wanted is dropped (`quill drop task#T --why REASON`). A claim made
+   again on `card/N`. Then each piece in turn: `dev`'s newer rules are merged in, as item 0 merges
+   them, and Josh's comments read (item 8); `quill start task#T` begins it (the commit hook refuses
+   a commit while no task is in progress, and stamps each with the one that is), build it, and
+   finish it with its file, `quill task-file task#T`, in its last commit, and a push. Re-plan on the
+   card, never in a file: a piece added or split is filed where it is
+   built (`--before`), and one not wanted is dropped (`quill drop task#T --why REASON`). A claim made
    before its tree held the commit hook takes it in by a merge of `dev`, never a rebase onto it:
    a rebase remakes every older commit on a tree holding the hook, and CI then refuses each that
    names no task. It then runs `quill claim step#N` again on its branch, which files its
@@ -84,9 +84,9 @@ session has not. Then hold the work to this brief:
    a leaf step instead, with its own claim. A `credit_card` card that moves money owns its pull
    request: nothing else rides in it. A `recurrence` or `pay_calendar` step is a leaf boundary: one
    card and its one pull request, its own tests green, independently revertible by reverting its
-   merge; a `recurrence` step states its behaviour change by measurement, not a hedge. A
-   multi-leaf step spans sessions: stop at a piece's end rather than pushing on degraded, and run
-   `/handoff`. Suggest a decomposition whenever it would help.
+   merge; a `recurrence` step states its behaviour change by measurement, not a hedge. The
+   session goes on from each piece to the next until the card has landed (CLAUDE.md, Multi-session
+   operation, which says what stops it sooner). Suggest a decomposition whenever it would help.
 5. **Adversarial review before the pull request.** Once per card (ruling#3672), a neutral fresh
    subagent reviews the design and the whole diff; it grades the fix's own claims about itself
    hardest. Findings are fixed or filed, never waved through. A card's spec is its body in the
@@ -130,12 +130,13 @@ session has not. Then hold the work to this brief:
    Who wrote a comment is the door it came through, which its heading in `quill show` names: his
    come through the web door, the board he signs in to (`(web door)`), and a session's through the
    local door (`(local door)`), under its worktree and session. Read the card's comments (`quill
-   show step#N`) when you claim it, at each fresh session start, and before each leaf's pull
-   request. His comments through the web door after the card's newest answer (`: an answer` after
-   its heading) are unanswered. Act on each of his, then answer them with `quill answer step#N
-   --through C --body-file TEXT`, C the number `quill show` heads the newest of them with, saying
-   what you did: the answer quotes them and mentions no one. One whose C a newer comment of his
-   follows is refused with each newer one, to act on and answer too. A plain `quill comment` answers
+   show step#N`) when you claim it, at each fresh session start, before each piece, and before each
+   leaf's pull request. His comments through the web door after the card's newest answer (`: an
+   answer` after its heading) are unanswered. Act on each of his, then answer them with `quill
+   answer step#N --through C --body-file TEXT`, C the number `quill show` heads the newest of them
+   with, saying what you did: the answer quotes them and mentions no one. One whose C a newer
+   comment of his follows is refused with each newer one, to act on and answer too. A plain `quill
+   comment` answers
    nothing. A comment through the local door is a session's: an answer, a drop's reason, a decision
    (item 5), a root-cause check's record (item 2) or a stop's note (`: a stop's note` after its
    heading); item 0 reads the record and the note. The ci door's is a workflow's, and the github

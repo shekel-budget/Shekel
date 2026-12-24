@@ -332,10 +332,10 @@ class TestAChangeOfHowOften:
         assert _to_pay(put_off) == [(_APR_10, _APR_3), (_APR_25, _APR_17)]
 
     def test_picked_to_start_it(self, auth_client, put_off):
-        """March's is the first of the new schedule, still due Apr 10; the next is May 25."""
+        """March's is the first of the new schedule, still due Apr 10; April's goes."""
         typed = _repeats(*_EVERY_2_MONTHS) | {"next_due_taken_by": "2"}
         listed = listed_by(auth_client, put_off, **typed)
-        assert _pairs(listed, 2) == [(_APR_10, _APR_10), (_MAY_25, _MAY_25)]
+        assert _pairs(listed) == [(_APR_10, _APR_10), (_APR_25, None), (_MAY_25, _MAY_25)]
         assert listed.marked == [2]
 
         _saved(auth_client, put_off, **typed)
@@ -373,7 +373,7 @@ class TestAChangeOfHowOften:
         )
 
         listed = listed_by(auth_client, paying, **repeats)
-        assert sorted(_pairs(listed, 2), key=str) == [(None, _APR_3), (_APR_3, _APR_3)]
+        assert sorted(_pairs(listed, 2)) == [(_APR_3, _APR_3), (_APR_25, _APR_3)]
 
         _saved(auth_client, paying, **repeats)
 

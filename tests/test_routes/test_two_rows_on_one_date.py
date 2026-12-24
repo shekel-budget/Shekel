@@ -181,7 +181,7 @@ def _answered_and_listed(client, bill, answers, **typed):
     else:
         _saved(client, bill, **typed)
     if set(answers.values()) <= {"keep"}:
-        shown = [one.due_after for one in listed.dates if one.due_after <= _LAST_DAY]
+        shown = [one.due_after for one in listed.still_due if one.due_after <= _LAST_DAY]
         assert shown
         assert shown == [row.occurs_on for row in _live(bill)][:len(shown)]
     return listed

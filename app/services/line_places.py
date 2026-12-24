@@ -319,6 +319,21 @@ class DefinitionLine:
             and self.is_not_saved_yet(place.day, self.resolved)
         )
 
+    def is_due_now(self, place: LinePlace) -> bool:
+        """Whether anything is still to be paid at *place* as things stand.
+
+        Args:
+            place: A place of this line.
+
+        Returns:
+            ``True`` for one an unpaid row holds, and for one still to come in a paycheck not
+            saved yet that the schedule's end admits.  ``False`` for one no row holds inside
+            the saved paychecks, deleted or never planned.
+        """
+        if place.number in self.rows:
+            return place.is_unpaid
+        return self.is_not_planned_yet(place) and self.still_has(place)
+
     def dates_begin(self, dates: Iterator[Occurrence], end: EndBound) -> Occurrence:
         """Return where the schedule's current dates begin, for a save that leaves *end*.
 

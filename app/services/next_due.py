@@ -66,6 +66,7 @@ from app.services.line_places import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.new_rhythm import NewRhythm, is_a_new_rhythm
+from app.services.off_schedule import places_kept_unasked
 from app.services.paycheck_day import day_first_due
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
@@ -111,8 +112,9 @@ _MOVED_BY_HAND = (
     "move there. Choose an earlier date."
 )
 _PICK_CANNOT_TAKE_IT = (
-    "The one you picked can't be the one due {day}: it has been paid or deleted since, or "
-    "an earlier one is due after that day. Check the dates and save again."
+    "The one you picked can't be the one due {day}: it has been paid, deleted or changed "
+    "since, its paycheck has ended, or an earlier one is due after that day. Check the dates "
+    "and save again."
 )
 #: Said on an edit page alone: only something set up already can be archived.
 _TO_STOP_IT_NOW = "To stop it now, archive it."
@@ -401,11 +403,16 @@ def _in_a_new_rhythm(
     if is_typed_ahead:
         day, reading = rhythm.starting_on_the_date_stated()
         place = rhythm.taking(day)
+        offered = _could_take(
+            line.comes_at(day), place, rhythm.open_through(day), end,
+            rhythm.not_planned_yet(day),
+        )
+        # One every save keeps is still due whichever is picked, so it is none of the answers.
+        kept = places_kept_unasked(line, [one.number for one in offered])
         starts = {
-            one.number: (day, reading) for one in _could_take(
-                line.comes_at(day), place, rhythm.open_through(day), end,
-                rhythm.not_planned_yet(day),
-            )
+            one.number: (day, reading) for one in offered
+            if one.number == place.number
+            or one.number not in kept and line.is_due_now(one)
         }
     else:
         offered = rhythm.may_start_on()
@@ -735,8 +742,9 @@ def _re_dated(
     end = submission.end_bound_over(line.authored)
     unplanned = _unplanned(line, first)
     # A payday gone by is an envelope's own, still to be paid there: no other can go back to it.
-    could_take = (place,) if first < line.today else _could_take(
-        line.comes_at(first), place, its_own, end, unplanned,
+    could_take = (place,) if first < line.today else tuple(
+        one for one in _could_take(line.comes_at(first), place, its_own, end, unplanned)
+        if one.number == place.number or line.is_due_now(one)
     )
     if submission.taken_by is not UNSET:
         place = next(

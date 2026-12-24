@@ -27,13 +27,16 @@ class ListedDate:
     Attributes:
         due_now: The day under "Due now", or ``None`` where it says "nothing".  On a list
             that changes nothing, which shows one date, that date.
-        due_after: The day under "After you save".
+        due_after: The day under "After you save", or ``None`` where it says "no longer due",
+            or "no change" of nothing.
         paycheck: The first day of the paycheck it names, or ``None`` for "no paycheck yet".
+        dot: The place its dot posts, or ``None`` where it has none.
     """
 
     due_now: date | None
-    due_after: date
+    due_after: date | None
     paycheck: date | None
+    dot: int | None = None
 
 
 @dataclass
@@ -58,6 +61,11 @@ class Listing:
     fold: str | None = None
     text: str = ""
 
+    @property
+    def still_due(self) -> list[ListedDate]:
+        """Its lines but those with nothing due once saved, "no longer due" ones."""
+        return [one for one in self.dates if one.due_after is not None]
+
 
 class _Reader(HTMLParser):
     """Gather each classed element's words, line by line, and the dots."""
@@ -75,6 +83,7 @@ class _Reader(HTMLParser):
         attributes = dict(attrs)
         if tag == "input":
             self.dots.append(attributes)
+            self.lines[-1]["dot"] = attributes["value"]
             return
         classes = (attributes.get("class") or "").split()
         if "coming-dates__row" in classes and "coming-dates__row--head" not in classes:
@@ -120,12 +129,18 @@ def listing_of(fragment: str) -> Listing:
         after = line["coming-dates__after"].strip()
         now = line.get("coming-dates__now", after).strip()
         now = None if now == "nothing" else _day(now)
+        dot = int(line["dot"]) if "dot" in line else None
+        if after == "no longer due" or (now is None and after == "no change"):
+            assert "coming-dates__paycheck" not in line
+            listing.dates.append(ListedDate(now, None, None, dot))
+            continue
         after = now if after == "no change" else _day(after)
         paycheck = line["coming-dates__paycheck"].strip()
         listing.dates.append(ListedDate(
             now, after,
             None if paycheck == "no paycheck yet"
             else _day(f"{paycheck.removesuffix(' paycheck')}, {after.year}"),
+            dot,
         ))
     return listing
 

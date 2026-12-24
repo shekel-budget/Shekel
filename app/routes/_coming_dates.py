@@ -56,6 +56,9 @@ logger = logging.getLogger(__name__)
 #: How many a long list shows before the ones it folds away.
 _SHOWN_BEFORE_THE_FOLD = 2
 
+#: How few are folded away between the first ones shown and the last with a dot.
+_FEWEST_FOLDED = 2
+
 
 def coming_dates_fragment(
     template: TransactionTemplate | TransferTemplate, update_schema: Schema,
@@ -142,13 +145,23 @@ def _folded(
     Returns:
         ``(shown, folded, after)``.  Where the one that takes the date is past the first
         :data:`~app.services.coming_dates.COMING_DATES_LISTED`, the first two are shown and
-        the rest are folded away up to the one before it: every one of those keeps its
-        day.  Nothing is folded otherwise.
+        the rest are folded away up to the one before it.  Where it is among them and the
+        last that could take the date is further on, as with a yearly bill made monthly from
+        this year's, those between are folded, two or more of them.  Nothing is folded
+        otherwise.
     """
     dates, taking = listed.dates, listed.taking
     at = 0 if taking is None else dates.index(taking)
     if at < COMING_DATES_LISTED:
-        return dates, (), ()
+        last_dot = max(
+            (index for index, one in enumerate(dates) if one.could_take_the_date), default=0,
+        )
+        if last_dot < COMING_DATES_LISTED + _FEWEST_FOLDED:
+            return dates, (), ()
+        return (
+            dates[:COMING_DATES_LISTED], dates[COMING_DATES_LISTED:last_dot],
+            dates[last_dot:],
+        )
     return (
         dates[:_SHOWN_BEFORE_THE_FOLD],
         dates[_SHOWN_BEFORE_THE_FOLD:at - 1],

@@ -92,7 +92,7 @@ def _typed(client, definition, today, **typed):
     assert listed.refusal is None
     _saved(client, definition, **typed)
     left = _to_pay(definition, today)
-    shown = [one.due_after for one in listed.dates if one.due_after < date(2026, 8, 7)]
+    shown = [one.due_after for one in listed.still_due if one.due_after < date(2026, 8, 7)]
     assert shown
     assert [day for day, _amount in left][:len(shown)] == shown
     return left

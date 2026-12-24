@@ -98,19 +98,19 @@ def _agree(client, definition, **typed):
     """
     listed = listed_by(client, definition, **typed)
     assert listed.refusal is None
-    assert [one.due_after for one in listed.dates] == sorted(
-        one.due_after for one in listed.dates
+    assert [one.due_after for one in listed.still_due] == sorted(
+        one.due_after for one in listed.still_due
     )
     posted = {name: value for name, value in typed.items() if name != "next_due_taken_by"}
     if listed.marked:
         posted["next_due_taken_by"] = str(listed.marked[0])
     _saved(client, definition, **posted)
     shown = [
-        (one.due_after, one.paycheck) for one in listed.dates if one.paycheck is not None
+        (one.due_after, one.paycheck) for one in listed.still_due if one.paycheck is not None
     ]
     assert shown
     assert _where(definition)[:len(shown)] == shown
-    if len(shown) < len(listed.dates):
+    if len(shown) < len(listed.still_due):
         assert len(_where(definition)) == len(shown)
     return listed
 
@@ -142,7 +142,7 @@ class TestADateTypedOnTheDayOfADeletedOne:
     """The date typed is due (**ruling#5860**), and the deleted one stays deleted."""
 
     def test_beside_a_change_of_how_often(self, auth_client, seed_user, kind):
-        """"Every 2 months" with Mar 10 typed: Mar 10 and May 10, where only May 10 was due."""
+        """"Every 2 months" with Mar 10 typed: Mar 10 and May 10 are due, and April's goes."""
         paying = _march_deleted(auth_client, seed_user, kind)
 
         listed = _agree(
@@ -151,8 +151,8 @@ class TestADateTypedOnTheDayOfADeletedOne:
         )
 
         assert listed.title == f"Which {kind} is due Mar 10, 2026?"
-        assert _pairs(listed, 3) == [
-            (None, "Mar 10"), ("May 10", "May 10"), ("Jul 10", "Jul 10"),
+        assert _pairs(listed, 4) == [
+            (None, "Mar 10"), ("Apr 10", None), ("May 10", "May 10"), ("Jul 10", "Jul 10"),
         ]
         assert _live_dates(paying) == [_JAN_10, _FEB_10, _MAR_10, _MAY_10]
         assert _reads(_row_of(paying, _MAR_10), _FEB_15) == Decimal("100.00")
@@ -197,7 +197,9 @@ class TestADateTypedOnTheDayOfADeletedOne:
             **_repeats(_MONTH, 2),
         )
 
-        assert _pairs(listed, 2) == [(None, "Mar 10"), ("Jul 10", "Jul 10")]
+        assert _pairs(listed, 3) == [
+            (None, "Mar 10"), ("Apr 10", None), ("Jul 10", "Jul 10"),
+        ]
         assert _live_dates(paying) == [_JAN_10, _FEB_10, _MAR_10]
 
     def test_a_schedule_given_again(self, auth_client, seed_user):
@@ -572,13 +574,13 @@ class TestDueNow:
     def test_paydays_are_new_and_the_bill_still_due_is_not(
         self, auth_client, seed_user, kind,
     ):
-        """Rent of Jan 25 made every paycheck on Jan 30: Feb 25's does not go to Feb 6."""
+        """Rent of Jan 25 made every paycheck on Jan 30: Feb 6 is in place of Feb 25's."""
         rent = _made(seed_user, kind, MONTHLY, date(2026, 1, 25), "1200.00")
         with _later(auth_client, date(2026, 1, 30)):
             listed = _agree(auth_client, rent, **_repeats(_PAYCHECK))
 
             assert _pairs(listed, 3) == [
-                ("Jan 25", "Jan 25"), (None, "Feb 6"), (None, "Feb 20"),
+                ("Jan 25", "Jan 25"), ("Feb 25", "Feb 6"), (None, "Feb 20"),
             ]
 
     def test_one_the_paychecks_do_not_reach_is_due_now(self, auth_client, seed_user, kind):
@@ -647,7 +649,10 @@ class TestADateNoSaveWritesABillFor:
     def test_the_list_ends_though_the_date_typed_is_not_on_it(
         self, auth_client, seed_user, kind,
     ):
-        """Feb 16 typed on the day the books open, with every 2 months: five lines, from April."""
+        """Feb 16 typed on the day the books open, with every 2 months: Feb 18's goes.
+
+        No save writes Feb 16's, so no line takes the date and none has a dot.
+        """
         opened = date(2026, 2, 16)
         paying = _paid_from_books_opened_on(seed_user, kind, opened, date(2026, 2, 18))
         with _later(auth_client, opened):
@@ -656,7 +661,11 @@ class TestADateNoSaveWritesABillFor:
                 **_repeats(_MONTH, 2),
             )
 
-            assert [one.due_after.month for one in listed.dates] == [4, 6, 8, 10, 12]
+            assert _pairs(listed, 9) == [
+                ("Feb 18", None), (None, "Apr 16"), (None, "Jun 16"), (None, "Aug 16"),
+                (None, "Oct 16"),
+            ]
+            assert listed.dots == []
 
 
 class TestAnEndBeforeTheFirst:

@@ -142,7 +142,7 @@ class TestTheOwnersPick:
         _pay(auth_client, _row_of(paying, _FEB_25))
 
         _refused_with(
-            auth_client, paying, "it has been paid or deleted since",
+            auth_client, paying, "it has been paid, deleted or changed since",
             starts_on="2026-03-20", next_due_taken_by="1",
         )
 

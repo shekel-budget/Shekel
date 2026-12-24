@@ -36,6 +36,7 @@ read pass in, plain values out; no Flask symbol, no write.
 from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
+from operator import attrgetter
 from typing import NamedTuple
 
 from app.extensions import db
@@ -64,11 +65,13 @@ class StayingRow(NamedTuple):
         is_asked_about: Whether the save asks if it is to be kept: its owner changed it by
             hand, no earlier save left it off the schedule, and nothing else keeps it.  A
             save of an archived definition asks nothing.
+        place_in_line: Its place in the line as it stands, before the save, or ``None``.
     """
 
     day: date
     pay_period_id: int
     is_asked_about: bool
+    place_in_line: int | None
 
 
 class GoneRow(NamedTuple):
@@ -202,16 +205,39 @@ def places_never_removed(line: DefinitionLine, places: Collection[int]) -> froze
     Returns:
         Those whose row its owner changed by hand, or is :func:`_kept_unasked`.
     """
+    return places_kept_unasked(line, places) | frozenset(
+        place for place, row in _rows_at(line, places).items() if row.is_override
+    )
+
+
+def places_kept_unasked(line: DefinitionLine, places: Collection[int]) -> frozenset[int]:
+    """Return which of *places* hold an unpaid row every save keeps, asking nothing.
+
+    So a new repeat's first date never takes the place of one (task#6414): $300.00 due Jan 20,
+    its paycheck over, is still due whatever is typed on Feb 7.
+
+    Args:
+        line: The definition's line as it stands, before the save.
+        places: Places a live, unpaid row holds.
+
+    Returns:
+        Those whose row is :func:`_kept_unasked`.
+    """
+    rows = _rows_at(line, places)
+    kept = _kept_unasked(line.template, line.ctx, line.today, rows.values())
+    return frozenset(place for place, row in rows.items() if row.id in kept)
+
+
+def _rows_at(
+    line: DefinitionLine, places: Collection[int],
+) -> dict[int, Transaction | Transfer]:
+    """Return the rows that hold *places* in *line*, by place; no query where none is asked."""
     if not places:
-        return frozenset()
-    rows = {
+        return {}
+    return {
         place: row for place, row in rows_by_place(line.template, line.ctx).items()
         if place in places
     }
-    kept = _kept_unasked(line.template, line.ctx, line.today, rows.values())
-    return frozenset(
-        place for place, row in rows.items() if row.is_override or row.id in kept
-    )
 
 
 def taken_off_schedule(
@@ -254,13 +280,14 @@ def taken_off_schedule(
     not_asked = by_hand_off_schedule(template, ctx) | kept
     stays = {row.id for row in off if row.is_override or row.id in kept}
     return OffSchedule(
-        staying=tuple(sorted(
+        staying=tuple(sorted((
             StayingRow(
                 day_due(row, ctx.calendar()), row.pay_period_id,
                 is_asked_about=template.is_active and row.id not in not_asked,
+                place_in_line=row.place_in_line,
             )
             for row in off if row.id in stays
-        )),
+        ), key=attrgetter("day"))),
         gone_for_good=_priced([
             row for row in off
             if row.id not in stays and _is_from_before(as_saved(row), saved)

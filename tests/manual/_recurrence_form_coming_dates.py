@@ -5,8 +5,9 @@ dots in that list are the form's own control (**ruling#5860**, **ruling#6161**).
 the list off its route and posts a dot by hand.  What only a browser can say is here: that
 the page fetches the list and puts it on screen, that a dot pressed there is what the form
 would post, that it outlives a change that lists nothing for a moment and not a new date,
-that the keyboard keeps its place when an answer replaces the list, and that a line fits a
-phone.
+that the keyboard keeps its place when an answer replaces the list, that a line fits a
+phone, that each dot beside a change of how often it repeats is on a bill due now, and that a
+dot pressed outlives a list that fails to load (task#6414).
 
 It writes nothing: no form is submitted.  Its fetches are counted by the two list routes'
 own limits, not by the preview's.
@@ -61,9 +62,9 @@ def _lines(page) -> list[str]:
 
 
 def _after(page) -> list[date | None]:
-    """Return each line's day after the save, ``None`` where it says "no change"."""
+    """Return each line's day after the save, ``None`` for "no change" or "no longer due"."""
     return [
-        None if "no change" in words
+        None if words.strip() in ("no change", "no longer due")
         else datetime.strptime(words.strip(), "%b %d, %Y").date()
         for words in page.locator("#recurrence-preview .coming-dates__after").all_inner_texts()
     ]
@@ -83,6 +84,13 @@ def _dot(page, line: int) -> str | None:
         "#recurrence-preview .coming-dates__row:not(.coming-dates__row--head)"
     ).nth(line).locator("input[name=next_due_taken_by]")
     return row.get_attribute("value") if row.count() else None
+
+
+def _due_beside_a_dot(page) -> list[str]:
+    """Return what each line with a dot says under "Due now"."""
+    return page.locator(
+        "#recurrence-preview label.coming-dates__row .coming-dates__now"
+    ).all_inner_texts()
 
 
 def _type_date(page, day: date) -> None:
@@ -164,6 +172,9 @@ def _drive_one(page, label: str, path: str) -> None:
     _check(f"{label}: a new date gives the dot back to the third one",
            _posted_dot(page) == [own], str(_posted_dot(page)))
 
+    _check_a_list_that_fails(page, label)
+    _check_a_new_repeat(page, label, before)
+
     # The answer to the date is still on its way when the form stops repeating.
     page.fill("#starts_on", typed.isoformat())
     page.locator("#starts_on").blur()
@@ -171,6 +182,46 @@ def _drive_one(page, label: str, path: str) -> None:
     _settle(page)
     _check(f"{label}: a form that no longer repeats lists nothing and posts no dot",
            _lines(page) == [] and _posted_dot(page) == [], str(_lines(page)))
+
+
+def _check_a_list_that_fails(page, label: str) -> None:
+    """Check a dot pressed stays, and is what the form would post, when its list fails to load.
+
+    Args:
+        page: The Playwright page, a date typed that more than one bill could take.
+        label: What each check is named for.
+    """
+    page.route("**/coming-dates*", lambda route: route.fulfill(status=503, body=""))
+    due_now = _due_beside_a_dot(page)[0]
+    first = _dot(page, 0)
+    page.locator("#recurrence-preview label.coming-dates__row").first.click()
+    _settle(page)
+    _check(f"{label}: a dot pressed outlives a list that fails, beside the day it is due now",
+           _lines(page) == [due_now] and _posted_dot(page) == [first]
+           and "The one you picked is kept" in page.inner_text("#recurrence-preview"),
+           f"{page.inner_text('#recurrence-preview')} posted={_posted_dot(page)}")
+    page.unroute("**/coming-dates*")
+
+
+def _check_a_new_repeat(page, label: str, opened: list[date | None]) -> None:
+    """Check every dot beside "every 2 months" is on a bill the page opened with.
+
+    Args:
+        page: The Playwright page, on a monthly definition with a date typed.
+        label: What each check is named for.
+        opened: The days it opened with, each a bill due now.
+    """
+    page.fill("#interval_n", "2")
+    page.locator("#interval_n").blur()
+    _settle(page)
+    due_now = _due_beside_a_dot(page)
+    due = {f"{day:%b} {day.day}, {day.year}" for day in opened}
+    _check(f"{label}: beside a new repeat each dot is on a bill due now",
+           bool(due_now) and set(due_now) <= due and len(set(due_now)) == len(due_now),
+           str(_lines(page)))
+    page.fill("#interval_n", "1")
+    page.locator("#interval_n").blur()
+    _settle(page)
 
 
 def _check_drawn(page, label: str) -> None:

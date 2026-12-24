@@ -336,10 +336,12 @@
    about the same state.  The form no longer has a "pattern" to select. #}
 {# ``coming_dates_url`` is an edit form's: its definition has dates, so the script asks
    that route for the list of what is due next once the form is saved, dots and all
-   (_coming_dates.html), with what the form would post. #}
+   (_coming_dates.html), with what the form would post.  Its last attribute is what
+   recurrence_dates.js says over the pressed dot when that list does not load. #}
 {% macro recurrence_preview(preview_url, coming_dates_url=none) %}
 <div id="recurrence-preview" class="mt-2 mb-1" data-preview-url="{{ preview_url }}"
-     {%- if coming_dates_url is not none %} data-coming-dates-url="{{ coming_dates_url }}"{% endif %}>
+     {%- if coming_dates_url is not none %} data-coming-dates-url="{{ coming_dates_url }}"
+     data-pick-kept-text="Could not load the dates. The one you picked is kept:"{% endif %}>
   <small class="text-muted">Choose how often this repeats to see upcoming dates</small>
 </div>
 {% endmacro %}

@@ -144,7 +144,9 @@ def _change(client, definition, **typed):
     """
     listed = _listed_and_saved(client, definition, **typed)
     left = _still_to_pay(definition)
-    shown = [one.due_after for one in listed.dates if one.due_after <= _LAST_PAID_FOR_DAY]
+    shown = [
+        one.due_after for one in listed.still_due if one.due_after <= _LAST_PAID_FOR_DAY
+    ]
     assert left[:len(shown)] == shown
     assert shown
     return listed

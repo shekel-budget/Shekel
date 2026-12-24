@@ -1,0 +1,29 @@
+# gitea-backup.service -- the nightly copy of Shekel's forge (task#4445, ruling#4436; runbook:
+# forge/gitea/README.md, "Backups"): backup.sh stops Gitea for a few seconds, dumps its PostgreSQL,
+# makes a reflink copy of its data folder and starts it again. The package homelab-forge installs it,
+# and its timer with the link that enables it, so neither has an [Install].
+[Unit]
+Description=Nightly stop-and-copy backup of Shekel's forge (Gitea)
+OnFailure=notify-failure@%n.service
+Documentation=file:///usr/lib/homelab-forge/backup.sh
+# At a boot that makes up a missed night, it waits until the forge is up: a Gitea stopped while it
+# starts may not stop cleanly.
+After=docker.service homelab-forge.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Root: Gitea's data folder is uid 1100's, 0700, and the host's cp makes the reflink. The refs are
+# listed in Gitea's image, as Gitea's uid, with no network (common.sh).
+User=root
+Group=root
+ExecStart=/usr/lib/homelab-forge/backup.sh
+# homelab-apply restarts a copy that is running when it installs a change. The script alone is then
+# told to stop, and its EXIT trap starts Gitea again before the next copy begins. systemd would else
+# signal every process of the unit, one the trap had just started among them, and leave Gitea down
+# (measured 2026-12-23). The trap may take Gitea's minute to stop, then the three it has to start.
+KillMode=mixed
+TimeoutStopSec=5min
+# Seconds of work, or a wait for the forge's lock; a quarter hour bounds a docker that never
+# answers. homelab-forge.service's limit counts on it. No Nice=: Gitea is down while it runs.
+TimeoutStartSec=15min

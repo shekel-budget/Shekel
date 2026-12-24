@@ -89,7 +89,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from types import TracebackType
-from typing import IO
+from typing import IO, NamedTuple
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -185,6 +185,13 @@ class Listing:
         here = ZoneInfo(zone)
         day = self.created.astimezone(here).date()
         return datetime(day.year, day.month, day.day, _PINNED_HOUR, tzinfo=here)
+
+
+class Cluster(NamedTuple):
+    """The bench's cluster, once started: its socket directory and its container's id."""
+
+    socket_dir: Path
+    container: str
 
 
 class _Teardown:
@@ -515,7 +522,8 @@ class Bench:
     timings: dict[str, float] = field(default_factory=dict)
     #: Each state, once made.
     made: dict[str, State] = field(default_factory=dict)
-    socket_dir: Path | None = None
+    #: Its cluster, once started.
+    cluster: Cluster | None = None
     #: What the dump says of itself, once its listing is read.
     listing: Listing | None = None
     _teardown: _Teardown = field(default_factory=_Teardown)
@@ -562,15 +570,15 @@ class Bench:
         socket_dir, container = cluster(
             "start", "--", f"shekel-rehearsal-{os.getpid()}-{token[:8]}", token,
             image).splitlines()
-        self.socket_dir = Path(socket_dir)
+        self.cluster = Cluster(Path(socket_dir), container)
         self._timed("start", began)
-        self._restore(container)
+        self._restore()
         for name, revision in self.states.items():
             self._make_state(name, revision, scratch / name)
 
     def _url(self, database: str) -> str:
         """The URL of ``database`` on this bench's cluster (``private_cluster.py url``)."""
-        return cluster("url", str(self.socket_dir), database).strip()
+        return cluster("url", str(self.cluster.socket_dir), database).strip()
 
     def clone(self, source: str, database: str) -> str:
         """Clone ``source``, a database on this bench nothing is connected to, as ``database``
@@ -584,17 +592,34 @@ class Bench:
                 sql.Identifier(database), sql.Identifier(source)))
         return self._url(database)
 
-    def _restore(self, container: str) -> None:
+    def ask(self, database: str, script: Path, written: Path) -> None:
+        """Run ``script``, a file of ``psql``'s, on ``database`` by the cluster's own ``psql``
+        with writing refused; all it says is in ``written``.
+
+        Raises:
+            BenchError: when any statement of it fails, naming ``written``, which says why, and
+                quoting none of it; or when the cluster module cannot be run.
+        """
+        with script.open("rb") as asked, written.open("wb") as said:
+            done = in_cluster(self.cluster.container, [
+                "psql", "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--dbname", database,
+                "--command", "SET default_transaction_read_only = on", "--file", "-",
+            ], stdin=asked, stdout=said)
+            said.write(done.stderr.encode())
+        if done.returncode:
+            raise BenchError(f"{script.name} could not be answered (psql exited "
+                             f"{done.returncode}): {written} says why")
+
+    def _restore(self) -> None:
         """Restore the dump into :data:`PRISTINE`, once its major is known to be one the
         cluster restores (:func:`refuse_another_major`, each state's pin read only when the
-        two differ), by the cluster's own ``pg_restore``, run in its ``container``
-        (:meth:`_on_the_dump`).
+        two differ), by the cluster's own ``pg_restore`` (:meth:`_on_the_dump`).
 
         Raises:
             BenchError: when the dump's major is refused, or a state's pin cannot be read, or
                 the dump cannot be read or restored.
         """
-        listed = self._on_the_dump(container, ["pg_restore", "--list"])
+        listed = self._on_the_dump(["pg_restore", "--list"])
         if listed.returncode:
             raise BenchError(f"pg_restore cannot read {self.dump}: {listed.stderr.strip()}")
         self.listing = read_listing(listed.stdout)
@@ -604,17 +629,16 @@ class Bench:
                                  lambda: pinned_majors(self.states))
             connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(PRISTINE)))
         began = time.monotonic()
-        restored = self._on_the_dump(container, ["pg_restore", "--exit-on-error", "--no-owner",
-                                                 "--no-privileges", "--dbname", PRISTINE])
+        restored = self._on_the_dump(["pg_restore", "--exit-on-error", "--no-owner",
+                                      "--no-privileges", "--dbname", PRISTINE])
         if restored.returncode:
             raise BenchError(f"pg_restore of {self.dump} exited {restored.returncode}: "
                              f"{restored.stderr.strip()}")
         self._timed("restore", began)
 
-    def _on_the_dump(self, container: str, argv: list[str]
-                     ) -> subprocess.CompletedProcess[str]:
-        """Run the client tool ``argv`` in the cluster's ``container`` with the dump, opened
-        here, on its standard input (:func:`in_cluster`).
+    def _on_the_dump(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        """Run the client tool ``argv`` in the cluster's container with the dump, opened here,
+        on its standard input (:func:`in_cluster`).
 
         Raises:
             BenchError: when the dump cannot be opened, or the cluster module cannot be run.
@@ -624,7 +648,7 @@ class Bench:
         except OSError as exc:
             raise BenchError(f"the dump {self.dump} cannot be read: {exc}") from exc
         with archive:
-            return in_cluster(container, argv, stdin=archive)
+            return in_cluster(self.cluster.container, argv, stdin=archive)
 
     def _make_state(self, name: str, revision: str, worktree: Path) -> None:
         """Clone :data:`PRISTINE` for state ``name``, add its detached ``worktree``, and find

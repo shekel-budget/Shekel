@@ -13,13 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from build import FILE, FOLDER, LINK, Entry, Sandbox
+from build import FILE, FOLDER, LINK, Entry
 from convention import VERSION_VARIABLE, version
 from fetch import fetch
 from machine import Machine
 from refusal import Refusal
+from sandbox import Sandbox
 from sources import Source
-from throwaway import BOTH, Build, Repository, pkgbuild
+from throwaway import BOTH, Build, Repository, directly, pkgbuild
 
 
 def _pacman(machine: Machine, *arguments: str) -> str:
@@ -88,9 +89,9 @@ def test_every_package_is_built_though_only_one_changed(
 
 def test_a_commit_with_no_packages_builds_nothing(built: Build) -> None:
     """With no packages folder there is no build to run."""
-    def unrun(command: list[str], environment: dict[str, str]) -> list[str]:
+    def unrun(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
         """A sandbox that fails the test when a build is run."""
-        raise AssertionError(f"a build ran: {command} {environment}")
+        raise AssertionError(f"a build ran: {command} {environment} {network}")
     assert not built({"README": "no packages\n"}, unrun)
 
 
@@ -99,6 +100,29 @@ def test_a_failed_build_is_refused_with_its_log(built: Build) -> None:
     with pytest.raises(Refusal, match=r"(?s)the build of [0-9a-f]{40}'s packages failed, exit "
                                       r"\d+:\n.*A failure occurred in package\(\)"):
         built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "false")})
+
+
+@pytest.mark.parametrize("body", ["true", "exit 1"], ids=["built", "failed"])
+def test_a_build_leaves_no_folder_of_its_own(built: Build, tmp_path: Path, body: str) -> None:
+    """The folder the build unpacks the commit in goes when the build ends, built or failed.  An
+    apply's build has a /tmp of its own, which goes with its unit; a test's shares this
+    machine's, where the folders a day's tests left filled it (2026-12-23)."""
+    made_in = tmp_path / "made-in"
+    made_in.mkdir()
+
+    def sandbox(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
+        """The command line that runs ``command`` as the test, its new folders in ``made_in``."""
+        return directly(command, environment | {"TMPDIR": str(made_in)}, network)
+
+    files = {"packages/alpha/PKGBUILD": pkgbuild("alpha", f"touch {tmp_path}/ran; {body}")}
+    try:
+        built(files, sandbox)
+    except Refusal:
+        assert body == "exit 1"
+    else:
+        assert body == "true"
+    assert (tmp_path / "ran").exists()
+    assert not list(made_in.iterdir())
 
 
 @pytest.mark.parametrize(("files", "refused"), [
@@ -207,9 +231,9 @@ def test_a_build_output_root_did_not_ask_for_is_refused(
     crafted = tmp_path / "output"
     crafted.write_bytes(output)
 
-    def crafting(command: list[str], environment: dict[str, str]) -> list[str]:
+    def crafting(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
         """A build that sends back ``output``, whatever it is asked."""
-        del command, environment
+        del command, environment, network
         return ["/usr/bin/cat", str(crafted)]
     with pytest.raises(Refusal, match=refused):
         built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")}, crafting)
@@ -218,9 +242,9 @@ def test_a_build_output_root_did_not_ask_for_is_refused(
 def _sending(crafted: Path, fields: bytes) -> Sandbox:
     """A build that sends back, whatever it is asked, a package of alpha at the commit's version
     whose .PKGINFO gives ``fields`` too, written to ``crafted``."""
-    def crafting(command: list[str], environment: dict[str, str]) -> list[str]:
+    def crafting(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
         """Write the package to ``crafted``; the command that sends it back."""
-        del command
+        del command, network
         pkginfo = f"pkgname = alpha\npkgver = {environment[VERSION_VARIABLE]}-1\n".encode()
         package = _tar([(_info(".PKGINFO"), pkginfo + fields), (_info("etc/alpha"), b"")])
         crafted.write_bytes(_output({"alpha/alpha.pkg.tar": package}))
@@ -292,9 +316,9 @@ def test_the_repack_carries_nothing_root_did_not_read(built: Build, tmp_path: Pa
     """
     crafted = tmp_path / "output"
 
-    def crafting(command: list[str], environment: dict[str, str]) -> list[str]:
+    def crafting(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
         """A build that gives its one program a file capability and an ACL."""
-        del command
+        del command, network
         program = _info("usr/bin/alpha")
         program.mode = 0o755
         program.pax_headers = {"SCHILY.xattr.security.capability": "cap_setuid",

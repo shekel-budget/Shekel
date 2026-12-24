@@ -5,12 +5,13 @@ Josh runs it as root, with the full id of a commit a session pushed.  It refuses
 would not leave the homelab's packages alone (``convention.unprotected``).  It fetches the commit
 into root's own mirror of the source holding it, refusing one that breaks the source's rule
 (``fetch.py``, ``sources.py``).  Of the packages the commit holds, it builds those a branch taking
-the commit names (``convention.py``), as a throwaway account, and re-packs each itself
-(``build.py``).  It shows him each package it leaves out and why, then every change the install
-makes to the machine (``diff.py``), and goes on only when he types the commit's first characters
-back (``approval.py``).  Then it installs them in one transaction, unless what he was shown is no
-longer what the install does, records the commit, restarts what changed, starts what a changed
-package enables and moves the branch root keeps (``install.py``).
+the commit names (``convention.py``), as a throwaway account with no network, from the commit and
+the downloads it fetches for them (``downloads.py``), and re-packs each itself (``build.py``).  It
+shows him each package it leaves out and why, then every change the install makes to the machine
+(``diff.py``), and goes on only when he types the commit's first characters back
+(``approval.py``).  Then it installs them in one transaction, unless what he was shown is no longer
+what the install does, records the commit, restarts what changed, starts what a changed package
+enables and moves the branch root keeps (``install.py``).
 
 Started as ``shekel-install`` (``SHEKEL_INSTALL``), it is production's installer, homelab-apply's
 code by a second name (ruling#5413): it takes only a commit Shekel's ``main`` takes, installs and
@@ -46,7 +47,7 @@ from pathlib import Path
 
 from alone import LOCK, alone
 from approval import TERMINAL, confirm, open_terminal
-from build import Built, Sandbox, build, systemd_run
+from build import Built, build
 from convention import Selection, select, unprotected
 from diff import Diff, diff
 from fetch import Fetched, declines, fetch
@@ -54,6 +55,7 @@ from install import follow, install
 from machine import THIS, Machine
 from mirror import MIRRORS
 from refusal import Refusal, Unfinished
+from sandbox import Sandbox, systemd_run
 from sources import read_sources
 from terminal import visible_lines
 
@@ -70,8 +72,8 @@ PRODUCTION = ("shekel", "main")
 @dataclass(frozen=True)
 class Host:
     """Where an apply runs: root's sources file, the folders of its mirrors and builds, the lock
-    one install, or production's deploy, holds, the sandbox a build runs in, the machine it
-    installs onto, and the terminal Josh approves it at."""
+    one install, or production's deploy, holds, the sandbox a build and its downloads run in, the
+    machine it installs onto, and the terminal Josh approves it at."""
 
     sources: Path
     mirrors: Path

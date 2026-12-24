@@ -378,7 +378,7 @@ def _purchase_candidates(
     is what makes the 267 card-swipe lines on the developer's own statement
     matchable at all.
 
-    **No clause beyond the account and the owner** (step#6230): the ledger
+    **Its parent's STATE is not asked** (step#6230): the ledger
     books a purchase whatever became of its parent, and the bank shows it, so
     one under a Cancelled row is offered as any other is.  Its parent had to
     contribute until then.  A purchase on a card is on the CARD's account, so

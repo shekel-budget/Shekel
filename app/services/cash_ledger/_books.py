@@ -76,7 +76,8 @@ same pairing ``ck_transaction_entries_positive_amount`` has with
 Each opening-side predicate has to refuse exactly what its trigger refuses, or a
 submission passes here and aborts at COMMIT with a message no surface can
 render -- and the trigger's row set is deliberately WIDER than the balance
-fold's: it counts SOFT-DELETED rows and Cancelled ones, so a
+fold's: it counts a row's own settled day beside its movements', and a
+SOFT-DELETED row keeps that day once its payment is taken off, so a
 row the owner cannot see still bounds how far back their books may be restated
 (see :data:`app.opening_infrastructure.SETTLED_MOVEMENTS_SQL` for why narrowing
 it opens a hole on RESTORE).  Interpolating that one SQL statement is what
@@ -375,11 +376,12 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
     **It asks nothing of the parent's state, and neither does the balance
     fold** (step#6230, ``_movement_scope._movements_of``): a movement under a
     Cancelled or soft-deleted plan bounds the books because the balance counts
-    it.  The set is wider than one fold's in the SCENARIO alone, which it does
-    not ask, since the books open once for them all.  It was wider in the
-    state too until that step, for a RESTORE's sake: un-deleting a row is an
-    ``UPDATE`` of ``is_deleted`` alone, which the movement trigger (``UPDATE
-    OF settled_on, account_id``) never sees.
+    it.  The set is wider than one fold's in two ways.  It asks no SCENARIO,
+    since the books open once for them all.  And it counts a row's own settled
+    day, which a soft-deleted row keeps with no movement left under it, for a
+    RESTORE's sake: un-deleting a row is an ``UPDATE`` of ``is_deleted``
+    alone, which the movement trigger (``UPDATE OF settled_on, account_id``)
+    never sees.
 
     **Raw SQL rather than a two-model union, deliberately.**  The point of the
     function is to ask the constraint's own question, and the constraint's

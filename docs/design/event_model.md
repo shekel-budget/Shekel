@@ -280,7 +280,9 @@ refund raises what remains. Paying more than planned is allowed and shows as ove
 A plan closed for nothing is a closed plan with no event. There is no $0.00 share.
 
 **Three plan facts could hide real money, and none of them may.** The reader of money that moved
-asks about neither of the first two since step#6230. Until then it asked about all three:
+asks about neither of the first two since step#6230. Until then it asked about all three. A loan's
+own loader still asks both of the transfers it starts from, which hides nothing, and step#6231 ends
+it:
 
 | plan fact | today | here |
 |---|---|---|

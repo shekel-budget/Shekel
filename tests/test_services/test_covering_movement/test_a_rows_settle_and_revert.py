@@ -523,7 +523,7 @@ class TestAMoveOutsideTheBandReadsNoRecord:
     case, task#2138).  The restore case holds a bill paid and undone, whose
     family a call of the arm would load.  Graded at the bare seam,
     chosen while a transaction's door loaded the row's entries for its ledger
-    reconcile whatever the seam read (until task#3097).  Measured at task#2139: calling the
+    reconcile whatever the seam read (until task#3097).  Measured at step#6230: calling the
     arm for every move fails the restore case, and the predicate answering True
     for a cancel fails the transfer's.
 

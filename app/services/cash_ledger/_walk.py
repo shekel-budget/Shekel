@@ -129,10 +129,10 @@ class CashLedgerWalk:
     (:mod:`app.services.balance_at._assertions`), not a property of the facts.
 
     Attributes:
-        source_facts: One :class:`~._events.CashSourceFact` per settled
-            balance-contributing row AND per posted purchase recorded against
-            one (ruling **R-FM**, plan step X-f3b), ascending by
-            ``(settled_on, entry_id)``.  **None is dated at or
+        source_facts: One :class:`~._events.CashSourceFact` per dated
+            movement, a payment AND a posted purchase alike (ruling **R-FM**,
+            plan step X-f3b), whatever became of its plan (step#6230),
+            ascending by ``(settled_on, entry_id)``.  **None is dated at or
             before :attr:`opening`'s day** -- an opening equity is that day's
             CLOSING balance (ruling **R-HG**, plan step X-f3c-2b), so such a
             row is already inside the level this walk's fold seeds at, and a

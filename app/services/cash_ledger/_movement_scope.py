@@ -125,8 +125,10 @@ def rows_moving_money_on(account_id: int) -> ColumnElement[bool]:
     by, WHATEVER account the row is filed on: a Savings bill marked Paid from
     checking has its money on checking.  The analytics calendar loads such a
     row though it is on no member of the set (ruling#4938), so a figure
-    its totals count always has a line.  The scenario and the contributing
-    gate are the loader's own (``cash_flow_set._scoped``).
+    its totals count has a line.  The scenario and the contributing
+    gate are the loader's own (``cash_flow_set._scoped``), so the one figure
+    with no line is money under a cancelled plan, which no door makes
+    (``status_seam._refusals.reject_cancelling_held_purchases``).
 
     Args:
         account_id: The account the money moved on.

@@ -652,17 +652,15 @@ def _accepted_row(
             cash_amount=status_seam.covered_cash_leg(parent, account_id),
             agrees=entry.settled_on == posts_on,
         )
-    # **A purchase is valued, never read by its magnitude**: one under a
-    # parent that stopped contributing moves no cash, so a match naming it
-    # explains none.  (A purchase flipped to the old CC flag was a second such
-    # case, found by adversarial financial review 2026-08-17, until step#1034
-    # deleted the flag's arm, finding#2975; the CC tick MOVES a matched
-    # purchase off this account and out of its match since task#3142.)
+    # **A purchase is valued, never read by its magnitude**: its parent says
+    # which way it moved.  (A purchase flipped to the old CC flag moved no
+    # cash here, found by adversarial financial review 2026-08-17, until
+    # step#1034 deleted the flag's arm, finding#2975; the CC tick MOVES a
+    # matched purchase off this account and out of its match since task#3142.)
     return AcceptedRow(
         label=entry.description, settled_on=entry.settled_on,
         # The ONE valuation of a movement (plan step X-bi-3b): its figure in
-        # its parent's direction, ``0.00`` under a non-contributing parent --
-        # the clauses this spelled inline.
+        # its parent's direction, whatever became of that parent (step#6230).
         cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
         agrees=entry.settled_on == posts_on,
     )

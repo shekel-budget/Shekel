@@ -4,12 +4,13 @@ What an act built is read back by the package's own readings, which ``test_readi
 to the stored columns, and compared with literals.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
 
+from app.enums import CardPaymentModeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.utils.dates import display_today
@@ -37,7 +38,9 @@ from tests._events import (
     side_on,
     transferred,
 )
-from tests._test_helpers import create_transfer
+from tests._test_helpers import create_transfer, freeze_today
+
+from tests.test_services.test_card_payment_price import _card, _row, _spend, _works_out
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
 # balance (``tests/_matched_payment.py`` imports them so too).
@@ -100,6 +103,17 @@ class TestAPurchase:
         assert made.amount == Decimal("-7.10")
         assert made.side == Side(seed_user["account"].id, None, None)
 
+    def test_on_a_card(self, app, seed_user):
+        """A card is ticked CC, so the purchase is on it and still for the envelope."""
+        del app
+        card = add_card(seed_user)
+        envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+
+        made = bought(envelope, Decimal("40.25"), day_of(seed_user, 2), account=card)
+
+        assert made.side == Side(card.id, None, None)
+        assert made.shares == (Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),)
+
 
 class TestPaid:
     """``paid`` closes a bill, a paycheck or an envelope."""
@@ -149,14 +163,24 @@ class TestPaid:
         assert envelope.status.is_settled
         assert events_of(envelope) == (made,)
 
-    def test_an_amount_the_door_would_drop_is_refused(self, app, seed_user):
-        """An envelope with purchases takes no amount, and its door does not say so."""
+    @pytest.mark.parametrize("what", ["amount", "account"])
+    def test_what_an_envelope_with_purchases_drops_is_refused(self, app, seed_user, what):
+        """Its purchases are the amount and name their accounts, and its door does not say so."""
         del app
+        savings = savings_of(seed_user)
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
 
-        with pytest.raises(AssertionError, match="asked for 55.00 .* and 0.00 moved"):
-            paid(envelope, amount=Decimal("55.00"))
+        with pytest.raises(AssertionError, match=f"did not close as asked: {what} "):
+            paid(envelope, **{what: {"amount": Decimal("55.00"), "account": savings}[what]})
+
+    def test_the_account_of_a_bill_closed_for_nothing_is_refused(self, app, seed_user):
+        """Money that did not move left no account."""
+        del app
+        bill, savings = a_plan(seed_user, "Electric", "120.00"), savings_of(seed_user)
+
+        with pytest.raises(AssertionError, match="did not close as asked: account "):
+            paid(bill, amount=Decimal("0.00"), account=savings)
 
     def test_a_plan_already_paid_is_refused(self, app, seed_user):
         """The app ignores a second Paid, so a test asking for one is told."""
@@ -231,8 +255,48 @@ class TestTransferred:
             transferred(transfer, on=day_of(seed_user, 3))
 
 
+    def test_a_day_a_close_for_nothing_drops_is_refused(self, app, seed_user):
+        """A transfer of $0.00 happened on no day."""
+        del app
+        transfer = _transfer(seed_user, savings_of(seed_user))
+
+        with pytest.raises(AssertionError, match="did not close as asked: day "):
+            transferred(transfer, on=day_of(seed_user, 2), amount=Decimal("0.00"))
+
+    @pytest.mark.parametrize("asked", [date(2026, 1, 27), date(2026, 2, 2)])
+    def test_one_repeating_on_a_cards_due_dates_happened_on_its_own(
+        self, app, monkeypatch, seed_user, seed_periods, asked,
+    ):
+        """$800.00 due Jan 27, today Feb 2: a press today records Jan 27, so asking for today
+        is refused, and asking for Jan 27 makes the same payment."""
+        del app
+        freeze_today(monkeypatch, date(2026, 2, 2))
+        card = _card(seed_user)
+        template = _works_out(
+            seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
+        )
+        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        due = _row(template, date(2026, 1, 27))
+
+        if asked == date(2026, 2, 2):
+            with pytest.raises(AssertionError, match="day 2026-02-02, and it is 2026-01-27"):
+                transferred(due, on=asked)
+        else:
+            assert transferred(due, on=asked).amount == Decimal("800.00")
+        assert event_of(due).happened_on == date(2026, 1, 27)
+
+
 class TestReopened:
     """``reopened`` sets a paid plan back to open."""
+
+    def test_an_open_plan_is_refused(self, app, seed_user):
+        """There is nothing to set back, and the app does not say so."""
+        del app
+        for plan in (
+            a_plan(seed_user, "Electric", "120.00"), _transfer(seed_user, savings_of(seed_user)),
+        ):
+            with pytest.raises(AssertionError, match="nothing to set back"):
+                reopened(plan)
 
     def test_a_bill_keeps_its_payment_with_no_day(self, app, seed_user):
         """The amount and the account stay, and the bank has not taken it."""
@@ -406,26 +470,33 @@ class TestInBalance:
             savings.id, None, BankDay(day_of(seed_user, 5), HowKnown.WORKED_OUT),
         )
 
-    @pytest.mark.parametrize("what", ["a bill", "a payment into it"])
+    @pytest.mark.parametrize("what", ["a bill", "a purchase", "a payment into it"])
     def test_on_a_card_it_keeps_its_own_day(self, app, seed_user, what):
         """Dated day 2 and ticked on today's balance: the card had it on day 2, and the
         balance is how that is known.  The owner gave no day it was paid."""
         del app
         card = add_card(seed_user)
-        if what == "a bill":
+        ticked = None
+        if what == "a purchase":
+            plan = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+            ticked = bought(plan, Decimal("45.00"), day_of(seed_user, 2), account=card)
+        elif what == "a bill":
             plan = a_plan(seed_user, "Gym", "45.00", account=card, due_date=day_of(seed_user, 2))
         else:
             plan = _transfer(seed_user, card, due_date=day_of(seed_user, 2))
         balance = an_assertion(seed_user, observed_on=display_today(), account=card)
 
-        made = in_balance(balance, plan)
+        made = in_balance(balance, ticked or plan)
 
         assert made == event_of(plan)
         assert side_on(made, card) == Side(
             card.id, balance.id, BankDay(day_of(seed_user, 2), HowKnown.BALANCE),
         )
-        with pytest.raises(WrongDay, match="ask the side's bank_day"):
-            _ = made.happened_on
+        if ticked:
+            assert made.happened_on == day_of(seed_user, 2)
+        else:
+            with pytest.raises(WrongDay, match="ask the side's bank_day"):
+                _ = made.happened_on
 
     def test_what_its_list_does_not_offer_is_refused(self, app, seed_user):
         """A purchase the bank had taken, and any older balance's list."""

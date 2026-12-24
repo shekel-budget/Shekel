@@ -30,12 +30,11 @@ from app.models.transaction import Transaction
 # pylint: disable-next=shekel-private-module-import
 from app.routes.transactions._press import CreditPress, take_credit
 from app.schemas.validation import PopupAct
-from app.services import status_seam
 from app.services.balance_at import BalanceContext, cash_balance_at
-from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._form_controls import press
+from tests._popups import bills_popup, recorded
 from tests._test_helpers import add_anchor_history, add_txn
 
 
@@ -52,23 +51,6 @@ _REFUSED = (
 def _days_ago(count):
     """The owner's day *count* days before today."""
     return display_today() - timedelta(days=count)
-
-
-def _popup(client, row):
-    """*row*'s popup, as the page draws it."""
-    drawn = client.get(f"/transactions/{row.id}/full-edit")
-    assert drawn.status_code == 200
-    return drawn.get_data(as_text=True)
-
-
-def _recorded(row_id):
-    """``(status, figure recorded, account it moved through, day it moved)`` of a bill."""
-    db.session.expire_all()
-    row = db.session.get(Transaction, row_id)
-    movement = status_seam.covering_movement_of(row)
-    if movement is None:
-        return row.status_id, None, None, None
-    return row.status_id, settled_figure(row), movement.account_id, movement.settled_on
 
 
 def _id(member):
@@ -113,9 +95,9 @@ class TestBesideAPress:
     """Paid, and Save with Status set to Paid."""
 
     @_MARKS_IT_PAID
-    def test_a_changed_day_is_the_day_recorded(self, auth_client, seed_user, bill, says, status):
+    def test_a_changed_day_is_the_dayrecorded(self, auth_client, seed_user, bill, says, status):
         """Drawn five days ago, changed to two: ``$50.00`` from checking two days ago."""
-        html = _popup(auth_client, bill)
+        html = bills_popup(auth_client, bill)
         assert press(html, says).posted["credit_on"] == [_days_ago(5).isoformat()]
 
         response = press(
@@ -123,7 +105,7 @@ class TestBesideAPress:
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(bill.id) == (
+        assert recorded(bill.id) == (
             _id(StatusEnum.DONE), Decimal("50.00"), seed_user["account"].id, _days_ago(2),
         )
 
@@ -132,11 +114,11 @@ class TestBesideAPress:
     ):
         """Savings picked and the day changed, then Paid: from savings on that day."""
         press(
-            _popup(auth_client, bill), "Paid",
+            bills_popup(auth_client, bill), "Paid",
             tender_account_id=str(savings.id), credit_on=_days_ago(2).isoformat(),
         ).send(auth_client)
 
-        assert _recorded(bill.id)[2:] == (savings.id, _days_ago(2))
+        assert recorded(bill.id)[2:] == (savings.id, _days_ago(2))
 
     @pytest.mark.parametrize("typed, reads", [
         ({"credit_on": 4}, "1000.00"), ({}, "950.00"),
@@ -155,7 +137,7 @@ class TestBesideAPress:
         db.session.commit()
 
         press(
-            _popup(auth_client, bill), "Paid",
+            bills_popup(auth_client, bill), "Paid",
             **{box: _days_ago(count).isoformat() for box, count in typed.items()},
         ).send(auth_client)
 
@@ -170,20 +152,20 @@ class TestBesideAPress:
         amex = db.session.query(Account).filter_by(name="Amex").one()
 
         press(
-            _popup(auth_client, bill), says,
+            bills_popup(auth_client, bill), says,
             credit_card_account_id=str(amex.id), **_with_status(status),
         ).send(auth_client)
 
-        assert _recorded(bill.id)[2:] == (seed_user["account"].id, display_today())
+        assert recorded(bill.id)[2:] == (seed_user["account"].id, display_today())
 
     @_MARKS_IT_PAID
     def test_a_box_emptied_says_nothing(self, auth_client, bill, says, status):
         """The day cleared, then Paid: today."""
         press(
-            _popup(auth_client, bill), says, credit_on="", **_with_status(status),
+            bills_popup(auth_client, bill), says, credit_on="", **_with_status(status),
         ).send(auth_client)
 
-        assert _recorded(bill.id)[3] == display_today()
+        assert recorded(bill.id)[3] == display_today()
 
     def test_a_popup_open_past_midnight_is_not_a_changed_day(self, auth_client, bill):
         """Drawn yesterday showing yesterday, pressed today untouched: dated today.
@@ -191,12 +173,12 @@ class TestBesideAPress:
         A bill not yet due is drawn showing the day it is opened on, so by morning the box
         and the day the bill would show now differ with nobody having typed.
         """
-        asked = press(_popup(auth_client, bill), "Paid")
+        asked = press(bills_popup(auth_client, bill), "Paid")
         yesterday = [_days_ago(1).isoformat()]
         asked.posted.update(credit_on=yesterday, credit_on_as_rendered=yesterday)
 
         assert asked.send(auth_client).status_code == 200
-        assert _recorded(bill.id)[3] == display_today()
+        assert recorded(bill.id)[3] == display_today()
 
 
 class TestWhatThePopupHoldsASaveWith:
@@ -204,11 +186,11 @@ class TestWhatThePopupHoldsASaveWith:
 
     def test_the_day_box_carries_the_doors_own_sentence(self, auth_client, bill):
         """The words the browser points at the day with are the refusal's, to the letter."""
-        assert f'data-unpaid-says="{_REFUSED}"' in _popup(auth_client, bill)
+        assert f'data-unpaid-says="{_REFUSED}"' in bills_popup(auth_client, bill)
 
     def test_paid_is_the_one_status_that_takes_a_day(self, auth_client, bill):
         """Of the lines a planned bill can pick, Paid alone lets the press through."""
-        status = _popup(auth_client, bill).split('name="status_id"')[1].split("</select>")[0]
+        status = bills_popup(auth_client, bill).split('name="status_id"')[1].split("</select>")[0]
         offered = {
             word: "data-settles" in marks
             for marks, word in re.findall(r"<option([^>]*)>\s*(\w+)\s*</option>", status)
@@ -227,37 +209,37 @@ class TestBesideASaveThatLeavesItUnpaid:
     def test_a_changed_day_is_refused_and_nothing_saved(self, auth_client, bill, says, status):
         """It says what to press, and the note typed beside it is not saved either."""
         response = press(
-            _popup(auth_client, bill), says,
+            bills_popup(auth_client, bill), says,
             credit_on=_days_ago(2).isoformat(), notes="by phone", **_with_status(status),
         ).send(auth_client)
 
         assert response.status_code == 400
         assert _REFUSED in response.get_data(as_text=True)
-        assert _recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
         assert db.session.get(Transaction, bill.id).notes is None
 
     @pytest.mark.parametrize("typed", [{}, {"credit_on": ""}])
     def test_a_day_nobody_typed_does_not_stop_it(self, auth_client, bill, typed):
         """Untouched, or emptied: the note is saved and the bill stays unpaid."""
         response = press(
-            _popup(auth_client, bill), "Save", notes="by phone", **typed,
+            bills_popup(auth_client, bill), "Save", notes="by phone", **typed,
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
         assert db.session.get(Transaction, bill.id).notes == "by phone"
 
     def test_a_paid_bills_own_day_beside_a_revert_is_still_dropped(self, auth_client, bill):
         """Ruling R-EG: Status set back to Projected, its own day retyped: set back, no word."""
-        press(_popup(auth_client, bill), "Paid").send(auth_client)
+        press(bills_popup(auth_client, bill), "Paid").send(auth_client)
 
         response = press(
-            _popup(auth_client, bill), "Save",
+            bills_popup(auth_client, bill), "Save",
             settled_on=_days_ago(2).isoformat(), **_with_status(StatusEnum.PROJECTED),
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(bill.id)[0] == _id(StatusEnum.PROJECTED)
+        assert recorded(bill.id)[0] == _id(StatusEnum.PROJECTED)
 
 
 class TestWhoReadsTheTwoBoxes:
@@ -299,7 +281,7 @@ class TestWhoReadsTheTwoBoxes:
 
     def test_a_day_that_does_not_say_what_was_drawn_is_refused(self, auth_client, bill):
         """No popup sends one: it cannot be told from a day nobody touched."""
-        asked = press(_popup(auth_client, bill), "Paid")
+        asked = press(bills_popup(auth_client, bill), "Paid")
         del asked.posted["credit_on_as_rendered"]
 
         response = asked.send(auth_client)
@@ -308,4 +290,4 @@ class TestWhoReadsTheTwoBoxes:
         assert "This form is out of date. Reload the page and try again." in (
             response.get_data(as_text=True)
         )
-        assert _recorded(bill.id)[0] == _id(StatusEnum.PROJECTED)
+        assert recorded(bill.id)[0] == _id(StatusEnum.PROJECTED)

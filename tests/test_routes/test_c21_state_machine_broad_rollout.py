@@ -24,6 +24,7 @@ from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transfer import Transfer
 from app.services import account_service, status_seam
+from tests._events import events_of
 from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
@@ -223,7 +224,7 @@ class TestUndoCcStateMachine:
             db.session.refresh(txn)
             assert txn.status.name == status
             assert txn.notes is None
-            assert [m.account_id for m in txn.entries] == (
+            assert [moved.side.account_id for moved in events_of(txn)] == (
                 [seed_user["account"].id] if status == "Paid" else []
             )
 

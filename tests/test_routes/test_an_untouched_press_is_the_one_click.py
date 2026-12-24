@@ -4,8 +4,8 @@ Shekel Budget App -- a popup's Paid or Credit with nothing typed is the cell's o
 step#5160.  A popup's button posts every box the popup draws, and the cell's one-click
 posts none of them, so any box read as a choice when nobody touched it makes the two part.
 Two alike things are built, one is pressed each way, and everything stored of the one is
-compared with everything stored of the other: every column of the item, of each of its rows
-and of each payment under them.
+compared with everything stored of the other: every column of the item and of each of its rows,
+and all that is said of the money that moved for them.
 
 **The failing controls**, measured at 3bf27b283 by the card's adversarial review:
 
@@ -15,6 +15,7 @@ and of each payment under them.
 * a loan payment due before its loan began was refused as a move.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -25,10 +26,10 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import transfer_legs
 from app.services.one_time_transfer import OneTimeTransferToPlace, place_one_time_transfer
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
+from tests._events import events_of
 from tests._form_controls import press
 from tests._test_helpers import (
     add_txn,
@@ -44,8 +45,7 @@ _NOW, _NEXT = 4, 5
 
 #: The columns that say which record it is, or when it was written, never what it states.
 _IDENTITY = frozenset({
-    "id", "template_id", "transfer_template_id", "transaction_id",
-    "expense_transfer_id", "income_transfer_id", "created_at", "updated_at",
+    "id", "template_id", "transfer_template_id", "created_at", "updated_at",
 })
 
 #: Each button of a bill's popup, with the cell's one-click that does the same.
@@ -64,8 +64,20 @@ def _stated(record, called):
     return stated
 
 
+def _moved(plan, called):
+    """Every event on *plan*, less which records they are, *called* read as the item's own name."""
+    return [
+        replace(
+            moved, record=replace(moved.record, ref=None),
+            description=moved.description.replace(called, "<its name>"),
+            shares=tuple(replace(share, plan=None) for share in moved.shares),
+        )
+        for moved in events_of(plan)
+    ]
+
+
 def _bills_records(row_id):
-    """What is stored of a bill: its item, every row of the item, every payment under them."""
+    """What is stored of a bill: its item, every row of the item, and what moved for each."""
     db.session.expire_all()
     item = db.session.get(Transaction, row_id).template
     rows = (
@@ -73,18 +85,17 @@ def _bills_records(row_id):
         .order_by(Transaction.due_date).all()
     )
     return [_stated(item, item.name)] + [
-        (_stated(row, item.name), [_stated(paid, item.name) for paid in row.entries])
-        for row in rows
+        (_stated(row, item.name), _moved(row, item.name)) for row in rows
     ]
 
 
 def _transfers_records(xfer_id):
-    """What is stored of a transfer: its item, its row, and the payment on each side."""
+    """What is stored of a transfer: its item, its row, and what moved on each side."""
     db.session.expire_all()
     xfer = db.session.get(Transfer, xfer_id)
-    sides = transfer_legs.held_records(transfer_legs.side_legs(xfer))
-    assert len(sides) == 2
-    return [_stated(record, xfer.name) for record in (xfer.template, xfer, *sides)]
+    moved = _moved(xfer, xfer.name)
+    assert [len(one.sides) for one in moved] == [2]
+    return [_stated(xfer.template, xfer.name), _stated(xfer, xfer.name), moved]
 
 
 def _press_untouched(client, path, says):
@@ -173,10 +184,16 @@ class TestOnABill:
         )
 
     @pytest.mark.parametrize("says, door", _BILL_PRESSES)
-    @pytest.mark.parametrize("built", [_one_time, _repeating])
-    def test_a_bill(self, auth_client, seed_user, seed_periods_today, built, says, door):
-        """One bought once, and one that repeats."""
-        pair = [built(seed_user, seed_periods_today, name) for name in ("Water", "Sewer")]
+    def test_a_bill_bought_once(self, auth_client, seed_user, seed_periods_today, says, door):
+        """A one-time bill."""
+        pair = [_one_time(seed_user, seed_periods_today, name) for name in ("Water", "Sewer")]
+
+        self._assert_alike(auth_client, pair, says, door)
+
+    @pytest.mark.parametrize("says, door", _BILL_PRESSES)
+    def test_a_bill_that_repeats(self, auth_client, seed_user, seed_periods_today, says, door):
+        """One paycheck's row of it."""
+        pair = [_repeating(seed_user, seed_periods_today, name) for name in ("Water", "Sewer")]
 
         self._assert_alike(auth_client, pair, says, door)
 

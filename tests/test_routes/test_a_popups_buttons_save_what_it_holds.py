@@ -29,11 +29,13 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import pay_period_service, status_seam
+from app.services import pay_period_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
+from tests._events import event_of, events_of
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._popups import bills_popup, recorded
 from tests._test_helpers import (
     add_txn,
     create_envelope_txn,
@@ -48,23 +50,13 @@ from tests._test_helpers import (
 _NOW = 4
 
 
-def _popup(client, path):
-    """The popup at *path*, as the page draws it."""
-    response = client.get(path)
-    assert response.status_code == 200
-    return response.get_data(as_text=True)
-
-
-def _bills_popup(client, row):
-    """*row*'s popup."""
-    return _popup(client, f"/transactions/{row.id}/full-edit")
-
-
 def _sides_popup(client, xfer):
     """*xfer*'s popup, opened from the cell of the side the money leaves."""
-    return _popup(
-        client, f"/transfers/{xfer.id}/full-edit?leg_account_id={xfer.from_account_id}",
+    drawn = client.get(
+        f"/transfers/{xfer.id}/full-edit?leg_account_id={xfer.from_account_id}",
     )
+    assert drawn.status_code == 200
+    return drawn.get_data(as_text=True)
 
 
 def _stored(model, row_id):
@@ -73,18 +65,9 @@ def _stored(model, row_id):
     return db.session.get(model, row_id)
 
 
-def _recorded(row_id):
-    """``(status, figure recorded, account it moved through, day it moved)`` of a bill."""
-    row = _stored(Transaction, row_id)
-    movement = status_seam.covering_movement_of(row)
-    if movement is None:
-        return row.status_id, None, None, None
-    return row.status_id, settled_figure(row), movement.account_id, movement.settled_on
-
-
 def _amount_drawn(client, row):
     """The amount *row*'s popup is drawn with, its plan, a locked box's too."""
-    return press(_bills_popup(client, row), "Save").posted["estimated_amount_as_rendered"]
+    return press(bills_popup(client, row), "Save").posted["estimated_amount_as_rendered"]
 
 
 def _id(member):
@@ -143,22 +126,22 @@ def _bought(seed_user, seed_periods_today, savings, visa):  # pylint: disable=un
 @pytest.fixture(name="on_card")
 def _on_card(auth_client, bought):
     """*bought* put on the Visa by its popup's Credit, on its own day."""
-    press(_bills_popup(auth_client, bought), "Credit").send(auth_client)
+    press(bills_popup(auth_client, bought), "Credit").send(auth_client)
     return _stored(Transaction, bought.id)
 
 
 class TestPaidOnABill:
     """The bill popup's Paid, and Received on money coming in."""
 
-    def test_a_typed_amount_is_what_is_recorded(self, auth_client, seed_user, bill):
+    def test_a_typed_amount_is_what_isrecorded(self, auth_client, seed_user, bill):
         """``$64.12`` typed over ``$50.00``, Paid: ``$64.12`` recorded today from checking."""
         response = press(
-            _bills_popup(auth_client, bill), "Paid", estimated_amount="64.12",
+            bills_popup(auth_client, bill), "Paid", estimated_amount="64.12",
         ).send(auth_client)
 
         assert response.status_code == 200
         assert response.headers["HX-Trigger"] == "balanceChanged"
-        assert _recorded(bill.id) == (
+        assert recorded(bill.id) == (
             _id(StatusEnum.DONE), Decimal("64.12"), seed_user["account"].id, display_today(),
         )
 
@@ -170,11 +153,11 @@ class TestPaidOnABill:
         db.session.commit()
 
         response = press(
-            _bills_popup(auth_client, pay), "Received", estimated_amount="1100.00",
+            bills_popup(auth_client, pay), "Received", estimated_amount="1100.00",
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(pay.id)[:2] == (_id(StatusEnum.RECEIVED), Decimal("1100.00"))
+        assert recorded(pay.id)[:2] == (_id(StatusEnum.RECEIVED), Decimal("1100.00"))
 
     def test_every_other_box_is_saved_too(self, auth_client, seed_user, bill, savings):
         """The account, note, due date, name, category and both ticks, in the one press."""
@@ -183,14 +166,14 @@ class TestPaidOnABill:
         assert bill.category_id != rent.id and not bill.tracks_purchases
 
         response = press(
-            _bills_popup(auth_client, bill), "Paid",
+            bills_popup(auth_client, bill), "Paid",
             tender_account_id=str(savings.id), notes="by phone", due_date=due.isoformat(),
             name="Water and sewer", category_id=str(rent.id),
             is_envelope=["true", "false"], companion_visible=["true", "false"],
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(bill.id) == (
+        assert recorded(bill.id) == (
             _id(StatusEnum.DONE), Decimal("50.00"), savings.id, display_today(),
         )
         row = _stored(Transaction, bill.id)
@@ -202,12 +185,12 @@ class TestPaidOnABill:
     def test_another_paycheck_picked_is_saved_too(self, auth_client, bill, seed_periods_today):
         """Moved to the next paycheck and paid: the row is there, and the grid reloads."""
         response = press(
-            _bills_popup(auth_client, bill), "Paid",
+            bills_popup(auth_client, bill), "Paid",
             pay_period_id=str(seed_periods_today[_NOW + 1].id),
         ).send(auth_client)
 
         assert response.headers["HX-Trigger"] == "gridRefresh"
-        assert _recorded(bill.id)[0] == _id(StatusEnum.DONE)
+        assert recorded(bill.id)[0] == _id(StatusEnum.DONE)
         assert _stored(Transaction, bill.id).pay_period_id == seed_periods_today[_NOW + 1].id
 
     def test_nothing_typed_records_what_the_cells_one_click_does(
@@ -218,9 +201,9 @@ class TestPaidOnABill:
         db.session.commit()
         auth_client.post(f"/transactions/{twin.id}/mark-done")
 
-        press(_bills_popup(auth_client, bill), "Paid").send(auth_client)
+        press(bills_popup(auth_client, bill), "Paid").send(auth_client)
 
-        assert _recorded(bill.id) == _recorded(twin.id) == (
+        assert recorded(bill.id) == recorded(twin.id) == (
             _id(StatusEnum.DONE), Decimal("50.00"), seed_user["account"].id, display_today(),
         )
         assert not _stored(Transaction, bill.id).is_override
@@ -228,11 +211,11 @@ class TestPaidOnABill:
     def test_paid_outranks_the_status_box(self, auth_client, bill):
         """Status picked as Cancelled, then Paid pressed: Paid is what was pressed."""
         press(
-            _bills_popup(auth_client, bill), "Paid",
+            bills_popup(auth_client, bill), "Paid",
             status_id=str(_id(StatusEnum.CANCELLED)),
         ).send(auth_client)
 
-        assert _recorded(bill.id)[:2] == (_id(StatusEnum.DONE), Decimal("50.00"))
+        assert recorded(bill.id)[:2] == (_id(StatusEnum.DONE), Decimal("50.00"))
 
     def test_a_figure_kept_from_before_a_revert_still_stands(self, auth_client, bill):
         """``$45.32`` corrected, set back, ``$60.00`` typed, Paid: ``$45.32``, as the notice says.
@@ -240,28 +223,28 @@ class TestPaidOnABill:
         step#5160's Decision leaves the kept figure's rule as it is: the new amount is saved
         as the plan.
         """
-        press(_bills_popup(auth_client, bill), "Paid").send(auth_client)
-        press(_bills_popup(auth_client, bill), "Save", settled_amount="45.32").send(auth_client)
+        press(bills_popup(auth_client, bill), "Paid").send(auth_client)
+        press(bills_popup(auth_client, bill), "Save", settled_amount="45.32").send(auth_client)
         press(
-            _bills_popup(auth_client, bill), "Save", status_id=str(_id(StatusEnum.PROJECTED)),
+            bills_popup(auth_client, bill), "Save", status_id=str(_id(StatusEnum.PROJECTED)),
         ).send(auth_client)
-        html = _bills_popup(auth_client, bill)
+        html = bills_popup(auth_client, bill)
         assert "Marking this paid will record" in html and "$45.32" in html
 
         press(html, "Paid", estimated_amount="60.00").send(auth_client)
 
-        assert _recorded(bill.id)[:2] == (_id(StatusEnum.DONE), Decimal("45.32"))
+        assert recorded(bill.id)[:2] == (_id(StatusEnum.DONE), Decimal("45.32"))
         assert _amount_drawn(auth_client, bill) == ["60.00"]
 
     def test_a_popup_out_of_date_records_nothing(self, auth_client, bill):
         """The note changed in another tab since it was drawn: refused, still Projected."""
-        drawn = _bills_popup(auth_client, bill)
-        press(_bills_popup(auth_client, bill), "Save", notes="changed").send(auth_client)
+        drawn = bills_popup(auth_client, bill)
+        press(bills_popup(auth_client, bill), "Save", notes="changed").send(auth_client)
 
         response = press(drawn, "Paid", estimated_amount="64.12").send(auth_client)
 
         assert response.status_code == 409
-        assert _recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
 
     @pytest.mark.parametrize("says, refused", [
         ("Paid", "Water was deleted: a payment cannot be recorded under it."),
@@ -271,7 +254,7 @@ class TestPaidOnABill:
         self, auth_client, bill, says, refused,
     ):
         """Each button says what it tried to do (ruling R-CC105)."""
-        drawn = _bills_popup(auth_client, bill)
+        drawn = bills_popup(auth_client, bill)
         bill.is_deleted = True
         db.session.commit()
 
@@ -286,19 +269,19 @@ class TestCreditOnABill:
 
     def _is_untouched(self, client, row):
         """Assert *row* is as :func:`_bought` made it: ``$50.00``, Projected, no note."""
-        assert _recorded(row.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert recorded(row.id) == (_id(StatusEnum.PROJECTED), None, None, None)
         assert _amount_drawn(client, row) == ["50.00"]
         assert _stored(Transaction, row.id).notes is None
 
     def test_a_typed_amount_is_what_goes_on_the_card(self, auth_client, bought, visa):
         """``$64.12`` typed over ``$50.00``, Credit: ``$64.12`` on the Visa from its own day."""
         response = press(
-            _bills_popup(auth_client, bought), "Credit", estimated_amount="64.12",
+            bills_popup(auth_client, bought), "Credit", estimated_amount="64.12",
         ).send(auth_client)
 
         assert response.status_code == 200
         assert response.headers["HX-Trigger"] == "gridRefresh"
-        assert _recorded(bought.id) == (
+        assert recorded(bought.id) == (
             _id(StatusEnum.DONE), Decimal("64.12"), visa.id,
             display_today() - timedelta(days=3),
         )
@@ -314,13 +297,13 @@ class TestCreditOnABill:
         assert bought.category_id != rent.id and not bought.visible_to_companion
 
         response = press(
-            _bills_popup(auth_client, bought), "Credit", notes="by phone",
+            bills_popup(auth_client, bought), "Credit", notes="by phone",
             due_date=due.isoformat(), name="Water and sewer", category_id=str(rent.id),
             companion_visible=["true", "false"],
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(bought.id) == (
+        assert recorded(bought.id) == (
             _id(StatusEnum.DONE), Decimal("50.00"), visa.id,
             display_today() - timedelta(days=3),
         )
@@ -337,11 +320,11 @@ class TestCreditOnABill:
         after = seed_periods_today[_NOW + 1]
 
         response = press(
-            _bills_popup(auth_client, bought), "Credit", pay_period_id=str(after.id),
+            bills_popup(auth_client, bought), "Credit", pay_period_id=str(after.id),
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(bought.id)[2:] == (visa.id, display_today() - timedelta(days=3))
+        assert recorded(bought.id)[2:] == (visa.id, display_today() - timedelta(days=3))
         assert _stored(Transaction, bought.id).pay_period_id == after.id
 
     def test_nothing_typed_records_what_the_c_key_does(
@@ -355,9 +338,9 @@ class TestCreditOnABill:
         db.session.commit()
         auth_client.post(f"/transactions/{twin.id}/mark-credit")
 
-        press(_bills_popup(auth_client, bought), "Credit").send(auth_client)
+        press(bills_popup(auth_client, bought), "Credit").send(auth_client)
 
-        assert _recorded(bought.id) == _recorded(twin.id) == (
+        assert recorded(bought.id) == recorded(twin.id) == (
             _id(StatusEnum.DONE), Decimal("50.00"), visa.id,
             display_today() - timedelta(days=3),
         )
@@ -366,19 +349,19 @@ class TestCreditOnABill:
     def test_paid_from_is_not_read(self, auth_client, bought, visa, savings):
         """Savings picked in "Paid from", then Credit: Credit names its own account."""
         press(
-            _bills_popup(auth_client, bought), "Credit", tender_account_id=str(savings.id),
+            bills_popup(auth_client, bought), "Credit", tender_account_id=str(savings.id),
         ).send(auth_client)
 
-        assert _recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("50.00"), visa.id)
+        assert recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("50.00"), visa.id)
 
     def test_credit_outranks_the_status_box(self, auth_client, bought, visa):
         """Status picked as Cancelled, then Credit pressed: Credit is what was pressed."""
         press(
-            _bills_popup(auth_client, bought), "Credit",
+            bills_popup(auth_client, bought), "Credit",
             status_id=str(_id(StatusEnum.CANCELLED)),
         ).send(auth_client)
 
-        assert _recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("50.00"), visa.id)
+        assert recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("50.00"), visa.id)
 
     @pytest.mark.parametrize("says, typed", [
         ("Paid", {}), ("Save", {"status_id": StatusEnum.DONE}),
@@ -391,7 +374,7 @@ class TestCreditOnABill:
         The failing control: the box posting ``settled_on``, as it was named while it stood
         outside the form, dated both three days ago.
         """
-        html = _bills_popup(auth_client, bought)
+        html = bills_popup(auth_client, bought)
         shown = press(html, "Credit").posted["credit_on"]
         assert shown == [(display_today() - timedelta(days=3)).isoformat()]
 
@@ -399,23 +382,23 @@ class TestCreditOnABill:
             html, says, **{name: str(_id(member)) for name, member in typed.items()},
         ).send(auth_client)
 
-        assert _recorded(bought.id) == (
+        assert recorded(bought.id) == (
             _id(StatusEnum.DONE), Decimal("50.00"), seed_user["account"].id, display_today(),
         )
 
     def test_a_figure_kept_from_before_a_revert_still_stands(self, auth_client, bought, visa):
         """``$45.32`` corrected, set back, ``$60.00`` typed, Credit: ``$45.32``, as it says."""
-        press(_bills_popup(auth_client, bought), "Paid").send(auth_client)
-        press(_bills_popup(auth_client, bought), "Save", settled_amount="45.32").send(auth_client)
+        press(bills_popup(auth_client, bought), "Paid").send(auth_client)
+        press(bills_popup(auth_client, bought), "Save", settled_amount="45.32").send(auth_client)
         press(
-            _bills_popup(auth_client, bought), "Save", status_id=str(_id(StatusEnum.PROJECTED)),
+            bills_popup(auth_client, bought), "Save", status_id=str(_id(StatusEnum.PROJECTED)),
         ).send(auth_client)
-        html = _bills_popup(auth_client, bought)
+        html = bills_popup(auth_client, bought)
         assert "Marking this paid will record" in html and "$45.32" in html
 
         press(html, "Credit", estimated_amount="60.00").send(auth_client)
 
-        assert _recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("45.32"), visa.id)
+        assert recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("45.32"), visa.id)
         assert _amount_drawn(auth_client, bought) == ["60.00"]
 
     @pytest.mark.parametrize("typed, refused", [
@@ -427,7 +410,7 @@ class TestCreditOnABill:
     ):
         """``$0.00`` typed, or its purchases tracked, beside a note: said, and none of it kept."""
         response = press(
-            _bills_popup(auth_client, bought), "Credit", notes="by phone", **typed,
+            bills_popup(auth_client, bought), "Credit", notes="by phone", **typed,
         ).send(auth_client)
 
         assert response.status_code == 400
@@ -443,7 +426,7 @@ class TestCreditOnABill:
         db.session.commit()
 
         response = press(
-            _bills_popup(auth_client, bought), "Credit", estimated_amount="64.12",
+            bills_popup(auth_client, bought), "Credit", estimated_amount="64.12",
         ).send(auth_client)
 
         assert response.status_code == 400
@@ -454,18 +437,18 @@ class TestCreditOnABill:
 
     def test_a_popup_out_of_date_records_nothing(self, auth_client, bought):
         """The note changed in another tab since it was drawn: refused, still Projected."""
-        drawn = _bills_popup(auth_client, bought)
-        press(_bills_popup(auth_client, bought), "Save", notes="changed").send(auth_client)
+        drawn = bills_popup(auth_client, bought)
+        press(bills_popup(auth_client, bought), "Save", notes="changed").send(auth_client)
 
         response = press(drawn, "Credit", estimated_amount="64.12").send(auth_client)
 
         assert response.status_code == 409
-        assert _recorded(bought.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert recorded(bought.id) == (_id(StatusEnum.PROJECTED), None, None, None)
         assert _amount_drawn(auth_client, bought) == ["50.00"]
 
     def test_a_row_deleted_in_another_tab_is_named_by_the_press(self, auth_client, bought):
         """Credit records a payment, on the card, so it says what Paid says (ruling R-CC105)."""
-        drawn = _bills_popup(auth_client, bought)
+        drawn = bills_popup(auth_client, bought)
         bought.is_deleted = True
         db.session.commit()
 
@@ -489,15 +472,15 @@ class TestCreditOnABill:
         open_books_before_the_first_assertion(db.session, visa, also_before=before)
         db.session.commit()
         press(
-            _bills_popup(auth_client, bought), "Save", due_date=before.isoformat(),
+            bills_popup(auth_client, bought), "Save", due_date=before.isoformat(),
         ).send(auth_client)
-        html = _bills_popup(auth_client, bought)
+        html = bills_popup(auth_client, bought)
         assert press(html, says).posted["credit_on"] == [before.isoformat()]
 
         response = press(html, says).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(bought.id)[2:] == {
+        assert recorded(bought.id)[2:] == {
             "Save": (None, None),
             "Paid": (bought.account_id, display_today()),
             "Credit": (visa.id, before),
@@ -510,7 +493,7 @@ class TestCreditOnABill:
         before = seed_periods_today[0].start_date - timedelta(days=1)
 
         with pytest.raises(BrowserHoldsThePress, match="credit_on"):
-            press(_bills_popup(auth_client, bought), "Credit", credit_on=before.isoformat())
+            press(bills_popup(auth_client, bought), "Credit", credit_on=before.isoformat())
 
 
 class TestUndoCcOnABill:
@@ -532,12 +515,12 @@ class TestUndoCcOnABill:
     def test_every_box_is_saved_too(self, auth_client, seed_user, on_card):
         """The note, name and companion tick, in the one press; the rest are locked shut."""
         response = press(
-            _bills_popup(auth_client, on_card), "Undo CC", notes="by phone",
+            bills_popup(auth_client, on_card), "Undo CC", notes="by phone",
             name="Water and sewer", companion_visible=["true", "false"],
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(on_card.id) == self._off_the_card(seed_user)
+        assert recorded(on_card.id) == self._off_the_card(seed_user)
         row = _stored(Transaction, on_card.id)
         assert (row.notes, row.name, row.visible_to_companion) == (
             "by phone", "Water and sewer", True,
@@ -556,34 +539,34 @@ class TestUndoCcOnABill:
         redraws the balance rows and left that cell as it was.
         """
         response = press(
-            _bills_popup(auth_client, on_card), says,
+            bills_popup(auth_client, on_card), says,
             **{name: str(_id(member)) for name, member in typed.items()},
         ).send(auth_client)
 
         assert response.status_code == 200
         assert response.headers["HX-Trigger"] == "gridRefresh"
-        assert _recorded(on_card.id) == self._off_the_card(seed_user)
+        assert recorded(on_card.id) == self._off_the_card(seed_user)
         assert _amount_drawn(auth_client, on_card) == ["50.00"]
         assert not _stored(Transaction, on_card.id).is_override
 
     def test_a_save_that_leaves_it_on_the_card_does_not_reload(self, auth_client, on_card, visa):
         """A note alone: the cell and the balance rows are redrawn, and it is still on the Visa."""
         response = press(
-            _bills_popup(auth_client, on_card), "Save", notes="by phone",
+            bills_popup(auth_client, on_card), "Save", notes="by phone",
         ).send(auth_client)
 
         assert response.headers["HX-Trigger"] == "balanceChanged"
-        assert _recorded(on_card.id) == self._still_on(visa)
+        assert recorded(on_card.id) == self._still_on(visa)
 
     def test_a_day_typed_is_dropped(self, auth_client, seed_user, on_card):
         """Yesterday typed in "Money moved on": its own tip says Projected discards it."""
         response = press(
-            _bills_popup(auth_client, on_card), "Undo CC",
+            bills_popup(auth_client, on_card), "Undo CC",
             settled_on=(display_today() - timedelta(days=1)).isoformat(),
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _recorded(on_card.id) == self._off_the_card(seed_user)
+        assert recorded(on_card.id) == self._off_the_card(seed_user)
 
     def test_a_day_before_the_schedule_does_not_hold_it(
         self, auth_client, seed_user, bought, visa,
@@ -596,47 +579,47 @@ class TestUndoCcOnABill:
         open_books_before_the_first_assertion(db.session, visa, also_before=before)
         db.session.commit()
         press(
-            _bills_popup(auth_client, bought), "Save", due_date=before.isoformat(),
+            bills_popup(auth_client, bought), "Save", due_date=before.isoformat(),
         ).send(auth_client)
-        press(_bills_popup(auth_client, bought), "Credit").send(auth_client)
-        assert _recorded(bought.id)[2:] == (visa.id, before)
-        html = _bills_popup(auth_client, bought)
+        press(bills_popup(auth_client, bought), "Credit").send(auth_client)
+        assert recorded(bought.id)[2:] == (visa.id, before)
+        html = bills_popup(auth_client, bought)
         with pytest.raises(BrowserHoldsThePress, match="settled_on"):
             press(html, "Save")
 
         assert press(html, "Undo CC").send(auth_client).status_code == 200
-        assert _recorded(bought.id) == self._off_the_card(seed_user)
+        assert recorded(bought.id) == self._off_the_card(seed_user)
 
     def test_a_name_emptied_does_not_hold_it(self, auth_client, seed_user, on_card):
         """The name box emptied: Save asks for it, Undo CC goes through and the name stands."""
-        html = _bills_popup(auth_client, on_card)
+        html = bills_popup(auth_client, on_card)
         with pytest.raises(BrowserHoldsThePress, match="name"):
             press(html, "Save", name="")
 
         assert press(html, "Undo CC", name="").send(auth_client).status_code == 200
-        assert _recorded(on_card.id) == self._off_the_card(seed_user)
-        assert _stored(Transaction, on_card.id).name == "Water"
+        assert recorded(on_card.id) == self._off_the_card(seed_user)
+        assert press(bills_popup(auth_client, on_card), "Save").posted["name"] == ["Water"]
 
     def test_a_popup_out_of_date_changes_nothing(self, auth_client, on_card, visa):
         """The note changed in another tab since it was drawn: refused, still on the Visa."""
-        drawn = _bills_popup(auth_client, on_card)
-        press(_bills_popup(auth_client, on_card), "Save", notes="changed").send(auth_client)
+        drawn = bills_popup(auth_client, on_card)
+        press(bills_popup(auth_client, on_card), "Save", notes="changed").send(auth_client)
 
         response = press(drawn, "Undo CC", notes="by phone").send(auth_client)
 
         assert response.status_code == 409
-        assert _recorded(on_card.id) == self._still_on(visa)
+        assert recorded(on_card.id) == self._still_on(visa)
         assert _stored(Transaction, on_card.id).notes == "changed"
 
     def test_pressed_again_in_a_stale_tab_changes_nothing(self, auth_client, seed_user, on_card):
         """Two tabs drew it on the card: the second Undo CC is refused as out of date."""
-        drawn = _bills_popup(auth_client, on_card)
+        drawn = bills_popup(auth_client, on_card)
         press(drawn, "Undo CC").send(auth_client)
 
         response = press(drawn, "Undo CC", notes="by phone").send(auth_client)
 
         assert response.status_code == 409
-        assert _recorded(on_card.id) == self._off_the_card(seed_user)
+        assert recorded(on_card.id) == self._off_the_card(seed_user)
         assert _stored(Transaction, on_card.id).notes is None
 
     def test_a_row_deleted_in_another_tab_is_named_by_the_press(
@@ -654,8 +637,8 @@ class TestUndoCcOnABill:
         )
         open_books_before_the_first_assertion(db.session, visa, also_before=row.due_date)
         db.session.commit()
-        press(_bills_popup(auth_client, row), "Credit").send(auth_client)
-        drawn = _bills_popup(auth_client, row)
+        press(bills_popup(auth_client, row), "Credit").send(auth_client)
+        drawn = bills_popup(auth_client, row)
         assert auth_client.delete(f"/transactions/{row.id}").status_code == 200
 
         response = press(drawn, "Undo CC").send(auth_client)
@@ -691,7 +674,7 @@ class TestABoxAboutMoneyThatMovedBesideSettingARowBack:
     def test_a_new_actual_on_the_card(self, auth_client, on_card, visa, says, typed):
         """``$45.32`` over ``$50.00``: by either control it is told Undo CC, still on the Visa."""
         response = press(
-            _bills_popup(auth_client, on_card), says, settled_amount="45.32", notes="by phone",
+            bills_popup(auth_client, on_card), says, settled_amount="45.32", notes="by phone",
             **{name: str(_id(member)) for name, member in typed.items()},
         ).send(auth_client)
 
@@ -700,28 +683,28 @@ class TestABoxAboutMoneyThatMovedBesideSettingARowBack:
             "Water is being set back to Projected, which says its money did not move, so the "
             "new Actual has nothing to record. Save the Actual first, then press Undo CC.",
         )
-        assert _recorded(on_card.id)[2] == visa.id
+        assert recorded(on_card.id)[2] == visa.id
 
     def test_what_it_says_to_do_works(self, auth_client, seed_user, on_card):
         """Saved first, then Undo CC: off the card, and Paid would record the ``$45.32``."""
         press(
-            _bills_popup(auth_client, on_card), "Save", settled_amount="45.32",
+            bills_popup(auth_client, on_card), "Save", settled_amount="45.32",
         ).send(auth_client)
 
-        press(_bills_popup(auth_client, on_card), "Undo CC").send(auth_client)
+        press(bills_popup(auth_client, on_card), "Undo CC").send(auth_client)
 
-        assert _recorded(on_card.id) == (
+        assert recorded(on_card.id) == (
             _id(StatusEnum.PROJECTED), None, seed_user["account"].id, None,
         )
-        html = _bills_popup(auth_client, on_card)
+        html = bills_popup(auth_client, on_card)
         assert "Marking this paid will record" in html and "$45.32" in html
 
     def test_a_new_actual_on_a_bill_paid_from_checking(self, auth_client, bill):
         """No card, no Undo CC: it is told the Status box."""
-        press(_bills_popup(auth_client, bill), "Paid").send(auth_client)
+        press(bills_popup(auth_client, bill), "Paid").send(auth_client)
 
         response = press(
-            _bills_popup(auth_client, bill), "Save", settled_amount="45.32", notes="by phone",
+            bills_popup(auth_client, bill), "Save", settled_amount="45.32", notes="by phone",
             status_id=str(_id(StatusEnum.PROJECTED)),
         ).send(auth_client)
 
@@ -756,8 +739,8 @@ class TestABoxAboutMoneyThatMovedBesideSettingARowBack:
             db.session, seed_user, seed_periods_today[_NOW], "Streaming", "50.00", account=visa,
         )
         db.session.commit()
-        press(_bills_popup(auth_client, row), "Paid").send(auth_client)
-        html = _bills_popup(auth_client, row)
+        press(bills_popup(auth_client, row), "Paid").send(auth_client)
+        html = bills_popup(auth_client, row)
         assert press(html, "Undo CC").posted["tender_account_id"] == [str(visa.id)]
 
         response = press(
@@ -770,9 +753,9 @@ class TestABoxAboutMoneyThatMovedBesideSettingARowBack:
             "that account, pick it and press Save. To set this back, leave 'Paid from' as it "
             "was and press Undo CC.",
         )
-        assert _recorded(row.id)[2] == visa.id
+        assert recorded(row.id)[2] == visa.id
         assert press(html, "Undo CC").send(auth_client).status_code == 200
-        assert _recorded(row.id) == (_id(StatusEnum.PROJECTED), None, visa.id, None)
+        assert recorded(row.id) == (_id(StatusEnum.PROJECTED), None, visa.id, None)
 
     def test_another_received_into_on_money_coming_in(
         self, auth_client, seed_user, seed_periods_today, savings,
@@ -782,10 +765,10 @@ class TestABoxAboutMoneyThatMovedBesideSettingARowBack:
             db.session, seed_user, seed_periods_today[_NOW], "Bonus", "50.00", is_income=True,
         )
         db.session.commit()
-        press(_bills_popup(auth_client, pay), "Received").send(auth_client)
+        press(bills_popup(auth_client, pay), "Received").send(auth_client)
 
         response = press(
-            _bills_popup(auth_client, pay), "Save", tender_account_id=str(savings.id),
+            bills_popup(auth_client, pay), "Save", tender_account_id=str(savings.id),
             status_id=str(_id(StatusEnum.PROJECTED)),
         ).send(auth_client)
 
@@ -793,7 +776,7 @@ class TestABoxAboutMoneyThatMovedBesideSettingARowBack:
         assert (
             "leave 'Received into' as it was and set Status to Projected."
         ) in unescape(response.get_data(as_text=True))
-        assert _recorded(pay.id)[:3] == (
+        assert recorded(pay.id)[:3] == (
             _id(StatusEnum.RECEIVED), Decimal("50.00"), seed_user["account"].id,
         )
 
@@ -816,7 +799,7 @@ class TestAPurchaseAddedInTheOpenPopup:
     @staticmethod
     def _drawn_then_bought(client, row):
         """The popup as it was before a ``$25.00`` purchase was added in it."""
-        drawn = _bills_popup(client, row)
+        drawn = bills_popup(client, row)
         added = client.post(f"/transactions/{row.id}/entries", data={
             "amount": "25.00", "description": "Store",
             "purchased_on": display_today().isoformat(),
@@ -859,7 +842,7 @@ class TestAPurchaseAddedInTheOpenPopup:
 class TestPaidOnATransfer:
     """The transfer popup's Paid."""
 
-    def test_a_typed_amount_is_what_is_recorded(self, auth_client, xfer):
+    def test_a_typed_amount_is_what_isrecorded(self, auth_client, xfer):
         """``$75.00`` typed over ``$50.00``, Paid: ``$75.00`` moved, and the grid reloads.
 
         The reload draws the other side's cell, which the answer does not swap.
@@ -872,7 +855,7 @@ class TestPaidOnATransfer:
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert f'data-leg-account-id="{xfer.from_account_id}"' in response.get_data(as_text=True)
         row = _stored(Transfer, xfer.id)
-        assert (row.status_id, row.settled_figure) == (_id(StatusEnum.DONE), Decimal("75.00"))
+        assert (row.status_id, event_of(row).amount) == (_id(StatusEnum.DONE), Decimal("75.00"))
 
     def test_every_other_box_is_saved_too(self, auth_client, seed_user, seed_periods_today, xfer):
         """The paycheck, category, note and due date, in the one press."""
@@ -889,7 +872,7 @@ class TestPaidOnATransfer:
 
         assert response.status_code == 200
         row = _stored(Transfer, xfer.id)
-        assert (row.status_id, row.settled_figure) == (_id(StatusEnum.DONE), Decimal("50.00"))
+        assert (row.status_id, event_of(row).amount) == (_id(StatusEnum.DONE), Decimal("50.00"))
         assert (row.pay_period_id, row.category_id, row.notes, row.due_date) == (
             after.id, rent.id, "for the trip", due,
         )
@@ -899,7 +882,7 @@ class TestPaidOnATransfer:
         press(_sides_popup(auth_client, xfer), "Paid").send(auth_client)
 
         row = _stored(Transfer, xfer.id)
-        assert (row.status_id, row.settled_figure) == (_id(StatusEnum.DONE), Decimal("50.00"))
+        assert (row.status_id, event_of(row).amount) == (_id(StatusEnum.DONE), Decimal("50.00"))
 
     @pytest.mark.parametrize("act", ["credit", "undo_credit"])
     def test_a_transfer_takes_no_credit(self, auth_client, xfer, act):
@@ -909,7 +892,7 @@ class TestPaidOnATransfer:
 
         assert asked.send(auth_client).status_code == 422
         row = _stored(Transfer, xfer.id)
-        assert (row.status_id, row.settled_figure) == (_id(StatusEnum.PROJECTED), None)
+        assert (row.status_id, events_of(row)) == (_id(StatusEnum.PROJECTED), ())
 
     def test_a_status_saved_reloads_the_grid_and_a_note_does_not(self, auth_client, xfer):
         """Save with Status = Paid left the other side's cell reading Projected."""
@@ -928,11 +911,11 @@ class TestEnterInABoxSaves:
 
     def test_on_a_bill(self, auth_client, bill):
         """``$64.12`` and Enter: the plan is ``$64.12`` and nothing is paid."""
-        entered = press(_bills_popup(auth_client, bill), None, estimated_amount="64.12")
+        entered = press(bills_popup(auth_client, bill), None, estimated_amount="64.12")
         assert "act" not in entered.posted
 
         assert entered.send(auth_client).status_code == 200
-        assert _recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
         assert _amount_drawn(auth_client, bill) == ["64.12"]
 
     def test_on_a_transfer(self, auth_client, xfer):

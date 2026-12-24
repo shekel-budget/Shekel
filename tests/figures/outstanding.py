@@ -1,6 +1,7 @@
 """What has not reached the bank yet: ``outstanding/<account>/...``, the reconcile list.
 
-* ``outstanding/<account>/<count or total>``: what the list says it offers in all;
+* ``outstanding/<account>/<purchases' count or total>`` and
+  ``outstanding/<account>/settles/<noun>/<count or total>``: what the list says it offers in all;
 * ``outstanding/<account>/<plan>/settle/<figure>``: ticking a plan itself, what that would book
   and the day the forecast has it on;
 * ``outstanding/<account>/<plan>/bought/<day>``: every purchase in the plan made that day and
@@ -18,7 +19,7 @@ from app.routes.accounts.reconcile import reconcile_statement
 from app.services.account_resolver import holds_anchored_cash
 from app.services.balance_at import BalanceContext
 from app.services.reconcile_service import OutstandingGroup, outstanding_set
-from tests.figures.names import fields_of, figures_text, plan_name
+from tests.figures.names import facts_in, fields_of, figures_text, plan_name
 from tests.figures.owners import Owner, accounts_of
 
 #: What a tick is named by, and what its caption says of matches and balances: the page family
@@ -39,8 +40,8 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[int | str | date, ...], Decimal 
         if statement is None:
             continue
         offered = outstanding_set(statement, ctx)
-        for figure, value in fields_of(offered, "groups"):
-            yield (account.id, figure), value
+        for parts, value in facts_in(offered, "groups"):
+            yield (account.id, *parts), value
         for group in offered.groups:
             for parts, value in _offers(group):
                 yield (account.id, plan_name(group.key), *parts), value

@@ -170,8 +170,7 @@ class TestNotAtTheBank:
 
         assert listed == {
             "purchase_count": "3", "purchase_total": "33.00",
-            "payment_count": "2", "payment_total": "108.00",
-            "deposit_count": "0", "deposit_total": "0.00",
+            "settles/PAYMENT/count": "2", "settles/PAYMENT/total": "108.00",
             f"row-{food.id}/bought/{first}": "12.50, 12.50",
             f"row-{food.id}/bought/{first + _DAY}": "8.00",
             **{

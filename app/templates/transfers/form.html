@@ -46,7 +46,7 @@
             {% for acct in form_accounts.sources|sort(attribute='name') %}
             <option value="{{ acct.id }}"
               {{ 'selected' if form_accounts.opens_from == acct.id else '' }}>
-              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }})
+              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }}){% if not acct.is_active %} (archived){% endif %}
             </option>
             {% endfor %}
           </select>
@@ -92,7 +92,7 @@
               {{ 'data-has-due-dates' if acct.id in due_date_cards else '' }}
               {{ 'data-has-a-payment' if acct.id in card_ids_with_a_payment else '' }}
               {{ 'selected' if form_accounts.opens_to == acct.id else '' }}>
-              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }})
+              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }}){% if not acct.is_active %} (archived){% endif %}
             </option>
             {% endfor %}
           </select>

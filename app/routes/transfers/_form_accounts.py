@@ -28,7 +28,7 @@ from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 from app.models.user import User
 from app.services.account_resolver import resolve_grid_account
-from app.services.account_service import list_active_accounts
+from app.services.account_service import list_active_accounts, with_its_own
 from app.services.transfer_service import accounts_a_transfer_may_leave
 
 
@@ -107,10 +107,12 @@ def accounts_for_a_new_transfer(
 def accounts_for_an_edit(template: TransferTemplate) -> FormAccounts:
     """Return what *template*'s edit form offers, and opens on: what is stored.
 
-    **The stored source is listed whatever the rule says of it today.**  An
-    account re-typed to a card since is one no transfer may leave, and a box
-    without the stored line opens on another account, so a Save that touched
-    nothing would move the transfer there.
+    **Each box keeps the account it stores, whatever would leave it out
+    today** (:func:`~app.services.account_service.with_its_own`): an archived
+    account in either, and in From an account re-typed to a card since.
+    Without its line a box opens on another account, so a Save that touched
+    nothing would move the transfer there.  Only its own box lists it: an
+    archived To is no choice in From.
 
     Args:
         template: The stored definition, owner-checked by the route.
@@ -119,12 +121,11 @@ def accounts_for_an_edit(template: TransferTemplate) -> FormAccounts:
         The :class:`FormAccounts`.
     """
     accounts = list_active_accounts(template.user_id)
-    sources = accounts_a_transfer_may_leave(accounts)
-    if template.from_account not in sources:
-        sources.append(template.from_account)
     return FormAccounts(
-        sources=tuple(sources),
-        destinations=tuple(accounts),
+        sources=tuple(with_its_own(
+            accounts_a_transfer_may_leave(accounts), template.from_account,
+        )),
+        destinations=tuple(with_its_own(accounts, template.to_account)),
         opens_from=template.from_account_id,
         opens_to=template.to_account_id,
         needs_another_account=False,

@@ -201,7 +201,7 @@ def _savings_to_checking(seed_user, accounts):
 class TestAnEditForm:
     """It opens on what is stored, whatever From would offer a new transfer."""
 
-    def test_it_offers_no_card_or_loan_and_opens_on_the_stored_pair(
+    def test_from_offers_no_card_or_loan_and_the_form_opens_on_the_stored_pair(
         self, auth_client, seed_user, accounts,
     ):
         """Savings to Checking, neither the first line nor a new form's opening."""
@@ -209,7 +209,12 @@ class TestAnEditForm:
         db.session.commit()
         url = f"/transfers/{template.id}/edit"
 
-        assert _boxes(auth_client, url)[0].words == ["Checking (Checking)", "Savings (Savings)"]
+        source, destination = _boxes(auth_client, url)
+        assert source.words == ["Checking (Checking)", "Savings (Savings)"]
+        assert destination.words == [
+            "Capital One (Credit Card)", "Checking (Checking)", "Savings (Savings)",
+            "Van Loan (Auto Loan)",
+        ]
         assert _opens_on(auth_client, url) == ("Savings", "Checking")
 
     def test_it_keeps_a_stored_source_no_transfer_may_leave_now(
@@ -228,3 +233,39 @@ class TestAnEditForm:
 
         assert source.words == ["Checking (Checking)", "Savings (Credit Card)"]
         assert source.opens_on == "Savings (Credit Card)"
+
+    @pytest.mark.parametrize("archived", [
+        ("Savings",), ("Checking",), ("Savings", "Checking"),
+    ], ids=["from", "to", "both"])
+    def test_an_untouched_save_keeps_an_archived_account(
+        self, auth_client, seed_user, accounts, archived,
+    ):
+        """An archived transfer's own accounts stay in its boxes, marked, and are what it sends.
+
+        Left out of its box, an account's place was taken by the first by name, and the Save moved
+        the transfer there.  Only an archived transfer can hold an archived account.
+        """
+        template = _savings_to_checking(seed_user, accounts)
+        template.is_active = False
+        for name in archived:
+            accounts[name].is_active = False
+        db.session.commit()
+        url, door = f"/transfers/{template.id}/edit", f"/transfers/{template.id}"
+
+        source, destination = _boxes(auth_client, url)
+        assert source.opens_on.endswith("(archived)") is ("Savings" in archived)
+        assert destination.opens_on.endswith("(archived)") is ("Checking" in archived)
+        # Each box keeps its own account alone: the other's archived one is no choice in it.
+        assert sum("(archived)" in word for word in source.words) == ("Savings" in archived)
+        assert sum("(archived)" in word for word in destination.words) == ("Checking" in archived)
+
+        response = auth_client.post(
+            door, data=enabled_form_controls(_page(auth_client, url), door), follow_redirects=True,
+        )
+
+        assert "updated." in response.get_data(as_text=True)
+        db.session.expire_all()
+        stored = db.session.get(TransferTemplate, template.id)
+        assert (stored.from_account_id, stored.to_account_id) == (
+            accounts["Savings"].id, accounts["Checking"].id,
+        )

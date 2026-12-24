@@ -13,12 +13,14 @@ description: >
 
 Card `step#9` (X-cx L9b); the note left its file for the card in step#1861 (ruling#1921,
 ruling#1922). Josh closes a session at a boundary and types `lane`, which starts a fresh one,
-because a filling context degrades (his rule, 2026-09-18). `lane` goes on with a stopped card before
-it starts a new one, and gives the fresh session its prompt, `Resume task#T` (`Resume step#N` once
-none of the card's tasks is left to build), the line `quill note` prints; nobody writes it a
-separate one (R-BAL282). It resumes from three things (`/charter` item 0): the card, whose spec and
-tasks in order are the plan; git, which says where the work stands and which tasks are done; and
-this note, which says only what neither can. `/charter` item 4 says when to stop; this says how.
+because a filling context degrades (his rule, 2026-09-18). Within a goal `lane` goes on with a
+stopped card before it starts a new one, but a goal he ranks higher goes first while it has room;
+`lane step#N` goes on with card N at once. It gives the fresh session its prompt, `Resume task#T`
+(`Resume step#N` once none of the card's tasks is left to build), the line `quill note` prints;
+nobody writes it a separate one (R-BAL282). It resumes from three things (`/charter` item 0): the
+card, whose spec and tasks in order are the plan; git, which says where the work stands and which
+tasks are done; and this note, which says only what neither can. `/charter` item 4 says when to
+stop; this says how.
 
 ## 1. Stop at a clean boundary
 
@@ -156,11 +158,12 @@ no longer holds.
 The line, with HEAD's short sha and the session's name (`ListAgents` prints it):
 
 ```text
-<session> stopped clean at <sha>, pushed, check passed. Close this session, then type: lane
+<session> stopped clean at <sha>, pushed, check passed. Close it, then: lane (or lane step#N)
 ```
 
 An open session keeps its card's place in its goal, idle or not, and `lane` starts no second one on
-that card, so the line asks him to close it. The prompt step 5 printed goes in the session's output,
+that card, so the line asks him to close it. Once the card has landed there is none to go on with,
+and the line ends `Close it, then: lane`. The prompt step 5 printed goes in the session's output,
 under the line, for a session he would rather start by hand.
 
 - A forced stop mid-piece reads `stopped mid-leaf`; an unpushed branch reads `not pushed`; a

@@ -20,15 +20,17 @@ session has not. Then hold the work to this brief:
    it yet, or that none of its tasks is left: T is then N. When `pwd` is not the worktree holding
    `card/N` (`git worktree list`), STOP and say so: `lane step#N`, typed in a terminal of its own,
    starts the session where it belongs. Never move to another worktree, since which card a session
-   works on is read from the folder it was started in. Then `git rev-parse --abbrev-ref HEAD`
-   prints `card/N`, `git rev-parse HEAD` prints the sha `git ls-remote origin refs/heads/card/N`
-   does, and `git status --porcelain` prints only the paths the note names; a difference the note
-   does not explain is a STOP to report. A prompt that goes on to say `dev`'s rules are newer is
-   done now: `git fetch origin dev && git merge origin/dev`, then CLAUDE.md and this skill read
-   again from the tree. Then `quill show step#N`: its spec, its tasks in order (the plan, item 4),
-   the record of its root-cause check (item 2) and Josh's comments (item 8). Then T: a task is begun
-   with `quill start task#T` unless `show task#T` said it is in progress; at the card itself, items
-   1 to 4 while no build piece was ever filed under it, else its pull request (item 6).
+   works on is read from the folder it was started in. Then `git rev-parse --abbrev-ref HEAD` prints
+   `card/N`, `git rev-parse HEAD` prints the sha `git ls-remote origin refs/heads/card/N` does, and
+   `git status --porcelain` prints only the paths the note names; a difference the note does not
+   explain is a STOP to report. What the prompt goes on to say is done now: rules of `dev` newer
+   than the branch's are merged in, `git fetch origin dev && git merge origin/dev`, unless the
+   card's pull request is in the queue (item 6), then CLAUDE.md and this skill read again from the
+   tree; work an earlier claim left on a branch it names is read before anything is built. Then
+   `quill show step#N`: its spec, its tasks in order (the plan, item 4), the record of its
+   root-cause check (item 2) and Josh's comments (item 8). Then T: a task is begun with `quill start
+   task#T` unless `show task#T` said it is in progress; at the card itself, items 1 to 4 while no
+   build piece was ever filed under it, else its pull request (item 6).
 1. **Trace before you build.** Read and trace every code path you will change. Do NOT guess and do
    NOT assume: if you cannot cite the file and line, you cannot claim it.
 2. **Verify the plan, then its fix.** Check the step's specification against the code as committed

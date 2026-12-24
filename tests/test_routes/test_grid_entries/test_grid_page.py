@@ -10,7 +10,7 @@ import pytest
 from app.extensions import db
 from app.routes._render_helpers import fragment_basis
 from app.services.cash_ledger import own_amounts_by_key
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from tests._test_helpers import an_entered_day, current_pay_period
 

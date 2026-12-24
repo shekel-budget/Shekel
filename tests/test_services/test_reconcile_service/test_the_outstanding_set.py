@@ -25,7 +25,7 @@ from tests._test_helpers import (
     settle_day_columns,
     settlement_if_settling,
 )
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import (
     _make_entry,

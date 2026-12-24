@@ -50,10 +50,7 @@ balance cluster, which is what made that module unmovable (finding N-30).  It
 is an explicitly-ruled NON-producer, and what an item moves an account by is
 not a balance rule, so it belongs with the valuation rules it composes rather
 than with the walk that consumes it.  The arrow runs one way: the producers
-import this, and this imports none of them.  It is here rather than in
-:mod:`._amounts` beside the other set doors because it names
-:class:`~._events.InFlightMovement`, and :mod:`._events` imports
-:mod:`._amounts`.
+import this, and this imports none of them.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01).  Plain data
 in, plain data out; no Flask import.  The door fills the session's objects in
@@ -63,11 +60,11 @@ place (:func:`._inputs._load_inputs`) and writes nothing.
 from collections.abc import Iterable
 from decimal import Decimal
 
+from app.services.money_moved import Share
 from app.services.transfer_legs import PlanItem, parent_of
 from app.utils.balance_predicates import is_projected
 
 from ._amount_source import AmountBasis
-from ._events import InFlightMovement
 from ._amounts import (
     _contribution_of,
     _entry_aware_amount,
@@ -80,8 +77,8 @@ _NOTHING = Decimal("0.00")
 
 
 def planned_deltas(
-    items: Iterable[PlanItem | InFlightMovement], basis: AmountBasis,
-) -> "dict[PlanItem | InFlightMovement, Decimal]":
+    items: Iterable[PlanItem | Share], basis: AmountBasis,
+) -> "dict[PlanItem | Share, Decimal]":
     """Return what each still-planned item moves its account by, keyed by the item.
 
     **The amount model's door onto a whole plan** (task#4541,
@@ -97,7 +94,7 @@ def planned_deltas(
     **The plan holds three kinds** (plan step ``balance:X-bi-4a``), each
     with its own figure:
 
-    * a :class:`~app.services.cash_ledger.InFlightMovement` -- a purchase
+    * a :class:`~app.services.money_moved.Share` on its way -- a purchase
       the bank has not been seen to take (ruling **R-BAL77**) -- moves the
       account by its own signed figure, whatever its parent's status, a
       Cancelled one's included (step#6230): its parent's status is not what
@@ -118,7 +115,7 @@ def planned_deltas(
       the loader and the door cannot disagree about which items are in the
       plan.
 
-    **Signed as the walk signs a movement** (``CashSourceFact.delta``): money
+    **Signed as the walk signs a movement** (``Share.amount``): money
     in is positive, money out negative.  So a landing day's net is the sum
     of its items' figures, and a pay period's income and expense subtotals
     split them by the item's TYPE (``is_income``) exactly as the walk's
@@ -162,7 +159,7 @@ def planned_deltas(
     _load_inputs(
         [
             parent_of(item) for item in items
-            if not isinstance(item, InFlightMovement)
+            if not isinstance(item, Share)
         ],
         PROJECTION,
     )
@@ -170,7 +167,7 @@ def planned_deltas(
 
 
 def _planned_delta(
-    item: PlanItem | InFlightMovement, basis: AmountBasis,
+    item: PlanItem | Share, basis: AmountBasis,
 ) -> Decimal:
     """Return what one plan item moves its account by -- :func:`planned_deltas`' rule.
 
@@ -182,10 +179,9 @@ def _planned_delta(
         The item's signed figure: positive in, negative out, ``0.00`` for a
         row or leg whose parent is no longer Projected.
     """
-    if isinstance(item, InFlightMovement):
-        # Signed by the parent's type already (``movement_cash_leg``):
-        # ``-figure`` under an envelope.
-        return item.delta
+    if isinstance(item, Share):
+        # Money that moved, signed already: ``-figure`` under an envelope.
+        return item.amount
     parent = parent_of(item)
     if not is_projected(parent):
         return _NOTHING

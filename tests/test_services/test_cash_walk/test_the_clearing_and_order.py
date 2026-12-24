@@ -4,7 +4,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.services import status_seam
-from app.services.cash_ledger import settled_cash_facts, walk_cash_ledger
+from app.services.cash_ledger import walk_cash_ledger
+from app.services.money_moved import moved_on
 from tests._test_helpers import (
     create_settled_cash_transaction,
     figure_source_columns,
@@ -204,8 +205,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
 
         Plan step X-f3b (ruling **R-FM**) made a purchase a cash movement of its
         own, and with it a SECOND row type carrying ``reconciled_by_id``.  The
-        chain from that column to the fold -- ``_posted_purchase_facts`` ->
-        ``CashSourceFact.reconciled_by_id`` -> ``StatementCoverage`` -- is read
+        chain from that column to the fold -- ``money_moved.moved_on`` ->
+        ``Side.balance_id`` -> ``StatementCoverage`` -- is read
         by no other test, so a regression that dropped a purchase's link, or
         read its PARENT's, would be silent everywhere.
 
@@ -260,12 +261,12 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         # carrying its OWN (empty) link -- otherwise every figure below would be
         # true of a fold that never saw it.
         fact, = [
-            source for source in walk_cash_ledger(
+            share for share in walk_cash_ledger(
                 account.id, scenario.id,
-            ).source_facts
-            if source.entry_id == entry.id
+            ).moved
+            if share.side.id == entry.id
         ]
-        assert (fact.settled_on, fact.delta, fact.reconciled_by_id) == (
+        assert (fact.side.bank_day.day, fact.amount, fact.side.balance_id) == (
             date(2026, 2, 10), Decimal("-100.00"), None,
         )
 
@@ -309,7 +310,7 @@ class TestTheSourceOrderIsLoadBearing:
 
     **That made the loaders' sorts load-bearing for the first time, and an
     adversarial review proved nothing tested them**: dropping ``settled_on``
-    from ``settled_cash_facts``' key left all 7,726 tests green.  The MECHANISM
+    from ``moved_on``'s key left all 7,726 tests green.  The MECHANISM
     it broke was a monotonic pointer, which plan step X-f3a-1 deleted -- a
     recorded clearing fact is not monotone in the day, so a pointer could not
     survive one (``TestARecordedClearingFactOutranksTheDay`` grades that).  What
@@ -372,7 +373,7 @@ class TestTheSourceOrderIsLoadBearing:
         # property.
         assert before == Decimal("900.00")
         # The facts themselves arrive in DAY order, id breaking a same-day tie.
-        assert [fact.settled_on for fact in _money_facts(settled_cash_facts(
+        assert [share.side.bank_day.day for share in _money_facts(moved_on(
             account.id, scenario.id,
         ))] == [date(2026, 2, 10), date(2026, 2, 20)]
 
@@ -380,7 +381,8 @@ class TestTheSourceOrderIsLoadBearing:
 class TestTheSameDayTieBreakIsTheMovementId:
     """Two movements on ONE day are ordered by the movement's own id (leaf ``X-bi-6-4d-1``).
 
-    The declared change: ``settled_cash_facts`` broke a same-day tie on the
+    The declared change: ``settled_cash_facts`` (the reader until
+    step#6231, ``money_moved.moved_on`` now) broke a same-day tie on the
     parent row's id first, ``(settled_on, transaction_id, entry_id)``, and a
     transfer leg's ``transaction_id`` (its shadow's) is NULL once
     ``X-bi-6-4d`` re-parents it, which does not sort beside an ``int``.  It
@@ -416,11 +418,11 @@ class TestTheSameDayTieBreakIsTheMovementId:
         assert first_created.id < settled_first.id
 
         facts = [
-            fact for fact in settled_cash_facts(account.id, scenario.id)
-            if fact.settled_on == date(2026, 2, 10)
+            share for share in moved_on(account.id, scenario.id)
+            if share.side.bank_day.day == date(2026, 2, 10)
         ]
 
-        assert [fact.transaction_id for fact in facts] == [
+        assert [share.plan.id for share in facts] == [
             settled_first.id, first_created.id,
         ]
-        assert facts[0].entry_id < facts[1].entry_id
+        assert facts[0].side.id < facts[1].side.id

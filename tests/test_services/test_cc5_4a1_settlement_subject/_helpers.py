@@ -11,7 +11,7 @@ from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatchMember
 from app.services import match_press, match_withdrawal, transaction_service
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
 from tests._cards import add_savings
@@ -122,8 +122,9 @@ def _offered_for(seed_user, account, txn):
 def _per_day(account_id, scenario_id):
     """Sum the settled cash facts on *account_id* per settle day."""
     sums = {}
-    for fact in settled_cash_facts(account_id, scenario_id):
-        sums[fact.settled_on] = sums.get(fact.settled_on, Decimal("0")) + fact.delta
+    for share in moved_on(account_id, scenario_id):
+        day = share.side.bank_day.day
+        sums[day] = sums.get(day, Decimal("0")) + share.amount
     return sums
 
 

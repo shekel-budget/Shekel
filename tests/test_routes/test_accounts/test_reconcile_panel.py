@@ -24,7 +24,7 @@ from app.models.ref import AccountType, Status
 from app.models.transaction import Transaction
 from app.services import account_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import _TestTheReconcileRouteMembers
 

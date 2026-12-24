@@ -55,7 +55,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # not a computed projection.
     "governing_anchor",
     # The PLAN loader (plan step X-b), a non-producer on the same ground
-    # as its settled twin ``settled_cash_facts`` below: it SELECTS rows and
+    # as its settled twin ``money_moved.moved_on``: it SELECTS rows and
     # returns them unchanged.  Its WINDOWED sibling
     # ``load_balance_transactions`` carried this same ruling until plan step
     # X-g4b deleted it with the anchor-forward producer that was its last
@@ -303,20 +303,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # Non-producing for the same reason as the function it generalised: it
     # answers what ONE ROW moves, never what an account HOLDS.
     "cash_leg_of",
-    # The MOVEMENT's twin of ``cash_leg_of`` (plan step X-bi-3b,
-    # ruling **R-BAL35**): what ONE purchase or covering movement moves
-    # through its own account, its whole figure in the PARENT's direction,
-    # whatever the parent's state (step#6230).
-    # Six readers spelled ``-amount`` for themselves before it (the walk's
-    # fact producer, the ledger writer's target, the seam's family valuation,
-    # the matcher's offer, register and undo).  Non-producing for the family's
-    # reason: it answers what one MOVEMENT moves, never what an account HOLDS.
-    "movement_cash_leg",
-    # Its inverse (the sign rule is an involution): the figure a movement
-    # must STORE to move a bank line's cash, for the matcher's two writing
-    # doors.  A component of one movement's figure is even further from a
-    # balance per account than the leg it inverts.
-    "movement_figure_for",
     # ``_flows`` -- what each still-planned item MOVES its account by: a
     # flow per item, not what is HELD at a date.  ``planned_deltas`` (
     # task#4541, ruling#4568) is the amount model's door onto a
@@ -336,8 +322,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # non-producers for the same reason: each answers "what happened, and
     # when", never "what is held at time T".  ``settled_civil_day`` is the
     # ONE statement of which civil day a settled source's cash moved on;
-    # ``cash_anchor_facts`` and ``settled_cash_facts`` are LOADERS of stored
-    # assertions and per-row signed effects.  The stream ORDERING that
+    # ``cash_anchor_facts`` is a LOADER of stored assertions (the money that
+    # moved is ``app.services.money_moved``'s since step#6231).  The stream ORDERING that
     # ``merge_anchor_and_cash_events`` used to return as a third list is
     # gone: the walks advanced their own sources against
     # ``ReconciledThrough.covers``, so the order was applied where the
@@ -358,43 +344,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # civil day as a FIELD resolved once at construction, so no public
     # method is left for this set to rule on.  A day is not a balance.
     "cash_anchor_facts",
-    "settled_cash_facts",
-    # ``in_flight_movements`` (plan step ``balance:X-bi-4a``, ruling
-    # **R-BAL77**) -- the UN-DATED half of the one movement stream
-    # ``settled_cash_facts`` loads the dated half of: a LOADER of stored
-    # purchases the bank has not been seen to take, each valued by the same
-    # per-movement leg.  Where one lands and what the plan holds at time T
-    # are ``balance_at._cash_fold``'s, exactly as for ``planned_cash_rows``.
-    "in_flight_movements",
-    # ``InFlightMovement``'s three questions about its PARENT
-    # (task#4582): the envelope's id, its paycheck and its direction, each read
-    # off the parent the movement carries where it was a copied field.  A
-    # stored row's key, its filing and a yes or no: none is an amount.
-    "transaction_id",
-    "pay_period_id",
-    "is_income",
-    # ``_movement_scope`` -- which plan rows have a movement on an account
-    # (ruling#4938): a SQL clause over ``Transaction``, for the calendar's
-    # loader.  It reads and answers no figure.
-    "rows_moving_money_on",
-    # ``_movement_scope`` too -- which movements only the owner says moved here
-    # (ruling#5060 and ruling#5061): asked of one movement for the fold's
-    # replay.  It answers yes or no and reads no figure.
-    "on_the_owners_word",
-    # ``owner_cash_records`` (task#2648, ruling#2623) -- the
-    # dated movements ``settled_cash_facts`` loads, over every account one
-    # owner holds, each returned as the movement and its parent, beside each
-    # walked account's ``walk_cash_ledger`` built from the same load: a
-    # LOADER of stored records under the fold's own clause set
-    # (``_movement_scope``).  Its walks VALUE each movement -- each source
-    # fact carries its per-row signed effect, ``settled_cash_facts``' ground
-    # above -- and it SUMS nothing: no running balance, no assertion
-    # applied.  Ruled on the grounds of the names it joins:
-    # ``owner_dated_movements`` (task#2526, the bare pairs it
-    # replaces, its one reader moved onto this), ``settled_cash_facts`` and
-    # ``walk_cash_ledger`` (``_walk`` below).  What the worked-out ledger
-    # books from each movement is ``ledger_lines``' movement rule, and a
-    # balance at T is no part of it.
+    # ``owner_cash_records`` (task#2648, ruling#2623) -- the money that moved
+    # over every account one owner holds, beside each walked account's
+    # ``walk_cash_ledger`` built from the same load.  It SUMS nothing: no running
+    # balance, no assertion applied.  What the worked-out ledger books from each
+    # movement is ``ledger_lines``' movement rule, and a balance at T is no part
+    # of it.
     "owner_cash_records",
     # (``movements_with_parents``, ruled here from plan step
     # ``balance:X-bi-6-3`` because the posting writer's transfer-family
@@ -434,8 +389,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # refusal compares ONE date against a stored row, and "may this day be
     # recorded" is the opposite direction from "what is held at T"; the
     # readers are a bare ``MIN`` over a date column, public because the
-    # restatement form renders both, and a day is not a balance (the
-    # ``latest_statement_day`` hatch, ruled below).
+    # restatement form renders both, and a day is not a balance (``day_of``,
+    # ruled below).
     #
     # The one COMPARISON they share, ``books_hold``, was ruled here until
     # plan step pay_calendar:C18-a moved its definition to the pure leaf
@@ -520,15 +475,15 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "loan_pricing",
     # ``_clearing`` (plan step X-f3a-1, ruling **R-FL**) -- WHICH STATEMENT
     # showed a line, which is the recorded fact that replaced ``covers``'
-    # date comparison on the cash side.  Eight names, one ruling, because
+    # date comparison on the cash side.  One ruling, because
     # they are one question at three surfaces:
     # ``clearing_anchor_id`` names the assertion that cleared ONE line,
     # ``named_anchor_id`` names it for a card's ticked purchase, which only
     # its tick puts inside one (ruling#5060), ``first_after`` names it for
     # a payment into a card known to have come after one (task#5093),
-    # ``anchor_holding`` asks the two of them for any line (task#5130),
-    # ``is_cleared`` is that answer reduced to a bool for the entry
-    # reservation, ``statement_coverage`` builds the rule from an account's
+    # ``anchor_holding`` asks the two of them for money that moved (task#5130),
+    # ``planned_anchor_holding`` for money a card counts from its date with no
+    # record (step#6231), ``statement_coverage`` builds the rule from an account's
     # assertion facts, ``coverage_for`` is its database twin for a caller
     # holding no walk, and ``coverage`` is the property on ``CashLedgerWalk``
     # for a caller holding one.
@@ -540,20 +495,16 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # figure -- an ``account_anchor_history`` id and a bool are not money --
     # and none folds, dates, sums or samples anything.
     #
-    # ``latest_statement_day`` is the deliberate escape hatch, ruled here
-    # rather than left to a call site: it returns the raw civil DAY the
-    # entry list captions and the reconcile panel bounds its offer set with,
-    # and it is the exact twin of ``ReconciledThrough.observed_day``, which
-    # the same argument admits.  A day is not a balance.  ``day_of`` is the day
-    # of the assertion an id names, on the same argument.
+    # ``day_of`` is the day of the assertion an id names, the twin of
+    # ``ReconciledThrough.observed_day``, which the same argument admits: a day
+    # is not a balance.
     "anchor_holding",
     "clearing_anchor_id",
     "coverage",
     "coverage_for",
     "day_of",
     "first_after",
-    "is_cleared",
-    "latest_statement_day",
     "named_anchor_id",
+    "planned_anchor_holding",
     "statement_coverage",
 })

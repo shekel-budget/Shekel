@@ -2,9 +2,9 @@
 
 The single chronological event stream a cash account's balance derives from, and
 the exact counterpart of :mod:`app.services.loan_ledger._walk`.  It yields two
-lists -- one :class:`~._events.CashSourceFact` per settled row and one
-:class:`~._events.CashAnchorFact` per balance assertion, each in its own walk
-order -- and NOTHING else.
+lists -- one :class:`~app.services.money_moved.Share` per movement the bank took
+and one :class:`~._events.CashAnchorFact` per balance assertion, each in its own
+walk order -- and NOTHING else.
 
 **The walk yields FACTS, and since plan step X-f3c-1 that is literally rather
 than nearly true.**  Its output is a :class:`CashLedgerWalk`: the account's
@@ -97,28 +97,28 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
-from app.models.transaction_entry import TransactionEntry
-from app.services.transfer_legs import PlanItem
+from app.services.money_moved import (
+    Share,
+    by_account,
+    moved_for_owner,
+    moved_on,
+)
 
 from ._amounts import ReconciledThrough
 from ._clearing import StatementCoverage, statement_coverage
 from ._events import (
     CashAnchorFact,
-    CashSourceFact,
     _anchor_facts_by_account,
-    _settled_facts_by_account,
     cash_anchor_facts,
-    settled_cash_facts,
 )
-from ._movement_scope import _dated_arms, _movement_pairs, _of_owner
 from ._openings import CashOpeningFact, _required_openings, account_opening_fact
 
 
 @dataclass(frozen=True)
 class CashLedgerWalk:
-    """An account's full fact stream for one scenario: sources and assertions.
+    """An account's full fact stream for one scenario: money moved and assertions.
 
-    The complete output of :func:`walk_cash_ledger`: every settled source fact
+    The complete output of :func:`walk_cash_ledger`: all the money the bank took
     AND every balance assertion the account carries, loaded in one pass so a
     consumer holding a walk holds one account's movements beside that same
     account's statements.
@@ -129,13 +129,13 @@ class CashLedgerWalk:
     (:mod:`app.services.balance_at._assertions`), not a property of the facts.
 
     Attributes:
-        source_facts: One :class:`~._events.CashSourceFact` per dated
-            movement, a payment AND a posted purchase alike (ruling **R-FM**,
-            plan step X-f3b), whatever became of its plan (step#6230),
-            ascending by ``(settled_on, entry_id)``.  **None is dated at or
+        moved: The money the bank took through the account
+            (:func:`app.services.money_moved.moved_on`), a payment AND a posted
+            purchase alike (ruling **R-FM**), whatever became of its plan
+            (step#6230), ascending by the bank's day.  **None is dated at or
             before :attr:`opening`'s day** -- an opening equity is that day's
-            CLOSING balance (ruling **R-HG**, plan step X-f3c-2b), so such a
-            row is already inside the level this walk's fold seeds at, and a
+            CLOSING balance (ruling **R-HG**, plan step X-f3c-2b), so such money
+            is already inside the level this walk's fold seeds at, and a
             deferrable constraint trigger makes it unstorable rather than
             leaving the fold to screen for it.
         anchor_facts: One :class:`~._events.CashAnchorFact` per assertion the
@@ -154,7 +154,7 @@ class CashLedgerWalk:
             fabricated level is worse than no balance at all.
     """
 
-    source_facts: list[CashSourceFact]
+    moved: list[Share]
     anchor_facts: list[CashAnchorFact]
     opening: CashOpeningFact
 
@@ -222,7 +222,7 @@ class CashLedgerWalk:
 
 
 def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
-    """Return an account's settled movements and balance assertions, in order.
+    """Return an account's money moved and its balance assertions, in order.
 
     ONE load of the two fact sets a cash balance is folded from, bound together
     so that a consumer holding a walk holds one account's movements beside that
@@ -251,7 +251,7 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
 
     Args:
         account_id: The account whose facts to load.
-        scenario_id: The budget scenario whose settled rows to load.
+        scenario_id: The budget scenario whose money moved to load.
             Assertions are per-ACCOUNT (``AccountAnchorHistory`` carries no
             scenario), so the same assertions accompany every scenario's own
             rows -- the same split
@@ -259,7 +259,7 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
             documents.
 
     Returns:
-        A :class:`CashLedgerWalk` (source facts + assertion facts, both
+        A :class:`CashLedgerWalk` (money moved + assertion facts, both
         chronological).  Both lists are EMPTY when the account carries no
         assertion history -- production-unreachable (migration ``cfb15e782f86``
         plus the account factory guarantee an opening row), and returned rather
@@ -274,23 +274,23 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
     return _walk_of(
         account_opening_fact(account_id),
         cash_anchor_facts(account_id),
-        settled_cash_facts(account_id, scenario_id),
+        moved_on(account_id, scenario_id),
     )
 
 
 def _walk_of(
     opening: CashOpeningFact,
     anchors: list[CashAnchorFact],
-    sources: list[CashSourceFact],
+    moved: list[Share],
 ) -> CashLedgerWalk:
     """Return one account's walk from its three loaded fact kinds.
 
     The ONE assembly of a :class:`CashLedgerWalk`, for the account door
     (:func:`walk_cash_ledger`) and the owner's (:func:`owner_cash_records`),
     so the two hand a fold the same walk for the same account
-    (**ruling#2623**).  An account carrying no assertion walks no source: both
+    (**ruling#2623**).  An account carrying no assertion walks no money: both
     lists are empty, as :func:`walk_cash_ledger` documents, and this is the
-    one place that says so -- both doors load the sources and hand them
+    one place that says so -- both doors load the money and hand it
     here, so neither states the rule as a load it skips (an account with no
     assertion is production-unreachable, so the load it costs is a
     fixture's).
@@ -298,51 +298,47 @@ def _walk_of(
     Args:
         opening: The account's governing opening.
         anchors: Its assertions, in business-date order.
-        sources: Its dated movements' facts, ascending by ``(settled_on,
-            entry_id)``.
+        moved: The money the bank took through it, in the bank's order.
 
     Returns:
         The account's :class:`CashLedgerWalk`.
     """
     if not anchors:
         return CashLedgerWalk([], [], opening)
-    return CashLedgerWalk(sources, anchors, opening)
+    return CashLedgerWalk(moved, anchors, opening)
 
 
 @dataclass(frozen=True)
 class OwnerCashRecords:
     """One owner's cash records in one scenario, each kind loaded once.
 
-    What :func:`owner_cash_records` returns: the owner's dated movements,
-    each beside its parent, and every walked account's
-    :class:`CashLedgerWalk` built from those same movements, so a reader
-    that books a movement's lines and walks its account reads the movement
-    once (**ruling#2623**).
+    What :func:`owner_cash_records` returns: the money that moved over every
+    account of the owner, and every walked account's :class:`CashLedgerWalk`
+    built from that same money, so a reader that books a movement's lines and
+    walks its account reads the movement once (**ruling#2623**).
 
     Attributes:
-        movements: Every dated movement the owner holds in the scenario with
-            its parent -- its plan row, or the
-            :class:`~app.services.transfer_legs.TransferLeg` whose record it
-            is -- ascending by movement id, and valued for the reader that
-            books its lines by :func:`~._cash_leg.movement_cash_leg`.
+        moved: All the money the bank took through the owner's accounts in the
+            scenario, ascending by side
+            (:func:`app.services.money_moved.moved_for_owner`).
         walks: ``{account id: its CashLedgerWalk}``, one per account asked
             for, each equal to :func:`walk_cash_ledger`'s for that account
             (each account is the owner's, which :func:`owner_cash_records`
             refuses otherwise).
     """
 
-    movements: list[tuple[TransactionEntry, PlanItem]]
+    moved: list[Share]
     walks: dict[int, CashLedgerWalk]
 
 
 def owner_cash_records(
     owner_id: int, scenario_id: int, accounts: list[Account],
 ) -> OwnerCashRecords:
-    """Return one owner's dated movements and the walks of *accounts*.
+    """Return one owner's money moved and the walks of *accounts*.
 
     The worked-out read's cash load (**ruling#2623**): each fact kind a
-    walk folds is loaded ONCE for the owner -- the movements in two
-    statements (:func:`._movement_scope._dated_arms` over the owner's scope),
+    walk folds is loaded ONCE for the owner -- the money moved in two
+    statements (:func:`app.services.money_moved.moved_for_owner`),
     the openings in one and the assertions in one -- and each account's
     walk is assembled from its own slice by :func:`_walk_of`, the assembly
     :func:`walk_cash_ledger` uses for one account.  Four statements whatever
@@ -350,26 +346,23 @@ def owner_cash_records(
     four per account and read every movement a second time.
 
     **Each slice is the account's own read.**  The loaders are one body
-    over a set of account ids (:func:`~._events._governing_openings`,
-    :func:`~._events._anchor_facts_by_account`), and the owner's movements
-    are exactly the union of each account's (:func:`._movement_scope._of_owner`
-    says why), each filed under the account its money moved through
-    (:func:`~._events._settled_facts_by_account`).
+    over a set of account ids (:func:`~._openings._governing_openings`,
+    :func:`~._events._anchor_facts_by_account`), and the owner's money is
+    exactly the union of each account's
+    (:func:`app.services.money_moved.by_account`).
 
     **Each account must be the owner's, and one that is not is refused**
     before anything loads: its opening and assertions would load by its id
     while its movements, scoped by the owner, would not, and the walk handed
-    back would be a different account's records -- silently, which is what
-    an argument a caller can get wrong does (:func:`settled_cash_facts`
-    states the doctrine).
+    back would be a different account's records, silently.
 
     Args:
-        owner_id: The owner whose movements to load.
-        scenario_id: The budget scenario their parents live in.
+        owner_id: The owner whose money moved to load.
+        scenario_id: The budget scenario its plans are in.
         accounts: The owner's accounts to walk, each a loaded
             :class:`~app.models.account.Account` row the caller already
-            holds; every account not walked keeps its movements in
-            ``movements`` alone.
+            holds; every account not walked keeps its money in ``moved``
+            alone.
 
     Returns:
         The :class:`OwnerCashRecords`.
@@ -388,17 +381,17 @@ def owner_cash_records(
                 f"be another account's records"
             )
     account_ids = [account.id for account in accounts]
-    rows, legs = _dated_arms(_of_owner(owner_id), scenario_id)
+    moved = moved_for_owner(owner_id, scenario_id)
     openings = _required_openings(account_ids)
     anchors = _anchor_facts_by_account(account_ids)
-    sources = _settled_facts_by_account(rows, legs)
+    slices = by_account(moved)
     return OwnerCashRecords(
-        movements=_movement_pairs(rows, legs),
+        moved=moved,
         walks={
             account_id: _walk_of(
                 openings[account_id],
                 anchors.get(account_id, []),
-                sources.get(account_id, []),
+                slices.get(account_id, []),
             )
             for account_id in account_ids
         },
@@ -411,12 +404,11 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
     The bridge from the walk (the account's facts) to the civil day each fact
     COUNTS FROM -- the cash twin of
     :func:`app.services.loan_ledger.dated_deltas`.  It RE-KEYS rather than
-    re-values: each :class:`~._events.CashSourceFact` already carries its own
-    day (:attr:`~._events.CashSourceFact.settled_on`) and its own signed
-    :attr:`~._events.CashSourceFact.delta`, so this list is those two fields
-    read off the record rather than a second statement of either.
+    re-values: each :class:`~app.services.money_moved.Share` already carries its
+    side's bank day and its own signed amount, so this list is those two read off
+    the value rather than a second statement of either.
 
-    **It carries the SOURCE facts alone since plan step X-f3c-1.**  It also
+    **It carries the money that moved alone since plan step X-f3c-1.**  It also
     emitted one step per assertion -- the jump that assertion's RESET booked
     over the records -- which made every caller's step list depend on a policy
     this package no longer states (see :func:`walk_cash_ledger`).  A fold whose
@@ -430,12 +422,10 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
     line, in the same sign -- NOT their negatives.**  The loan twin says
     "negated" and is right to, because a loan walk tracks OWED against a
     credit-normal liability ledger; cash does not.
-    :func:`app.services.cash_ledger.movement_cash_leg` is debit-positive, so
+    :attr:`app.services.money_moved.Share.amount` is debit-positive, so
     these steps ARE the linked ledger's movements in one convention, for assets
-    and liabilities alike.  Verified against the ledger's rule:
-    ``ledger_lines.purchase_target`` books ``movement_cash_leg(txn,
-    entry)`` -- this module's :attr:`~._events.CashSourceFact.delta` -- onto
-    the linked ledger.
+    and liabilities alike: ``ledger_lines.purchase_target`` books that same
+    amount onto the linked ledger.
     The NEGATIVES are the counter legs (the category ledger, the anchor-equity
     account).  Getting this backwards is not a cosmetic error: a consumer that
     books these (the posting writer did from plan step X-d until
@@ -478,16 +468,16 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
     the clearing question applies.
 
     **Dated FACTS, not a balance-at-T** (the W9909 ruling): each pair says what
-    ONE event contributed and when it counts, both readable off the public source
-    facts.  Turning them into a balance is the prefix-sum, which is seam-private.
+    ONE share contributed and when it counts, both readable off the walk.
+    Turning them into a balance is the prefix-sum, which is seam-private.
 
     Args:
         walk: The account's :class:`CashLedgerWalk` (:func:`walk_cash_ledger`).
 
     Returns:
-        ``[(day, delta), ...]`` ascending by day.  Empty for a walk carrying no
-        source facts.
+        ``[(day, delta), ...]`` ascending by day.  Empty for a walk no money
+        moved in.
     """
-    steps = [(fact.settled_on, fact.delta) for fact in walk.source_facts]
+    steps = [(share.side.bank_day.day, share.amount) for share in walk.moved]
     steps.sort(key=lambda step: step[0])
     return steps

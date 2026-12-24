@@ -383,7 +383,7 @@ def _budget_legs(
     owner's asserted balance and nowhere in these subtotals.
 
     The income / expense split follows the transaction TYPE
-    (:attr:`~app.services.cash_ledger.CashSourceFact.is_income`), never the sign
+    (its plan's ``is_income``), never the sign
     of the row's value, and the difference is observable: a settled envelope
     its refunds carried below zero (ruling **bank_import:R-II**) has a POSITIVE
     cash leg and still belongs on the expense row, as a negative expense.  An

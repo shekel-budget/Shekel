@@ -48,7 +48,7 @@ class CashDayFacts:
             quantized -- the same figure :func:`~._cash_fold.balances_at` samples,
             from the same running total.
         recorded: What the account's OWN settled rows moved that day
-            (:attr:`~app.services.cash_ledger.CashSourceFact.delta`, summed), and
+            (:attr:`app.services.money_moved.Share.amount`, summed), and
             on a card its unmarked rows counted from that date, past or future
             (ruling#2926), all but a card's lines waiting to post
             (:attr:`waiting`).  On a day that has passed, it and

@@ -92,7 +92,7 @@ def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
     -- exact for EVERY sign of ``U`` (a refund is a negative purchase, ruling
     **bank_import:R-II**), checked exhaustively over the four terms.  The
     first term, ``U``, is now the account's movements IN FLIGHT
-    (:func:`~._events.in_flight_movements`), one plan item per un-dated
+    (:func:`app.services.money_moved.on_its_way`), one plan item per un-dated
     purchase whatever its parent's status; the second is this function.  So
     an envelope budgeting `$100.00` with a `$120.00` posted purchase and a
     `$40.00` refund not yet posted holds back ``max(100 - 80, 0) = 20.00``

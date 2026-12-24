@@ -25,10 +25,10 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
-from app.models.transfer import Transfer
-from app.services.cash_ledger import CashLedgerWalk, CashSourceFact
+from app.services.cash_ledger import CashLedgerWalk
+from app.services.money_moved import Share
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import TransferLeg
+from app.services.transfer_legs import PlanItem, TransferLeg, parent_of
 from app.utils.money import ZERO
 
 from ._cash_plan import _CashPlan, dated_on_a_card
@@ -240,7 +240,7 @@ def _first_paid_after(
     )
 
 
-def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
+def _recorded_credit_date(share: Share, calendar: PayCalendar) -> date:
     """Return the day a recorded credit counts from: its row's date or the day it moved.
 
     The earlier of the two (:mod:`._card_payment`'s module docstring): paid
@@ -259,7 +259,7 @@ def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
     budgeted for something else, so its date says nothing about the refund.
 
     Args:
-        fact: A recorded movement into the card.
+        share: Money the card took in.
         calendar: The owner's pay calendar, read for a transfer with no date.
 
     Returns:
@@ -269,16 +269,19 @@ def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
         RuntimeError: A transfer with no date names a pay period *calendar*
             does not hold.
     """
-    if not fact.is_income:
-        return fact.purchased_on
-    row_day = fact.parent_due_date
+    if not share.plan.is_income:
+        return share.happened.day
+    row_day = share.plan.due_date
     if row_day is None:
-        row_day = calendar.require_period(FiledRow(
-            table=Transfer.__table__.fullname,
-            row_id=fact.transfer_id,
-            period_id=fact.pay_period_id,
-        )).attribution_day(None)
-    return min(row_day, fact.settled_on)
+        row_day = calendar.require_period(
+            FiledRow.for_row(parent_of(share.plan)),
+        ).attribution_day(None)
+    return min(row_day, share.side.bank_day.day)
+
+
+def _transfer_id(item: PlanItem | Share) -> int | None:
+    """Return the transfer *item* is a side of, or ``None`` for anything else."""
+    return item.transfer.id if isinstance(item, TransferLeg) else None
 
 
 def _recorded_credits(
@@ -295,15 +298,15 @@ def _recorded_credits(
     """
     return [
         _Credit(
-            dated_on=_recorded_credit_date(fact, calendar),
-            held_from=fact.settled_on,
-            amount=fact.delta,
-            transfer_id=fact.transfer_id,
-            is_payment=fact.transfer_id is not None,
+            dated_on=_recorded_credit_date(share, calendar),
+            held_from=share.side.bank_day.day,
+            amount=share.amount,
+            transfer_id=_transfer_id(share.plan),
+            is_payment=isinstance(share.plan, TransferLeg),
             recorded=True,
         )
-        for fact in walk.source_facts
-        if fact.delta > ZERO
+        for share in walk.moved
+        if share.amount > ZERO
     ]
 
 
@@ -330,10 +333,7 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
             dated_on=dated_on_a_card(held.item, calendar),
             held_from=held.held_from,
             amount=held.net,
-            transfer_id=(
-                held.item.transfer.id if isinstance(held.item, TransferLeg)
-                else None
-            ),
+            transfer_id=_transfer_id(held.item),
             is_payment=isinstance(held.item, TransferLeg),
             recorded=False,
         )

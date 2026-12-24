@@ -59,7 +59,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.amount_ownership import state_own_amount
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.utils.balance_predicates import is_projected

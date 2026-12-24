@@ -20,7 +20,8 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services import transfer_legs, transfer_service
-from app.services.settle_day import SettleDay, record_settle_day
+from app.services.settle_day import SettleDay
+from app.services.settle_day_writer import record_settle_day
 from app.utils.dates import display_today
 from tests._ledger_reads import (
     net_booked_by_day,

@@ -79,15 +79,15 @@ def fold_without_movement(
     """
     real = assembled_fold(account, ctx)
     walk = real.walk
-    kept = [fact for fact in walk.source_facts if fact.entry_id != movement_id]
-    if len(kept) == len(walk.source_facts):
+    kept = [share for share in walk.moved if share.side.id != movement_id]
+    if len(kept) == len(walk.moved):
         raise ValueError(
             f"account {account.id}'s walk holds no dated movement "
             f"{movement_id}, so leaving it out changes nothing: ask with the "
             f"account the movement is on"
         )
     return _fold_walk(
-        account, replace(walk, source_facts=kept), real.plan, real.calendar,
+        account, replace(walk, moved=kept), real.plan, real.calendar,
         real.estimate,
     )
 

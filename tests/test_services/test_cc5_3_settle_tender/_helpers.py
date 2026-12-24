@@ -12,7 +12,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services import transaction_service
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from tests._test_helpers import create_account_of_type, generate_row_of, make_expense_template
 
 
@@ -61,8 +61,9 @@ def _revert(txn):
 def _per_day(account_id, scenario_id):
     """Sum the settled cash facts on *account_id* per settle day."""
     sums = {}
-    for fact in settled_cash_facts(account_id, scenario_id):
-        sums[fact.settled_on] = sums.get(fact.settled_on, Decimal("0")) + fact.delta
+    for share in moved_on(account_id, scenario_id):
+        day = share.side.bank_day.day
+        sums[day] = sums.get(day, Decimal("0")) + share.amount
     return sums
 
 

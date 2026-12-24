@@ -11,10 +11,10 @@ exact amount only 33 carry the day the bank posted them -- and
 ``ReconciledThrough``'s own docstring had already named the remedy: *"what
 removes it is an OBSERVATION, not a second derived date"*.
 
-**The observation is a LINK.**  ``transactions.reconciled_by_id`` and
-``transaction_entries.reconciled_by_id`` name the ``account_anchor_history`` row
-whose statement showed the line, under a composite foreign key that makes a link
-to another account's statement unrepresentable (migration ``d5b8e2c74a19``).
+**The observation is a LINK**, on the side of the money it is about
+(:attr:`app.services.money_moved.Side.balance_id`): the ``account_anchor_history``
+row whose statement showed it, under a composite foreign key that makes a link to
+another account's statement unrepresentable (migration ``d5b8e2c74a19``).
 
 **Three states, not two** (developer ruling, 2026-08-14).  A line is
 
@@ -70,12 +70,10 @@ per LINE and GROUP by the answer, so the loaders' ordering is a reproducibility
 contract rather than a precondition of the balance, and X-f3c frees the record
 without touching either walk again.
 
-**This module imports NOTHING from its own package**, and that is deliberate
-rather than incidental: the rule is what every other module in the cash ledger
-asks, so a dependency in this direction would make the import graph a cycle the
-moment the reservation (:mod:`._amounts`) needed it -- which it does.  What the
-rule needs from a statement and from a line is stated as the two protocols
-below, so the contract is readable without opening ``_events``.
+**This module imports NOTHING from its own package**: every other module of the
+cash ledger may ask the rule.  What it needs of an assertion is the protocol
+below, and what it needs of money that moved is one
+:class:`~app.services.money_moved.Side`, never a database row.
 
 Services-boundary discipline: plain data in, plain data out; no Flask import, no
 query, no write.  :func:`~._events.coverage_for` is the one convenience that
@@ -88,6 +86,8 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import date
 from typing import Iterable, Protocol
+
+from app.services.money_moved import Side
 
 
 class AssertedStatement(Protocol):
@@ -107,49 +107,19 @@ class AssertedStatement(Protocol):
     observed_on: date
 
 
-class ClearableLine(Protocol):
-    """What :class:`StatementCoverage` needs to know about one line.
-
-    The two facts, and nothing else: when the money moved, and which statement
-    was recorded as showing it.  Three types satisfy it as they stand --
-    :class:`~app.models.transaction.Transaction`,
-    :class:`~app.models.transaction_entry.TransactionEntry` and
-    :class:`~._events.CashSourceFact`, where the posted walk's own source record
-    was a fourth until task#2525 deleted that walk's loaders --
-    so the rule is asked of the row itself rather than of two loose arguments a
-    caller could swap or forget (plan Section 8: an argument a caller can get
-    wrong is a defect, not a contract).
-
-    Attributes:
-        settled_on: The civil day the money moved, or ``None`` when it has not
-            been observed to move at all (a purchase nobody has seen post).
-        reconciled_by_id: The ``account_anchor_history`` row whose statement
-            showed this line, or ``None`` when none has been recorded.
-    """
-
-    settled_on: "date | None"
-    reconciled_by_id: "int | None"
-
-
 @dataclass(frozen=True)
 class StatementCoverage:
-    """An account's assertions, and which of them cleared a given line.
+    """An account's assertions, and which of them holds a given line.
 
     Built once per account from its assertion facts
     (:func:`statement_coverage`) and asked per line.  It is the ONE
-    implementation of ruling R-FL's rule, for the cash walk (one walk since
-    task#2525, the posted ledger's corrections framing the read
-    fold's replay), the entry reservation and the entry list's indicator --
-    the same "one implementation rather than a convention" property
-    :class:`~._amounts.ReconciledThrough` was built for, over the fact that
-    replaced its guess.
+    implementation of ruling R-FL's rule, for money that moved
+    (:meth:`anchor_holding`) and for money planned (:meth:`planned_anchor_holding`).
 
-    **It answers WHICH assertion, not merely WHETHER**, because the walk needs
-    the first: an assertion's correction is ``asserted balance - the sum of what
-    it cleared``, so a line assigned to the wrong assertion moves two
-    corrections even when the day-level balance survives.
-    :meth:`is_cleared` is the whether, derived from the which, so the two can
-    never come to disagree.
+    **It answers WHICH assertion, not merely WHETHER**: an assertion's correction
+    is ``asserted balance - the sum of what it cleared``, so a line assigned to
+    the wrong assertion moves two corrections even when the day-level balance
+    survives.
 
     Attributes:
         anchor_ids: The account's assertion ids in walk order -- the order
@@ -163,17 +133,17 @@ class StatementCoverage:
     anchor_ids: tuple[int, ...]
     observed_days: tuple[date, ...]
 
-    def clearing_anchor_id(self, line: ClearableLine) -> "int | None":
-        """Return the id of the assertion that cleared *line*, or ``None``.
+    def clearing_anchor_id(self, side: Side) -> "int | None":
+        """Return the id of the assertion that cleared *side*, or ``None``.
 
         Ruling **R-FL**, whole:
 
-        * a line naming a statement is cleared by it where the RESET admits
+        * a side naming a statement is cleared by it where the RESET admits
           that -- see :meth:`_recorded_anchor_id`, which bounds the record to
           statements sharing the date rule's day and answers the date rule
           elsewhere;
-        * a line naming none is UNKNOWN, and the date rule answers: the
-          EARLIEST assertion whose day is on or after the line's own, because an
+        * a side naming none is UNKNOWN, and the date rule answers: the
+          EARLIEST assertion whose day is on or after its own, because an
           assertion is the closing balance for its civil day (ruling R-DH (a))
           and the first one to close over a movement is the one that would have
           shown it.
@@ -185,27 +155,26 @@ class StatementCoverage:
         The difference is that this answer does not depend on any list being
         sorted the way a docstring says it is.
 
-        A line the account has no assertion for at all -- dated after every one,
+        A side the account has no assertion for at all -- dated after every one,
         or never observed to have moved -- is cleared by nothing and rides on
         top of the ledger, which is the honest answer and the one the app
         already gives.
 
         Args:
-            line: Any :class:`ClearableLine` -- a transaction, a purchase, or a
-                walk's source fact.
+            side: The side of the money that moved.
 
         Returns:
             The clearing assertion's ``account_anchor_history`` id, or ``None``
             when no assertion cleared it.
 
         Raises:
-            RuntimeError: When *line* names a statement this account has not
+            RuntimeError: When *side* names a statement this account has not
                 made -- a coverage built for the wrong account, which the schema
                 makes otherwise unwritable (:meth:`_recorded_anchor_id`).
         """
-        if line.reconciled_by_id is not None:
-            return self._recorded_anchor_id(line)
-        return self._first_covering(line.settled_on)
+        if side.balance_id is not None:
+            return self._recorded_anchor_id(side)
+        return self._first_covering(_day_taken(side))
 
     def _first_covering(self, settled_on: "date | None") -> "int | None":
         """Return the earliest assertion closing on or after *settled_on*.
@@ -255,39 +224,56 @@ class StatementCoverage:
         )
         return self.anchor_ids[index] if index < len(self.anchor_ids) else None
 
-    def anchor_holding(
-        self, line: ClearableLine, after_balance_id: "int | None",
-    ) -> "int | None":
-        """Return the assertion that holds *line*, or ``None`` where none does.
+    def anchor_holding(self, side: Side) -> "int | None":
+        """Return the assertion that holds money that moved, or ``None`` where none does.
 
-        The rule of every line whose day can answer, recorded or planned: the clearing
-        rule (:meth:`clearing_anchor_id`), but a payment into a card that came after a
-        balance is held by none up to it (:meth:`first_after`, task#5093).  Asked
-        by the fold's replay (``balance_at._assertions``) and by the card's list of
-        payments already marked paid (``reconcile_service._marked``), so what the list
-        shows ticked is what the balance holds.
+        The clearing rule (:meth:`clearing_anchor_id`), but a payment into a card
+        that came after a balance is held by none up to it (:meth:`first_after`,
+        task#5093).  Asked by the fold's replay (``balance_at._assertions``) and by
+        the card's list of payments already marked paid
+        (``reconcile_service._marked``), so what the list shows ticked is what the
+        balance holds.
 
         Args:
-            line: The line.
-            after_balance_id: The last assertion its money is not in, or ``None``.  Its
-                own argument because a payment's day is on its side's record and this
-                is on the transfer.
+            side: The side of the money that moved.
+
+        Returns:
+            The assertion's id, or ``None``.
+        """
+        if side.after_balance_id is not None:
+            return self.first_after(side.after_balance_id, side.bank_day.day)
+        return self.clearing_anchor_id(side)
+
+    def planned_anchor_holding(
+        self, day: date, after_balance_id: "int | None",
+    ) -> "int | None":
+        """Return the assertion that holds money a card counts from *day* with no record.
+
+        A row or a payment dated on a card and not marked (ruling#2926).  No
+        statement can have been recorded as showing it, so its day answers, by the
+        two rules a recorded side's day is asked: marking it paid on that day moves
+        it into no balance and out of none.
+
+        Args:
+            day: The day the card counts it from.
+            after_balance_id: The last assertion the money is known not to be in,
+                or ``None``.
 
         Returns:
             The assertion's id, or ``None``.
         """
         if after_balance_id is not None:
-            return self.first_after(after_balance_id, line.settled_on)
-        return self.clearing_anchor_id(line)
+            return self.first_after(after_balance_id, day)
+        return self._first_covering(day)
 
-    def _recorded_anchor_id(self, line: ClearableLine) -> "int | None":
-        """Return *line*'s recorded clearing assertion where the RESET admits it.
+    def _recorded_anchor_id(self, side: Side) -> "int | None":
+        """Return *side*'s recorded clearing assertion where the RESET admits it.
 
         **While an assertion is a RESET, the fold cannot render a link that
         disagrees with the date about the DAY**, and that is a theorem rather
         than a policy.  A balance at date D is the prefix sum of
         :func:`~._walk.dated_deltas`, which emits each source at its OWN
-        ``settled_on`` and each correction at its assertion's day.  Writing
+        bank day and each correction at its assertion's day.  Writing
         ``P(d)`` for that prefix and ``A_j`` for the assertions in day order,
         the corrections telescope, so
 
@@ -338,7 +324,7 @@ class StatementCoverage:
         clear on whatever day the bank says.
 
         Args:
-            line: A :class:`ClearableLine` whose ``reconciled_by_id`` is set.
+            side: A side whose ``balance_id`` is set.
 
         Returns:
             The recorded assertion id where the reset admits it, else the date
@@ -351,16 +337,16 @@ class StatementCoverage:
                 built for a DIFFERENT account than the line it was asked about,
                 which is a programming error and not a data era.
         """
-        covering = self._first_covering(line.settled_on)
-        named = self.named_anchor_id(line)
+        covering = self._first_covering(_day_taken(side))
+        named = self.named_anchor_id(side)
         if covering is None:
             return None
         if self.day_of(named) != self.day_of(covering):
             return covering
         return named
 
-    def named_anchor_id(self, line: ClearableLine) -> int:
-        """Return the assertion *line* names, whatever day it closes.
+    def named_anchor_id(self, side: Side) -> int:
+        """Return the assertion *side* names, whatever day it closes.
 
         The clearing rule of a line only a tick puts inside a balance: a purchase
         on a card (ruling#5060 and ruling#5061).  Bought Jan 20, $250.00 typed for that day
@@ -369,25 +355,25 @@ class StatementCoverage:
         Jan 20's, and a tick would lower two days the owner had not ticked it on.
 
         Args:
-            line: A :class:`ClearableLine` whose ``reconciled_by_id`` is set.
+            side: A side whose ``balance_id`` is set.
 
         Returns:
-            Its ``reconciled_by_id``.
+            Its ``balance_id``.
 
         Raises:
             RuntimeError: When the named assertion is not one this account made
                 (:meth:`_recorded_anchor_id`).
         """
-        if line.reconciled_by_id not in self.anchor_ids:
+        if side.balance_id not in self.anchor_ids:
             raise RuntimeError(
-                f"clearing link {line.reconciled_by_id} names an assertion "
+                f"clearing link {side.balance_id} names an assertion "
                 f"this account has not made.  The composite foreign keys "
                 f"fk_transactions_reconciled_by / "
                 f"fk_transaction_entries_reconciled_by make a cross-account "
                 f"link unwritable, so this is a coverage built for a DIFFERENT "
                 f"account than the line it was asked about."
             )
-        return line.reconciled_by_id
+        return side.balance_id
 
     def day_of(self, anchor_id: int) -> date:
         """Return the civil day of one of this account's assertions.
@@ -400,50 +386,10 @@ class StatementCoverage:
         """
         return self.observed_days[self.anchor_ids.index(anchor_id)]
 
-    @property
-    def latest_statement_day(self) -> "date | None":
-        """Return the civil day of the account's most recent assertion.
 
-        **For RENDERING and SQL bounds, never for deciding what cleared.**  It
-        is the deliberate escape hatch
-        :attr:`~._amounts.ReconciledThrough.observed_day` already carries, on
-        the type that replaced it, and naming it that way is the point: reaching
-        for a raw day is visible in review where a ``<=`` was not.  Its one
-        caller is the entry list's caption ("already inside your balance as of
-        Aug 6"), which does not ask whether a line is inside a balance --
-        :meth:`is_cleared` is that question's only implementation.  (The
-        reconcile panel bounds its offer set with the governing assertion's own
-        ``observed_on``, threaded from ``cash_ledger.governing_anchor``, not
-        with this.)
-
-        The caption stays TRUE once links exist even for a purchase an EARLIER
-        statement cleared: a line inside the Aug 2 balance is inside the Aug 6
-        one too.
-
-        Returns:
-            The latest assertion's day, or ``None`` for an account whose owner
-            has never declared a balance.
-        """
-        return self.observed_days[-1] if self.observed_days else None
-
-    def is_cleared(self, line: ClearableLine) -> bool:
-        """Return whether *line* is inside some balance the user declared.
-
-        The question the entry reservation and the entry list's indicator ask --
-        they need no assertion's identity, only whether the money is already
-        counted -- and it is DERIVED from
-        :meth:`clearing_anchor_id` rather than stated a second way, so a change
-        to the rule cannot leave the reservation answering the old one.  That
-        was the failure mode ``ReconciledThrough`` itself was built to prevent,
-        one fact later.
-
-        Args:
-            line: Any :class:`ClearableLine`.
-
-        Returns:
-            True when some assertion cleared it.
-        """
-        return self.clearing_anchor_id(line) is not None
+def _day_taken(side: Side) -> "date | None":
+    """Return the day the bank took *side*'s money, or ``None`` while it has not been seen to."""
+    return None if side.bank_day is None else side.bank_day.day
 
 
 def statement_coverage(

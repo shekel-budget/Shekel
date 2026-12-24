@@ -48,7 +48,8 @@ from app.services.card_cash_back import held_cash_back_item
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.settle_day import SettleDay, record_settle_day
+from app.services.settle_day import SettleDay
+from app.services.settle_day_writer import record_settle_day
 from tests._test_helpers import (
     add_entry,
     add_txn,

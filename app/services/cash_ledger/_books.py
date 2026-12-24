@@ -149,7 +149,7 @@ def reject_movement_before_books_open(
     reports ``$850.00`` of unrealized change against a real ``$150.00``.
 
     It is asked by the TWO writers of a settle day -- the ORM one
-    (:func:`app.services.settle_day.record_settle_day`, which every door for
+    (:func:`app.services.settle_day_writer.record_settle_day`, which every door for
     both ``budget.transactions`` and ``budget.transaction_entries`` goes
     through) and the bulk one (``reconcile_service.record_settled_days``, a
     ``query.update()`` with no ORM instance to hand that function).  Two
@@ -188,7 +188,7 @@ def reject_movement_before_books_open(
     # write path, and SQLAlchemy autoflushes pending mutations before a query:
     # the caller has already assigned part of the row it is midway through
     # writing -- ``apply_status_change`` sets ``status_id`` before it reaches
-    # :func:`app.services.settle_day.record_settle_day` -- so the flush lands a
+    # :func:`app.services.settle_day_writer.record_settle_day` -- so the flush lands a
     # half-written row against constraints that describe the finished one.
     # Measured (while the row still carried its figure columns, through plan
     # step ``balance:X-bi-4b-1``): a row already carrying a settle day and no
@@ -374,7 +374,7 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
     step.
 
     **It asks nothing of the parent's state, and neither does the balance
-    fold** (step#6230, ``_movement_scope._movements_of``): a movement under a
+    fold** (step#6230, ``money_moved.moved_on``): a movement under a
     Cancelled or soft-deleted plan bounds the books because the balance counts
     it.  The set is wider than one fold's in two ways.  It asks no SCENARIO,
     since the books open once for them all.  And it counts a row's own settled

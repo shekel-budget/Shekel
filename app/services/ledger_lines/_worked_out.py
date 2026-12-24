@@ -87,7 +87,6 @@ from collections.abc import Collection, Iterable
 from app.enums import LedgerAccountClassEnum
 from app.extensions import db
 from app.models.account import Account
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at
 from app.services.account_projection import (
     AccountProjectionKind,
@@ -97,7 +96,7 @@ from app.services.account_projection import (
 from app.services.card_cash_back_item import cash_back_category_id
 from app.services.cash_ledger import CashLedgerWalk, owner_cash_records
 from app.services.loan_ledger import walk_loan_ledgers
-from app.services.transfer_legs import PlanItem
+from app.services.money_moved import Share
 
 from ._account_anchors import account_correction_lines
 from ._account_walk import account_corrections
@@ -170,7 +169,7 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     loan_walks = walk_loan_ledgers(
         [account.id for account in accounts if _is_loan(account)], scenario_id,
     )
-    lines = _movement_lines(cash.movements)
+    lines = _movement_lines(cash.moved)
     for account in accounts:
         if _is_loan(account):
             # A loan's opening, true-ups and payment splits come off its loan
@@ -250,33 +249,28 @@ def _is_loan(account: Account) -> bool:
     return classify_account(account) is AccountProjectionKind.AMORTIZING
 
 
-def _movement_lines(
-    movements: list[tuple[TransactionEntry, PlanItem]],
-) -> list[LedgerLine]:
+def _movement_lines(moved: list[Share]) -> list[LedgerLine]:
     """Return each movement's two lines, by the movement rule.
 
-    Every dated movement the owner holds in the scenario
-    (:attr:`app.services.cash_ledger.OwnerCashRecords.movements`), booked as
-    :func:`._movements.purchase_target`'s two legs in its parent's paycheck
-    on its own bank day.  Which movements the ledger holds is the loader's
-    answer, and what each is worth the leg's: a second statement of both here,
-    ``purchase_posts``, was deleted at task#4780
-    (finding#3294).
+    All the money the bank took through the owner's accounts in the scenario
+    (:attr:`app.services.cash_ledger.OwnerCashRecords.moved`), booked as
+    :func:`._movements.purchase_target`'s two legs in its plan's paycheck
+    on its own bank day.  Which movements the ledger holds and what each is
+    worth are the reader's answers (:mod:`app.services.money_moved`).
 
     Args:
-        movements: The owner's dated movements, each with its parent, in
-            movement-id order.
+        moved: The owner's shares, each with a bank day, ascending by side.
 
     Returns:
-        Two lines per movement, in movement-id order.
+        Two lines per share, in that order.
     """
     return [
         line
-        for entry, parent in movements
+        for share in moved
         for line in booking_lines(
-            purchase_target(entry, parent),
-            budgeted_period_id=parent.pay_period_id,
-            entry_date=entry.settled_on,
+            purchase_target(share),
+            budgeted_period_id=share.plan.pay_period_id,
+            entry_date=share.side.bank_day.day,
         )
     ]
 

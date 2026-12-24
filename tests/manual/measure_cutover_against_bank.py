@@ -722,8 +722,8 @@ def _arms(
                 balance_at.balance_at(account, context, day) - closing,
             )
             settled = sum(
-                (fact.delta for fact in walk.source_facts
-                 if fact.settled_on <= day),
+                (share.amount for share in walk.moved
+                 if share.side.bank_day.day <= day),
                 _ZERO_MONEY,
             )
             arms[("cutover", on_assertion)].append(

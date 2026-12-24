@@ -102,7 +102,7 @@ def _money_facts(facts):
     ``balance:X-bi-4`` re-points the fold onto movements and the zero step
     goes with the row's leg.
     """
-    return [fact for fact in facts if fact.delta]
+    return [share for share in facts if share.amount]
 
 
 def _money_steps(walk):
@@ -161,7 +161,7 @@ def _running_balance(account, scenario):
     ``test_the_steps_and_shapes.py``'s :class:`TestTheStepsReconstructTheReplay`
     proves this equals the replay's
     own terminal balance by reconstructing that balance INDEPENDENTLY from the
-    last assertion FACT + the post-assertion ``source_facts``, so this helper
+    last assertion FACT + the post-assertion ``moved``, so this helper
     is a convenience rather than the only statement of the total.
     """
     walk = walk_cash_ledger(account.id, scenario.id)
@@ -224,8 +224,8 @@ def _replay_terminal_balance(account, scenario):
     last = walk.anchor_facts[-1]
     return last.anchor_balance + sum(
         (
-            fact.delta for fact in walk.source_facts
-            if fact.settled_on > last.observed_on
+            share.amount for share in walk.moved
+            if share.side.bank_day.day > last.observed_on
         ),
         Decimal("0.00"),
     )

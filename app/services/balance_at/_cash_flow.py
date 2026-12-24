@@ -508,7 +508,7 @@ def cash_last_record_on(
     """
     _require_scenario(ctx)
     walk = _cash_fold.assembled_fold(account, ctx).walk
-    days = [fact.settled_on for fact in walk.source_facts]
+    days = [share.side.bank_day.day for share in walk.moved]
     days.extend(fact.observed_on for fact in walk.anchor_facts)
     return max((day for day in days if day <= ctx.as_of), default=None)
 

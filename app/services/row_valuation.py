@@ -196,7 +196,7 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     the close that books it (and ``posting_reads.settled_figure_clause``
     performed in SQL until task#3133 deleted it), over the same
     rows the fold books one by one on their
-    own days (``cash_ledger._events.settled_cash_facts`` reads the movements
+    own days (``money_moved.moved_on`` reads the movements
     and nothing of the row, ruling **R-BAL80**; a card purchase is a row of
     the record that moves no cash of its own, :func:`purchases_total` says
     why) -- so the figure a screen shows and the money the balance counts

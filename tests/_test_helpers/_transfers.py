@@ -534,7 +534,8 @@ def settle_cash_row(
     from app.enums import SettledDayBasisEnum, StatusEnum
     from app.extensions import db
     from app.services import status_seam
-    from app.services.settle_day import SettleDay, record_settle_day
+    from app.services.settle_day import SettleDay
+    from app.services.settle_day_writer import record_settle_day
     from app.services.status_seam._covering import sync_covering_movement
 
     # Settle through the real go-forward path: the seam flips the status and

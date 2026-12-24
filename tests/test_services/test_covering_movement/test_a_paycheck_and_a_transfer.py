@@ -23,7 +23,7 @@ from app.services import (
     status_seam,
     transfer_service,
 )
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from app.services.transfer_legs import parent_of
 from app.services.settle_day import SettleDay
 from app.services.ledger_lines import transit_key
@@ -91,12 +91,12 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             # The movement carries the money IN: the fact says income, and
             # says +figure; the row is worth that movement (R-BAL81).
             facts = [
-                fact for fact in settled_cash_facts(txn.account_id, txn.scenario_id)
-                if fact.entry_id == movement.id
+                fact for fact in moved_on(txn.account_id, txn.scenario_id)
+                if fact.side.id == movement.id
             ]
             assert len(facts) == 1
-            assert facts[0].is_income is True
-            assert facts[0].delta == Decimal("2572.78")
+            assert facts[0].plan.is_income is True
+            assert facts[0].amount == Decimal("2572.78")
             assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("2572.78")
 
     def test_the_fold_reads_the_movement_and_nothing_without_it(
@@ -108,7 +108,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             _settle(txn)
             db.session.flush()
             account_id, scenario_id = txn.account_id, txn.scenario_id
-            with_movement = _per_day(settled_cash_facts(account_id, scenario_id))
+            with_movement = _per_day(moved_on(account_id, scenario_id))
             assert with_movement[txn.settled_on] == Decimal("2572.78")
             movement = _only_movement(txn)
             # Deleted, THEN out of the list: the list no longer deletes (R-CC64;
@@ -119,7 +119,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             db.session.expire(txn)
             # Worth nothing without its movement (R-BAL81), as the fold reads.
             assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0")
-            assert _per_day(settled_cash_facts(account_id, scenario_id)) == {}
+            assert _per_day(moved_on(account_id, scenario_id)) == {}
 
     def test_the_posted_ledger_books_the_family_as_INCOME(
         self, app, seed_user, seed_periods,
@@ -235,15 +235,15 @@ class TestATransferIsCoveredOnBothLegs:
                 )
             facts = {
                 leg.cell_key: [
-                    fact for fact in settled_cash_facts(leg.account_id, leg.scenario_id)
-                    if fact.entry_id == _only_movement(leg).id
+                    fact for fact in moved_on(leg.account_id, leg.scenario_id)
+                    if fact.side.id == _only_movement(leg).id
                 ]
                 for leg in (expense, income)
             }
-            assert [fact.delta for fact in facts[expense.cell_key]] == [Decimal("-500.00")]
-            assert [fact.is_income for fact in facts[expense.cell_key]] == [False]
-            assert [fact.delta for fact in facts[income.cell_key]] == [Decimal("500.00")]
-            assert [fact.is_income for fact in facts[income.cell_key]] == [True]
+            assert [fact.amount for fact in facts[expense.cell_key]] == [Decimal("-500.00")]
+            assert [fact.plan.is_income for fact in facts[expense.cell_key]] == [False]
+            assert [fact.amount for fact in facts[income.cell_key]] == [Decimal("500.00")]
+            assert [fact.plan.is_income for fact in facts[income.cell_key]] == [True]
 
     def test_the_fold_reads_each_legs_movement_and_nothing_without_it(
         self, app, seed_user, seed_periods,
@@ -259,7 +259,7 @@ class TestATransferIsCoveredOnBothLegs:
             expected = {expense: Decimal("-500.00"), income: Decimal("500.00")}
             for leg, figure in expected.items():
                 account_id, scenario_id = leg.account_id, leg.scenario_id
-                with_movement = _per_day(settled_cash_facts(account_id, scenario_id))
+                with_movement = _per_day(moved_on(account_id, scenario_id))
                 assert with_movement[leg.settled_on] == figure
                 movement = _only_movement(leg)
                 side_records = _side_records_of(leg)
@@ -273,7 +273,7 @@ class TestATransferIsCoveredOnBothLegs:
                 db.session.expire(leg.transfer)
                 leg = _leg_again(leg)
                 assert status_seam.covered_cash_leg(leg, leg.account_id) == Decimal("0")
-                assert _per_day(settled_cash_facts(account_id, scenario_id)) == {}
+                assert _per_day(moved_on(account_id, scenario_id)) == {}
 
     def test_the_ledger_books_each_movement_against_transit_and_nothing_whole(
         self, app, seed_user, seed_periods,
@@ -425,13 +425,13 @@ class TestATransfersMovementsFollowItsLifecycle:
             db.session.flush()
             for leg in (expense, income):
                 assert db.session.get(TransactionEntry, movement_ids[leg.cell_key]) is None
-                assert settled_cash_facts(leg.account_id, leg.scenario_id) == []
+                assert moved_on(leg.account_id, leg.scenario_id) == []
             transfer_service.restore_transfer(xfer.id, user_id)
             db.session.flush()
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             for leg in _legs_of(xfer):
                 assert leg.record is None
-                assert settled_cash_facts(leg.account_id, leg.scenario_id) == []
+                assert moved_on(leg.account_id, leg.scenario_id) == []
 
     def test_an_undone_transfer_deleted_and_restored_is_a_plan(
         self, app, seed_user, seed_periods,
@@ -510,10 +510,10 @@ class TestATransfersMovementsFollowItsLifecycle:
             assert movement.account_id == other.id
             db.session.expire_all()
             assert db.session.get(TransactionEntry, movement.id).account_id == other.id
-            assert _per_day(settled_cash_facts(other.id, income.scenario_id)) == {
+            assert _per_day(moved_on(other.id, income.scenario_id)) == {
                 income.settled_on: Decimal("500.00"),
             }
-            assert settled_cash_facts(savings.id, income.scenario_id) == []
+            assert moved_on(savings.id, income.scenario_id) == []
             assert _only_movement(expense).account_id == seed_user["account"].id
 
 

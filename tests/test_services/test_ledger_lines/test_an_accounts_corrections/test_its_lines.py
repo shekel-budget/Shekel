@@ -22,7 +22,7 @@ from app.services.ledger_lines import (
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.utils.dates import display_today, to_display_date
 from tests._ledger_reads import (
     account_net,

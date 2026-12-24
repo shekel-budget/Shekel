@@ -22,7 +22,7 @@ that one (:attr:`CardCharge.bought_on`), because interest runs from it
 (:mod:`._card_interest`), and it decides no cycle:
 
 * a recorded charge on the day it posted
-  (:attr:`~app.services.cash_ledger.CashSourceFact.settled_on`), the day the
+  (:attr:`app.services.money_moved.Side.bank_day`), the day the
   walk steps on.  A purchase bought Jan 3 and posted Jan 6, after a Jan 5
   close, is on the Feb 5 statement, and listed in that cycle;
 * a planned one on the day it lands (ruling R-G) or, counted from its own
@@ -81,12 +81,11 @@ class CardCharge:
     Attributes:
         on: The day the card's balance takes it in (the module docstring).
         bought_on: The day it was made, never after :attr:`on`: a recorded
-            purchase's own
-            (:attr:`~app.services.cash_ledger.CashSourceFact.purchased_on`),
+            purchase's own (:attr:`app.services.money_moved.Share.happened`),
             which can be days before it posts.  Any other charge has the one
             day, a bill paid on the card included.
         name: What it is called: a recorded movement's own description
-            (:attr:`~app.services.cash_ledger.CashSourceFact.description`), a
+            (:attr:`app.services.money_moved.Share.name`), a
             planned item's name (a row's, a transfer side's label, a purchase in
             flight's), an estimated occurrence's definition's.
         owed: What it adds to what the card owes, positive, through the one
@@ -116,11 +115,11 @@ def _recorded_charges(walk: CashLedgerWalk) -> "list[CardCharge]":
     """
     return [
         CardCharge(
-            on=fact.settled_on, bought_on=fact.purchased_on,
-            name=fact.description, owed=owed(fact.delta), recorded=True,
+            on=share.side.bank_day.day, bought_on=share.happened.day,
+            name=share.name, owed=owed(share.amount), recorded=True,
         )
-        for fact in walk.source_facts
-        if fact.delta < ZERO
+        for share in walk.moved
+        if share.amount < ZERO
     ]
 
 

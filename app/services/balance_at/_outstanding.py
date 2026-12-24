@@ -273,7 +273,7 @@ def cash_outstanding_difference(
     samples the leaf's :func:`~app.services.cash_ledger.dated_deltas` through
     the shared :func:`~._fold.sample_cumulative` -- the same re-key the posting
     writer consumed until task#3133 and the same sampling core every
-    other balance in this package is read off.  Summing ``walk.source_facts``
+    other balance in this package is read off.  Summing ``walk.moved``
     here instead would be a third statement of "which day does this event count
     from, and for how much", which is precisely how two balances drift apart.
 

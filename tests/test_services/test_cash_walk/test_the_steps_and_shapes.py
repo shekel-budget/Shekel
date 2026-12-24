@@ -74,7 +74,7 @@ class TestDegenerateShapes:
         db.session.commit()
 
         walk = walk_cash_ledger(account.id, scenario.id)
-        assert walk.source_facts == []
+        assert walk.moved == []
         assert walk.anchor_facts == []
         assert dated_deltas(walk) == []
 

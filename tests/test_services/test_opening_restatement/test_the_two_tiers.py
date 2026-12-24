@@ -13,7 +13,8 @@ from app.models.account_opening import AccountOpening
 from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import account_opening_fact, earliest_recorded_movement_day
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.settle_day import SettleDay, record_settle_day
+from app.services.settle_day import SettleDay
+from app.services.settle_day_writer import record_settle_day
 from tests._test_helpers import (
     create_settled_cash_transaction,
     figure_source_columns,

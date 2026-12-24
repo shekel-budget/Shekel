@@ -6,10 +6,10 @@ from decimal import Decimal
 from app.services.cash_ledger import (
     ReconciledThrough,
     reconciled_through,
-    settled_cash_facts,
     walk_cash_ledger,
 )
 from app.services.balance_at._assertions import assertion_corrections
+from app.services.money_moved import moved_on
 from app.utils.dates import DISPLAY_TIMEZONE, to_display_date
 from tests._test_helpers import (
     account_never_asserted,
@@ -176,13 +176,13 @@ class TestTheClosingBalancePartition:
         db.session.commit()
 
         facts = {
-            fact.transaction_id: fact
-            for fact in settled_cash_facts(account.id, scenario.id)
+            share.plan.id: share
+            for share in moved_on(account.id, scenario.id)
         }
         # One civil day for the assertion and both settles -- which is exactly
         # the information the rule acts on.
-        assert facts[earlier.id].settled_on == date(2026, 7, 24)
-        assert facts[later.id].settled_on == date(2026, 7, 24)
+        assert facts[earlier.id].side.bank_day.day == date(2026, 7, 24)
+        assert facts[later.id].side.bank_day.day == date(2026, 7, 24)
         assert to_display_date(asserted_at) == date(2026, 7, 24)
 
         before, _delta = _corrections(account, scenario)[asserted_at]

@@ -6,9 +6,12 @@ Shekel Budget App -- Undo CC takes the row off the card (task#3055)
 (task#3054).  Undo CC says the money did not go on the card, so it sets the row
 back to Projected and the status seam moves the payment it keeps onto the row's
 own account (``status_seam._covering._move_home``); a later Paid leaves
-checking, and a later Credit puts it back on the card.  Setting Status back to
-Projected is the same act (``transaction_service.apply_requested_status``, the
-door ``undo_credit`` takes).  It amends ruling **R-CC42** for this state only.
+checking, and a later Credit puts it back on the card.  It IS Status set back to
+Projected (``transaction_service.apply_requested_status``), so these are that
+act's tests; the button's own, with the boxes it saves and the rows it refuses,
+are ``test_routes/test_a_popups_buttons_save_what_it_holds.py`` and
+``test_routes/test_c21_state_machine_broad_rollout.py``.  It amends ruling
+**R-CC42** for this state only.
 
 **The one example**: $800 of groceries dated Jan 3, its row in the Jan 2
 paycheck, on a card whose books open before Jan 2, closing on the 5th and due
@@ -19,18 +22,15 @@ that asserts it.
 from datetime import date
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import cash_ledger, status_seam, transaction_service
 from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.services.ledger_lines import linked_key
 from app.services.settle_day import SettleDay
-from tests._cards import DRAWN_CREDIT, DRAWN_PAID
+from tests._cards import DRAWN_CREDIT, DRAWN_PAID, undo_cc
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import typed
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
@@ -50,7 +50,7 @@ def _status(member):
 
 def _undo(row):
     """Press Undo CC on *row* and commit; return the row read fresh."""
-    transaction_service.undo_credit(row)
+    undo_cc(row)
     db.session.commit()
     db.session.expire_all()
     return db.session.get(Transaction, row.id)
@@ -214,36 +214,6 @@ class TestUndoCcTakesTheRowOffTheCard:
         _paid_on(row, _JAN_10)
         assert moved() == (-_EIGHT_HUNDRED, _ZERO)
 
-    def test_a_second_undo_cc_is_refused_and_changes_nothing(self, seed_user, seed_periods):
-        """Undo CC on a row already off the card (a stale tab): refused in words, still on checking."""
-        _card(seed_user)
-        row = _undo(_press(_groceries(seed_user, seed_periods[0])))
-
-        with pytest.raises(
-            ValidationError, match="Cannot unmark credit on a 'Projected' transaction",
-        ):
-            transaction_service.undo_credit(row)
-
-        db.session.rollback()
-        db.session.expire_all()
-        row = db.session.get(Transaction, row.id)
-        assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert [m.account_id for m in row.entries] == [seed_user["account"].id]
-
-    def test_setting_status_back_to_projected_is_the_same_act(self, seed_user, seed_periods):
-        """The Status dropdown's door: the payment on checking, the card back to $0.00."""
-        card = _card(seed_user)
-        row = _press(_groceries(seed_user, seed_periods[0]))
-
-        transaction_service.apply_requested_status(row, _status(StatusEnum.PROJECTED))
-        db.session.commit()
-        db.session.expire_all()
-        row = db.session.get(Transaction, row.id)
-
-        assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert [m.account_id for m in row.entries] == [seed_user["account"].id]
-        assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == _ZERO
-
 
 class TestABillThatLivesOnTheCard:
     """A row whose own account is the card keeps its payment there."""
@@ -269,26 +239,3 @@ class TestABillThatLivesOnTheCard:
         assert row.status_id == _status(StatusEnum.PROJECTED)
         assert (movement.account_id, movement.settled_on) == (card.id, None)
         assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
-
-
-class TestEveryOtherRowIsRefused:
-    """A row not on a card: refused in words, and nothing moves.
-
-    An old Credit row's case stood here until step#1034: its Undo CC deleted
-    its CC Payback, and the migration put every such row on the card
-    (ruling#5552).
-    """
-
-    def test_a_row_paid_from_checking_is_refused(self, seed_user, seed_periods):
-        """Paid on checking is not drawn Credit: refused in words, still Paid."""
-        _card(seed_user)
-        row = _paid_on(_groceries(seed_user, seed_periods[0]), _JAN_10)
-
-        with pytest.raises(ValidationError, match="Only Credit transactions can be unmarked"):
-            transaction_service.undo_credit(row)
-
-        db.session.rollback()
-        db.session.expire_all()
-        row = db.session.get(Transaction, row.id)
-        assert row.status_id == _status(StatusEnum.DONE)
-        assert [m.account_id for m in row.entries] == [seed_user["account"].id]

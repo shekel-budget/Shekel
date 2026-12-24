@@ -24,10 +24,12 @@ read $800 short (review B, ``cash_ledger._cash_leg``), and teaching those
 predicates a further settled status would state the fact twice.
 
 **Undo CC takes the row off the card** (task#3055,
-ruling#2887: "Paid means paid"): :func:`undo_credit` sets it back to Projected
-through the one status door Status -> Projected takes, and the status seam
-moves its kept payment onto the row's own account as it reverts, so a later
-Paid leaves checking and a later Credit puts it back on the card.  Where the
+ruling#2887: "Paid means paid"): it IS Status set back to Projected
+(:func:`._door.apply_requested_status`), and the status seam
+moves the row's kept payment onto its own account as it reverts, so a later
+Paid leaves checking and a later Credit puts it back on the card.  It was a verb
+of its own here, asking for that one status, until step#5160 made the popover's
+button a submit of its form.  Where the
 card's payoff already sent the money, the card keeps it, and the popover says
 by how much before the press (:func:`undo_credit_leaves_in_credit`,
 task#3095).
@@ -53,12 +55,13 @@ and the cell alike.
 **Credit is no status** since step#1034 put the old Credit rows on the card
 (ruling#5552) and took it out of ``ref.statuses`` (ruling#5810), so the old
 Undo CC, which deleted such a row's CC Payback, went with them: Undo CC on a
-row not on a card is refused in words (:func:`undo_credit`).
+row not on a card is refused in words, at the door
+(``routes.transactions._gates``).
 
 Architecture: no Flask imports; reads the row, the owner's cards, the day
 ``._card_day`` gives, what a moved payment's matches would withdraw and, on the
 caller's read pass, the card's balance without the payment; mutates through the
-settle verb and the status door only; does not commit.
+settle verb only; does not commit.
 """
 
 from __future__ import annotations
@@ -70,8 +73,6 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -91,10 +92,8 @@ from app.services.status_seam import (
     pending_payment_withdrawals,
     revert_moves_payment_home,
     settle_day_for_status,
-    settled_on_a_card,
 )
 from app.services.transaction_service._card_day import credit_settle_day
-from app.services.transaction_service._door import apply_requested_status
 from app.services.transaction_service._settle import settle_onto_card
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
@@ -269,46 +268,6 @@ def _past_the_opening(txn: Transaction, card: Account) -> str:
     )
 
 
-def undo_credit(txn: Transaction, *, press: Press | None = None) -> None:
-    """Undo CC: set *txn* back to Projected, off the card it was put on.
-
-    **A row put on the card** (:func:`mark_as_credit`, drawn Credit) goes
-    back through ``apply_requested_status``, the door the popover's Status
-    -> Projected takes, so the two are one act: the status seam releases its
-    day and moves its kept payment onto the row's own account
-    (``status_seam._covering._move_home``), out of every match naming it on
-    the card, under *press*.  The figure stays with the payment, as every
-    revert keeps it (ruling **R-BAL61**), so a later Paid leaves checking at
-    that figure and a later Credit puts it back on the card.  The seam logs
-    the move (``credit_unmarked``), so the dropdown's door logs it too.  A
-    bill that lives on the card keeps its payment there and logs nothing.
-
-    **Every other row is refused in words**: a row not drawn Credit has
-    nothing on a card to take off.  An old Credit row's press deleted its CC
-    Payback until step#1034's migration put every such row on the card
-    (ruling#5552), and the words are that press's refusal, said in the status
-    the row is stored and drawn as.
-
-    Args:
-        txn: The row pressed, already proven the caller's by the door.
-        press: The save's :class:`~app.services.match_press.Press`, over the
-            bank lines the card's caption named.
-
-    Raises:
-        ValidationError: When *txn* is not drawn Credit, when the books hold
-            the revert (ruling **R-PC97**), or when the press would free
-            other lines than its page named (ruling **R-CC127**).
-    """
-    if not settled_on_a_card(txn):
-        raise ValidationError(
-            f"Cannot unmark credit on a '{txn.status.name}' transaction.  "
-            "Only Credit transactions can be unmarked."
-        )
-    apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED), press=press,
-    )
-
-
 @dataclass(frozen=True)
 class LeftInCredit:
     """The card a row's Undo CC leaves in credit, and by how much.
@@ -325,7 +284,7 @@ class LeftInCredit:
 def undo_credit_leaves_in_credit(
     txn: Transaction, ctx: BalanceContext,
 ) -> LeftInCredit | None:
-    """Return the card :func:`undo_credit` would leave in credit, or ``None``.
+    """Return the card Undo CC would leave in credit, or ``None``.
 
     **Undo CC's credit line** (task#3095, ruling#3955), said
     beside the press, and beside Status set back to Projected, which is the

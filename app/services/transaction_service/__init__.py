@@ -69,8 +69,8 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
   tender, on the row's own day or the one its page typed, on the card it
   names or the one card it could mean (task#2929, task#3056); which
   rows offer it, and whether the C key and the palette press it at once or
-  open the popover (task#3114); and Undo CC, the revert
-  that takes it off the card (task#3055), and what it leaves the
+  open the popover (task#3114); and what Undo CC, the revert
+  that takes it off the card (task#3055), leaves the
   card in credit (task#3095);
 * :mod:`._card_day` -- the day money put on a CARD is dated, by Credit or by
   a Paid whose payment lands on the card (task#3234,
@@ -90,7 +90,6 @@ from app.services.transaction_service._credit import (
     credit_opens_the_popover_by_key,
     credit_returns_it,
     mark_as_credit,
-    undo_credit,
     undo_credit_leaves_in_credit,
 )
 from app.services.transaction_service._delete import (
@@ -155,7 +154,6 @@ __all__ = [
     "settled_status_id",
     "settled_status_member",
     "settles_from_entries",
-    "undo_credit",
     "undo_credit_leaves_in_credit",
     "verify_requested_status",
 ]

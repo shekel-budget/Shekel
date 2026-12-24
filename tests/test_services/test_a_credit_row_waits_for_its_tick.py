@@ -42,7 +42,7 @@ from app.services.balance_at import (
     records_balance_at,
 )
 from app.services.settle_day import SettleDay
-from tests._cards import add_savings
+from tests._cards import add_savings, undo_cc
 from tests._test_helpers import (
     add_txn,
     create_account_via_service,
@@ -266,7 +266,7 @@ class TestATickPutsItInsideThatBalance:
         _tick(_statement(seed_user, card), purchases={payment.id})
         row = db.session.query(Transaction).filter_by(name="Pharmacy").one()
 
-        transaction_service.undo_credit(row)
+        undo_cc(row)
         db.session.commit()
 
         assert _payment(row).reconciled_by_id is None

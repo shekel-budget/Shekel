@@ -3,8 +3,7 @@ Shekel Budget App -- What a page NAMED before the press
 
 One translation, made identically by every door a page with ONE set of
 withdrawal captions posts to: the transaction popover's Save, Paid / Received,
-Credit and Delete (``routes/transactions/mutations.py``), its Undo CC
-(``routes/transactions/credit.py``), the transfer
+Credit, Undo CC and Delete (``routes/transactions/mutations.py``), the transfer
 popover's Save and Paid (``routes/transfers/mutations.py``), the purchase
 list's X and edit form (``routes/entries.py``), and carry-forward's Confirm,
 one set for its whole batch (``routes/transactions/carry_forward.py``, leaf

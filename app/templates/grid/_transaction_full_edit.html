@@ -149,10 +149,9 @@
     R-CC127). -#}
 {% set credit_presses = credit_offered and credit_cards and not paid_records_nothing %}
 {% set credit_frees = credit_presses and credit_frees_a_line %}
-{#- What the card NAMED, the one value every press on it posts back as
-    `shown_lines`: the form's hidden field (Save, Paid, Received and Credit),
-    and Undo CC's `hx-vals` (the delete dialog names its own lines, below).
-    One read names them, the row's payment's. -#}
+{#- What the card NAMED, the one value every press of its form posts back as
+    `shown_lines`, its hidden field (the delete dialog names its own lines,
+    below).  One read names them, the row's payment's. -#}
 {% set named_lines = shown_line_ids(payment_withdraws)
    if paid_caption or estimate_caption or zero_caption or tender_caption
       or off_card_frees or credit_frees
@@ -231,13 +230,15 @@
     </button>
     {#- Undo CC on a row DRAWN as Credit: a row on the card (task#3054),
         whose press sets it back to Projected with its payment on the row's
-        own account (task#3055). -#}
+        own account (task#3055), as Status set to Projected and Save do, then
+        saves the boxes.  `formnovalidate`: a box out of its bounds is no reason
+        to hold a press that only takes the row off the card.  "Money moved on"
+        is drawn out of its own on a row put on the card on a day before the
+        pay schedule starts, and the press drops that day anyway. -#}
     {% elif drawn and drawn.on_card %}
-    <button type="button" class="btn btn-xs btn-outline-warning flex-grow-1"
-            hx-delete="{{ url_for('transactions.unmark_credit', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
+    <button type="submit" form="{{ form_id }}" name="act" value="undo_credit"
+            formnovalidate
+            class="btn btn-xs btn-outline-warning flex-grow-1"
             aria-label="Undo credit card">
       <i class="bi bi-x-circle"></i> Undo CC
     </button>
@@ -356,7 +357,7 @@
     <input type="hidden" name="version_id" value="{{ txn.version_id }}">
     {#- **What this card's captions NAMED** (plan step
         credit_card:CC-5-4a-5, rulings R-CC81 / R-CC127): `named_lines`,
-        posted on every Save, Paid, Received and Credit.  ALWAYS rendered: a
+        posted on every press of the form.  ALWAYS rendered: a
         card that named nothing says so, where a surface with no caption (the
         grid's one-click Mark Paid) posts no field at all. -#}
     <input type="hidden" name="shown_lines" value="{{ named_lines }}">

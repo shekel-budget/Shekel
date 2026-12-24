@@ -28,7 +28,6 @@ from app.routes.transactions._bp import transactions_bp
 from app.schemas.validation import (
     CreditPressSchema,
     MarkDoneSchema,
-    ShownLinesSchema,
     TransactionDeleteSchema,
     TransactionItemUpdateSchema,
     TransactionUpdateSchema,
@@ -113,11 +112,6 @@ _delete_dialog_schema = TransactionDeleteSchema()
 # named for a kept payment it puts on the card (ruling **R-CC127**).
 _credit_press_schema = CreditPressSchema()
 
-# Undo CC's: the bank lines the page named for what it frees, the payment it
-# takes off the card -- a DELETE's query string (plan step
-# ``credit_card:CC-5-4a-5``, ruling **R-CC80**; task#3055).
-_undo_credit_schema = ShownLinesSchema()
-
 
 def _mark_done_success_response(txn, target):
     """Build the success response tuple for a mark_done request.
@@ -143,7 +137,7 @@ def _mark_done_success_response(txn, target):
         (``routes/transfers/_helpers._render_post_mutation_cell``), which
         keeps ``gridRefresh`` because the far leg's cell may change too and
         only a full reload re-renders it today;
-        ``mark_credit`` / ``cancel_transaction`` / ``unmark_credit``
+        ``mark_credit`` / ``cancel_transaction``
         likewise keep ``gridRefresh`` because they add or remove grid
         rows, which an in-place cell swap cannot express.
 

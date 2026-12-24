@@ -340,18 +340,18 @@ class TestTransactionAccessControl:
                 response, "POST /transactions/<id>/mark-credit",
             )
 
-    def test_unmark_credit_blocked(
+    def test_undo_cc_blocked(
         self, app, second_auth_client, seed_full_user_data,
     ):
-        """User B cannot unmark credit on User A's transaction."""
+        """User B cannot press Undo CC on User A's transaction."""
         with app.app_context():
             target_id = seed_full_user_data["transaction"].id
-            response = second_auth_client.delete(
-                f"/transactions/{target_id}/unmark-credit"
+            response = second_auth_client.patch(
+                f"/transactions/{target_id}", data={"act": "undo_credit"},
             )
             _assert_not_found(
                 response,
-                "DELETE /transactions/<id>/unmark-credit",
+                "PATCH /transactions/<id> with act=undo_credit",
             )
 
     def test_cancel_transaction_blocked(

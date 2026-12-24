@@ -160,7 +160,8 @@ class TransactionUpdateSchema(BaseSchema):
     shown_lines = ShownIds(allow_none=True)
     # Which button was pressed (step#5160): Paid and Received save the boxes as
     # Save does, then settle the row; Credit saves them, then puts it on a
-    # card.  Absent on Save and from the grid's quick edit.
+    # card; Undo CC takes it off one, then saves them.  Absent on Save and from
+    # the grid's quick edit.
     # ``routes._popup_act`` takes it out before the field loop.
     act = fields.Enum(PopupAct, by_value=True)
     # CREDIT's own two boxes: the day it puts the row on the card, and the card

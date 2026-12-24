@@ -554,15 +554,17 @@ class PopupAct(Enum):
     PAID = "paid"
     #: Credit, on a bill alone: the row goes on a credit card.
     CREDIT = "credit"
+    #: Undo CC, on a bill on a card alone: the row goes back to Projected, off it.
+    UNDO_CREDIT = "undo_credit"
 
 
 class ShownLinesSchema(BaseSchema):
     """A press that posts nothing but the lines its page named.
 
     The presses that load no other schema to declare :class:`ShownIds` on
-    (plan step ``credit_card:CC-5-4a-5``): the transfer popover's Paid, the
-    purchase list's X (a DELETE, so the query string) and the bill popover's
-    Undo CC (a DELETE too) -- and each row of the reconcile panel, whose form
+    (plan step ``credit_card:CC-5-4a-5``): the transfer popover's Paid and the
+    purchase list's X (a DELETE, so the query string)
+    -- and each row of the reconcile panel, whose form
     posts one ``shown_lines-<row id>`` field per captioned row and loads each
     value through this schema (``routes.accounts.reconcile.
     _submitted_shown_lines``, plan step ``credit_card:CC-5-4a-5c-1``), and

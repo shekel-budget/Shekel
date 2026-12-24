@@ -3,7 +3,7 @@ Shekel Budget App -- Transaction route package: mutation handlers.
 
 Every state-changing transaction route on a single row: the PATCH inline
 edit save, the DELETE soft/hard delete, and the status workflow
-(mark-done, cancel).  The two Credit doors are :mod:`.credit` since
+(mark-done, cancel).  Credit's own door is :mod:`.credit` since
 task#3056.  A transfer's LEG is not a row
 these doors admit (leaf ``balance:X-bi-6-1``, ruling **R-BAL87**): the grid
 draws it off the parent and its cell calls the transfer's own routes, so the
@@ -49,6 +49,7 @@ from app.routes.transactions._gates import (
     _reject_tracking_on_income,
     _reject_generated_due_date_edit,
     _reject_remaking_cash_back,
+    _reject_undo_off_a_card,
     _resolve_status_change,
     _stale_form_conflict,
 )
@@ -102,14 +103,17 @@ def _apply_regular_update(
     row across the grid, so it triggers a full ``gridRefresh`` instead of the
     in-place ``balanceChanged`` swap -- and so does a placed row's rename or
     re-category since plan step ``balance:X-bi-7b``, which moves it to
-    another grid row (ruling **R-BAL34**).
+    another grid row (ruling **R-BAL34**), and a save that takes the row off a
+    card, which re-prices the card's payment, another cell (step#5160).
 
     **The popup's Credit lands here too** (step#5160): its boxes are saved as a
     Save's are and ``transaction_service.mark_as_credit`` then puts the row on
     the card, where a Save applies the Status box.  One press and one commit, so
     a refusal of either saves nothing.  The boxes go first, so the figure is the
     one typed: ``$64.12`` over ``$50.00`` puts ``$64.12`` on the card.  It
-    answers ``gridRefresh``, as Credit's own door does.
+    answers ``gridRefresh``, as Credit's own door does.  **Its Undo CC is the
+    save whose Status is Projected** (:func:`~app.routes._popup_act.take_act`):
+    nothing here tells the button from the box.
 
     **This handler does not know what a status change means, and that is plan
     step X-ap.**  It used to call the status SEAM -- the mechanics primitive --
@@ -136,7 +140,8 @@ def _apply_regular_update(
 
     Returns:
         A Flask response tuple: the updated cell + ``gridRefresh`` (on a
-        period move, a re-filed row or a Credit) or ``balanceChanged`` on success, a 409 conflict
+        period move, a re-filed row, or a row put on a card or taken off one)
+        or ``balanceChanged`` on success, a 409 conflict
         cell on a concurrent commit, or a 400 on a rejected status
         change, a locked-field edit of a finalised row (#26), the income
         purchase-tracking guard, an amount the settle would discard, or a bad
@@ -200,13 +205,6 @@ def _apply_regular_update(
     # ``_apply_field_updates`` ``setattr``s every key it does not recognise.
     amount_authored = figure_was_authored(data, "estimated_amount")
     data.pop(as_rendered_field("estimated_amount"), None)
-
-    # Does this edit move the row to ANOTHER GRID ROW -- a placed row's name
-    # or category, which are its definition's (plan step balance:X-bi-7b,
-    # ruling R-BAL34)?  Asked BEFORE the field write for the same reason
-    # ``period_changed`` is: the write lands the new values on the
-    # definition, after which the question cannot be asked.
-    re_filed = _re_files_the_row(txn, data)
 
     # Apply the status and the settle day through the ONE status verb, in ONE
     # call, because they are ONE fact: a row is settled if and only if it
@@ -276,6 +274,22 @@ def _apply_regular_update(
         db.session.get(Status, data["status_id"]),
     )
 
+    # **Does this save change a cell besides the row's own?**  Then the page is
+    # reloaded (``gridRefresh``, app.js), because the answer swaps one cell.  A
+    # period move, and a placed row renamed or re-categorised, whose name and
+    # category are its definition's (plan step balance:X-bi-7b, ruling
+    # R-BAL34), draw the row somewhere else.  A row put on a card, or taken off
+    # one by Undo CC or by Status set back to Projected, re-prices the card's
+    # payment: `$800.00` of groceries taken off the Visa left that cell reading
+    # `$800` under a payment of `$0` (measured 2026-12-23, step#5160).  Asked
+    # BEFORE any write, as ``period_changed`` is: each reads what the row was.
+    reloads = (
+        period_changed
+        or _re_files_the_row(txn, data)
+        or credit is not None
+        or (unlocks and status_seam.settled_on_a_card(txn))
+    )
+
     # **The three excepts cover the WHOLE tail, commit included, and they were
     # split by the order the phases were written in rather than by a
     # decision** -- the same unification :func:`_mark_done_regular` records.
@@ -341,12 +355,9 @@ def _apply_regular_update(
         return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
     logger.info("user_id=%d updated transaction %d", current_user.id, txn_id)
 
-    # A period move needs a full grid refresh so the row appears under
-    # its new period, and so does a placed row renamed or re-categorised
-    # (it moves to another grid row), and a Credit, whose card's payoff row
-    # is another cell; an in-place edit only needs the
-    # balance rows recomputed.  ``gridRefresh`` reloads the page (app.js);
-    # the returned cell still swaps first, which is harmless before reload.
+    # An in-place edit only needs the balance rows recomputed; one that
+    # changes another cell reloads the page (``reloads``, above).
+    # The returned cell still swaps first, which is harmless before reload.
     # The Actual box restates what a carried envelope cost and the Status box
     # undoes its carry, so the rows its budget had rolled into are redrawn with
     # it (plan step balance:X-ax).
@@ -354,11 +365,7 @@ def _apply_regular_update(
         render_transaction_cell(txn) + render_carried_into_cells(carried_into),
         200,
         {
-            "HX-Trigger": (
-                "gridRefresh"
-                if period_changed or re_filed or credit is not None
-                else "balanceChanged"
-            ),
+            "HX-Trigger": "gridRefresh" if reloads else "balanceChanged",
         },
     )
 
@@ -442,10 +449,12 @@ def update_transaction(txn, _target):
     **The popup's Paid and Received are this door too** (step#5160): submits of
     the popup's one form, so what is typed in it is saved and the row settles in
     one commit, as a Save with Status set to Paid does.  The button names its
-    act and this picks the status (:func:`~app.routes._popup_act.take_act`).
+    act and that picks the status (:func:`~app.routes._popup_act.take_act`).
     **So is its Credit**, which saves the boxes and then puts the row on the
     card, on the day and the card of two boxes only it reads
-    (:func:`~app.routes.transactions._press.take_credit`).
+    (:func:`~app.routes.transactions._press.take_credit`).  **And so is its Undo
+    CC**: the row goes back to Projected and off the card, and the boxes are
+    then saved, as a Save with Status set back to Projected does.
 
     Optimistic locking (commit C-18 / F-010) operates in two layers:
 
@@ -516,9 +525,10 @@ def update_transaction(txn, _target):
     # Taken out here: it names no column, and the field loop below
     # ``setattr``s every key it does not recognise.
     posted = read_posted(data, absent=NOTHING_SHOWN)
-    credit = take_credit(data, take_act(
+    act = take_act(
         data, settled_status_id=transaction_service.settled_status_id(txn),
-    ))
+    )
+    credit = take_credit(data, act)
 
     # Route-boundary FK ownership (commit C-29 / F-029).  Reject
     # cross-user ``pay_period_id`` / ``category_id`` before the
@@ -537,10 +547,11 @@ def update_transaction(txn, _target):
     # form having submitted a version (clients that omit it fall
     # through to the SQLAlchemy-tier check at flush time).  ONE pin per
     # home the card edits -- the row's, and a placed row's definition's --
-    # decided by :func:`_stale_form_conflict`.
-    conflict = _stale_form_conflict(txn, data)
-    if conflict is not None:
-        return conflict
+    # decided by :func:`_stale_form_conflict`.  Then Undo CC on a row that is
+    # not on a card, which would un-pay it.
+    refusal = _stale_form_conflict(txn, data) or _reject_undo_off_a_card(txn, act)
+    if refusal is not None:
+        return refusal
 
     return _apply_regular_update(
         txn, data, target_period=target_period, posted=posted, credit=credit,
@@ -567,7 +578,7 @@ def delete_transaction(txn_id):
 
     Responds with ``gridRefresh`` rather than ``balanceChanged`` because the
     row LEAVES the grid, which an in-place cell swap cannot express -- the same
-    reason ``cancel_transaction`` and ``unmark_credit`` keep it.  The body is
+    reason ``cancel_transaction`` keeps it.  The body is
     empty: there is no cell left to render.
 
     Refusals (``deletion_refusal``) come back as the designed error fragment

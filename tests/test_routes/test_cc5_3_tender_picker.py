@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from html import unescape
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -596,8 +597,12 @@ class TestThePatchDoorTakesTheTender:
             payload["tender_account_id"] = str(checking.id)
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
             assert response.status_code == 400
-            assert b"is not settling, so a &#39;Paid from&#39; account" in response.data \
-                or b"is not settling, so a 'Paid from' account" in response.data
+            assert (
+                f"{txn.name} is being set back to Projected, which says its money did not "
+                "move, so the new 'Paid from' account has nothing to record. To record a "
+                "payment from that account, pick it and press Save. To set this back, leave "
+                "'Paid from' as it was and set Status to Projected."
+            ) in unescape(response.get_data(as_text=True))
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.DONE)

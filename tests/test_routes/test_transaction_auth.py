@@ -208,16 +208,16 @@ class TestTransactionOwnership:
             assert txn is not None
             assert txn.is_deleted is False
 
-    def test_unmark_credit_blocked(self, app, auth_client, seed_user, seed_periods_today):
-        """DELETE /transactions/<id>/unmark-credit returns 404 for another
+    def test_undo_cc_blocked(self, app, auth_client, seed_user, seed_periods_today):
+        """PATCH /transactions/<id> with act=undo_credit returns 404 for another
         user's txn and leaves the transaction status unchanged."""
         with app.app_context():
             other = _create_other_user_with_txn(seed_user, seed_periods_today)
             txn_id = other["transaction"].id
             orig_status = other["transaction"].status.name
 
-            resp = auth_client.delete(
-                f"/transactions/{txn_id}/unmark-credit"
+            resp = auth_client.patch(
+                f"/transactions/{txn_id}", data={"act": "undo_credit"},
             )
             assert resp.status_code == 404
 

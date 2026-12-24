@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
@@ -25,7 +25,13 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.models.user import UserSettings
-from app.services import card_payoff, cash_ledger, recurrence_engine, reconcile_service
+from app.services import (
+    card_payoff,
+    cash_ledger,
+    recurrence_engine,
+    reconcile_service,
+    transaction_service,
+)
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -229,6 +235,21 @@ def tick_the_purchases(card: Account) -> None:
     )
     assert landed == len(offered)
     db.session.commit()
+
+
+def undo_cc(row: Transaction) -> None:
+    """Take *row* off the card as the popup's Undo CC does, without committing.
+
+    The button asks for the status Projected (``routes._popup_act.take_act``), so at the
+    service it is that status and nothing besides; what the button adds, its boxes and
+    its refusal of a row not on a card, is the route's and tested there.
+
+    Args:
+        row: The row, on a card.
+    """
+    transaction_service.apply_requested_status(
+        row, ref_cache.status_id(StatusEnum.PROJECTED),
+    )
 
 
 def add_savings(seed_user, name: str = "Savings", *, observed_on=None) -> Account:

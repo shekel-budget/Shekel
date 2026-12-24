@@ -241,17 +241,6 @@ def carry_forward(period_id):
         return err
     balance_ctx, _source_period, current_period = ctx
 
-    # Pylint: ``duplicate-code`` -- the commit + ``NotFoundError`` -> 404 /
-    # ``ValidationError`` -> rollback -> 400 translation below is generic
-    # Flask error-handling boilerplate that also appears in
-    # ``credit.unmark_credit`` (and ~3 other route files), but the two
-    # routes are unrelated -- a period-batch carry-forward vs a single-row
-    # credit unmark -- and differ in everything around it (StaleData
-    # handling, the ``count`` return value, the success body), so a shared
-    # wrapper would over-couple them (coding-standards rule 13).  One-sided
-    # ``duplicate-code`` disable (see plan.md Phase 3 split-trap notes);
-    # ``credit.unmark_credit`` stays un-disabled.
-    # pylint: disable=duplicate-code
     try:
         count = carry_forward_service.carry_forward_unpaid(
             period_id, current_period.period_id, balance_ctx.scenario_id,

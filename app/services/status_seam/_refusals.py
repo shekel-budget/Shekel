@@ -28,16 +28,18 @@ One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says w
 that CHECK and the row's figure columns at plan step ``balance:X-bi-4b-2``.)
 
 Each reads columns and the settled-status predicate, then raises or returns.
-No mutation and no Flask.  Four of them read the session as well: the
+No mutation and no Flask.  Six of them read the session as well: the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
 it is refusing; :func:`reject_revert_of_a_spent_carry` reads the row a
 carry landed in, only for a row that has a link, then prices the carried
-envelope and reads that row's paycheck, only where that row is paid; and
+envelope and reads that row's paycheck, only where that row is paid;
 :func:`reject_tender_off_the_card` and
 :func:`reject_nothing_moved_on_the_card` read the row's covering movement and
 its account, where the caller has not loaded them, the second only for a
-record of $0.00.
+record of $0.00; and :func:`reject_figure_without_settled_status` and
+:func:`reject_tender_without_settled_status` read the same two, only of a
+settled row they are refusing.
 """
 
 from datetime import date
@@ -56,6 +58,7 @@ from app.services.status_seam._record import (
     Settlement,
     card_paid_on,
     revert_moves_payment_home,
+    settled_on_a_card,
 )
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
@@ -141,6 +144,41 @@ def reject_settle_day_without_settled_status(
     )
 
 
+def _being_set_back(row: StatusBearingRow, stated: str) -> str:
+    """Return how the refusal of *stated* on a settled row being set back opens.
+
+    step#5160's Decision.  Both edit popups post the whole row, so a figure or an
+    account changed on a Paid row arrives beside the press that sets it back.
+    That row used to be told to mark itself paid, by its number.
+
+    Args:
+        row: The settled row or transfer.
+        stated: What was changed, as its box is labelled.
+
+    Returns:
+        The sentence saying why nothing was recorded.
+    """
+    return (
+        f"{row.name} is being set back to Projected, which says its money did "
+        f"not move, so the new {stated} has nothing to record."
+    )
+
+
+def _set_it_back(row: StatusBearingRow) -> str:
+    """Return the press that sets a settled *row* back, as its popup offers it.
+
+    Args:
+        row: The settled row or transfer, a row's ``entries`` loaded or loadable.
+
+    Returns:
+        Undo CC for a row drawn Credit, whose popup says Credit where another's
+        says Paid; the Status box for every other.
+    """
+    if isinstance(row, Transaction) and settled_on_a_card(row):
+        return "press Undo CC"
+    return "set Status to Projected"
+
+
 def reject_figure_without_settled_status(
     row: StatusBearingRow, new_status_id: int,
 ) -> None:
@@ -154,10 +192,15 @@ def reject_figure_without_settled_status(
 
     **It is a refusal rather than a drop, and the distinction is a user's typed
     number.**  Both update schemas set ``Meta.unknown = EXCLUDE``, so a figure
-    this tier discarded would vanish with no message.  A FORM never reaches it:
-    :func:`~app.services.status_seam.figure_for_status` drops an echoed box on the way OUT of the
-    settled band, which is ruling **R-EG**'s argument applied to the figure, so
-    what lands here is a caller asserting both facts on purpose.
+    this tier discarded would vanish with no message.  An UNTOUCHED box never
+    reaches it: :func:`~app.services.status_seam.figure_for_status` drops an
+    echo on the way OUT of the settled band, which is ruling **R-EG**'s argument
+    applied to the figure.
+
+    **Two sentences, by what the row IS** (step#5160).  A settled row lands here
+    when the Actual is changed in the press that sets the row back, and is told
+    to save the Actual first.  Any other row draws no Actual box, so only a
+    crafted request or a service caller lands here with one.
 
     The noun comes from the MODEL class, never from a caller-supplied label --
     the reason :data:`~app.services.status_seam.StatusBearingRow` gives for the
@@ -175,6 +218,11 @@ def reject_figure_without_settled_status(
     """
     if new_status_id in settled_status_ids():
         return
+    if row.status_id in settled_status_ids():
+        raise ValidationError(
+            f"{_being_set_back(row, 'Actual')} Save the Actual first, then "
+            f"{_set_it_back(row)}."
+        )
     noun = "Transfer" if isinstance(row, Transfer) else "Transaction"
     raise ValidationError(
         f"{noun} {row.id} is not settling, so a figure has nothing to record: "
@@ -191,13 +239,17 @@ def reject_tender_without_settled_status(
     :func:`reject_figure_without_settled_status`'s twin for the record's third
     fact (plan step ``credit_card:CC-5-3``): the account a payment moved
     through is a statement about money that MOVED, so beside a status under
-    which nothing moves it has nothing to record.  A FORM never reaches it --
-    :func:`~app.services.status_seam.tender_for_status` drops an untouched
-    picker on the way OUT of the settled band, ruling **R-EG**'s argument
+    which nothing moves it has nothing to record.  An UNTOUCHED picker never
+    reaches it -- :func:`~app.services.status_seam.tender_for_status` drops an
+    echo on the way OUT of the settled band, ruling **R-EG**'s argument
     applied to the tender -- so what lands here is a submission asserting
-    both facts on purpose: "it was paid from the card" and "it did not
+    both facts: "it was paid from the card" and "it did not
     move".  Refused rather than dropped, for the reason the figure's twin
     gives: a silently discarded field is how a user's stated fact vanishes.
+    **Two sentences, as the figure's twin has**: a settled row being set back is
+    told the two presses its popup offers, Undo CC on a bill that lives on the
+    card (the one row on a card whose popup draws the picker); a Projected row,
+    whose picker a Save posts, is told what the picker is for.
 
     A ``Transaction`` alone: a transfer's money moves on its legs, and the
     transfer service names each leg's account itself.
@@ -215,6 +267,13 @@ def reject_tender_without_settled_status(
     """
     if new_status_id in settled_status_ids():
         return
+    if row.status_id in settled_status_ids():
+        box = "'Received into'" if row.is_income else "'Paid from'"
+        raise ValidationError(
+            f"{_being_set_back(row, f'{box} account')} To record a payment "
+            "from that account, pick it and press Save. To set this back, leave "
+            f"{box} as it was and {_set_it_back(row)}."
+        )
     raise ValidationError(
         f"Transaction {row.id} is not settling, so a 'Paid from' account has "
         "nothing to record: it states which account the money MOVED through. "

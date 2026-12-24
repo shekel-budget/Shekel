@@ -205,7 +205,8 @@ class _Submits(HTMLParser):
     """Every submit button of a page, in page order: its form, name, value and words.
 
     A button's form is the one its ``form`` attribute names, else the one it
-    stands in.  A disabled one is left out, as a browser presses none.
+    stands in.  A disabled one is left out, as a browser presses none.  One with
+    ``formnovalidate`` is never held for what a box holds.
     """
 
     def __init__(self):
@@ -226,6 +227,7 @@ class _Submits(HTMLParser):
             self._open = {
                 "form": attributes.get("form", self._form), "says": "",
                 "name": attributes.get("name"), "value": attributes.get("value", ""),
+                "holds": "formnovalidate" not in attributes,
             }
             self.found.append(self._open)
 
@@ -311,6 +313,10 @@ class _PopupControls(EnabledFormControls):
                 f"the popup's {name!r} offers {pickable}, not {values}"
             )
             controls[name] = values
+        return controls
+
+    def hold(self, controls):
+        """Refuse to send *controls* where a browser would ask for a box to be put right."""
         empty = {
             name for name, box in self.limits.items()
             if "required" in box and not any(controls.get(name, []))
@@ -323,7 +329,6 @@ class _PopupControls(EnabledFormControls):
         }
         if outside:
             raise BrowserHoldsThePress(f"{sorted(outside)} is outside the bounds its box states")
-        return controls
 
     def _is_outside(self, name, value):
         """Whether *value* is past the ``min`` or ``max`` of the box *name*, an empty one never."""
@@ -353,7 +358,8 @@ def press(html, says, **typed):
         The :class:`Press`.
 
     Raises:
-        BrowserHoldsThePress: A required box is empty, or a box is outside its bounds.
+        BrowserHoldsThePress: A required box is empty, or a box is outside its bounds,
+            and the button does not carry ``formnovalidate``.
         AssertionError: No one submit says *says*, or the popup does not offer
             what was typed.
     """
@@ -369,6 +375,8 @@ def press(html, says, **typed):
     reader = _PopupControls(button["form"], typed)
     reader.feed(html)
     posted = reader.with_typed()
+    if button["holds"]:
+        reader.hold(posted)
     if button["name"]:
         posted[button["name"]] = [*posted.get(button["name"], []), button["value"]]
     method = "patch" if "hx-patch" in reader.form else "post"

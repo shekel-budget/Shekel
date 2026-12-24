@@ -364,12 +364,10 @@ class TestTheTransferDoorsServeTheLeg:
     def test_a_refused_mobile_mark_paid_on_a_cancelled_leg_keeps_the_cards_id(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A stale card's Mark Paid on a CANCELLED transfer: a 400 banner in the card's wrapper.
+        """A stale card's Mark Paid on a CANCELLED transfer: the leg's card, with a 400 banner.
 
-        A cancelled leg yields no row key (the card lists filter cancelled
-        items out), so the refusal swaps in the banner-only wrapper that
-        keeps the requesting card's id -- ``_mobile_card_error.html``, whose
-        id now composes through ``card_dom_id`` for a leg as for a row.
+        A cancelled leg has a card of its own (ruling#6683), so the refusal
+        redraws it, under the requesting card's id, saying Cancelled.
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -394,18 +392,18 @@ class TestTheTransferDoorsServeTheLeg:
         html = resp.get_data(as_text=True)
         assert f'id="card-tp-xfer-{xfer_id}-{checking_id}"' in html
         assert "Invalid transfer status transition" in html
+        assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in html
+        assert "Mark Paid" not in html
 
-    def test_a_stale_card_of_a_cancelled_leg_answers_the_legs_desktop_cell(
+    def test_a_stale_card_of_a_cancelled_leg_answers_the_legs_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A stale card's conflict on a CANCELLED transfer: the leg's desktop cell.
+        """A stale card's conflict on a CANCELLED transfer: the leg's card, saying so.
 
-        A stale PATCH's 409 names no refusal, and a cancelled leg yields no
-        card row key, so the one card renderer falls back to the item's
-        desktop cell -- the rule a row's card takes (finding BAL-565's race),
-        written once for both shapes by ruling#1983's route fold and
-        decided by the lane.  The transfer twin drew the banner-only wrapper
-        here with no message: a red banner reading ``None``.
+        A stale PATCH's 409 names no refusal.  The leg yielded no card until
+        ruling#6683, and this answered its desktop cell; before ruling#1983's
+        route fold it was the banner-only wrapper with no message, a red
+        banner reading ``None``.
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -430,9 +428,9 @@ class TestTheTransferDoorsServeTheLeg:
             )
         assert resp.status_code == 409, resp.get_data(as_text=True)[:300]
         html = resp.get_data(as_text=True)
-        assert f'data-cell="{leg_dom_id(xfer_id, checking_id)}"' in html
-        assert "$200" in html
-        assert "mobile-card-wrapper" not in html
+        assert f'id="card-tp-xfer-{xfer_id}-{checking_id}"' in html
+        assert ": $200.00 -- Cancelled" in html
+        assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in html
         assert "<span>None</span>" not in html
 
     def test_one_card_renderer_falls_back_alike_for_a_row_and_a_leg(
@@ -442,9 +440,11 @@ class TestTheTransferDoorsServeTheLeg:
 
         The two shapes' cards are ONE renderer since ruling#1983
         (``routes/_mobile_card.render_mobile_card``), so the fallback is one
-        rule: a cancelled row and a cancelled transfer's leg, each drawn as a
-        card with no refusal to show, come back as the cell the desktop grid
-        draws for that item -- its own ``data-cell`` id and its own figure.
+        rule: a deleted row and a deleted transfer's leg, each drawn as a card
+        with no refusal to show (finding BAL-565's race, a Delete queued
+        behind Mark Paid), come back as the cell the desktop grid draws for
+        that item -- its own ``data-cell`` id and its own figure.  A
+        CANCELLED item took this arm too until ruling#6683 gave it a card.
         """
         # pylint: disable=import-outside-toplevel
         from flask_login import login_user
@@ -470,15 +470,9 @@ class TestTheTransferDoorsServeTheLeg:
             db.session.commit()
             row_id, xfer_id = row.id, xfer.id
             checking_id = seed_user["account"].id
-            transfer_service.update_transfer(
-                xfer_id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.CANCELLED),
-            )
+            row.is_deleted = True
+            xfer.is_deleted = True
             db.session.commit()
-            cancelled_row = auth_client.post(f"/transactions/{row_id}/cancel")
-            assert cancelled_row.status_code == 200, (
-                cancelled_row.get_data(as_text=True)[:300]
-            )
             with app.test_request_context("/"):
                 login_user(seed_user["user"])
                 row_card = render_mobile_card(

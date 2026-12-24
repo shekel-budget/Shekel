@@ -433,27 +433,24 @@ class TestARepeatingBill:
 
 
 class TestAnItemNotPaid:
-    """No Undo button, and the Status box it always had."""
+    """No Undo button, and the Status box a planned one always had.
 
-    @pytest.mark.parametrize("member", [StatusEnum.PROJECTED, StatusEnum.CANCELLED])
+    A cancelled one's card is ``test_a_cancelled_items_card``'s (ruling#6686).
+    """
+
     @pytest.mark.parametrize("kind", ["bill", "transfer"])
     def test_its_status_box_stays(
-        self, auth_client, seed_user, seed_periods_today, kind, member,
+        self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """Projected or Cancelled: the Status box, live, and no button."""
+        """Planned again: the Status box, live, and no button."""
         item = one_paid(kind, seed_user, seed_periods_today)
         assert undo_button(page_of(auth_client, item)).press(auth_client).status_code == 200
-        if member is StatusEnum.CANCELLED:
-            assert auth_client.post(f"{doors_of(item)[1]}/cancel").status_code == 200
-        assert fresh(item).status_id == status_id_of(member)
+        assert fresh(item).status_id == status_id_of(StatusEnum.PROJECTED)
 
         page = page_of(auth_client, item)
 
         assert undo_button(page) is None
         assert not field_is_disabled(page, "status_id")
-        assert ("Set Status to Projected to change its" in said(page)) is (
-            member is StatusEnum.CANCELLED
-        )
 
 
 class TestAnUndoThatWouldBeRefused:

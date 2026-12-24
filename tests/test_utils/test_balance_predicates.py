@@ -51,6 +51,7 @@ from app.utils.balance_predicates import (
     is_done,
     is_projected,
     is_projected_clause,
+    starts_or_stops_a_cancel,
     settled_status_ids,
 )
 from tests._test_helpers import one_off_row_of
@@ -508,11 +509,7 @@ class TestIsProjected:
 class TestIsCancelled:
     """Pins ``is_cancelled`` (Commit 29 / MED-02 residual).
 
-    Centralizes the inline ``status_id == cancelled_id`` comparisons
-    in ``app/routes/grid/`` (skip-cancelled row-key collection,
-    mirroring the templates' ``!= STATUS_CANCELLED`` guards) and
-    ``entry_service.create_entry`` (block entries on
-    cancelled-status transactions).  It was graded narrower than
+    What an item is, asked of its stored status.  It was graded narrower than
     ``is_balance_contributing`` on a row stored in Credit, excluded from
     balance but not cancelled, until step#1034: no row stores Credit since
     (ruling#5552).
@@ -540,6 +537,19 @@ class TestIsCancelled:
                 assert is_cancelled(txn) is False, (
                     f"is_cancelled returned True for {member.name}"
                 )
+
+    def test_a_move_starts_or_stops_a_cancel_where_one_end_is_cancelled(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Every move from each status a row stores to each other, and to its own."""
+        with app.app_context():
+            for before in StatusEnum:
+                txn = _make_txn(db, seed_user, seed_periods, before)
+                for after in StatusEnum:
+                    ends = [before, after].count(StatusEnum.CANCELLED)
+                    assert starts_or_stops_a_cancel(
+                        txn, ref_cache.status_id(after),
+                    ) is (ends == 1), f"{before.name} to {after.name}"
 
 
 class TestIsDone:

@@ -20,19 +20,29 @@
     itself, which htmx does for a button of a form, and no box holds it: the
     browser checks boxes only for a submit. -#}
 {% macro undo_control(undo, question, url, target_id, form_id) %}
-{%- if undo.refusal is not none %}
+{{- way_back(undo.refusal, undo.act.button, "act", "undo", url, target_id, form_id, question) }}
+{%- endmacro %}
+
+{#- That button and that reason, for any item with one way back to planned: a
+    paid one's undo, above, and a cancelled one's
+    (`_cancelled_item_macros.html`, step#6583), which asks no question.  The
+    press posts `value` under `name` beside the form's boxes. -#}
+{% macro way_back(refusal, says, name, value, url, target_id, form_id, question=none) %}
+{%- if refusal is not none %}
 <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
-  <i class="bi bi-lock-fill"></i> {{ undo.refusal }}
+  <i class="bi bi-lock-fill"></i> {{ refusal }}
 </div>
 {%- else %}
 <div class="d-flex gap-1 flex-wrap mb-2">
-  <button type="button" form="{{ form_id }}" name="act" value="undo"
+  <button type="button" form="{{ form_id }}" name="{{ name }}" value="{{ value }}"
           class="btn btn-xs btn-outline-secondary flex-grow-1"
           hx-patch="{{ url }}"
           hx-target="#{{ target_id }}" hx-swap="innerHTML"
           hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']"
-          hx-confirm="{{ question | trim }}">
-    <i class="bi bi-arrow-counterclockwise"></i> {{ undo.act.button }}
+          {%- if question is not none %}
+          hx-confirm="{{ question | trim }}"
+          {%- endif %}>
+    <i class="bi bi-arrow-counterclockwise"></i> {{ says }}
   </button>
 </div>
 {%- endif %}
@@ -121,14 +131,7 @@ Undo this payment?
     repeats, so no undo opens it. -#}
 {% macro plan_facts(undo, planned, due_date, period_label, due_is_its_repeats, carried=none) %}
 <div class="small text-body-secondary mb-2">
-  <dl class="row gx-2 gy-0 mb-1">
-    <dt class="col-4 fw-normal text-muted">Planned</dt>
-    <dd class="col-8 mb-0 text-end font-mono">{{ money(planned) }}{% if carried %}{{ carried }}{% endif %}</dd>
-    <dt class="col-4 fw-normal text-muted">Due</dt>
-    <dd class="col-8 mb-0 text-end">{{ due_date.strftime('%b %-d, %Y') if due_date is not none else '--' }}</dd>
-    <dt class="col-4 fw-normal text-muted">Paycheck</dt>
-    <dd class="col-8 mb-0 text-end">{{ period_label }}</dd>
-  </dl>
+  {{ plan_list(planned, due_date, period_label, carried) }}
   {%- if undo.refusal is none %}
   To change {{ 'the planned amount or the paycheck' if due_is_its_repeats else 'these' }}, {{ undo.act }} first.
   {%- endif %}
@@ -137,3 +140,16 @@ Undo this payment?
   {%- endif %}
 </div>
 {% endmacro %}
+
+{#- The three facts of a plan, as text: a paid item's, above, and a cancelled
+    one's (`_cancelled_item_macros.html`). -#}
+{% macro plan_list(planned, due_date, period_label, carried=none) %}
+  <dl class="row gx-2 gy-0 mb-1">
+    <dt class="col-4 fw-normal text-muted">Planned</dt>
+    <dd class="col-8 mb-0 text-end font-mono">{{ money(planned) }}{% if carried %}{{ carried }}{% endif %}</dd>
+    <dt class="col-4 fw-normal text-muted">Due</dt>
+    <dd class="col-8 mb-0 text-end">{{ due_date.strftime('%b %-d, %Y') if due_date is not none else '--' }}</dd>
+    <dt class="col-4 fw-normal text-muted">Paycheck</dt>
+    <dd class="col-8 mb-0 text-end">{{ period_label }}</dd>
+  </dl>
+{%- endmacro %}

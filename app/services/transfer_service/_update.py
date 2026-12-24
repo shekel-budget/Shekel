@@ -43,6 +43,7 @@ from app.services.transfer_service._endpoints import (
 )
 from app.services.transfer_service._placed import (
     re_place_and_grade_the_day,
+    refile_definition,
     restate_definition_price,
 )
 from app.services.transfer_service._ownership import (
@@ -560,6 +561,8 @@ def _apply_transfer_updates(
     # legs book.  It writes the ownership and the flag into ``updates`` for
     # the arms below to apply, and does nothing when no figure was typed.
     restate_definition_price(transfer, updates, placed=placed)
+    # And its changed category files its definition and every transfer of it.
+    refile_definition(transfer, updates, placed=placed)
 
     # The AMOUNT's own refusal, ahead of the first write
     # (:func:`~._amount.grade_amount_ownership`).
@@ -809,7 +812,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           account, likewise.  Re-grades the payment
                           against the destination loan's origination (ruling
                           R-C).
-        category_id    -- New category for the transfer.
+        category_id    -- New category for the transfer; a PLACED one's goes
+                          to its definition and every transfer of it
+                          (:func:`._placed.refile_definition`).
         name           -- New display name for the transfer.
         notes          -- New notes for the transfer.
         figure         -- What MOVED and WHO WROTE the figure, as one

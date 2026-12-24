@@ -306,7 +306,9 @@ class TestARowHoldingARedemption:
 
         assert refused.status_code == 400
         assert (
-            "is cash back your card has already redeemed, so its Status stays Paid"
+            "is cash back your card has already redeemed, so it stays paid. To "
+            "correct or remove a redemption, edit or delete it in the list under "
+            "the row."
         ) in unescape(refused.get_data(as_text=True))
         assert taken.status_code == 200
         db.session.expire_all()
@@ -391,7 +393,9 @@ class TestARowHoldingARedemption:
     def test_its_card_offers_its_category_and_none_of_those(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The category open, the Status alone, no tracking box, no Actual, no Remaining.
+        """The category open, as any paid one-off's is (step#6229), and the Status alone.
+
+        No tracking box, no Actual, no Remaining.
 
         Its lock notice says why it stays Paid, never to set the Projected its
         Status box holds disabled, and names redemptions, not purchases
@@ -406,7 +410,8 @@ class TestARowHoldingARedemption:
         category = re.search(r'<select[^>]*name="category_id"[^>]*>', html).group(0)
         assert "disabled" not in category
         assert "Files all of this card's cash back, past and to come." in html
-        assert "disabled" in re.search(
+        assert "Files all of this card's cash back" not in control
+        assert "disabled" not in re.search(
             r'<select[^>]*name="category_id"[^>]*>', control,
         ).group(0)
         assert _offered(html, "status_id") == [paid]

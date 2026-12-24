@@ -75,7 +75,6 @@ from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
 from app.services.balance_at import (
     BalanceContext,
-    card_books_open_on,
     cash_balance_without_movement,
 )
 from app.services.cash_ledger import reject_movement_before_books_open
@@ -89,14 +88,15 @@ from app.services.status_seam import (
     settle_day_for_status,
     settled_on_a_card,
 )
-from app.services.transaction_service._card_day import credit_settle_day
+from app.services.transaction_service._card_day import (
+    credit_settle_day,
+    past_the_opening,
+)
 from app.services.transaction_service._door import apply_requested_status
 from app.services.transaction_service._settle import settle_onto_card
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
 from app.utils.balance_predicates import is_projected
-from app.utils.books_boundary import first_movement_day
-from app.utils.dates import display_today
 from app.utils.log_events import BUSINESS, EVT_CREDIT_MARKED, log_event
 from app.utils.money import ZERO
 
@@ -122,7 +122,7 @@ def mark_as_credit(
     not Projected (a stale press on a row another tab settled or cancelled).
     A row already on a card is a press already made, so a double click
     changes nothing, and one naming another card or day than the row records
-    is refused, naming Undo CC (:func:`_reject_another_card_or_day`).
+    is refused, naming where to correct it (:func:`_reject_another_card_or_day`).
     A day the owner typed over the one the popover showed is bounded as every
     typed settle day is, by ``status_seam.settle_day_for_status``: not before
     the owner's schedule starts (ruling **R-EL**, a door rule the settle verb
@@ -131,8 +131,8 @@ def mark_as_credit(
     goes on the card on its date as an unnamed press puts it.  The settle verb
     adds its own refusals: a deleted row, a day that has not come (ruling
     **R-EJ**), a figure it cannot price.  A day on or before the card's books
-    open (S11 of the trace) is refused here first, because Credit has a way past
-    it that no other door has (:func:`_past_the_opening`).  A row whose settle
+    open (S11 of the trace) is refused here first, with the way past it
+    (``._card_day.past_the_opening``).  A row whose settle
     records $0.00 is refused
     after it, because nothing moved on the card, so the row would be Paid
     and drawn so rather than Credit; the door's rollback undoes the settle.
@@ -179,7 +179,8 @@ def mark_as_credit(
             txn.user_id, settled_status_id(txn), day, recorded_settle_day(txn),
         )
     reject_movement_before_books_open(
-        card.id, settle_day.day, remedy=_past_the_opening(txn, card),
+        card.id, settle_day.day,
+        remedy=past_the_opening(txn, card, act="press Credit"),
     )
     settle_onto_card(txn, card, settle_day=settle_day)
     movement = covering_movement_of(txn)
@@ -229,33 +230,7 @@ def _reject_another_card_or_day(
     raise ValidationError(
         f"{txn.name} is already on {card_on.name}, dated "
         f"{txn.settled_on.isoformat()}. To put it on another card or another "
-        "day, press Undo CC, then Credit."
-    )
-
-
-def _past_the_opening(txn: Transaction, card: Account) -> str:
-    """Return what a Credit press dated inside *card*'s opening balance can do instead.
-
-    The card company leaves a pending charge out of the balance it shows, so the
-    opening typed may not hold one bought by then (ruling#5060 and
-    ruling#5061), and only the owner knows.  Dated the day after, it counts on top
-    until it is ticked.  A press names that day itself, because the row's own date
-    is the one just refused, and on the opening day it waits for tomorrow, as a
-    bill moved onto the card that day does (ruling#4879): money cannot have
-    moved on a day that has not come (ruling **R-EJ**).
-
-    Args:
-        txn: The row pressed.
-        card: The card it goes on.
-
-    Returns:
-        The refusal's last sentence.
-    """
-    first_day = first_movement_day(card_books_open_on(card))
-    tomorrow = " tomorrow" if display_today() < first_day else ""
-    return (
-        f"If that balance left {txn.name} out, press Credit{tomorrow} with "
-        f'{first_day.isoformat()} or later under "Money moved on".'
+        'day, change "Paid from" or "Money moved on" on it.'
     )
 
 

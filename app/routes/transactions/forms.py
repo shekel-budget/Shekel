@@ -235,10 +235,7 @@ def render_full_edit(txn, *, page_refusal):
         # undo takes its payment away and out of every match naming it on
         # the card -- the lines ``payment_withdraws`` names, so the card's
         # Undo CC caption reads them.  The seam asks the same predicate as
-        # it reverts.  ``False`` for a bill that lives on the card.  The
-        # card draws no "Paid from" box where it is ``True``, Undo CC being
-        # the way off the card, and the seam's tender reading refuses a
-        # re-point there by the same predicate (task#3289).
+        # it reverts.  ``False`` for a bill that lives on the card.
         takes_off_the_card=status_seam.is_put_on_a_card(txn),
         # **What the card holds once Undo CC has taken the row off it, when
         # that is in credit** (task#3095, ruling#3955): the
@@ -361,14 +358,13 @@ def render_full_edit(txn, *, page_refusal):
         # **The "Paid from" picker** (plan step ``credit_card:CC-5-3``): the
         # accounts a payment under this row may have been paid from
         # -- the row's own first, then every account of the
-        # OWNER's that holds cash (ruling#3227; the SAME tuple the
-        # add-purchase form renders and both doors gate on,
-        # ``movement_account.paid_from_accounts``) -- and which one to preselect: what the row
+        # OWNER's that holds cash (ruling#3227), and on a paid row the
+        # owner's cards too (ruling#6496; the SAME tuple its gate asks,
+        # ``movement_account.payment_accounts``) -- and which one to preselect: what the row
         # RECORDS as its tender (a paid row's payment's account, else the
         # row's own; ``status_seam.tender_account_id_of``, the seam's one
         # default), so an untouched Save posts an echo the door drops.  The card
-        # renders it only when there is a choice (ruling **R-CC34**), and
-        # never on a row put on the card (``takes_off_the_card``, above).
+        # renders it only when there is a choice (ruling **R-CC34**).
         # Resolved for the OWNER (``txn.user_id``; this door is owner-only,
         # so the two coincide), as every picker is.
         tender_accounts=tender_accounts,
@@ -384,9 +380,8 @@ class _ItemControls(NamedTuple):
             not placed.
         is_cash_back: Whether the item is its card's Cash back item
             (step#1038), whose every control reads what that item is: its
-            category stays open though its row is Paid and reaches every row
-            of it, and it never stops tracking its entries, never repeats and
-            takes no typed Actual.
+            category files the cash back to come too, and it never stops
+            tracking its entries, never repeats and takes no typed Actual.
     """
 
     categories: list[Category]
@@ -540,8 +535,8 @@ def _tender_picker(txn, owner):
     """Return ``(accounts, selected id)`` for the popover's "Paid from" picker.
 
     The accounts a payment under *txn* may NAME
-    (:func:`~app.services.movement_account.paid_from_accounts` over the
-    OWNER's accounts, the tuple both doors gate on) **plus the account the
+    (:func:`~app.services.movement_account.payment_accounts` over the
+    OWNER's accounts, the tuple Paid and the correction gate on) **plus the account the
     row RECORDS when that is no longer among them** -- an account the owner
     has since archived.  The same shape this route gives an archived category one
     block up, and for the same reason: a ``<select>`` whose preselected
@@ -551,9 +546,8 @@ def _tender_picker(txn, owner):
     door drops), re-point the payment onto checking and release both
     clearing links -- and the documented unlock path (Status = Projected)
     would be refused for a tender nobody changed.  Found by the neutral
-    review of plan step ``credit_card:CC-5-3``, over a since-archived card;
-    a row put on the card from another account draws no box at all now
-    (task#3289).  The recorded account never reaches the gate: an
+    review of plan step ``credit_card:CC-5-3``, over a since-archived card.
+    The recorded account never reaches the gate: an
     echo of it is dropped before the gate is asked
     (``status_seam.tender_for_status``).
 
@@ -566,7 +560,7 @@ def _tender_picker(txn, owner):
     Returns:
         The accounts to offer and the id to preselect.
     """
-    accounts = movement_account.paid_from_accounts(txn, owner)
+    accounts = movement_account.payment_accounts(txn, owner)
     recorded_id = status_seam.tender_account_id_of(txn)
     if recorded_id not in {account.id for account in accounts}:
         accounts = (*accounts, db.session.get(Account, recorded_id))

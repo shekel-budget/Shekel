@@ -183,8 +183,7 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
             assert str(refused.value) == (
                 'What "Spending Money" had left was carried into '
                 f'"Spending Money" in the {payday} paycheck, and that one is '
-                "already paid. Set that one back to Projected first, then set "
-                "this one back."
+                "already paid. Undo or reopen that one first, then this one."
             )
             # Refused ahead of any write: a commit here stores nothing.
             db.session.commit()

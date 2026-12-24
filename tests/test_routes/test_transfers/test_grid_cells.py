@@ -176,9 +176,9 @@ class TestGridCells:
     def test_full_edit_locks_money_fields_on_finalised_transfer(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """The transfer full-edit disables amount / period / category /
-        due-date on a finalised transfer and shows the revert notice, while
-        the Status dropdown and Notes stay editable (#26)."""
+        """The transfer full-edit disables amount / period / due-date on a
+        paid transfer and shows the revert notice, while the Category, the
+        Status dropdown and Notes stay editable (#26; step#6229)."""
         with app.app_context():
             savings = _create_savings_account(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today, savings)
@@ -190,7 +190,7 @@ class TestGridCells:
             assert "This transfer is finalised" in html
             assert field_is_disabled(html, "amount")
             assert field_is_disabled(html, "pay_period_id")
-            assert field_is_disabled(html, "category_id")
+            assert not field_is_disabled(html, "category_id")
             assert field_is_disabled(html, "due_date")
             assert not field_is_disabled(html, "status_id")
             assert not field_is_disabled(html, "notes")

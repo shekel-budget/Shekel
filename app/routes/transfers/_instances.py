@@ -46,7 +46,11 @@ from app.exceptions import (
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import one_time_transfer, transfer_recurrence
+from app.services import (
+    one_time_transfer,
+    transfer_recurrence,
+    transfer_service,
+)
 from app.services.card_today import today_on_a_card
 from app.services.one_off import due_date_for
 from app.services.scenario_resolver import require_baseline_scenario
@@ -312,7 +316,7 @@ def non_repeating_live_transfers(template):
     )
 
 
-def propagate_to_non_repeating_transfers(template):
+def propagate_to_non_repeating_transfers(template, *, refiled: bool):
     """Push a NON-REPEATING template's edited definition onto its Transfers.
 
     The counterpart of regeneration for the one shape that does not
@@ -358,6 +362,9 @@ def propagate_to_non_repeating_transfers(template):
     Args:
         template: The updated ``TransferTemplate``, its new field values
             already applied and flushed.
+        refiled: Whether the edit changed its category, which then reaches
+            every transfer it holds, paid ones too
+            (``transfer_service.file_every_transfer``).
 
     Returns:
         ``None`` on success -- flashing the retained notice when the pass left
@@ -374,6 +381,8 @@ def propagate_to_non_repeating_transfers(template):
         return redirect(url_for(
             "transfers.edit_transfer_template", template_id=template.id,
         ))
+    if refiled:
+        transfer_service.file_every_transfer(template)
     flash_retained_notice(retained)
     return None
 

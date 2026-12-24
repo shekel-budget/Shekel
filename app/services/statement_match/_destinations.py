@@ -100,7 +100,7 @@ def destinations_for(
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
       clause**, asked of the purchase doors' own rule
-      (:func:`~app.services.entry_service.closed_purchases_refusal`): under no
+      (:func:`~app.services.entry_service.purchases_are_closed`): under no
       movement a new purchase raises what the row cost by exactly its own
       amount and is a movement of its own, so it is recorded; under a
       covering movement the purchase's movement would post beside the one
@@ -240,7 +240,7 @@ def takes_a_purchase(txn: Transaction) -> bool:
     return (
         txn.tracks_purchases
         and not txn.is_income
-        and entry_service.closed_purchases_refusal(txn) is None
+        and not entry_service.purchases_are_closed(txn)
     )
 
 

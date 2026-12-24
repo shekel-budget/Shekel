@@ -158,7 +158,7 @@ class TestARepeatThatStopped:
         db.session.commit()
         db.session.refresh(bill)
 
-        definition_edit.propagate_to_unruled_rows(bill)
+        definition_edit.propagate_to_unruled_rows(bill, refiled=False)
 
         assert _row_of(bill, _FEB_5).first_due_on == _FEB_5
 

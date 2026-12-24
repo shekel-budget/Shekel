@@ -32,7 +32,8 @@ from app.extensions import db
 from app.models.ref import Status
 from app.models.transfer import Transfer
 from app.services.card_today import a_save_may_date
-from app.services.state_machine import finalised_edit_rejection
+from app.services.state_machine import PlanFact
+from app.services.status_seam import locked_edit_refusal
 from app.utils.error_fragments import flatten_schema_errors
 from app.routes.transfers._helpers import _error_transfer_response
 
@@ -47,8 +48,10 @@ TYPED_AMOUNT_MUST_BE_ABOVE_ZERO = flatten_schema_errors(
 
 
 # The BUDGET DECISIONS the finalised-row edit lock (#26) protects: the
-# amount, the category, the period and the due date.  Names match
-# :class:`TransferUpdateSchema` (the route's loaded ``data`` dict).
+# amount, the category, the period and the due date, each with the plan's fact
+# it writes, in the order a refusal says them; which of them a status locks is
+# ``state_machine.edit_is_locked``'s (a paid transfer's category is open).
+# Names match :class:`TransferUpdateSchema` (the route's loaded ``data`` dict).
 #
 # **The OBSERVED FACTS are deliberately absent** (developer ruling,
 # 2026-08-17): each side's day the bank moved the money (``settled_on_from`` /
@@ -62,9 +65,12 @@ TYPED_AMOUNT_MUST_BE_ABOVE_ZERO = flatten_schema_errors(
 #
 # ``name`` / ``notes`` stay editable; the ``status_id`` transition is guarded
 # by the service's :func:`verify_transition` call.
-_LOCKED_EDIT_FIELDS = frozenset({
-    "amount", "category_id", "pay_period_id", "due_date",
-})
+_LOCKED_EDIT_FIELDS = {
+    "amount": PlanFact.AMOUNT,
+    "category_id": PlanFact.CATEGORY,
+    "pay_period_id": PlanFact.PAYCHECK,
+    "due_date": PlanFact.DUE_DATE,
+}
 
 
 def _reject_generated_due_date_edit(xfer, data):
@@ -170,8 +176,8 @@ def _reject_finalised_transfer_edit(xfer, data):
     ``transfer_service.update_transfer`` so the recurrence
     conflict-resolution and carry-forward paths -- which legitimately
     update finalised-aware transfers -- are unaffected.  Defers the
-    status policy and the message to
-    :func:`finalised_edit_rejection`.
+    status policy and its words to
+    :func:`~app.services.status_seam.locked_edit_refusal`.
 
     Args:
         xfer: The owned Transfer being edited.
@@ -182,15 +188,13 @@ def _reject_finalised_transfer_edit(xfer, data):
         edited on a finalised transfer not being reverted to a mutable
         status, or ``None`` when the edit may proceed.
     """
-    if not _LOCKED_EDIT_FIELDS & data.keys():
-        return None
     new_status = (
         db.session.get(Status, data["status_id"])
         if "status_id" in data else None
     )
-    message = finalised_edit_rejection(
-        db.session.get(Status, xfer.status_id), new_status,
-        context="transfer",
+    message = locked_edit_refusal(
+        xfer, new_status,
+        [fact for field, fact in _LOCKED_EDIT_FIELDS.items() if field in data],
     )
     if message is None:
         return None

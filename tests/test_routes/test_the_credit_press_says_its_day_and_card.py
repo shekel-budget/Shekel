@@ -14,6 +14,7 @@ closing on the 5th and due on the 27th.  Each figure is the row's own.
 
 from datetime import date
 from decimal import Decimal
+from html import unescape
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -282,7 +283,7 @@ class TestAPressOnARowAlreadyOnACard:
         self._still_on_the_visa(row.id, visa)
 
     def test_another_card_is_refused(self, auth_client, seed_user, seed_periods):
-        """The Amex picked: 400 naming Undo CC, the row still on the Visa.
+        """The Amex picked: 400 naming the box that moves it, the row still on the Visa.
 
         It answered 200 with the row on the Visa and nothing said.
         """
@@ -295,12 +296,12 @@ class TestAPressOnARowAlreadyOnACard:
         assert response.status_code == 400
         assert (
             "Groceries is already on Visa, dated 2026-01-03. To put it on "
-            "another card or another day, press Undo CC, then Credit."
-        ) in response.get_data(as_text=True)
+            'another card or another day, change "Paid from" or "Money moved on" on it.'
+        ) in unescape(response.get_data(as_text=True))
         self._still_on_the_visa(row.id, visa)
 
     def test_another_day_is_refused(self, auth_client, seed_user, seed_periods):
-        """Jan 5 typed: 400 naming Undo CC, the row still on the Visa from Jan 3."""
+        """Jan 5 typed: 400 naming the box that moves it, the row on the Visa from Jan 3."""
         visa, _amex, row, url, press = self._on_the_visa(
             auth_client, seed_user, seed_periods[0],
         )

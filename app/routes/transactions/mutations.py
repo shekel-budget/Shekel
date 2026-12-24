@@ -135,21 +135,24 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     #
     # Gate 1, ``_resolve_status_change``: the state-machine check of the posted
     # status, before any column moves.
-    # Gate 2, the finalised-row edit lock (#26): a Paid/Received/
-    # Cancelled row's money/period/category/due-date fields cannot be
-    # rewritten unless this same request reverts it to Projected (a row on
-    # the card, drawn Credit, is stored Paid).
-    # Gate 3, purchase tracking is expense-only.
-    # (A CC payback's typed figure was refused between gates 3 and 4 until
+    # Gate 2: a generated row's due date is its definition's, and since
+    # plan step X-au-e it is also what prices the row (balance:X-au-e).  Ahead
+    # of the lock, because it is true whatever the row's status: a paid one
+    # told to undo its payment first would be refused again after it
+    # (step#6229).
+    # Gate 3, the finalised-row edit lock (#26): a Paid/Received/
+    # Cancelled row's money/period/due-date fields, and a Cancelled one's
+    # category, cannot be rewritten unless this same request reverts it to
+    # Projected (a row on the card, drawn Credit, is stored Paid).
+    # Gate 4, purchase tracking is expense-only.
+    # (A CC payback's typed figure was refused after gate 4 until
     # step#1034's task#5693 deleted the paybacks, ruling#5552.)
     # The refusal this request answers with: the gates' here, the fields' below.
     refusal = (
         _resolve_status_change(txn, data)
+        or _reject_generated_due_date_edit(txn, data)
         or _finalised_edit_response(txn, data)
         or _reject_tracking_on_income(txn, data)
-        # Gate 4: a generated row's due date is its definition's, and since
-        # plan step X-au-e it is also what prices the row (balance:X-au-e).
-        or _reject_generated_due_date_edit(txn, data)
         # Gate 5: a card's Cash back row is its redemptions (step#1038).
         or _reject_remaking_cash_back(txn, data)
     )
@@ -232,7 +235,7 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
 
     # **UNLOCK, EDIT, LOCK** (plan step ``balance:X-bi-7c``, ruling **R-BAL58**,
     # developer 2026-09-16).  A finalised row's item fields are locked
-    # (``state_machine.finalised_edit_rejection``; the popover disables them)
+    # (``state_machine.edit_is_locked``; the popover disables them)
     # and a placed row's definition propagation rewrites Projected rows only.
     # A request that LIFTS the lock -- reverts the row to a mutable status
     # (``state_machine.lock_lifts``, the gate's own clause for the "revert and

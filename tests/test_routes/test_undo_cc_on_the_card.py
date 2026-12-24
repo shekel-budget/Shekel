@@ -288,8 +288,8 @@ class TestARowOnTheCardCannotRecordNothing:
 
         assert response.status_code == 400
         assert (
-            "Groceries is on Visa, so its Actual cannot be $0.00. If nothing "
-            "went on the card, press Undo CC to take it off"
+            "Groceries is on Visa, so its amount cannot be $0.00. If nothing went "
+            "on the card, undo the payment; if something did, type what it cost."
         ) in response.get_data(as_text=True)
         assert self._payments(row.id) == [(card.id, _EIGHT_HUNDRED)]
 

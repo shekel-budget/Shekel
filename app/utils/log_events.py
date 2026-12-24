@@ -382,7 +382,7 @@ EVT_CREDIT_MARKED = _register(
 )
 EVT_CREDIT_UNMARKED = _register(
     "credit_unmarked", BUSINESS,
-    "Credit undone: a row's payment taken off the card onto its own account.",
+    "A payment on a credit card undone: taken away, its row planned again.",
 )
 
 

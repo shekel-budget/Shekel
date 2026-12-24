@@ -36,6 +36,8 @@ Architecture:
 from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
 
+from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.cash_ledger import (
@@ -45,13 +47,14 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     load_settlement_inputs,
 )
-from app.services.movement_account import admitted_movement_account_id
+from app.services.movement_account import admitted_payment_account_id
 from app.services.row_valuation import purchases_total
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.status_seam import (
     Settlement,
     apply_status_change,
+    covering_movement_of,
     tender_account_id_of,
     tender_for_status,
 )
@@ -477,7 +480,7 @@ def settle_transaction(
             the one echo rule, shared with the identity arm); anything else
             is gated here against the ROW's owner and "Paid from"'s list by
             the one gate the purchase door uses
-            (``movement_account.admitted_movement_account_id``,
+            (``movement_account.admitted_payment_account_id``,
             ruling#3227), so a payment on a 401(k) or a loan is unwritable, a
             bill's payment on a card is Credit's and refused here, and a
             foreign account is a 404, before any mutation.  ``None`` means
@@ -511,9 +514,10 @@ def settle_transaction(
             envelope branch's remaining preconditions, from an illegal
             transition, from the seam's settle-day refusals, or from the
             tender gate (an archived account, a credit card other than the
-            row's own, or one that holds no cash) and the tender's reading
-            before it (a row put on the card, whose way off it is Undo CC,
-            task#3289).  All are 400s at the route.
+            row's own, or one that holds no cash), or on a row already paid
+            from an account other than the one named
+            (:func:`_reject_another_tender_on_a_paid_row`).  All are 400s at
+            the route.
         NotFoundError: When *tender_account_id* names no account of the ROW's
             owner (the security response rule: one answer for "not found"
             and "not yours").  A 404 at the route.
@@ -569,9 +573,44 @@ def settle_transaction(
         tender_account_id_of(txn),
     )
     if tender is not None:
-        tender = admitted_movement_account_id(txn, tender, movement="payment")
+        tender = admitted_payment_account_id(txn, tender)
+        _reject_another_tender_on_a_paid_row(txn, tender)
     return _settle(
         txn, submitted=submitted, settle_day=settle_day, tender=tender,
+    )
+
+
+def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
+    """Refuse a Paid press naming *tender* on a row already paid from another account.
+
+    A settle of a row already settled is a no-op (:func:`_settle`), which is
+    right for a press made twice and would drop a named account: a page drawn
+    before another tab marked the $80.00 bill paid from Checking, pressed Paid
+    from Savings, answered OK with the payment still on Checking.  Refused in
+    words, as a Credit press naming another card is
+    (``._credit._reject_another_card_or_day``).  The press is not taken for a
+    correction, because its page named no bank line one would free.
+
+    Args:
+        txn: The row pressed.
+        tender: The account the press named, admitted, and not the one *txn*
+            records (``status_seam.tender_for_status`` drops that one).
+
+    Raises:
+        ValidationError: When *txn* holds a payment.  A 400 at the route.
+    """
+    movement = covering_movement_of(txn)
+    if movement is None:
+        return
+    recorded = db.session.get(Account, movement.account_id).name
+    was, box = (
+        ("received into", "Received into") if txn.is_income
+        else ("paid from", "Paid from")
+    )
+    named = db.session.get(Account, tender).name
+    raise ValidationError(
+        f"{txn.name} is already {was} {recorded}. If it was {was} {named}, "
+        f'change "{box}" on it.'
     )
 
 

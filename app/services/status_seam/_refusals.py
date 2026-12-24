@@ -7,12 +7,12 @@ because they are one subject -- what a row may and may not assert about its own
 money -- and because :func:`._seam.apply_status_change` runs seven of them
 ahead of any mutation, so a refused call leaves the row untouched; the two
 form readings beside it (``figure_for_status``, ``tender_for_status``) run
-the other three for the edit doors, ahead of the seam.
+the other two for the edit doors, ahead of the seam.
 
 Split out of the single ``status_seam`` module at plan step **X-au-c3**; see
 :mod:`._record` for the ground the split was made on.
 
-Seven of the ten are this project's answer to a rule that cannot be a CHECK
+Seven of the nine are this project's answer to a rule that cannot be a CHECK
 constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
@@ -34,10 +34,8 @@ deleted-row refusal's words ask whether the row's recurring item is archived
 it is refusing; :func:`reject_revert_of_a_spent_carry` reads the row a
 carry landed in, only for a row that has a link, then prices the carried
 envelope and reads that row's paycheck, only where that row is paid; and
-:func:`reject_tender_off_the_card` and
-:func:`reject_nothing_moved_on_the_card` read the row's covering movement and
-its account, where the caller has not loaded them, the second only for a
-record of $0.00.
+:func:`reject_nothing_moved_on_the_card` reads the row's covering movement and
+its account, where the caller has not loaded them, only for a record of $0.00.
 """
 
 from datetime import date
@@ -216,45 +214,9 @@ def reject_tender_without_settled_status(
     if new_status_id in settled_status_ids():
         return
     raise ValidationError(
-        f"Transaction {row.id} is not settling, so a 'Paid from' account has "
+        f"{row.name} is not settling, so a 'Paid from' account has "
         "nothing to record: it states which account the money MOVED through. "
-        "Mark it paid to record the payment, or set it to Projected and leave "
-        "the account as it was."
-    )
-
-
-def reject_tender_off_the_card(row: Transaction) -> None:
-    """Refuse a submitted TENDER on a row put on the card from another account.
-
-    task#3289 (ruling#3227, with task#3054's comment on
-    task#2931): "Paid from" names the account a bill was paid with, and
-    a row Credit put on the card is drawn Credit, its way off the card being
-    Undo CC (task#3055), after which Paid takes it from the
-    account the owner picks.  So the full-edit popover draws no "Paid from"
-    box on such a row, and a submission naming another account than the card
-    is refused here rather than re-pointing the payment off the card under
-    Paid.  The predicate is the one that box and the card's Undo CC caption
-    read (:func:`~._record.is_put_on_a_card`), so the box and this
-    refusal cannot part.  A bill that lives on the card is not such a row:
-    its payment is on its own account.
-
-    Args:
-        row: The row the tender arrived for, with ``entries`` loaded or
-            loadable.  The CALLER establishes that a tender other than the
-            recorded one arrived -- this asks only whether the row may take
-            one.
-
-    Raises:
-        ValidationError: When *row* is on a card and its payment is not on
-            the row's own account.  A 400 at the route.
-    """
-    if not is_put_on_a_card(row):
-        return
-    raise ValidationError(
-        f"{row.name} is on {card_paid_on(row).name}, so "
-        "'Paid from' cannot move it to another account. Press Undo CC to "
-        "take it off the card, then mark it Paid from the account that paid "
-        "it."
+        "Mark it paid to record the payment, or leave the account as it was."
     )
 
 
@@ -263,15 +225,14 @@ def reject_nothing_moved_on_the_card(
 ) -> None:
     """Refuse a record of $0.00 on a row put on the card from another account.
 
-    task#5095, :func:`reject_tender_off_the_card`'s twin for the
-    figure.  A $0.00 record books no payment (ruling **R-CC54**), and on a row
+    task#5095.  A $0.00 record books no payment (ruling **R-CC54**), and on a row
     Credit put on the card that payment is the one record of the card: with it
     gone the row's money is its own account's again.  Worked, checking at
     $1,000.00: an $80.00 row put on the Visa, its Actual typed $0.00 and then
     $80.00, left checking $920.00 and the Visa owing $0.00, where the money
-    went on the Visa (checking $1,000.00, the Visa owing $80.00).  Its way off
-    the card is Undo CC, which the sentence names, as the tender's refusal
-    does; the Credit press refuses a $0.00 row already.
+    went on the Visa (checking $1,000.00, the Visa owing $80.00).  If nothing
+    was spent, the payment is undone, which the sentence names; the Credit
+    press refuses a $0.00 row already.
 
     A bill that lives on the card may still record $0.00: with its payment
     gone, the next figure typed is the card's as before.
@@ -294,9 +255,9 @@ def reject_nothing_moved_on_the_card(
         return
     card = card_paid_on(row).name
     raise ValidationError(
-        f"{row.name} is on {card}, so its Actual cannot be $0.00. If nothing "
-        "went on the card, press Undo CC to take it off; if something did, "
-        "type what it cost."
+        f"{row.name} is on {card}, so its amount cannot be $0.00. If nothing "
+        "went on the card, undo the payment; if something did, type what it "
+        "cost."
     )
 
 
@@ -441,10 +402,33 @@ def reject_settlement_on_a_deleted_row(
 def reject_revert_of_a_spent_carry(
     row: StatusBearingRow, new_status_id: int,
 ) -> None:
-    """Refuse setting a carried envelope back once the row it rolled into is paid.
+    """Refuse reopening a carried envelope once the row it rolled into is paid.
 
-    Plan step ``balance:X-ax``, **ruling#3977**.  Setting a carried
-    envelope back to Projected undoes its carry: the seam clears the link, so
+    Plan step ``balance:X-ax``, **ruling#3977**; :func:`spent_carry_refusal`
+    says why and answers it.
+
+    Args:
+        row: The row whose status is about to change, not yet changed.  A
+            transfer carries nothing.
+        new_status_id: The ``ref.statuses.id`` it is moving to.
+
+    Raises:
+        ValidationError: When *row* leaves the settled band and
+            :func:`spent_carry_refusal` answers.  A 400.
+        AmountUnresolvable: From :func:`spent_carry_refusal`.
+        UnsupportedStateError: From :func:`spent_carry_refusal`.
+    """
+    if isinstance(row, Transfer) or new_status_id in settled_status_ids():
+        return
+    refusal = spent_carry_refusal(row)
+    if refusal is not None:
+        raise ValidationError(refusal)
+
+
+def spent_carry_refusal(row: Transaction) -> Optional[str]:
+    """Return why *row* may not be reopened for the money it carried on, or ``None``.
+
+    Reopening a carried envelope undoes its carry: the seam clears the link, so
     the next paycheck's envelope drops by the carried amount and this one holds
     its whole budget again.  Once that next envelope is settled the money was
     spent there, and undoing the carry counts it twice.  Worked: `$157.60`
@@ -452,7 +436,7 @@ def reject_revert_of_a_spent_carry(
     this envelope holds `$157.60` again, and paying it books `$415.20` out of
     two budgets worth `$257.60`.
 
-    **The remedy is the order**: set the next envelope back first, and this
+    **The remedy is the order**: reopen the next envelope first, and this
     one's carry can then be undone.  In a chain each envelope is asked only of
     the row its own budget rolled into, so the owner unwinds from the latest
     paycheck back.
@@ -474,37 +458,34 @@ def reject_revert_of_a_spent_carry(
     next envelope either committed before this request read it, or waits.
 
     Args:
-        row: The row whose status is about to change, not yet changed.  A
-            transfer carries nothing.
-        new_status_id: The ``ref.statuses.id`` it is moving to.
+        row: The settled row.
+
+    Returns:
+        The refusal, naming the row and the one its budget went into, or
+        ``None``.
 
     Raises:
-        ValidationError: When *row* leaves the settled band with budget left
-            unspent while the row that budget rolled into is settled and not
-            deleted.  A 400, reached from the grid's Status dropdown.
         AmountUnresolvable: When the rule that owns *row*'s amount, or that of
             an envelope carried into it, cannot answer.
         UnsupportedStateError: From the salary rule's pricer.
     """
-    if isinstance(row, Transfer) or new_status_id in settled_status_ids():
-        return
     target = row.rolled_into
     if (
         target is None
         or target.is_deleted
         or target.status_id not in settled_status_ids()
     ):
-        return
+        return None
     budget = amounts_by_key(
         [row], derived_amount_basis(row.user_id, row.scenario_id),
     )[row.id]
     if unspent_budget(budget, row.entries) == 0:
-        return
+        return None
     payday = target.pay_period.start_date.strftime("%b %-d, %Y")
-    raise ValidationError(
+    return (
         f'What "{row.name}" had left was carried into "{target.name}" in the '
-        f"{payday} paycheck, and that one is already paid. Set that one back "
-        "to Projected first, then set this one back."
+        f"{payday} paycheck, and that one is already paid. Undo or reopen "
+        "that one first, then this one."
     )
 
 

@@ -129,6 +129,28 @@ def _re_files_the_row(txn, data) -> bool:
     )
 
 
+def _take_the_items_fields(txn: Transaction, data: dict) -> dict:
+    """Take a placed row's ITEM fields out of *data*: what the edit says of its definition.
+
+    Act 0 of :func:`_apply_field_updates`.  **A category the row already has is
+    dropped**, because the card posts its select on every save and it shows the
+    ROW's category: a paid row filed before the item was re-filed posts its own
+    old one back beside a changed note, and landed on the definition it would
+    have put the whole item back under it (step#6229).
+
+    Args:
+        txn: The placed row, before any write.
+        data: The PATCH payload; every :data:`_ITEM_FIELDS` key is removed.
+
+    Returns:
+        The fields to write to the definition.
+    """
+    item = {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
+    if item.get("category_id") == txn.category_id:
+        item.pop("category_id", None)
+    return item
+
+
 def _place_the_date(
     txn: Transaction,
     data: dict,
@@ -229,7 +251,8 @@ def _apply_field_updates(
        card counts this row from its date, by the flag the save leaves it
        with (**ruling#2976**).  NEW: for a
        placed row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
-       ``data`` here, so the row loop never writes a definition's field
+       ``data`` here, a category the row already has dropped among them, so
+       the row loop never writes a definition's field
        onto the row (nor, until task#3097, did the handler's
        posting pre-filter see a ``category_id`` the propagation had already
        reconciled).
@@ -278,16 +301,19 @@ def _apply_field_updates(
        brought into line, the row's own category and TEMPLATE ownership
        included (their postings were reconciled with them until
        task#3097).  The flags need no
-       propagation: the row reads them off its definition.  A row the
-       interim detached (``is_override``) and NOT re-priced in this request
-       is skipped by that propagation, as any overridden row is (its category
-       waits for its next typed figure, or the cutover).  **Here, BEFORE the
+       propagation: the row reads them off its definition.  **A changed
+       category files EVERY row of the definition**, paid, cancelled and
+       overridden ones too (step#6229), as a changed name reaches them.
+       Changed is asked of THIS row (act 0 drops the one it already has):
+       a paid row filed before the item was re-filed shows its own old
+       category, and a save of its notes posts that back, which would have
+       put the whole item under it.  **Here, BEFORE the
        status arm, because the flags govern the settle**: a save that unticks
        *Track individual purchases* beside Status = Paid settles the row on
        its own figure (act 6's own sentence), which needs the definition's
        flag written first.  A PATCH that REVERTS a finalised placed row and
        re-categorises it in one request -- the "revert and correct" edit
-       ``state_machine.finalised_edit_rejection`` admits; the card disables
+       ``state_machine.edit_is_locked`` admits; the card disabled
        the select on a locked row, any HTTP client posts the pair -- met the
        other side of that order until plan step ``balance:X-bi-7c``: the
        propagation ran while the row was still locked and skipped it, so
@@ -388,10 +414,7 @@ def _apply_field_updates(
     recurs = txn.recurs
     placed = txn.is_placed
     only_row = placed and definition_delete.is_last_row_of_its_definition(txn)
-    item = (
-        {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
-        if placed else {}
-    )
+    item = _take_the_items_fields(txn, data) if placed else {}
     moving = (
         RowToMove(
             stated=data.get("due_date", txn.due_date),
@@ -436,7 +459,9 @@ def _apply_field_updates(
     # Act 4.
     if item:
         definition_edit.apply_fields(txn.template, item)
-        definition_edit.propagate_to_unruled_rows(txn.template)
+        definition_edit.propagate_to_unruled_rows(
+            txn.template, refiled="category_id" in item,
+        )
 
     # Act 5.
     if amount_authored and not only_row:

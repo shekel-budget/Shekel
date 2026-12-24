@@ -452,6 +452,7 @@ def update_template(template_id):
         # whether its rows changed by hand move when the save moves it
         # (ruling#3230).
         account_id=template.account_id,
+        category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).
         comes_on=rows_an_edit_adds(
@@ -540,7 +541,9 @@ def update_template(template_id):
     # here (balance:X-bi-7b, R-BAL23), so the "cleared cadence" sweep the
     # regeneration below performs is reached from the transfer twin alone.
     if not before.had_recurrence_rule and not template.recurs:
-        propagate_to_non_repeating_rows(template)
+        propagate_to_non_repeating_rows(
+            template, refiled=template.category_id != before.category_id,
+        )
 
     # Regenerate future transactions, diverting to the conflict chooser when
     # an amount change would overwrite hand-edited upcoming instances (the

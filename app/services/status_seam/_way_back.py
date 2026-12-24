@@ -1,0 +1,186 @@
+"""
+Shekel Budget App -- Status Seam: the way back from paid, and whether it is open
+
+A paid item's own facts are corrected in place, and its plan -- the amount,
+paycheck and due date it was planned at -- stays locked until the payment is
+undone (step#6229).  So a page that meets the lock tells the owner to undo
+first, and it may say so only where the undo would be accepted.  This module is
+the one answer to that, read by the two save doors' refusal
+(:func:`locked_edit_refusal`) and by the purchase list's
+(``entry_service.closed_purchases_refusal``), so no page sends the owner to an
+act another door then refuses.
+
+Reads the row, its definition and the row its budget was carried into, and
+writes nothing.  The refusals themselves are asked again by the seam's writer
+(:func:`._seam.apply_status_change`; a transfer's by
+``transfer_service.apply_status_to_all_three``), which is what holds them.  One
+of them is this module's to raise, a card's Cash back row
+(:func:`reject_reopening_cash_back`).
+"""
+
+from collections.abc import Iterable
+from typing import Optional
+
+from app.exceptions import ValidationError
+from app.models.ref import Status
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services.card_cash_back_item import holds_cash_back
+from app.services.planned_rows_books import revert_refusal
+from app.services.state_machine import PlanFact, edit_is_locked
+from app.services.status_seam._refusals import (
+    StatusBearingRow,
+    spent_carry_refusal,
+)
+from app.utils.balance_predicates import settled_status_ids
+
+
+def undo_act(row: StatusBearingRow) -> str:
+    """Return what taking *row* back from paid is called: "undo the payment", or its like.
+
+    A paid row that holds a payment has it undone, a deposit's where the money
+    came in.  An envelope closed from its purchases holds none, so it is
+    reopened and its purchases stay (R-BAL375).  **What the row holds decides,
+    never its tracking box**: an envelope closed at a typed figure holds a
+    payment, and undoing it takes that away.
+
+    Args:
+        row: The settled row or transfer, a row's ``entries`` loaded or
+            loadable.
+
+    Returns:
+        The act, in the words that follow "to change it,".
+    """
+    if isinstance(row, Transfer):
+        return "undo the payment"
+    if not row.covering_movements and (row.tracks_purchases or row.purchases):
+        return "reopen it"
+    return "undo the deposit" if row.is_income else "undo the payment"
+
+
+def cash_back_refusal(row: Transaction) -> Optional[str]:
+    """Return why *row* stays paid as a card's Cash back row, or ``None`` for any other.
+
+    An unpaid envelope holds back what is left of its budget, and a redemption
+    raises what is left: $25.00 of cash back under a $0.00 row reopened would
+    hold $25.00 back again, and the card would owe no less for cash back it has
+    paid (step#1038).  Nothing about the row needs it open: its category is
+    filed while it is paid, and each redemption under it is corrected or
+    deleted there.
+
+    Args:
+        row: The settled row.
+
+    Returns:
+        The refusal, naming the row, or ``None``.
+    """
+    if not holds_cash_back(row):
+        return None
+    return (
+        f"{row.name} is cash back your card has already redeemed, so it "
+        "stays paid. To correct or remove a redemption, edit or delete it in "
+        "the list under the row."
+    )
+
+
+def reject_reopening_cash_back(row: Transaction, new_status_id: int) -> None:
+    """Refuse to take a card's Cash back row out of paid (step#1038).
+
+    :func:`cash_back_refusal` says why and in what words.  Asked by the seam's
+    writer ahead of any mutation, so every door that would undo a payment
+    meets it; the popover's save alone asked it until task#6501.
+
+    Args:
+        row: The row whose status is about to change, not yet changed.
+        new_status_id: The ``ref.statuses.id`` it is moving to.
+
+    Raises:
+        ValidationError: When *row* is a settled Cash back row leaving the
+            settled band.  A 400.
+    """
+    if (
+        row.status_id not in settled_status_ids()
+        or new_status_id in settled_status_ids()
+    ):
+        return
+    refusal = cash_back_refusal(row)
+    if refusal is not None:
+        raise ValidationError(refusal)
+
+
+def undo_refusal(row: StatusBearingRow) -> Optional[str]:
+    """Return why *row*'s payment may not be undone, or ``None`` when it may.
+
+    The three the doors hold, in the order they ask them: a card's Cash back
+    row stays paid (:func:`cash_back_refusal`), a repeating item due on or
+    before its account's opening may not be planned as unpaid
+    (``planned_rows_books.revert_refusal``, rulings **R-PC97** and
+    **R-PC99**), and an envelope whose leftover was carried into one already
+    paid waits for that one (:func:`~._refusals.spent_carry_refusal`,
+    **ruling#3977**).  A transfer carries nothing and holds no cash back.
+
+    Args:
+        row: The settled row or transfer.
+
+    Returns:
+        The first refusal's sentence, which names what to do where anything
+        can be done, or ``None``.
+
+    Raises:
+        AmountUnresolvable: From :func:`~._refusals.spent_carry_refusal`.
+        UnsupportedStateError: From :func:`~._refusals.spent_carry_refusal`.
+    """
+    if isinstance(row, Transfer):
+        return revert_refusal(row)
+    return (
+        cash_back_refusal(row) or revert_refusal(row) or spent_carry_refusal(row)
+    )
+
+
+def locked_edit_refusal(
+    row: StatusBearingRow, new_status: Optional[Status],
+    edited: Iterable[PlanFact],
+) -> Optional[str]:
+    """Return what a save naming *edited* on *row* is told, or ``None`` when it may go on.
+
+    The finalised-row lock's one refusal (``state_machine.edit_is_locked``),
+    asked by the two save doors.  It names the facts the save tried to change
+    and no other, because the way to change them is said beside them and holds
+    for those alone: a repeating item's due date is its definition's, paid or
+    not, and its door refuses that first.  A paid row is told to undo first
+    where the undo would be accepted, and otherwise why it would not be
+    (:func:`undo_refusal`); a cancelled one keeps its way back to Projected.
+
+    Args:
+        row: The row or transfer being saved, its status loaded, before any
+            field is written.
+        new_status: The status the save asks for, or ``None`` when it changes
+            none.
+        edited: The plan's facts the save names, in the order they are said.
+
+    Returns:
+        The refusal, or ``None`` when none of *edited* is locked.
+
+    Raises:
+        AmountUnresolvable: From :func:`undo_refusal`.
+        UnsupportedStateError: From :func:`undo_refusal`.
+    """
+    facts = [
+        fact.value for fact in edited
+        if edit_is_locked(row.status, new_status, fact)
+    ]
+    if not facts:
+        return None
+    named = facts[0] if len(facts) == 1 else (
+        f"{', '.join(facts[:-1])} and {facts[-1]}"
+    )
+    them, are = ("it", "is") if len(facts) == 1 else ("them", "are")
+    if row.status_id in settled_status_ids():
+        way = undo_refusal(row) or f"To change {them}, {undo_act(row)} first."
+    else:
+        way = f"To change {them}, set it back to Projected first."
+    return (
+        f"{row.name or 'This transfer'} is {row.status.name.lower()}, so its "
+        f"{named} {are} "
+        f"locked. {way}"
+    )

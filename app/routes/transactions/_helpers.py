@@ -36,8 +36,8 @@ from app.schemas.validation import (
     InlineTransactionCreateSchema,
 )
 from app.services import grid_view_service
-from app.services.card_cash_back_item import holds_cash_back
-from app.services.state_machine import finalised_edit_rejection
+from app.services.state_machine import PlanFact
+from app.services.status_seam import locked_edit_refusal
 from app.services.pay_calendar import calendar_for
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -56,7 +56,10 @@ from app.utils.error_fragments import (
 _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 
 # Money / period / category / due-date fields that the finalised-row edit
-# lock (#26) protects.  Names match :class:`TransactionUpdateSchema` (the
+# lock (#26) protects, each with the plan's fact it writes, in the order a
+# refusal says them; which of them a status locks is
+# ``state_machine.edit_is_locked``'s (a paid row's category is open).  Names
+# match :class:`TransactionUpdateSchema` (the
 # loaded ``data`` dict for both the regular and the transfer-shadow PATCH
 # paths).  Display fields (``notes``, ``name``) and the ad-hoc visibility
 # flags stay editable on a finalised row; the ``status_id`` transition is
@@ -66,9 +69,9 @@ _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 # Every member below is a BUDGET DECISION the user made, locked so a paid
 # movement cannot be retroactively rewritten; the settle day is an OBSERVED
 # FACT about their bank, and an observed fact gets corrected when the statement
-# says otherwise.  Locking it would make the correction UNREACHABLE -- reverting
-# to Projected and re-settling stamps TODAY, so "this actually cleared last
-# Tuesday" would be inexpressible.  It is the same line ``TransactionEntry``
+# says otherwise.  Locking it would make the correction UNREACHABLE -- undoing
+# the payment and marking it paid again stamps TODAY, so "this actually cleared
+# last Tuesday" would be inexpressible.  It is the same line ``TransactionEntry``
 # draws one table over (``purchased_on`` guarded, ``settled_on`` freely
 # editable on the inline form).
 #
@@ -82,9 +85,12 @@ _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 # the lock protects, and the actual is what the statement says.  Locking it made
 # the only correction path undo-and-pay-again, which takes the whole payment
 # away to change one number in it.
-_LOCKED_EDIT_FIELDS = frozenset({
-    "estimated_amount", "category_id", "pay_period_id", "due_date",
-})
+_LOCKED_EDIT_FIELDS = {
+    "estimated_amount": PlanFact.AMOUNT,
+    "category_id": PlanFact.CATEGORY,
+    "pay_period_id": PlanFact.PAYCHECK,
+    "due_date": PlanFact.DUE_DATE,
+}
 
 logger = logging.getLogger(__name__)
 
@@ -451,11 +457,11 @@ def _door_naming_a_gone_row(refusal):
 def _finalised_edit_response(txn, data):
     """Reject locked-field edits on a finalised (is_immutable) transaction.
 
-    Looks up the current and (if the PATCH transitions status) the new
-    :class:`Status` BEFORE the caller's ``setattr`` loop dirties the
+    Looks up the new :class:`Status` (if the PATCH transitions status)
+    BEFORE the caller's ``setattr`` loop dirties the
     session -- matching ``_resolve_status_change``'s autoflush-safe
-    ordering -- and defers the policy decision to
-    :func:`finalised_edit_rejection`.  Applies to the edit path
+    ordering -- and defers the policy and its words to
+    :func:`~app.services.status_seam.locked_edit_refusal`.  Applies to the edit path
     (``mutations._apply_regular_update``), the one user edit entry point
     since leaf ``balance:X-bi-6-1`` (the transfer-shadow path it shared
     the guard with is gone; a transfer's PATCH has its own,
@@ -468,14 +474,6 @@ def _finalised_edit_response(txn, data):
     both mutation modules need is exactly this module's purpose -- the
     alternative is one module importing the other, which closes a cycle.
 
-    **The category of a card's Cash back row is open though the row is Paid**
-    (step#1038, ruling#5812: "all cash back counts under one category he picks
-    for the item").  Every row of that item is Paid from birth and may not be
-    set back, so the lock's own way round, revert and correct, does not exist
-    there; and the category is the item's rather than this row's, so filing it
-    re-files every redemption alike (``definition_edit``) and rewrites no
-    figure.
-
     Args:
         txn: The Transaction (or transfer shadow) being edited.
         data: The schema-loaded PATCH payload (``version_id`` already
@@ -486,16 +484,13 @@ def _finalised_edit_response(txn, data):
         edited on a finalised row not being reverted to a mutable
         status, or ``None`` when the edit may proceed.
     """
-    locked = _LOCKED_EDIT_FIELDS & data.keys()
-    if not locked or (locked == {"category_id"} and holds_cash_back(txn)):
-        return None
-    current_status = db.session.get(Status, txn.status_id)
     new_status = (
         db.session.get(Status, data["status_id"])
         if "status_id" in data else None
     )
-    message = finalised_edit_rejection(
-        current_status, new_status, context="transaction",
+    message = locked_edit_refusal(
+        txn, new_status,
+        [fact for field, fact in _LOCKED_EDIT_FIELDS.items() if field in data],
     )
     if message is None:
         return None

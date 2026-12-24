@@ -484,7 +484,11 @@ def edit_transfer_template(template_id):
         abort(404)
 
     accounts = account_service.list_active_accounts(current_user.id)
-    categories = category_service.list_active_categories(current_user.id)
+    # Its own category too when it has since been archived, offered only to
+    # keep: see ``templates.edit_template``.
+    categories = category_service.list_categories_for_edit(
+        current_user.id, template.category,
+    )
     # The form's ONE read pass (plan step R7d-f); the recurrence controls and
     # the destination locks take the standing identity off its loan-resolution
     # memo, the second for free, and a loan-tracking payment is priced by it.
@@ -671,6 +675,7 @@ def update_transfer_template(template_id):
         # A transfer names two accounts; the chooser asks no account question
         # of one (task#3237).
         account_id=None,
+        category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).
         comes_on=rows_an_edit_adds(
@@ -849,7 +854,9 @@ def _regenerate_and_commit_template(
     # (the gate below returns before touching a row -- that is what closes
     # defect D16), so its already-created Transfer is reached HERE or nowhere.
     if not before.had_recurrence_rule and not template.recurs:
-        refused = propagate_to_non_repeating_transfers(template)
+        refused = propagate_to_non_repeating_transfers(
+            template, refiled=template.category_id != before.category_id,
+        )
         if refused is not None:
             return refused
 

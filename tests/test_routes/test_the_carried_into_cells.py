@@ -242,8 +242,8 @@ class TestTheEditCardRedrawsTheNextPaycheck:
             assert response.status_code == 400
             body = response.data.decode()
             assert (
-                f"in the {payday} paycheck, and that one is already paid. Set "
-                "that one back to Projected first, then set this one back."
+                f"in the {payday} paycheck, and that one is already paid. Undo or "
+                "reopen that one first, then this one."
             ) in body
             assert not _OOB_CELL.search(body)
             db.session.expire_all()

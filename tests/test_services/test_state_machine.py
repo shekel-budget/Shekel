@@ -3,10 +3,9 @@ Shekel Budget App -- State Machine Unit Tests
 
 Direct tests of the two ``app.services.state_machine`` helpers:
 ``verify_transition`` -- governs every legal transition for both
-Transaction.status_id and Transfer.status_id -- and
-``finalised_edit_rejection`` -- the companion that locks money / period
-/ category / due-date field edits on a finalised (is_immutable) row
-(#26).
+Transaction.status_id and Transfer.status_id -- and ``edit_is_locked``
+-- the companion that locks the planned amount, paycheck, due date and,
+on a cancelled row, category of a finalised (is_immutable) row (#26).
 
 Audit reference: F-046 / F-047 / F-161 / commit C-21 of the
 2026-04-15 security remediation plan.
@@ -35,9 +34,10 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.state_machine import (
+    PlanFact,
     _build_transitions,
     allowed_transitions,
-    finalised_edit_rejection,
+    edit_is_locked,
     verify_transition,
 )
 
@@ -348,8 +348,8 @@ class TestNoStateIsBothReachableAndAbsorbing:
            (measured).  Every seeded status for a transaction;
         2. no state is both REACHABLE and ABSORBING -- the trapdoor;
         3. every state has a PATH to Projected -- which is what
-           ``entry_service.closed_purchases_refusal`` rests its *set the row back
-           to Projected* remedy on, and what arm 2 alone does NOT grade:
+           every "undo first" and "set it back to Projected first" remedy
+           (``status_seam.undo_act``) rests on, and what arm 2 alone does NOT grade:
            ``cancelled: {cancelled, done}`` passes arm 2 and fails this.
         """
         # pylint: disable-next=protected-access
@@ -611,44 +611,57 @@ class TestContextLabelPropagation:
             assert "transfer" in str(excinfo.value)
 
 
-# ── finalised_edit_rejection: the field-edit lock ───────────────────
+# ── edit_is_locked: the field-edit lock ─────────────────────────────
 
 
-class TestFinalisedEditRejection:
-    """``finalised_edit_rejection`` locks money / period / category /
-    due-date edits on a finalised (``is_immutable``) row unless the same
-    request reverts it to a mutable status.  Pure policy + message: it
-    reads only ``Status.is_immutable`` / ``Status.name``, so the tests
-    construct in-memory ``Status`` rows (no DB) to pin every branch."""
+class TestEditIsLocked:
+    """``edit_is_locked`` holds the plan of a finalised (``is_immutable``) row.
+
+    The planned amount, paycheck and due date of a paid row, and those and the
+    category of a cancelled one, unless the same request sets it back to a
+    mutable status.  Pure policy: it reads only ``Status.is_immutable`` and
+    ``Status.is_settled``, so the tests construct in-memory ``Status`` rows (no
+    DB) to pin every branch.  What the owner is told is
+    ``status_seam.locked_edit_refusal``'s, graded by
+    ``test_the_way_back_from_paid``.
+    """
 
     # In-memory Status fixtures mirroring app/ref_seeds.py: Projected is
     # the only mutable status; the rest are finalised.
-    _PROJECTED = Status(name="Projected", is_immutable=False)
-    _PAID = Status(name="Paid", is_immutable=True)
-    _CANCELLED = Status(name="Cancelled", is_immutable=True)
+    _PROJECTED = Status(name="Projected", is_immutable=False, is_settled=False)
+    _PAID = Status(name="Paid", is_immutable=True, is_settled=True)
+    _CANCELLED = Status(name="Cancelled", is_immutable=True, is_settled=False)
 
-    def test_mutable_row_allows_edit(self):
-        """A Projected row is never locked, regardless of new status."""
-        assert finalised_edit_rejection(self._PROJECTED, None) is None
+    @pytest.mark.parametrize("fact", list(PlanFact))
+    def test_mutable_row_allows_edit(self, fact):
+        """A Projected row is never locked, whatever the fact."""
+        assert not edit_is_locked(self._PROJECTED, None, fact)
 
-    def test_mutable_row_allows_edit_even_marking_done(self):
+    @pytest.mark.parametrize("fact", list(PlanFact))
+    def test_mutable_row_allows_edit_even_marking_done(self, fact):
         """Projected -> Paid in one request (settle at an amount) is allowed:
         the row is mutable at edit time."""
-        assert finalised_edit_rejection(self._PROJECTED, self._PAID) is None
+        assert not edit_is_locked(self._PROJECTED, self._PAID, fact)
 
-    def test_finalised_row_blocks_edit(self):
-        """A Paid row with no status change is locked; the message names the
-        status, the entity, and the revert remedy."""
-        message = finalised_edit_rejection(self._PAID, None, context="transaction")
-        assert message is not None
-        assert "Paid" in message
-        assert "transaction" in message
-        assert "Revert" in message
+    @pytest.mark.parametrize("fact, locked", [
+        (PlanFact.AMOUNT, True), (PlanFact.PAYCHECK, True),
+        (PlanFact.DUE_DATE, True), (PlanFact.CATEGORY, False),
+    ])
+    def test_a_paid_row_locks_its_plan_and_not_its_category(self, fact, locked):
+        """A Paid row with no status change: every fact but the category (step#6229)."""
+        assert edit_is_locked(self._PAID, None, fact) is locked
 
-    def test_finalised_row_unlocked_by_revert_to_projected(self):
-        """Paid -> Projected in one request lifts the lock so a 'revert and
-        correct' edit is atomic."""
-        assert finalised_edit_rejection(self._PAID, self._PROJECTED) is None
+    @pytest.mark.parametrize("fact", list(PlanFact))
+    def test_a_cancelled_row_locks_every_fact(self, fact):
+        """A Cancelled row with no status change: its category too."""
+        assert edit_is_locked(self._CANCELLED, None, fact)
+
+    @pytest.mark.parametrize("fact", list(PlanFact))
+    def test_finalised_row_unlocked_by_revert_to_projected(self, fact):
+        """Paid or Cancelled -> Projected in one request lifts the lock so a
+        'set back and correct' edit is atomic."""
+        assert not edit_is_locked(self._PAID, self._PROJECTED, fact)
+        assert not edit_is_locked(self._CANCELLED, self._PROJECTED, fact)
 
     def test_finalised_row_blocked_when_new_status_also_immutable(self):
         """An immutable -> immutable move does NOT lift the lock -- the row
@@ -658,7 +671,7 @@ class TestFinalisedEditRejection:
         **X-am**.  The rule is about ``is_immutable`` on both ends and never
         about which statuses those are, so it is restated over a pair that
         still exists rather than deleted with the one that does not."""
-        assert finalised_edit_rejection(self._PAID, self._CANCELLED) is not None
+        assert edit_is_locked(self._PAID, self._CANCELLED, PlanFact.AMOUNT)
 
     def test_an_immutable_row_re_submitting_its_own_status_blocks_edit(self):
         """A finalised row re-stating its own status is still locked.
@@ -666,17 +679,11 @@ class TestFinalisedEditRejection:
         The identity case, which the popover performs on every Save: the form
         posts the whole row, so an untouched status box arrives as
         ``Cancelled -> Cancelled`` and must not read as a revert."""
-        assert finalised_edit_rejection(
-            self._CANCELLED, self._CANCELLED,
-        ) is not None
+        assert edit_is_locked(self._CANCELLED, self._CANCELLED, PlanFact.AMOUNT)
+        assert edit_is_locked(self._PAID, self._PAID, PlanFact.AMOUNT)
 
-    def test_none_current_status_fails_open(self):
+    @pytest.mark.parametrize("fact", list(PlanFact))
+    def test_none_current_status_fails_open(self, fact):
         """A missing current status is treated as mutable -- the transition
         guard owns the corrupt-status case, so this fails open."""
-        assert finalised_edit_rejection(None, None) is None
-
-    def test_context_label_in_message(self):
-        """The context label ("transfer") appears in the rejection message."""
-        message = finalised_edit_rejection(self._PAID, None, context="transfer")
-        assert message is not None
-        assert "transfer" in message
+        assert not edit_is_locked(None, None, fact)

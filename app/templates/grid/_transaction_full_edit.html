@@ -26,7 +26,9 @@
    BUDGET DECISIONS -- the estimate, the period, the due date: those inputs
    are disabled so they neither accept nor submit a value
    (matching the route guard #26 -- a disabled input is omitted from the POST,
-   so a notes-only save still succeeds).  The Status dropdown and Notes stay
+   so a notes-only save still succeeds).  A one-off's category is locked on a
+   Cancelled row alone: no balance reads one, so a paid row's is open
+   (step#6229).  The Status dropdown and Notes stay
    editable; set Status to Projected to unlock them.  Because that unlock lives
    in the Status dropdown, the More section renders pre-expanded on locked rows.
 
@@ -43,8 +45,8 @@
     CC and no Paid, and its Status dropdown says Credit for staying as it is,
     the option that posts the Paid it is stored as (ruling#5810).  What a box
     SAYS about the money stays keyed on the stored status: the row has
-    settled, so the Actual box and "Money moved on" correct what the card took
-    and when.  It draws no "Paid from" picker: Undo CC is its way off the card. -#}
+    settled, so the Actual box, "Money moved on" and "Paid from" correct what
+    the card took, when, and which card or account it was (ruling#6496). -#}
 {% set drawn = drawn_status(txn) %}
 {# Whether the settle verb would HONOUR a figure or an account typed here
    (ruling R-FF, the same sentence the reconcile panel's tick obeys): a row
@@ -63,17 +65,14 @@
    credit_card:CC-5-3, ruling R-CC15; the list is ruling#3227's): WHICH
    ACCOUNT a payment under this row moved through -- the row's own, then every
    account of the owner's that holds cash, then on money coming in ("Received
-   into") every card (ruling#3310) (`movement_account.paid_from_accounts`,
-   the add-purchase form's tuple, the one every door gates on), PLUS the
+   into", ruling#3310) and on a row already paid (ruling#6496) every card
+   (`movement_account.payment_accounts`, the tuple its gate asks), PLUS the
    account the row RECORDS when that is no longer nameable (an account since
    archived, finding#3105), so the preselected option always exists and an untouched Save is
    the echo the door drops (`tender_accounts`, the route's `_tender_picker`).
    Drawn only when there is a choice (ruling R-CC34: a one-account owner's card
    is byte-identical), only where the row can settle or has settled (a
-   Cancelled row books no payment), never on a row put on the
-   card from another account, whose way off it is Undo CC (task#3289:
-   `put_on_the_card`, the route's `takes_off_the_card`, which the door's
-   refusal asks too), and only where the settle verb would HONOUR it
+   Cancelled row books no payment), and only where the settle verb would HONOUR it
    (`correctable`: a row whose record is its purchases has no ONE payment to
    book anywhere).  Stated once here because two controls read it: the picker
    itself and the Paid / Received buttons, which `hx-include` it so a one-click
@@ -81,7 +80,7 @@
    render sites without the context picker-less. #}
 {% set put_on_the_card = takes_off_the_card is defined and takes_off_the_card %}
 {% set tender_picker = tender_accounts is defined and tender_accounts|length > 1
-   and correctable and not put_on_the_card
+   and correctable
    and (txn.status_id == STATUS_PROJECTED or (txn.status and txn.status.is_settled)) %}
 {#- **The card's payment captions, each predicate stated ONCE** (plan
     step credit_card:CC-5-4a-5, rulings R-CC56 / R-CC46 / R-CC127).  Every
@@ -92,7 +91,7 @@
     it would free.  Each is a SETTLED row's: only a paid item holds a payment
     (step#6229), so Paid, Received and Credit free nothing and post nothing.
     `zero_caption`: a $0.00 typed in Actual takes the payment off, but on a
-    row put on the card, where the seam refuses one and names Undo CC
+    row put on the card, where the seam refuses one
     (task#5095).  `tender_caption`: a different "Paid from" pick re-points it.
     `undo_caption`: setting Status back to Projected takes the payment away
     (step#6229), said under the Status box; on a row put on the card the Undo
@@ -317,7 +316,7 @@
        row is reverted to Projected via the Status dropdown. #}
     {% if locked and is_cash_back %}
     {# A card's Cash back row (step#1038): its Status stays Paid
-       (`_status_rules._reject_reopening_cash_back`), so it is not told to set
+       (`status_seam.cash_back_refusal`), so it is not told to set
        Projected, which the select below holds disabled. #}
     <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
       <i class="bi bi-lock-fill"></i> This is cash back your card has already
@@ -728,7 +727,7 @@
         <label class="form-label mb-0 small" for="txn-category-{{ txn.id }}">Category</label>
         <select name="category_id" id="txn-category-{{ txn.id }}"
                 class="form-select form-select-sm"
-                {{ 'disabled' if locked and not is_cash_back else '' }}>
+                {{ 'disabled' if locked and not txn.status.is_settled else '' }}>
           {% if txn.category_id is none %}
           <option value="" selected>(no category yet)</option>
           {% endif %}

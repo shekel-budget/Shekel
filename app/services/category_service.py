@@ -54,9 +54,11 @@ def list_categories_for_edit(
     category is offered only to keep: it is not a target a new record can
     pick, so the create forms still read :func:`list_active_categories`.
 
-    One producer for the two edit forms that offer it: the recurring bill's
+    One producer for the four edit pages that offer it: the bill's form
     (``templates.edit_template``, task#3267) and a placed row's popover
-    (``transactions.forms.render_full_edit``).
+    (``transactions.forms.render_full_edit``), and since step#6229 a
+    transfer's form (``transfers.templates.edit_transfer_template``) and
+    popover (``transfers.forms``).
 
     Args:
         user_id: ``auth.users.id`` of the owner whose categories to list.

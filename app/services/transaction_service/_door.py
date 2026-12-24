@@ -18,11 +18,16 @@ Flask-isolated: plain data and ORM rows in, mutations applied in place, no
 """
 
 from dataclasses import dataclass, replace
+from datetime import date
 
 from app.exceptions import ValidationError
+from app.extensions import db
+from app.services.account_projection import is_revolving
+from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
+from app.models.account import Account
 from app.models.transaction import Transaction
-from app.services.movement_account import admitted_movement_account_id
+from app.services.movement_account import admitted_payment_account_id
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
@@ -35,6 +40,7 @@ from app.services.status_seam import (
     tender_account_id_of,
     tender_for_status,
 )
+from app.services.transaction_service._card_day import past_the_opening
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service._settle import settle_transaction
 from app.services.transaction_service._status_rules import (
@@ -75,9 +81,8 @@ class StatedRecord:
             when the statement matcher stopped naming its own account.
             Read by the SETTLE arm, which hands it to the verb, and by the
             identity arm, which re-points a settled row's covering movement
-            when it names an account other than the recorded one -- but on
-            a row put on the card from another account, which refuses it
-            (``status_seam.tender_for_status``, task#3289);
+            when it names an account other than the recorded one, a card's
+            among them (ruling#6496);
             ``None`` means nobody named one.
     """
 
@@ -207,7 +212,7 @@ def apply_requested_status(
     # require undoing the payment, which takes the whole of it away
     # (step#6229) -- the one act of this door that removes what a row recorded.
     settlement = _correction_for_status(
-        txn, new_status_id, stated.figure, stated.tender_account_id,
+        txn, new_status_id, stated, settle_day=settle_day,
     )
     apply_status_change(
         txn, new_status_id, settle_day=settle_day, settlement=settlement,
@@ -218,8 +223,9 @@ def apply_requested_status(
 def _correction_for_status(
     txn: Transaction,
     new_status_id: int,
-    submitted: StatedFigure | None,
-    tender_account_id: int | None,
+    stated: StatedRecord,
+    *,
+    settle_day: SettleDay | None,
 ) -> Settlement | None:
     """Return the record a submitted figure or tender makes on *txn*, or ``None``.
 
@@ -257,10 +263,11 @@ def _correction_for_status(
         txn: The row the figure arrived for.
         new_status_id: The ``ref.statuses.id`` the row is moving to -- the
             SUBMITTED status when the form carried one, else the row's own.
-        submitted: The figure the door stated and who wrote it, or ``None``
-            when nobody stated one.
-        tender_account_id: The account the door named, or ``None`` when it
-            named none.
+        stated: The figure and the account the door stated, each ``None``
+            where it stated none.
+        settle_day: The day the same save states, or ``None`` when it states
+            none and the row keeps its own: the day a payment moved onto a
+            card is graded on (:func:`_reject_a_day_the_card_holds`).
 
     Returns:
         A :class:`~app.services.status_seam.Settlement` -- ``corrected`` and
@@ -273,11 +280,10 @@ def _correction_for_status(
         ValidationError: When the status settles nothing (propagated from
             :func:`~app.services.status_seam.reject_figure_without_settled_status`
             / :func:`~app.services.status_seam.reject_tender_without_settled_status`),
-            when a tender arrives for a row put on the card from another
-            account, whose way off it is Undo CC (propagated from the
-            tender's reading, task#3289), when the row takes its
+            when the row takes its
             figure from its own purchases, when a tender arrives for a row
-            recording no payment movement, or from the tender gate.
+            recording no payment movement, from the tender gate, or when the
+            tender is a card whose opening balance holds the payment's day.
         NotFoundError: When *tender_account_id* names no account of the row's
             owner (the gate's 404).
     """
@@ -290,9 +296,9 @@ def _correction_for_status(
     # tender's reading is the same shape against the same record.  Read ONCE:
     # the echo rule below compares against the same figure.
     recorded = settled_figure(txn)
-    figure = figure_for_status(txn, new_status_id, submitted, recorded)
+    figure = figure_for_status(txn, new_status_id, stated.figure, recorded)
     tender = tender_for_status(
-        txn, new_status_id, tender_account_id, tender_account_id_of(txn),
+        txn, new_status_id, stated.tender_account_id, tender_account_id_of(txn),
     )
     if figure is None and tender is None:
         return None
@@ -318,7 +324,7 @@ def _correction_for_status(
     )
     if tender is None:
         return record
-    tender = admitted_movement_account_id(txn, tender, movement="payment")
+    tender = admitted_payment_account_id(txn, tender)
     if record is None:
         # A tender alone: the row's own record, whole, re-pointed.  A settled
         # row records a figure and its source on its covering movement, or --
@@ -333,4 +339,35 @@ def _correction_for_status(
                 "is nothing to move to another account: it settled at "
                 "$0.00. Type the amount that moved to record a payment."
             )
+    _reject_a_day_the_card_holds(
+        txn, tender, txn.settled_on if settle_day is None else settle_day.day,
+    )
     return replace(record, account_id=tender)
+
+
+def _reject_a_day_the_card_holds(
+    txn: Transaction, tender: int, day: date,
+) -> None:
+    """Refuse moving *txn*'s payment onto a card whose opening balance holds *day*.
+
+    A payment dated on or before the day the card's books open is inside the
+    balance typed then, or was left out of it as a pending charge, and only the
+    owner knows which.  The seam refuses it on every account
+    (``cash_ledger.reject_movement_before_books_open``, asked by the write);
+    asked here first on a card, it says the way past it too, as a Credit press
+    does (``._card_day.past_the_opening``).
+
+    Args:
+        txn: The paid row.
+        tender: The account its payment moves to, admitted.
+        day: The day the payment has once this save lands.
+
+    Raises:
+        ValidationError: When *tender* is a card and its books hold *day*.
+    """
+    account = db.session.get(Account, tender)
+    if is_revolving(account):
+        reject_movement_before_books_open(
+            tender, day,
+            remedy=past_the_opening(txn, account, act="save this again"),
+        )

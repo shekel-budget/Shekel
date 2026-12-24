@@ -144,7 +144,11 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         The rendered ``transfers/_transfer_full_edit.html``.
     """
     statuses = db.session.query(Status).all()
-    categories = category_service.list_active_categories(current_user.id)
+    # The transfer's own category too when it has since been archived: the
+    # select's first option is "None", so an untouched Save would clear it.
+    categories = category_service.list_categories_for_edit(
+        current_user.id, xfer.category,
+    )
     # Current + future periods power the in-popover period-move selector,
     # always including the transfer's own period so a transfer sitting in
     # a past period stays selected.  The service re-validates ownership of

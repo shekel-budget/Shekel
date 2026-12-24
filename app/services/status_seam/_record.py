@@ -138,7 +138,7 @@ class Settlement:
         account_id: The TENDER -- the ``budget.accounts.id`` the covering
             movement books on -- when the door named one, already gated
             against the row's owner: "Paid from"'s list for Paid
-            (``movement_account.admitted_movement_account_id``), the card for
+            (``movement_account.admitted_payment_account_id``), the card for
             Credit (``movement_account.the_card``); ``None``
             for the seam's default.  Never set on a ``purchases`` record,
             which writes no movement to book anywhere.
@@ -554,11 +554,8 @@ def is_put_on_a_card(row: Transaction) -> bool:
     caption that says so, by the status seam for what an undo logs, and by
     ``transaction_service._credit`` for what the card is left holding.
 
-    **And so to "is Undo CC this row's way off the card"**
-    (task#3289, ruling#3227): the popover draws no "Paid from" box where
-    this is true, and the seam's tender reading refuses an account other
-    than the card there (``_refusals.reject_tender_off_the_card``), so the
-    box and that refusal cannot part either.
+    A "Paid from" correction moves such a row's payment to another account in
+    place (ruling#6496), and the row is then no longer one.
 
     Args:
         row: The transaction, with ``entries`` loaded or loadable, before

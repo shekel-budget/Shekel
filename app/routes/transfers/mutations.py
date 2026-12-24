@@ -169,6 +169,11 @@ def update_transfer(xfer_id):
     period_changed = (
         "pay_period_id" in data and data["pay_period_id"] != xfer.pay_period_id
     )
+    # Read here for the same reason: the write lands it on the transfer.
+    re_filed = (
+        "category_id" in data and data["category_id"] != xfer.category_id
+    )
+
     # The transfer's SHAPE, read here before anything is graded so the
     # definition's lazy load happens with nothing staged; the flip below reads
     # this local, and the gates re-read the accessors off the loaded row.
@@ -260,14 +265,14 @@ def update_transfer(xfer_id):
             xfer, data, amount_authored=amount_authored,
         )
         or _grade_submitted_side_days(xfer, data)
-        or _reject_finalised_transfer_edit(xfer, data)
-        # AFTER the finalised lock, and the order is stated rather than
-        # incidental: ``due_date`` IS one of ``_LOCKED_EDIT_FIELDS``, so a
-        # finalised transfer submitting one must hear the LOCK -- the older and
-        # more specific refusal -- rather than "it comes from your recurring
-        # transfer".  The settle-day gate stays above both because the day is
-        # not a field the lock protects, which its own comment says.
+        # BEFORE the finalised lock, and the order is stated rather than
+        # incidental: ``due_date`` IS one of ``_LOCKED_EDIT_FIELDS``, and a paid
+        # repeating transfer told to undo its payment first would be refused
+        # again after it, because its date comes from its definition whatever
+        # its status (step#6229).  The settle-day gate stays above both because
+        # the day is not a field the lock protects, which its own comment says.
         or _reject_generated_due_date_edit(xfer, data)
+        or _reject_finalised_transfer_edit(xfer, data)
         or _execute_transfer_update(xfer, data, amount_authored=amount_authored)
     )
     if error_response is not None:
@@ -277,11 +282,13 @@ def update_transfer(xfer_id):
     # cell so it remains interactive.  When opened from the transfer
     # management page, render the transfer cell.
     # A period move needs a full grid refresh so the relocated rows
-    # appear under the new period; an in-place edit only needs balances
-    # recomputed (gridRefresh reloads the page via app.js).  Both cell
-    # paths carry the same trigger here -- it is the move, not the cell
-    # kind, that decides between a refresh and a balance recompute.
-    trigger = "gridRefresh" if period_changed else "balanceChanged"
+    # appear under the new period, and so does a new category, which moves the
+    # transfer to another grid row (``grid_view_service.RowKey``) and files
+    # every other transfer of a one-time item with it; an in-place edit only
+    # needs balances recomputed (gridRefresh reloads the page via app.js).
+    # Both cell paths carry the same trigger here -- it is the move, not the
+    # cell kind, that decides between a refresh and a balance recompute.
+    trigger = "gridRefresh" if period_changed or re_filed else "balanceChanged"
     return _render_post_mutation_cell(
         xfer, leg_trigger=trigger, cell_trigger=trigger,
     )

@@ -20,10 +20,12 @@
    route renders the leg's cell.
 
    Finalised transfers (is_immutable: Paid / Received /
-   Cancelled) lock the BUDGET DECISIONS -- the amount, the period, the category,
+   Cancelled) lock the BUDGET DECISIONS -- the amount, the period,
    the due date: those inputs are disabled so they neither accept nor submit a
    value (matching the route guard #26 -- a disabled input is omitted from the
-   POST, so a notes-only save still succeeds).  The Status dropdown and Notes
+   POST, so a notes-only save still succeeds).  The category is locked on a
+   Cancelled transfer alone: no balance reads one, so a paid transfer's is open
+   (step#6229).  The Status dropdown and Notes
    stay editable; set Status to Projected to unlock the amounts.
 
    **The two OBSERVED FACTS are not locked**: what the bank actually moved
@@ -82,7 +84,7 @@
 
     {# Finalised-row notice (#26): the amount / period / category / due-date
        below are locked until the transfer is reverted to Projected via the
-       Status dropdown.
+       Status dropdown, the category on a Cancelled one alone.
 
        **It names WHICH amount, because the card has two.**  It read "Set Status
        to Projected to edit the amount" three lines above an Actual box whose
@@ -94,8 +96,8 @@
     {% if locked %}
     <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
       <i class="bi bi-lock-fill"></i> This transfer is finalised. Set
-      <strong>Status</strong> to Projected to change the <strong>amount</strong>,
-      the period or the category. What your bank actually moved, and the day it
+      <strong>Status</strong> to Projected to change the <strong>amount</strong>
+      or the period{{ '' if xfer.status.is_settled else ' or the category' }}. What your bank actually moved, and the day it
       moved, you can correct right here.
     </div>
     {% endif %}
@@ -283,7 +285,7 @@
     <div class="mb-2">
       <label class="form-label mb-0 small">Category</label>
       <select name="category_id" class="form-select form-select-sm"
-              {{ 'disabled' if locked else '' }}>
+              {{ 'disabled' if locked and not xfer.status.is_settled else '' }}>
         <option value="">-- None --</option>
         {% for cat in categories %}
         <option value="{{ cat.id }}" {{ 'selected' if xfer.category_id == cat.id else '' }}>

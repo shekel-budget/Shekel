@@ -286,6 +286,7 @@ def unarchive_transfer_definition(
                 had_recurrence_rule=True,
                 # A transfer names two accounts; no account question is asked.
                 account_id=None,
+                category_id=template.category_id,
                 # An unarchive edits nothing: what it fills was there already.
                 comes_on=None,
             ),

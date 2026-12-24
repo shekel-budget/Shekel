@@ -57,9 +57,9 @@ from app.services.status_seam._refusals import (
     reject_settlement_on_a_deleted_row,
     reject_settlement_without_settled_status,
     reject_stated_figure_over_purchases,
-    reject_tender_off_the_card,
     reject_tender_without_settled_status,
 )
+from app.services.status_seam._way_back import reject_reopening_cash_back
 from app.utils.balance_predicates import (
     enters_settled_band,
     settled_status_ids,
@@ -304,15 +304,8 @@ def tender_for_status(
     (:func:`~._refusals.reject_tender_without_settled_status`), never
     dropped: the figure's twin measured what a silent drop costs.
 
-    **A different account on a row put on the card is refused too** (
-    task#3289, :func:`~._refusals.reject_tender_off_the_card`): its way
-    off the card is Undo CC, so the popover draws no box there and "Paid
-    from" may not move its payment off the card.  Asked before the
-    not-settling refusal, so a revert naming another account on such a row
-    is told Undo CC (which takes the payment away) rather than that nothing
-    is settling; a door that reads a submitted FIGURE first
-    (``transaction_service._door._correction_for_status``) may refuse that
-    figure before this is reached.
+    A row put on a card reads like any other: its payment is moved off the
+    card, or onto another, in place (ruling#6496).
 
     Args:
         row: The row the submission is about, for the refusal's sentence.
@@ -327,18 +320,15 @@ def tender_for_status(
 
     Returns:
         *submitted_account_id* when it names an account other than the
-        recorded one, the row is not one put on the card, and the row is
-        settling or staying settled; ``None`` when nothing was submitted or
-        the submission is an echo.
+        recorded one and the row is settling or staying settled; ``None``
+        when nothing was submitted or the submission is an echo.
 
     Raises:
         ValidationError: When an account DIFFERING from the record arrives
-            on a row put on the card from another account, or beside a
-            status that settles nothing.  A 400 at either route.
+            beside a status that settles nothing.  A 400 at either route.
     """
     if submitted_account_id is None or submitted_account_id == recorded_account_id:
         return None
-    reject_tender_off_the_card(row)
     reject_tender_without_settled_status(row, new_status_id)
     return submitted_account_id
 
@@ -374,7 +364,8 @@ def apply_status_change(
          ``ValidationError`` before anything is written.  So does a revert of
          an envelope that carried money into a row already settled
          (:func:`~._refusals.reject_revert_of_a_spent_carry`,
-         **ruling#3977**).
+         **ruling#3977**), and of a card's Cash back row
+         (:func:`~._way_back.reject_reopening_cash_back`, step#1038).
       2. assign ``status_id``.
       3. maintain the SETTLEMENT RECORD -- ``settled_on``,
          ``settled_day_basis_id``, the clearing link and the COVERING MOVEMENT
@@ -537,7 +528,9 @@ def apply_status_change(
             :func:`~app.services.planned_rows_books.reject_revert_below_the_books`,
             ruling **R-PC97**) or undoes a carry already spent
             (:func:`~._refusals.reject_revert_of_a_spent_carry`,
-            **ruling#3977**), or if the payment this act takes out of its
+            **ruling#3977**) or reopens a card's Cash back row
+            (:func:`~._way_back.reject_reopening_cash_back`),
+            or if the payment this act takes out of its
             matches would free other bank lines than *press*'s page named (ruling
             **R-CC127**).
         ValueError: If a ``Transaction`` ENTERS the settled band with no
@@ -614,8 +607,8 @@ def apply_status_change(
         reject_stated_figure_over_purchases(row, settlement)
 
         # A $0.00 record books no payment, and on a row put on the card that
-        # payment is all that says so (task#5095): its way off the
-        # card is Undo CC, so the figure is refused here, ahead of any mutation.
+        # payment is all that says so (task#5095): one that did not happen is
+        # undone, so the figure is refused here, ahead of any mutation.
         reject_nothing_moved_on_the_card(row, settlement)
 
     # Read BEFORE the assignment below, because it is a question about the
@@ -636,6 +629,9 @@ def apply_status_change(
 
     verify_transition(row, new_status_id)
     if isinstance(row, Transaction):
+        # A card's Cash back row stays paid (step#1038), first, since its words
+        # hold whatever the two below would say: ``undo_refusal``'s order.
+        reject_reopening_cash_back(row, new_status_id)
         # A revert to Projected that the books hold is refused (rulings
         # **R-PC97** and **R-PC99**), ahead of any mutation like the refusals
         # above.  A TRANSFER is asked at its own one status door,

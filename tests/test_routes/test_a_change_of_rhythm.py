@@ -425,12 +425,10 @@ class TestTheOldBillsLeaveTheLine:
                 _reads(_row_of(rent, day), _DEC_10) for day in (_JAN_23, _FEB_1, _FEB_6)
             ] == [Decimal("600.00"), Decimal("1250.00"), Decimal("600.00")]
 
-    def test_two_bills_on_one_date_do_not_both_leave(self, seed_user):
-        """Two live rows of one bill due Feb 1: one leaves the line and the other keeps its place.
+    def test_two_bills_on_one_date_both_leave(self, seed_user):
+        """Two live rows of one bill due Feb 1, at places 3 and 4: neither keeps its place.
 
-        A date holds one live row with no place
-        (``idx_transactions_template_scenario_occurrence``), so both leaving is refused by
-        the database.
+        A date typed for a later one can put two there, each a real bill (task#6406).
         """
         rent = _made(seed_user, "bill", MONTHLY, _DEC_1, "1200.00")
         march = _row_of(rent, date(2026, 3, 1))
@@ -440,10 +438,9 @@ class TestTheOldBillsLeaveTheLine:
         end_the_old_line(rent, 3)
         db.session.commit()
 
-        assert sorted(
-            (row.occurs_on, row.place_in_line) for row in _rows(rent).values()
-            if row.occurs_on == _FEB_1 and row.place_in_line is not None
-        ) == [(_FEB_1, 4)]
+        assert [
+            row.place_in_line for row in _rows(rent).values() if row.occurs_on == _FEB_1
+        ] == [None] * 2
         assert [
             row.place_in_line for row in _rows(rent).values() if row.occurs_on > _FEB_1
         ] == [None] * 3

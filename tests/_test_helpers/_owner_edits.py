@@ -189,13 +189,10 @@ def clear_the_schedule(template):
       of the definition loses its place, whatever its state and in every
       scenario, as the transfer act does for its table.
 
-    No two live rows of one bill share a date when their places go, so the
-    date index they come under
-    (``idx_transactions_template_scenario_occurrence``) refuses none: the
-    engine writes one place per date its walk names.  A fixture that has moved
-    a bill's row onto a sibling's date before clearing is the one that could
-    meet it.  Transfers have no such index: two may share a date once the
-    schedule is cleared (ruling#5996).
+    Two live rows of one definition may share a date when their places go:
+    each was written by the schedule, and the bills' date index
+    (``idx_transactions_template_scenario_occurrence``) holds only rows no
+    repeat wrote (task#6406).
 
     Args:
         template: A flushed

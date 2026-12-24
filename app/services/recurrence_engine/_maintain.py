@@ -354,8 +354,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     Returns:
         ``(created, updated)`` -- the rows this pass added and the rows it
-        brought into line.  A row taken into the line
-        (``work.taken_into_line``) or moved to its place's new date
+        brought into line.  A row moved to its place's new date
         (``work.re_dated``) is in neither unless the update loop also reached it.
     """
     # ``occurs_on`` and ``place_in_line`` are deliberately absent from the
@@ -390,17 +389,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # OVERRIDDEN and a soft-DELETED row away from ``work.update`` before this
     # loop sees them, so a figure a human authored is never overwritten here.
     #
-    # **The one exception to "a row keeps its place" is a row that held none**
-    # (task#5768): a one-off's row or a cleared schedule's survivor on a date
-    # the rule now names is taken into its line, in whatever state, and the
-    # place, with the price series a row of that line reads (``derived.taken``),
-    # is the only thing written on a paid one.  No created row takes a
-    # place written here: a row with no place on an occurrence's date already
-    # blocks its create.
-    for row, place in work.taken_into_line:
-        row.place_in_line = place
-        row.series_number = derived.taken[row.id]
-
+    # A row that holds no place is given one where its schedule's line begins
+    # (``line_start.begin_the_line``), beside the rule's write and before any
+    # pass, so none is written here either.
     for move in work.re_dated:
         derived.re_dated[move.row.id].put_on(
             move.row, move.placement.occurrence, move.placement.period.period_id,

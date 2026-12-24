@@ -364,11 +364,11 @@ class TestDataConsistency:
             "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
         ))
         try:
-            # Rows with no place, which the date key holds (step#5216): the
-            # engine's rows hold their places in the line, and a row with a
-            # place answers it whatever its date.
-            generated.place_in_line = None
-            duplicate.place_in_line = None
+            # Rows as a one-off's, which the date key holds (step#5216): no
+            # place in a line, and no repeat wrote them (``first_due_on`` NULL).
+            for row in (generated, duplicate):
+                row.place_in_line = None
+                row.first_due_on = None
             duplicate.occurs_on = generated.occurs_on
             db.session.flush()
 
@@ -392,8 +392,8 @@ class TestDataConsistency:
             # runs the check now, inside this transaction.
             db.session.execute(db.text("SET CONSTRAINTS ALL IMMEDIATE"))
             # The index as migration ``6b51949c2c1b`` (step#5216) ships it:
-            # NO ``is_override`` term (plan step X-au-h) and only the rows
-            # with no place in a schedule's line.  It was recreated here in
+            # NO ``is_override`` term (plan step X-au-h) and only one-off rows
+            # (no place, and written by no repeat).  It was recreated here in
             # its pre-X-au-h shape until 2026-09-11, a second spelling of the
             # schema that no test could see because each case clones its own
             # database.
@@ -403,8 +403,28 @@ class TestDataConsistency:
                 WHERE template_id IS NOT NULL
                   AND occurs_on IS NOT NULL
                   AND place_in_line IS NULL
+                  AND first_due_on IS NULL
                   AND is_deleted = FALSE
             """))
+
+    def test_dc06_allows_two_bills_off_their_schedule_on_one_date(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Two bills a change of repeat took off the schedule, both due one day: no duplicate.
+
+        Each was written by the schedule, so each is a real bill (task#6406), and the date
+        index does not hold them.  The rows of the case above, their first day kept.
+        """
+        template, generated = self._template_with_generated_row(seed_user, seed_periods)
+        other = generate_row_of(template, seed_periods[1])
+        generated.place_in_line = None
+        other.place_in_line = None
+        other.occurs_on = generated.occurs_on
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert dc06.passed, dc06.details
 
     def test_dc06_detects_an_override_answering_another_rows_date(
         self, app, db, seed_user, seed_periods,
@@ -427,9 +447,10 @@ class TestDataConsistency:
         db.session.execute(db.text(
             "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
         ))
-        # Rows with no place, which the date key holds, as in the case above.
-        generated.place_in_line = None
-        duplicate.place_in_line = None
+        # Rows as a one-off's, which the date key holds, as in the first case above.
+        for row in (generated, duplicate):
+            row.place_in_line = None
+            row.first_due_on = None
         duplicate.occurs_on = generated.occurs_on
         db.session.flush()
 

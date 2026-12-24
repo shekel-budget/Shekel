@@ -23,6 +23,13 @@ Review: Josh, 2026-12-22 -- APPROVED (ruling#5996, 3:26 PM EST): the transfers'
 date key is dropped, not narrowed; the bills' stays narrowed.  It narrowed both
 until task#5915 found that clearing a transfer's schedule can leave two real
 payments on one date, which the narrowed key refuses.
+Review: Josh, 2026-12-23 -- APPROVED (ruling#6442): the bills' date key covers
+one-off rows alone, those no repeat wrote (``first_due_on`` NULL), and a row with
+a place says the day it was first due (a CHECK on each table).  It covered every
+dated row with no place until task#6406 found that a change of how often a bill
+repeats can take two rows on one date out of its schedule, which that key
+refuses.  Approved to be run up and down on a copy of production first, and to
+stop if any figure moved.
 
 What it does
 ------------
@@ -36,13 +43,17 @@ What it does
    which place each row answers, backfilled below.
 3. Per table, ``idx_<table>_template_scenario_place``, unique on
    ``(template, scenario, place)`` over live rows with a place.  The date key
-   ``idx_transactions_template_scenario_occurrence`` is narrowed to dated rows
-   with NO place, and its transfer twin is dropped (ruling#5996): once a
+   ``idx_transactions_template_scenario_occurrence`` is narrowed to one-off rows
+   (dated, with no place, and ``first_due_on`` NULL: no repeat wrote them,
+   ruling#6442), and its transfer twin is dropped (ruling#5996): once a
    transfer's schedule is cleared its transfers hold no place, and a re-dating
    can have left two of them on one date, each a real payment.  No door clears
    a bill's schedule (ruling **R-BAL23**).  The undated key is unchanged.
-4. The CHECKs: a place is at least 1, and only a dated row of a definition has
-   one; a starting place is at least 1.
+4. The CHECKs: a place is at least 1, only a dated row of a definition has
+   one, and a row with one has a ``first_due_on``; a starting place is at least
+   1.  A row given a place that holds no ``first_due_on`` takes its
+   ``due_date``, which every reader reads for it already
+   (``GenerationSchedule.is_left_over``), so no answer changes.
 
 Which place each row takes
 --------------------------
@@ -59,8 +70,8 @@ date one place.  Every kind, with what the 2026-12-22 production dump held
   live rows: every one of them.
 * **An undated row takes none**, and keeps the paycheck key it had.  12 live, 51
   deleted (the deleted ones all of one archived definition).
-* **A row on a date the walk does not name takes none**, and keeps the date key
-  it had.  4 live, all of one monthly rule and all dated before its start: the
+* **A row on a date the walk does not name takes none**, and is off the
+  schedule.  4 live, all of one monthly rule and all dated before its start: the
   rule's day moved from the 7th to the 12th, leaving three paid months on the
   7th and a cancelled 7th beside the paid 12th in the month of the change.
   Placing the three paid months as the line's earlier places would guess the
@@ -71,8 +82,8 @@ date one place.  Every kind, with what the 2026-12-22 production dump held
 * **Every row of a definition with no rule takes none**: a one-off, a one-time
   transfer, a cleared cadence's survivor.  Its identity is its date (ruling
   **R-BAL25**, **R-BAL94**), which the narrowed date key keeps to one live row
-  on ``transactions``.  125 dated live rows (8 of their definitions hold 2 to
-  8), 2 undated.
+  on ``transactions`` where no repeat wrote it.  125 dated live rows (8 of their
+  definitions hold 2 to 8), 2 undated.
 
 **Counted before any bound**: a row past an end date or a count, or on a date a
 loan's payoff stops, takes the place the line numbers it, so a later change of
@@ -117,7 +128,9 @@ Restores the date key over every dated live row, after refusing when two live
 rows of one definition share a date (a re-dating can now leave them, and the
 old key cannot hold them), and drops the columns.  Value-lossy and harmlessly
 so: the places are this revision's reading of the dates, and a starting place
-other than 1 records a re-dating the older code has no reading for.
+other than 1 records a re-dating the older code has no reading for.  A
+``first_due_on`` the upgrade filled stays: it is the ``due_date`` the older code
+reads in its place.
 """
 import calendar
 import heapq
@@ -716,18 +729,34 @@ def _backfill(conn) -> None:
         )
 
 
-#: The one table whose rows with no place stay unique by their date
-#: (ruling#5996).
+def _say_when_first_due(conn) -> None:
+    """Give each row holding a place and no ``first_due_on`` its ``due_date``.
+
+    A definition's row always has one: ``transactions.due_date`` is NOT NULL and
+    ``ck_transfers_template_row_needs_due_date`` holds a transfer's.
+
+    Args:
+        conn: The migration's connection.
+    """
+    for table, _column, _templates in _TABLES:
+        conn.execute(sa.text(
+            f"UPDATE budget.{table} SET first_due_on = due_date "
+            f"WHERE place_in_line IS NOT NULL AND first_due_on IS NULL"
+        ))
+
+
+#: The one table whose one-off rows stay unique by their date (ruling#5996,
+#: ruling#6442).
 _KEEPS_A_DATE_KEY = "transactions"
 
 
 def _date_key(table: str, column: str, *, narrowed: bool) -> None:
-    """Create the date key on *table*, over placeless rows when *narrowed*.
+    """Create the date key on *table*, over one-off rows alone when *narrowed*.
 
     Args:
         table: ``transactions`` or ``transfers``.
         column: Its template column.
-        narrowed: Whether rows with a place are left out.
+        narrowed: Whether a row with a place, or one a repeat wrote, is left out.
     """
     op.create_index(
         f"idx_{table}_template_scenario_occurrence", table,
@@ -735,7 +764,10 @@ def _date_key(table: str, column: str, *, narrowed: bool) -> None:
         unique=True, schema="budget",
         postgresql_where=(
             f"{column} IS NOT NULL AND occurs_on IS NOT NULL "
-            + ("AND place_in_line IS NULL " if narrowed else "")
+            + (
+                "AND place_in_line IS NULL AND first_due_on IS NULL "
+                if narrowed else ""
+            )
             + "AND is_deleted = FALSE"
         ),
     )
@@ -761,6 +793,7 @@ def upgrade():
             schema="budget",
         )
     _backfill(op.get_bind())
+    _say_when_first_due(op.get_bind())
     for table, column, _templates in _TABLES:
         op.create_check_constraint(
             f"ck_{table}_positive_place_in_line", table,
@@ -770,6 +803,11 @@ def upgrade():
             f"ck_{table}_place_is_a_dated_occurrence", table,
             f"place_in_line IS NULL "
             f"OR ({column} IS NOT NULL AND occurs_on IS NOT NULL)",
+            schema="budget",
+        )
+        op.create_check_constraint(
+            f"ck_{table}_place_has_a_first_day", table,
+            "place_in_line IS NULL OR first_due_on IS NOT NULL",
             schema="budget",
         )
         op.create_index(
@@ -830,6 +868,10 @@ def downgrade():
         op.drop_index(
             f"idx_{table}_template_scenario_place",
             table_name=table, schema="budget",
+        )
+        op.drop_constraint(
+            f"ck_{table}_place_has_a_first_day", table,
+            schema="budget", type_="check",
         )
         op.drop_constraint(
             f"ck_{table}_place_is_a_dated_occurrence", table,

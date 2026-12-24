@@ -35,13 +35,11 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import put_by_hand
+from app.services._line_dates import endless, put_by_hand
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import (
-    NEVER_ENDS,
-    Closing,
     EndBound,
     MonthReading,
     ResolvedRecurrence,
@@ -140,7 +138,7 @@ class DefinitionLine:
             template=template,
             resolved=resolved,
             rows={
-                number: _place_held_by(row, template, ctx)
+                number: _place_held_by(row, number, template, ctx)
                 for number, row in rows.items()
             },
             ctx=ctx,
@@ -162,9 +160,8 @@ class DefinitionLine:
         for number in sorted(self.rows):
             if number < self.resolved.starts_at_place:
                 yield self.rows[number]
-        endless = replace(self.resolved, closing=Closing(authored=NEVER_ENDS))
         for occurrence in occurrences(
-            endless, self.ctx.calendar(), through=CALENDAR_DATE_MAX,
+            endless(self.resolved), self.ctx.calendar(), through=CALENDAR_DATE_MAX,
         ):
             row = self.rows.get(occurrence.place_in_line)
             yield LinePlace(
@@ -183,6 +180,18 @@ class DefinitionLine:
             Each from :attr:`rhythm_starts_at` on, in the order given, read as asked for.
         """
         return (place for place in places if place.number >= self.rhythm_starts_at)
+
+    def place_taken_by(self, row: Transaction | Transfer, number: int) -> LinePlace:
+        """Return place *number* as *row* holds it, once a save has given it that place.
+
+        Args:
+            row: A row of the definition, before any write.
+            number: The place.
+
+        Returns:
+            The :class:`LinePlace`, on the row's own date.
+        """
+        return _place_held_by(row, number, self.template, self.ctx)
 
     def older_ones_are_due(self) -> bool:
         """Whether a bill of an older rhythm is still to be paid."""
@@ -271,17 +280,18 @@ def rows_by_place(
 
 
 def _place_held_by(
-    row: Transaction | Transfer, template: TransactionTemplate | TransferTemplate,
-    ctx: BalanceContext,
+    row: Transaction | Transfer, number: int,
+    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> LinePlace:
-    """Return the place *row* holds, on the row's own date.
+    """Return place *number* as *row* holds it, on the row's own date.
 
     **A deleted row's place is not owed, except on an archived definition**: archiving
     hides every unpaid row by the same flag, and unarchiving brings them back
     (:mod:`app.services.definition_unarchive`).
 
     Args:
-        row: One of *template*'s rows, with a place.
+        row: One of *template*'s rows.
+        number: Its place, or the one a save is about to give it.
         template: The definition.
         ctx: The caller's read pass.
 
@@ -289,7 +299,7 @@ def _place_held_by(
         The :class:`LinePlace`.
     """
     return LinePlace(
-        number=row.place_in_line,
+        number=number,
         day=row.occurs_on,
         is_unpaid=not row.status.is_immutable and not (
             row.is_deleted and template.is_active

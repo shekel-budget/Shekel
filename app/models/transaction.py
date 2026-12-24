@@ -451,16 +451,17 @@ class Transaction(
     # decided when the migration gave each existing row its place
     # (``6b51949c2c1b``, whose docstring lists every kind): an undated row,
     # every row of a definition with no schedule (a one-off, whose identity is
-    # its date, ruling **R-BAL25**), and a row on a date its schedule does not
-    # name.  Each keeps the key it had: its date, or its paycheck when it has
-    # no date.
+    # its date, ruling **R-BAL25**), and a dated row OFF its definition's
+    # schedule.  **That last NULL is the stored fact**, and no later save works it
+    # out again from the row's date: which row answers each date is settled once,
+    # when a line begins (:mod:`app.services.line_start`, task#6406).
     place_in_line = db.Column(db.Integer, nullable=True)
     # WHICH OF ITS DEFINITION'S PRICE SERIES prices this row
     # (``TemplateAmountVersion.series_number``, whose module says why there can be
     # several; step#5216's task#6205).  A row keeps the number it was written with, so a
-    # bill left due by an old schedule goes on reading that schedule's price; one the
-    # line takes in is the one exception
-    # (``recurrence_engine._pass.DerivedRows.series_of``).  It is part of what the row IS,
+    # bill left due by an old schedule goes on reading that schedule's price; one a new
+    # schedule's line takes in is the one exception
+    # (``line_start.begin_the_line``).  It is part of what the row IS,
     # so ``recurrence_engine._amounts.DerivedRowFields`` leaves it out: a maintain pass
     # writes those onto every row it keeps, an old schedule's included.
     #
@@ -487,7 +488,8 @@ class Transaction(
     #
     # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
     # NULL on a row no repeat wrote (a one-off, an envelope's rolled-on remainder), whose
-    # own ``due_date`` stands for it until a repeat's pass keeps the row and saves it here.
+    # own ``due_date`` stands for it until a schedule's line takes the row in or a repeat's
+    # pass keeps it, and saves it here (``ck_transactions_place_has_a_first_day``).
     first_due_on = db.Column(db.Date, nullable=True)
     # settled_on, settled_day_basis_id and reconciled_by_id are provided by
     # SettleDatedMixin -- the three columns that ARE this row's ASSERTION, and

@@ -179,8 +179,8 @@ class NamedOccurrences(NamedTuple):
             duck-typed on ``.place_in_line``, ``.occurrence`` and
             ``.period.period_id``.  The only ones a row is CREATED for.
         kept: ``{row id: the paycheck the rule funds its occurrence in}`` for every
-            row the pass keeps, the occurrence asked by the key the row holds (its
-            place, else its date), and ``None`` for one the rule names no occurrence
+            row the pass keeps, the occurrence asked by the row's place in its
+            schedule's line, and ``None`` for one the rule names no occurrence
             for, which is left over and keeps its own date
             (``recurrence_engine._pass`` says which rows are
             here and why).  One mapping, read by the decision (a dated row not in it is
@@ -188,9 +188,9 @@ class NamedOccurrences(NamedTuple):
             its date being settled.
         line: Every occurrence the rule's walk names, whatever this pass can reach
             (``recurrence_engine.GenerationPlan.line``), duck-typed as *placements*
-            is but with a ``period`` that may be ``None`` or unsaved: what a row with
-            no place is taken into (:attr:`MaintainWork.taken_into_line`).  Empty
-            for a definition that repeats no more.
+            is but with a ``period`` that may be ``None`` or unsaved: whose rows are
+            asked whether their place has a new date (:attr:`MaintainWork.re_dated`).
+            Empty for a definition that repeats no more.
         dates: The line's :class:`~app.services._line_dates.LineDates`, asked which
             rows move to the date their place now has
             (:attr:`MaintainWork.re_dated`); ``None`` for a definition that repeats
@@ -246,13 +246,6 @@ class MaintainWork(NamedTuple):
         retire: Rows the rule no longer names, first funded by a paycheck this
             pass could write into, that carry nothing of the owner's, to be
             deleted.
-        taken_into_line: ``(row, place_in_line)`` for every row with no place
-            in a schedule's line that answers, by its date, an occurrence the
-            rule names whose place no row holds (task#5768), one row a place:
-            the place is written onto it, whatever its state and wherever it
-            sits, so it answers the occurrence by the key a re-dating carries
-            (:func:`_taken_into_line`).  A row here may also be in *update* or a
-            conflict list; the place is the one thing written on a paid one.
         re_dated: One :class:`ReDatedRow` per unpaid row whose place now has another
             date, today or later (:meth:`~app.services._line_dates.LineDates.moves`,
             **ruling#5204**): its date, its paycheck and its due dates are written,
@@ -275,7 +268,6 @@ class MaintainWork(NamedTuple):
     update: list
     create_in: "list[PlacedRow]"
     retire: list
-    taken_into_line: "list[tuple[object, int]]"
     re_dated: "list[ReDatedRow]"
     overridden_ids: "list[int]"
     deleted_ids: "list[int]"
@@ -412,7 +404,7 @@ def classify_maintain_work(
     **"Still names it" is asked of the row's OCCURRENCE since plan step R17**,
     where it was asked of the row's pay PERIOD, and of the key the row holds
     since step#5216 (``_occurrence_claims.answer_key``: its place in its
-    schedule's line, else its date), which *named* has already settled.  That
+    schedule's line), which *named* has already settled.  That
     is the same re-keying
     ledger row **D57** forced on the generate path, made here for the same
     reason: the period a row sits in is where its money lands, not what the row
@@ -515,12 +507,9 @@ def classify_maintain_work(
     ``retire`` from silently re-creating the pairing.
 
     **The claims are read over the rule's whole line, not the occurrences this
-    pass writes alone** (task#5768), because the same rows answer a second
-    question: which rows with no place a schedule takes into its line
-    (:attr:`MaintainWork.taken_into_line`).  A schedule added to a one-off, or
-    a cleared schedule added again, meets rows answering its dates by date,
-    paid ones in paychecks long ended among them, and the place it writes on
-    each is what a later re-dating carries.  The create arm still asks only
+    pass writes alone**, because the same rows answer a second question: which
+    of them their place's new date moves (:attr:`MaintainWork.re_dated`), a row
+    left unpaid in an ended paycheck among them.  The create arm still asks only
     *named.placements*: an occurrence's keys are its own, so a row read for
     another of the line's occurrences blocks none of them.
 
@@ -560,7 +549,7 @@ def classify_maintain_work(
         The :class:`MaintainWork` this pass should apply.
     """
     work = MaintainWork(
-        update=[], create_in=[], retire=[], taken_into_line=[], re_dated=[],
+        update=[], create_in=[], retire=[], re_dated=[],
         overridden_ids=[], deleted_ids=[], retained_ids=[], off_schedule_ids=[],
     )
     for row in existing:
@@ -622,7 +611,6 @@ def classify_maintain_work(
         for placement in named.placements
         if not claims.blocks(placement)
     )
-    work.taken_into_line.extend(_taken_into_line(claimants, named.line))
     work.re_dated.extend(_re_dated(claimants, named.dates))
     return work
 
@@ -679,83 +667,6 @@ def _re_dated(claimants, dates) -> "list[ReDatedRow]":
         ReDatedRow(row, placement) for row, placement in moves
         if placement is not None
     ]
-
-
-def _taken_into_line(claimants, line) -> "list[tuple[object, int]]":
-    """Return each row with no place that *line* takes in, with the place it takes.
-
-    **A schedule that names a date a row with no place answers takes that row
-    into its line** (task#5768, decided on step#5216 in "What a row with no
-    place answers, and a cleared schedule's rows"): rulings **R-BAL25** and
-    **R-BAL94** say a one-off's row, and a cleared schedule's survivor, answer
-    their date, so a schedule added later that names the date adopts the row.
-    The claims read already honours that by the date
-    (:class:`~app.services._occurrence_claims.AnswersBy`); writing the place
-    makes it durable, so when task#5689's re-dating moves the line's dates the
-    row goes with its place rather than leaving its occurrence owed again.
-    Every state is taken in -- paid, re-priced, deleted -- because every state
-    claims (:meth:`~app.services._occurrence_claims.OccurrenceClaims.over`).
-
-    **One row takes a place, though two can answer its date** (task#5915,
-    ruling#5996): a cleared transfer schedule can leave two real payments on
-    one day, and a place is one live row's
-    (``idx_transfers_template_scenario_place``).  A live row takes it ahead of a
-    deleted one, one still to be paid ahead of one paid, credited or cancelled,
-    and then the oldest.  The one still to be paid goes first because it is the
-    one a later re-dating moves and the edit page's "Next due" box shows.  The
-    other keeps its date and no place: it answers that date still, so nothing
-    is written beside the two, and a deleted one brought back later meets no
-    row at its place.
-
-    **A place some row already holds is not taken**, in any state, because
-    that row answers it.  The migration placed every row on a date its
-    schedule named, and a clear takes every place away, so the rows a schedule
-    meets with no place are a one-off's and a cleared schedule's, none of them
-    beside a placed one.  The exception is a row on a date its schedule did
-    not name when the migration ran (four on the 2026-12-22 dump, all dated
-    before their rule's start after its day moved): an edit that moves the
-    start or the day can make the rule name such a date while another row
-    holds its place, and taking it in would give two live rows one place,
-    which ``idx_transactions_template_scenario_place`` (and its transfer twin)
-    refuses.  It keeps answering its date, as it did.
-
-    Args:
-        claimants: The rows the claims read returned for *line*, less those
-            the pass retires: every row holding one of the line's places, every
-            row with no place on one of its dates, and every undated row in one
-            of its paychecks, in any state.
-        line: :attr:`NamedOccurrences.line`.  The walk gives each date one place.
-
-    Returns:
-        ``(row, place)`` pairs, no place twice.
-    """
-    held = {row.place_in_line for row in claimants if row.place_in_line is not None}
-    place_on = {placement.occurrence: placement.place_in_line for placement in line}
-    taking = {}
-    for row in sorted(claimants, key=_takes_a_place_first):
-        if row.place_in_line is not None or row.occurs_on not in place_on:
-            continue
-        place = place_on[row.occurs_on]
-        if place not in held:
-            taking.setdefault(place, row)
-    return [(row, place) for place, row in taking.items()]
-
-
-def _takes_a_place_first(row) -> "tuple[bool, bool, int]":
-    """Return the order rows on one date are offered its place in, the first taking it.
-
-    Args:
-        row: A Transaction or Transfer a pass reads, saved.
-
-    Returns:
-        Whether it is deleted, whether its status is final (Paid, Received, Credit or
-        Cancelled), and its id, so the oldest live row still to be paid sorts first.
-    """
-    return (
-        row.is_deleted,
-        row.status is not None and row.status.is_immutable,
-        row.id,
-    )
 
 
 def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:

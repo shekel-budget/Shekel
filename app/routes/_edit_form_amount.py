@@ -30,6 +30,7 @@ from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.generation_schedule import TakesEffect
+from app.services.line_start import price_those_taken_from
 from app.services.obligations_aggregator import todays_price
 from app.utils.dates import display_today
 
@@ -215,6 +216,10 @@ def state_the_typed_amount(
     would be a second dirty write, and the optimistic-lock counter would move twice for
     one edit.
 
+    **Where the save began a schedule's line, a bill already due that the amount reaches back
+    to costs it** (:func:`~app.services.line_start.price_those_taken_from`).  Never on another
+    save: an old bill taken in by an earlier one keeps the price it was left with.
+
     Args:
         template: The owner-checked template being edited, its rule rewritten.
         data: The validated payload; ``amount`` is the form's Amount box, absent from a
@@ -233,6 +238,12 @@ def state_the_typed_amount(
             series_before=before.series_number,
         )
     )
+    begins_a_line = template.recurs and (
+        not before.had_recurrence_rule
+        or template_amount_service.current_series(template) != before.series_number
+    )
+    if begins_a_line and amount_from is not None:
+        price_those_taken_from(template, amount_from)
     return TakesEffect(on=effective_from, amount_from=amount_from)
 
 

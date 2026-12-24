@@ -192,8 +192,9 @@ class Transfer(
                 "AND is_deleted = FALSE"
             ),
         ),
-        # The twins of ``ck_transactions_positive_place_in_line`` and
-        # ``ck_transactions_place_is_a_dated_occurrence``, for their reasons.
+        # The twins of ``ck_transactions_positive_place_in_line``,
+        # ``ck_transactions_place_is_a_dated_occurrence`` and
+        # ``ck_transactions_place_has_a_first_day``, for their reasons.
         db.CheckConstraint(
             "place_in_line >= 1",
             name="ck_transfers_positive_place_in_line",
@@ -202,6 +203,10 @@ class Transfer(
             "place_in_line IS NULL "
             "OR (transfer_template_id IS NOT NULL AND occurs_on IS NOT NULL)",
             name="ck_transfers_place_is_a_dated_occurrence",
+        ),
+        db.CheckConstraint(
+            "place_in_line IS NULL OR first_due_on IS NOT NULL",
+            name="ck_transfers_place_has_a_first_day",
         ),
         # The twin of ``ck_transactions_positive_series_number``, and what that
         # table's NOT NULL says there: a transfer of a definition names the price
@@ -515,7 +520,7 @@ class Transfer(
     # (``idx_transfers_template_scenario_place``).  NULL where it answers no
     # place: an undated transfer, every transfer of a definition with no
     # schedule (the one-time branch's, and a cleared cadence's survivor), an
-    # ad-hoc transfer, and one on a date its schedule does not name.
+    # ad-hoc transfer, and one off its definition's schedule.
     place_in_line = db.Column(db.Integer, nullable=True)
     # Which of its definition's price series prices this transfer (step#5216's
     # task#6205): the parallel of ``Transaction.series_number``, which carries the
@@ -529,7 +534,7 @@ class Transfer(
     on_card_from = db.Column(db.Date, nullable=True)
     # The day the transfer's repeat gave it when it was written, the parallel of
     # ``Transaction.first_due_on``, which carries the full statement
-    # (**ruling#5109**).  NULL on a transfer no repeat wrote or kept.
+    # (**ruling#5109**).  NULL on a transfer no repeat wrote, took in or kept.
     first_due_on = db.Column(db.Date, nullable=True)
     # The last balance typed for the card that this payment is NOT in
     # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one

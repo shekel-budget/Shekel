@@ -85,6 +85,7 @@ from typing import Any
 from flask import Response, flash
 
 from app.extensions import db
+from app.models.paycheck_line import PaycheckLine
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
 from app.routes._redirect_target import RedirectTarget
@@ -100,6 +101,7 @@ from app.schemas.validation import (
 )
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext
+from app.services.line_start import begin_the_line
 from app.services.new_rhythm import end_the_old_line, rhythm_of
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
@@ -111,6 +113,7 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
+from app.utils.dates import display_today
 
 
 def author_recurrence_for_create(
@@ -247,6 +250,7 @@ def resolve_recurrence_rule_for_update(
     *,
     ctx: RecurrenceFormContext,
     pass_ctx: BalanceContext,
+    pays_into: int | None = None,
 ) -> Response | None:
     """Re-point, rebuild, or CLEAR a template's recurrence rule for an update.
 
@@ -340,6 +344,11 @@ def resolve_recurrence_rule_for_update(
             pre-write side derives the owner's schedule once.  Regeneration
             afterwards builds a FRESH pass, as a writer must: a pass built
             here would memoise the loan as it stood before the re-author.
+        pays_into: The account the save leaves a transfer paying into, ``None`` for a
+            definition that pays into none.  The transfer route writes its accounts
+            after this, and a line that begins here on each statement's due date takes
+            its dates from that card's terms
+            (:func:`~app.services.line_start.begin_the_line`).
 
     Returns:
         * ``None`` -- the rule was resolved; the caller continues to
@@ -380,8 +389,8 @@ def resolve_recurrence_rule_for_update(
         # this grades the stored one) and it is worded in the door's own
         # sentence, off the first occurrence the rule would actually have.
         #
-        # A change of how often it repeats ends the old schedule's line where the new
-        # one starts (ruling#5684), in one act with the rule's write.  A submission
+        # A change of how often it repeats ends the old schedule's line and begins the new
+        # one there (ruling#5684), in one act with the rule's write.  A submission
         # naming no place keeps the stored dates, or belongs to a definition whose old
         # dates cannot be worked out.
         ends_the_line = submission.starts_at_place is not UNSET and (
@@ -392,24 +401,33 @@ def resolve_recurrence_rule_for_update(
         except EmptyAuthoredWindowError as refused:
             return _refuse_empty_window(refused, ctx)
         if ends_the_line:
-            end_the_old_line(template, reauthored.starts_at_place)
+            begin_the_line(
+                template, pass_ctx, pays_into=pays_into, today=display_today(),
+                left=end_the_old_line(template, reauthored.starts_at_place),
+            )
         return None
 
-    return _author_a_first_cadence(template, ctx=ctx, calendar=pass_ctx.calendar())
+    return _author_a_first_cadence(
+        template, ctx=ctx, pass_ctx=pass_ctx, pays_into=pays_into,
+    )
 
 
 def _author_a_first_cadence(
-    template: RecurrenceOwner, *, ctx: RecurrenceFormContext, calendar: PayCalendar,
+    template: RecurrenceOwner, *, ctx: RecurrenceFormContext, pass_ctx: BalanceContext,
+    pays_into: int | None,
 ) -> Response | None:
     """Author, or clear, the rule of an update that re-points none.
 
     :func:`resolve_recurrence_rule_for_update`'s other branches: a cadence added to a
-    definition that had none, one cleared, and a submission that mentions none.
+    definition that had none, one cleared, and a submission that mentions none.  A cadence
+    added begins a line, which takes in the rows the definition has already: a one-off's,
+    or a cleared schedule's.
 
     Args:
         template: The definition being edited.  Mutated in place.
         ctx: The form context: the submission, and where a refusal sends the user.
-        calendar: The owner's pay calendar, off the route's pre-write pass.
+        pass_ctx: The route's pre-write pass, whose calendar the rule is authored against.
+        pays_into: See :func:`resolve_recurrence_rule_for_update`.
 
     Returns:
         ``None`` when the caller continues, or a refusal's redirect: no start stated, or
@@ -451,9 +469,14 @@ def _author_a_first_cadence(
         # belongs to nothing.  The same write-door refusal as the re-point
         # branch above, worded the same way.
         try:
-            author_rule(spec, calendar, template)
+            author_rule(spec, pass_ctx.calendar(), template)
         except EmptyAuthoredWindowError as refused:
             return _refuse_empty_window(refused, ctx)
+        # A paycheck line's rule writes no rows, so its line has none to take in.
+        if not isinstance(template, PaycheckLine):
+            begin_the_line(
+                template, pass_ctx, pays_into=pays_into, today=display_today(),
+            )
     elif submission.clears_the_recurrence:
         _clear_recurrence_rule(template)
     return None

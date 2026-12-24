@@ -23,9 +23,9 @@ A loan's own payment starts on one of the loan's installments, never a date its 
 **The old rhythm's rows from that place on leave the line** (:func:`end_the_old_line`),
 because what an owner did to one of them was done to an amount and a day the new rhythm
 does not have: a February rent typed as $1,250.00 is not the second paycheck's $600.00.
-Each then answers its own date, as a one-off's row does, so the maintain pass keeps one the
-new rhythm falls on, retires one it does not, and holds back one changed by hand, which
-stays where its owner left it.
+The new line then takes in the one that answers each of its dates
+(:func:`~app.services.line_start.begin_the_line`).  The maintain pass retires one left out,
+and holds back one changed by hand, which stays where its owner left it.
 
 **The new rhythm has prices of its own from then on**
 (:func:`~app.services.template_amount_service.open_next_series`): $1,200.00 a month is not
@@ -422,15 +422,10 @@ def end_the_old_line(
     """Take *template*'s rows at *from_place* and after out of its line, and open its next prices.
 
     The act of writing a new rhythm, beside the rule's own: the new dates hold those
-    places from now on.  Every row there leaves, in any state and in every scenario.  None
-    of the baseline's is paid, since a new rhythm never starts at or before a place paid
-    there; a what-if scenario's paid one keeps its date and is answered by it.
-
-    **A bill's second live row on one date stays in the line**, and moves to its place's
-    new date.  Two rows with no place cannot share a date
-    (``idx_transactions_template_scenario_occurrence``), and either would answer it.
-    It is a bill of the new line, so it reads the new line's prices; every other row goes
-    on reading the series it names.
+    places from now on, and :func:`~app.services.line_start.begin_the_line`, called next,
+    says which row answers each.  Every row there leaves, in any state and in every scenario,
+    two on one date among them, and goes on reading the price series it names.  None of the
+    baseline's is paid, since a new rhythm never starts at or before a place paid there.
 
     Args:
         template: The definition, its rule being rewritten.  Its rows are written through
@@ -440,29 +435,17 @@ def end_the_old_line(
     Returns:
         The ids of the rows that left, in every scenario.
     """
-    series_number = template_amount_service.open_next_series(template)
+    template_amount_service.open_next_series(template)
     if isinstance(template, TransferTemplate):
         return transfer_service.take_the_places_away(template, from_place=from_place)
-    rows = db.session.query(Transaction).filter(
+    leaving = db.session.query(Transaction).filter(
         Transaction.template_id == template.id,
         Transaction.user_id == template.user_id,
-    ).order_by(Transaction.place_in_line.asc().nulls_first()).all()
-    answered = {
-        (row.scenario_id, row.occurs_on) for row in rows
-        if row.place_in_line is None and not row.is_deleted
-    }
-    left = set()
-    for row in rows:
-        if row.place_in_line is None or row.place_in_line < from_place:
-            continue
-        if not row.is_deleted:
-            if (row.scenario_id, row.occurs_on) in answered:
-                row.series_number = series_number
-                continue
-            answered.add((row.scenario_id, row.occurs_on))
+        Transaction.place_in_line >= from_place,
+    ).all()
+    for row in leaving:
         row.place_in_line = None
-        left.add(row.id)
-    return frozenset(left)
+    return frozenset(row.id for row in leaving)
 
 
 __all__ = ["NewRhythm", "end_the_old_line", "is_a_new_rhythm", "rhythm_of"]

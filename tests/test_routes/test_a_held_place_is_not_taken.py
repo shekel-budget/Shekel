@@ -1,9 +1,9 @@
 """
 Shekel Budget App -- a row with no place does not take a place another row holds
 
-Step#5216, its task#5768.  The maintain pass takes a row with no place into its schedule's
-line when the schedule names the row's date (``_recurrence_maintain._taken_into_line``),
-unless another row already holds that place.  The migration (``6b51949c2c1b``) left rows on
+Step#5216, its task#5768.  A row with no place is given one only where its schedule's line
+begins (:mod:`app.services.line_start`), and never by a pass, whatever date the schedule
+names later.  The migration (``6b51949c2c1b``) left rows on
 dates their schedule did not name with no place: four on the 2026-12-22 dump, one rule's
 months on the 7th after its day moved to the 12th, a cancelled 7th among them.  An edit can
 make the rule name such a date while the row the line placed there holds its place, and two

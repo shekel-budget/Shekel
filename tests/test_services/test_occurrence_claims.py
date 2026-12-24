@@ -238,7 +238,7 @@ class TestEachDefinitionIsAnsweredExactly:
 
 
 class TestEachRowAnswersByTheKeyItHolds:
-    """A row with a place answers its place; a dated row with none its date (step#5216)."""
+    """A row with a place answers it; a dated row with none claims nothing (step#5216)."""
 
     def test_a_row_with_a_place_answers_its_place_whatever_its_date(
         self, seed_user, seed_periods,
@@ -246,10 +246,9 @@ class TestEachRowAnswersByTheKeyItHolds:
         """Rent's paycheck-0 row answers its place, not the date it falls due on.
 
         Asked about the NEXT place on the row's own date, the read finds
-        nothing and the decision writes it: the date arm asks only rows with
-        no place.  Asked about the row's own place on the next paycheck's date
-        -- what a line re-dated by two weeks asks of its occurrence -- the read
-        finds the row and the decision writes nothing.
+        nothing and the decision writes it.  Asked about the row's own place on
+        the next paycheck's date -- what a line re-dated by two weeks asks of
+        its occurrence -- the read finds the row and the decision writes nothing.
         """
         rent = make_expense_template(db.session, seed_user, name="Rent")
         row = generate_row_of(rent, seed_periods[0])
@@ -269,16 +268,14 @@ class TestEachRowAnswersByTheKeyItHolds:
             selector, [its_date_next_place, its_place_next_date],
         ) == [its_date_next_place]
 
-    def test_a_dated_row_with_no_place_answers_its_date(
+    def test_a_dated_row_with_no_place_claims_nothing(
         self, seed_user, seed_periods,
     ):
-        """Rent's paycheck-0 row, its place taken away, answers its date and no place.
+        """Rent's paycheck-0 row, its place taken away, blocks neither its date nor its place.
 
-        The shape of a one-off's row and of a cleared schedule's survivor
-        (R-BAL25, R-BAL94): a schedule that names its date finds it whatever
-        place it numbers that date, so the date is not owed twice.  Asked about
-        the row's old place on another date, the read finds nothing: the row
-        holds no place.
+        It is off the schedule (task#6406): a date typed later that puts an occurrence on
+        its day is a second bill, so both are due.  Which row a new line takes in on each
+        of its dates is settled when the line begins, never by this read.
         """
         rent = make_expense_template(db.session, seed_user, name="Rent")
         row = generate_row_of(rent, seed_periods[0])
@@ -293,11 +290,9 @@ class TestEachRowAnswersByTheKeyItHolds:
             row.occurs_on + timedelta(days=14), old_place, seed_periods[1].id,
         )
 
-        assert _ids(rows_claiming(selector, [its_date_another_place])) == [row.id]
-        assert rows_claiming(selector, [its_old_place_another_date]) == []
-        assert occurrences_to_write(
-            selector, [its_date_another_place, its_old_place_another_date],
-        ) == [its_old_place_another_date]
+        asked = [its_date_another_place, its_old_place_another_date]
+        assert rows_claiming(selector, asked) == []
+        assert occurrences_to_write(selector, asked) == asked
 
 
 class TestTheStatementCount:
@@ -392,12 +387,11 @@ class TestTheStatementCount:
 
         assert _ids(rows) == [row.id]
         assert len(statements) == 1
-        # Eight parameters: the scenario, the asked definitions' ids (one
+        # Six parameters: the scenario, the asked definitions' ids (one
         # array, which lets the template index serve the read), and each of
-        # the three arms' two arrays (the definitions and their places; the
-        # definitions and their dates; the definitions and their paychecks),
-        # 1 + 1 + 3 * 2.  Six until step#5216 added the place arm.
-        assert len(statements[0][1]) == 8, statements[0][1].keys()
+        # the two arms' two arrays (the definitions and their places; the
+        # definitions and their paychecks), 1 + 1 + 2 * 2.
+        assert len(statements[0][1]) == 6, statements[0][1].keys()
 
     def test_one_definition_asked_twice_is_refused(self, seed_user, seed_periods):
         """Two asks for Rent in one batch raise, naming the template."""

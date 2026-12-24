@@ -255,21 +255,24 @@ def schedule_names(
             Read for ``place_in_line`` and ``occurs_on`` alone.
 
     Returns:
-        For a row with a place, whether the line reaches that place; for one with none,
-        whether its date is one of the schedule's, which takes it in.
+        Whether the line reaches its place.  ``False`` for a row with none: which row answers
+        each date was settled when the line began (:mod:`app.services.line_start`), and one
+        left out then is off the schedule whatever its dates become.
     """
     place = row.place_in_line
     if place is None:
-        return any(
-            occurrence.day == row.occurs_on
-            for occurrence in occurrences(resolved, calendar, through=row.occurs_on)
-        )
+        return False
     if place < resolved.starts_at_place:
         return resolved.closing.admits(place_in_line=place, occurrence=row.occurs_on)
     return any(
         occurrence.place_in_line == place
         for occurrence in occurrences(resolved, calendar, through=CALENDAR_DATE_MAX)
     )
+
+
+def endless(resolved: ResolvedRecurrence) -> ResolvedRecurrence:
+    """Return *resolved* as if it had no end: which dates its end admits is not asked."""
+    return replace(resolved, closing=Closing(authored=NEVER_ENDS))
 
 
 def without_its_end(
@@ -288,10 +291,7 @@ def without_its_end(
         Its occurrences in order: which of them its end admits is the caller's question.
     """
     return occurrences(
-        replace(
-            resolve(spec, calendar), due_dates=due_dates,
-            closing=Closing(authored=NEVER_ENDS),
-        ),
+        endless(replace(resolve(spec, calendar), due_dates=due_dates)),
         calendar, through=CALENDAR_DATE_MAX,
     )
 
@@ -346,6 +346,7 @@ def end_that_follows(end: date, last_place: int, line: Iterator[Occurrence]) -> 
 __all__ = [
     "LineDates",
     "end_that_follows",
+    "endless",
     "last_admitted",
     "put_by_hand",
     "schedule_names",

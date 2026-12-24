@@ -353,12 +353,11 @@ def another_row_answers(
     (``idx_transactions_template_scenario_occurrence``: unique on
     ``(template_id, scenario_id, occurs_on)`` over live rows, no status
     term, ``is_override`` NOT excluded since ``X-au-h``).  Since step#5216
-    that index holds only the rows with no place in a schedule's line, which
-    every row of a rule-less definition is: a one-off's row is written with
-    none, the migration that gave rows their places gave none to a rule-less
-    definition's (``6b51949c2c1b``), and a transaction definition never loses
-    its schedule (its update schema refuses "Does not repeat", ruling
-    **R-BAL23**), so no schedule leaves a place behind.  Every writer that
+    that index holds only the rows with no place in a schedule's line and no
+    ``first_due_on``, which every row of a rule-less definition is: a one-off's
+    row is written with neither, only a repeat writes them, and a transaction
+    definition never loses its schedule (its update schema refuses "Does not
+    repeat", ruling **R-BAL23**), so none leaves one behind.  Every writer that
     dates a placed row asks it before writing, so a collision is a designed
     refusal and never an ``IntegrityError`` a route renders as *Invalid
     reference* or a batch dies on: the popover's date and period moves, the

@@ -139,11 +139,12 @@ class TestTheGuaranteeItBought:
                 generate_row_of(template, seed_periods_today[1]), "12.00",
             )
 
-            # Rows with no place, which the date key holds (step#5216): the
-            # engine's rows hold their places, and a row with a place answers
-            # it whatever its date.
-            own.place_in_line = None
-            sibling.place_in_line = None
+            # Rows as a one-off's, which the date key holds (step#5216): no
+            # place, and no repeat wrote them.  One a schedule wrote is known by
+            # its place, and off its schedule it may share a date (task#6406).
+            for row in (own, sibling):
+                row.place_in_line = None
+                row.first_due_on = None
             sibling.occurs_on = own.occurs_on
             with pytest.raises(
                 sqlalchemy.exc.IntegrityError,
@@ -177,11 +178,12 @@ class TestTheMigrationsPreFlight:
             sibling = repriced_by_the_owner(
                 generate_row_of(template, seed_periods_today[1]), "12.00",
             )
-            # Rows with no place, which the date key holds (step#5216): the
-            # engine's rows hold their places, and a row with a place answers
-            # it whatever its date.
-            own.place_in_line = None
-            sibling.place_in_line = None
+            # Rows as a one-off's, which the date key holds (step#5216): no
+            # place, and no repeat wrote them.  One a schedule wrote is known by
+            # its place, and off its schedule it may share a date (task#6406).
+            for row in (own, sibling):
+                row.place_in_line = None
+                row.first_due_on = None
             sibling.occurs_on = own.occurs_on
             db.session.flush()
 

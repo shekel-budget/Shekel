@@ -178,7 +178,7 @@ class TestTheClear:
 
 
 class TestAScheduleAddedAgain:
-    """One of two on a date takes its place; the other keeps its date, and neither is lost."""
+    """One of two on a date takes its place; the other keeps its date where it is paid."""
 
     def test_the_one_still_owed_takes_the_place(self, auth_client, paying):
         """From Mar 25: $100.00 paid and $120.00 owed that day, then $100.00 on Apr 25.
@@ -198,6 +198,25 @@ class TestAScheduleAddedAgain:
         assert transfer_amount(_owed_on(paying, _MAR_25)) == Decimal("120.00")
         assert transfer_amount(_owed_on(paying, _APR_25)) == Decimal("100.00")
 
+    def test_the_one_still_owed_takes_it_while_archived(self, auth_client, paying):
+        """The case above, the schedule added while the transfer is archived.
+
+        Archiving hides the owed one and not the paid one.  It is still the line's first,
+        since unarchiving brings it back.
+        """
+        owed = _repriced(paying, _MAR_25, "120.00")
+        _cleared(auth_client, paying)
+        _put_in_the_archive(auth_client, paying)
+        _added_again(auth_client, paying, _MAR_25)
+        _brought_back(auth_client, paying)
+
+        assert _line(paying) == [
+            (_JAN_25, None, _OWED), (_MAR_25, None, _PAID), (_MAR_25, 1, _OWED),
+            (_APR_25, 2, _OWED),
+        ]
+        assert _owed_on(paying, _MAR_25).id == owed
+        assert transfer_amount(_owed_on(paying, _MAR_25)) == Decimal("120.00")
+
     def test_of_two_paid_the_older_takes_the_place(self, auth_client, paying):
         """From Mar 25: $200.00 paid that day, nothing more owed on it, $100.00 on Apr 25."""
         _pay(auth_client, _owed_on(paying, _MAR_25))
@@ -211,13 +230,14 @@ class TestAScheduleAddedAgain:
         older, newer = _paid_on(paying, _MAR_25)
         assert (older.place_in_line, newer.place_in_line) == (1, None)
 
-    def test_a_deleted_one_beside_a_live_one_takes_none_and_can_come_back(
+    def test_a_deleted_one_beside_a_live_one_takes_none_and_stays_gone(
         self, auth_client, paying,
     ):
         """From Feb 25, one deleted and one at $130.00 that day: the live one is the first.
 
-        Archiving hides both and unarchiving brings both back, which the place index
-        refuses if the deleted one holds the live one's place.
+        Archiving hides both and unarchiving brings back what the schedule has: $130.00 on
+        Feb 25, once.  The deleted one is off the schedule and nobody changed it, so it
+        goes.
         """
         kept = _repriced(paying, _FEB_25, "130.00")
         _cleared(auth_client, paying)
@@ -233,16 +253,32 @@ class TestAScheduleAddedAgain:
 
         assert [
             (place, state) for day, place, state in _line(paying) if day == _FEB_25
-        ] == [(None, _OWED), (1, _OWED)]
+        ] == [(1, _OWED)]
+        assert transfer_amount(_owed_on(paying, _FEB_25)) == Decimal("130.00")
+
+
+def _put_in_the_archive(client, paying):
+    """Archive *paying* by its button."""
+    _pressed(client, paying, "archive", active=False)
+
+
+def _brought_back(client, paying):
+    """Unarchive *paying* by its button."""
+    _pressed(client, paying, "unarchive", active=True)
+
+
+def _pressed(client, paying, act, *, active):
+    """Press *act* on *paying*, which leaves it *active* or not."""
+    response = client.post(f"/transfers/{paying.id}/{act}", follow_redirects=True)
+    assert response.status_code == 200, response.data[:400]
+    db.session.expire_all()
+    assert paying.is_active is active
 
 
 def _archived_and_back(client, paying):
     """Archive *paying* and unarchive it, each by its button."""
-    for act, active in (("archive", False), ("unarchive", True)):
-        response = client.post(f"/transfers/{paying.id}/{act}", follow_redirects=True)
-        assert response.status_code == 200, response.data[:400]
-        db.session.expire_all()
-        assert paying.is_active is active
+    _put_in_the_archive(client, paying)
+    _brought_back(client, paying)
 
 
 def test_an_unarchive_brings_an_owed_one_back_beside_the_paid(auth_client, paying):

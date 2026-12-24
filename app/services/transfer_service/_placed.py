@@ -211,7 +211,7 @@ def take_the_places_away(
     which a cleared line's place would otherwise hold: the claims read would
     count the old transfer as answering the new line's place, dropping that
     payment with no word, and the place index would refuse one written there.
-    The new line takes a transfer answering one of its dates into it
+    The new line takes in the transfer that answers each of its dates
     (:func:`take_into_the_line`).  Every transfer loses its place, whatever its
     state -- a paid or a deleted one too, since a deleted transfer's place
     blocks a write as a live one's does -- and in every scenario.  A transfer
@@ -223,8 +223,9 @@ def take_the_places_away(
     schedule's dates moves another place onto it, and both are real payments.
     The place told them apart while the schedule stood; without one, each is
     simply its own transfer.  A schedule added again takes one of the two into
-    its line and leaves the other on its date
-    (``_recurrence_maintain.MaintainWork.taken_into_line``).
+    its line (:mod:`app.services.line_start`), and the pass that follows deletes
+    the other where it is unpaid and nobody touched it.  One paid, changed by
+    hand or holding its owner's records stays on its date.
 
     **A change of how often it repeats ends the line part way**
     (:func:`app.services.new_rhythm.end_the_old_line`, **ruling#5684**): the transfers
@@ -252,36 +253,34 @@ def take_the_places_away(
 def take_into_the_line(
     xfer: Transfer, place_in_line: int, series_number: int,
 ) -> None:
-    """Write *place_in_line* onto *xfer*, a transfer with no place its schedule now names.
+    """Write *place_in_line* onto *xfer*, the transfer its schedule's line takes in there.
 
-    **The other half of** :func:`take_the_places_away`: a schedule added to a
-    one-time transfer's definition, or added again after a clear, takes the
-    transfer answering one of its dates into its line (task#5768, decided on
-    step#5216 in "What a row with no place answers, and a cleared schedule's
-    rows"), so a later re-dating carries it with its place.  The maintain
-    pass's writer calls it (``transfer_recurrence._apply_maintain_work``) for
-    the pairs ``_recurrence_maintain.classify_maintain_work`` decided, which
-    holds the two refusals: only a transfer with no place, on a date whose
-    place no transfer holds.
+    **The other half of** :func:`take_the_places_away`: a line that begins takes in
+    the transfer that answers each of its dates, so a later re-dating carries it
+    with its place.  :func:`app.services.line_start.begin_the_line` calls it, which
+    settles which transfer that is, and
+    :func:`~app.services.line_start.price_those_taken_from` calls it again with the
+    place the transfer has, where the save's amount reaches back to it.
 
     **It writes the columns itself rather than through**
     :func:`~app.services.transfer_service.update_transfer`, for the reason
     :func:`take_the_places_away` does: the act reaches every state, and that
     door refuses a deleted transfer (a deleted transfer takes no money, ruling
-    **R-CC89**).  The place moves no money and no date: the transfer answered
-    this occurrence by its date before, and answers it by its place now.  The price
-    series says which schedule's amount an unpaid one costs from now on (task#6205).
+    **R-CC89**).  The place moves no money and no date.  The price series says which
+    schedule's amount an unpaid one costs from now on (task#6205).  A transfer no
+    repeat wrote takes the day it is due as its first, which has stood for it until now
+    (``ck_transfers_place_has_a_first_day``).
 
     Args:
-        xfer: A transfer of a definition with a schedule, holding no place, in
-            any state.  Written through the ORM under its version counter;
-            nothing is flushed here.
+        xfer: A dated transfer of a definition with a schedule, in any state.  Written
+            through the ORM under its version counter; nothing is flushed here.
         place_in_line: The place the schedule's walk gives the transfer's date.
-        series_number: The price series it reads, as the pass decided
-            (``recurrence_engine._pass.DerivedRows.taken``).
+        series_number: The price series it reads.
     """
     xfer.place_in_line = place_in_line
     xfer.series_number = series_number
+    if xfer.first_due_on is None:
+        xfer.first_due_on = xfer.due_date
 
 
 def re_date(

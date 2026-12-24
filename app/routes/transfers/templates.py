@@ -729,6 +729,7 @@ def update_transfer_template(template_id):
                 template,
                 ctx=RecurrenceFormContext(submission=settled, redirect=edit_form),
                 pass_ctx=pass_ctx,
+                pays_into=data.get("to_account_id", template.to_account_id),
             )
         )
     if refusal is not None:

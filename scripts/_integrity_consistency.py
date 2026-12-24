@@ -112,11 +112,11 @@ def check_data_consistency(session):
     #   (``idx_<table>_template_scenario_place``, step#5216, ruling#5682): an
     #   occurrence is known by its place, so two of its rows sharing a DATE
     #   are no duplicate, each answering its own place;
-    # * a dated TRANSACTION with NO place (a one-off's, a row on a date its
-    #   schedule does not name) holds its date alone
-    #   (``idx_transactions_template_scenario_occurrence``, narrowed to those
-    #   rows at step#5216).  A transfer with no place holds nothing alone: a
-    #   cleared schedule can leave two real ones on one date (ruling#5996);
+    # * a ONE-OFF transaction (dated, with no place, and written by no repeat)
+    #   holds its date alone (``idx_transactions_template_scenario_occurrence``,
+    #   narrowed to those rows at step#5216, ruling#6442).  One a schedule wrote
+    #   and left out holds nothing alone, and neither does a transfer with no
+    #   place: two real ones can be due on one date (task#6406, ruling#5996);
     # * an undated row (a carry-forward roll-forward, a legacy row) holds its
     #   paycheck alone (``..._undated``), and only WHERE ``is_override =
     #   FALSE``: an override sibling legally coexists with the rule-generated
@@ -147,6 +147,7 @@ def check_data_consistency(session):
         WHERE template_id IS NOT NULL
           AND occurs_on IS NOT NULL
           AND place_in_line IS NULL
+          AND first_due_on IS NULL
           AND is_deleted = FALSE
         GROUP BY template_id, scenario_id, occurs_on
         HAVING COUNT(*) > 1

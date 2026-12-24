@@ -131,6 +131,52 @@ class TestTheBackfill:
             "SELECT starts_at_place FROM budget.recurrence_rules"
         )).scalars()) == {1}
 
+    def test_a_placed_row_that_says_no_first_day_takes_the_day_it_is_due(
+        self, seed_user, seed_periods,
+    ):
+        """Jan 2's bill and transfer, their first day never saved: each takes its due date.
+
+        Both are due Jan 5 here, so the date written is ``due_date``'s, not the Jan 2 they
+        answer.  A one-off's row takes no place and keeps none, and a row holding a first
+        day keeps it.
+        """
+        expense = make_expense_template(db.session, seed_user)
+        bill = generate_row_of(expense, seed_periods[0])
+        said = generate_row_of(expense, seed_periods[1])
+        once = one_off_row_of(
+            seed_periods[3], name="Gift", amount=Decimal("100.00"),
+            user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+            scenario_id=seed_user["scenario"].id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        )
+        savings = create_savings_account(
+            seed_user, db.session, "Place Savings", Decimal("0.00"),
+        )
+        transfer = generate_transfer_of(
+            make_transfer_template(db.session, seed_user, savings), seed_periods[0],
+        )
+        due = seed_periods[0].start_date + timedelta(days=3)
+        first = said.first_due_on
+        bill_id, transfer_id, said_id, once_id = bill.id, transfer.id, said.id, once.id
+        db.session.commit()
+
+        run_migration_callable(PLACES.downgrade, db.session)
+        for table, row_id in (("transactions", bill_id), ("transfers", transfer_id)):
+            _set(table, row_id, due_date=due, first_due_on=None)
+        db.session.commit()
+        run_migration_callable(PLACES.upgrade, db.session)
+
+        def _first_day(table, row_id):
+            return db.session.execute(
+                sqlalchemy.text(f"SELECT first_due_on FROM budget.{table} WHERE id = :id"),
+                {"id": row_id},
+            ).scalar()
+
+        assert _first_day("transactions", bill_id) == due
+        assert _first_day("transfers", transfer_id) == due
+        assert _first_day("transactions", said_id) == first
+        assert _first_day("transactions", once_id) is None
+
     def test_a_rule_whose_line_it_cannot_start_refuses_and_changes_nothing(
         self, seed_user, seed_periods,
     ):
@@ -217,13 +263,14 @@ class TestTheDowngrade:
 
 @pytest.mark.usefixtures("app")
 class TestTheKeysAndChecks:
-    """What the place and date keys and the five CHECKs refuse, each on the table it names."""
+    """What the place and date keys and the CHECKs refuse, each on the table it names."""
 
     def test_each_table_keeps_the_date_keys_its_rows_need(self):
-        """Down and up again: only ``transactions`` keeps a date key, over rows with no place."""
+        """Down and up again: only ``transactions`` keeps a date key, over one-off rows alone."""
         def _date_keys():
             return dict(db.session.execute(sqlalchemy.text(
-                "SELECT tablename, indexdef LIKE '%place_in_line IS NULL%' FROM pg_indexes "
+                "SELECT tablename, indexdef LIKE '%place_in_line IS NULL%' "
+                "AND indexdef LIKE '%first_due_on IS NULL%' FROM pg_indexes "
                 "WHERE schemaname = 'budget' "
                 "AND indexname LIKE '%\\_template\\_scenario\\_occurrence'"
             )).all())
@@ -234,25 +281,41 @@ class TestTheKeysAndChecks:
         run_migration_callable(PLACES.upgrade, db.session)
         assert _date_keys() == {"transactions": True}
 
-    def test_two_live_bills_with_no_place_cannot_share_a_date(
-        self, seed_user, seed_periods,
-    ):
-        """The transaction table's date key, which the transfer table does not have."""
+    def test_two_live_one_off_rows_cannot_share_a_date(self, seed_user, seed_periods):
+        """The transaction table's date key, which the transfer table does not have.
+
+        A one-off's row holds no place and was written by no repeat.
+        """
         expense = make_expense_template(db.session, seed_user)
         held = generate_row_of(expense, seed_periods[0])
         other = generate_row_of(expense, seed_periods[1])
-        _set("transactions", held.id, place_in_line=None)
+        _set("transactions", held.id, place_in_line=None, first_due_on=None)
         db.session.flush()
 
         with pytest.raises(IntegrityError) as refused:
             _set(
-                "transactions", other.id, place_in_line=None,
+                "transactions", other.id, place_in_line=None, first_due_on=None,
                 occurs_on=seed_periods[0].start_date,
             )
         assert constraint_name_from(refused.value) == (
             "idx_transactions_template_scenario_occurrence"
         )
         db.session.rollback()
+
+    def test_two_live_bills_off_their_schedule_can_share_a_date(
+        self, seed_user, seed_periods,
+    ):
+        """Two a schedule wrote and no longer holds, both on Jan 2: each is a bill (task#6406)."""
+        expense = make_expense_template(db.session, seed_user)
+        pair = [generate_row_of(expense, seed_periods[k]).id for k in (0, 1)]
+        for row_id in pair:
+            _set(
+                "transactions", row_id, place_in_line=None,
+                occurs_on=seed_periods[0].start_date,
+            )
+        db.session.commit()
+
+        assert _places("transactions", pair) == dict.fromkeys(pair)
 
     def test_two_live_rows_cannot_hold_one_place(self, seed_user, seed_periods):
         """A second live row at a held place is refused; a deleted one may sit beside it."""
@@ -297,18 +360,26 @@ class TestTheKeysAndChecks:
                 "transactions", {"place_in_line": 1, "occurs_on": None},
                 "ck_transactions_place_is_a_dated_occurrence",
             ),
+            (
+                "transactions", {"first_due_on": None},
+                "ck_transactions_place_has_a_first_day",
+            ),
             ("transfers", {"place_in_line": 0}, "ck_transfers_positive_place_in_line"),
             (
                 "transfers", {"place_in_line": 1, "occurs_on": None},
                 "ck_transfers_place_is_a_dated_occurrence",
             ),
+            ("transfers", {"first_due_on": None}, "ck_transfers_place_has_a_first_day"),
         ],
-        ids=["txn-below-first", "txn-undated", "xfer-below-first", "xfer-undated"],
+        ids=[
+            "txn-below-first", "txn-undated", "txn-no-first-day",
+            "xfer-below-first", "xfer-undated", "xfer-no-first-day",
+        ],
     )
     def test_a_row_check_refuses_its_shape(
         self, seed_user, seed_periods, table, columns, constraint,
     ):
-        """A place below the first, or a place on a row that falls due on no day."""
+        """A place below the first, or on a row with no date, or on one no day first gave."""
         if table == "transactions":
             row = generate_row_of(make_expense_template(db.session, seed_user), seed_periods[0])
         else:
@@ -339,6 +410,7 @@ class TestTheKeysAndChecks:
             _set(
                 "transfers", adhoc.id, place_in_line=1,
                 occurs_on=seed_periods[0].start_date,
+                first_due_on=seed_periods[0].start_date,
             )
         assert constraint_name_from(refused.value) == (
             "ck_transfers_place_is_a_dated_occurrence"

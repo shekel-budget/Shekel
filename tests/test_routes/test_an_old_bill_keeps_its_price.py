@@ -36,6 +36,7 @@ from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings, _typ
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved, _url
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _move, _reads, _row_of
+from tests.test_services.test_due_date_repeat_read_pass import _card
 
 _DEC_1 = date(2025, 12, 1)
 _DEC_10 = date(2025, 12, 10)
@@ -242,11 +243,30 @@ class TestWhichPriceABillTheLineTakesInReads:
             assert december.place_in_line is not None
             assert _reads(december, today) == Decimal(costs)
 
-    def test_a_second_bill_on_one_date_is_the_new_schedules(self, seed_user):
-        """Two live rows due Feb 1: the one that stays in the line reads the new prices.
+    def test_one_put_on_a_card_in_the_same_save_keeps_it(self, auth_client, seed_user):
+        """The first case above, the schedule added on Dec 20 with the bill put on the Visa.
 
-        The other left it, so it reads the old ones.  March's row stands on Feb 1 here, as
-        no page can put it.
+        It comes onto the card that day, so it is due Dec 20 there (**ruling#4836**).  It was
+        an old bill before the save, so it costs what it did: $1,200.00 (the card's Decision
+        on which day says so).
+        """
+        rent = _made(seed_user, "bill", MONTHLY, _DEC_15, "1200.00")
+        visa = _card(seed_user)
+        with _later(auth_client, _DEC_10):
+            _saved(auth_client, rent, amount="600.00", **_repeats(_EVERY_PAYCHECK))
+        with _later(auth_client, _DEC_20):
+            _cleared(auth_client, rent)
+            _added_again(auth_client, rent, _DEC_15, account_id=str(visa.id))
+
+            december = _row_of(rent, _DEC_15)
+            assert december.place_in_line is not None
+            assert (december.account_id, december.due_date) == (visa.id, _DEC_20)
+            assert _reads(december, _DEC_20) == Decimal("1200.00")
+
+    def test_two_bills_on_one_date_both_keep_the_old_price(self, seed_user):
+        """Two live rows due Feb 1 leave the line together, each on the old schedule's prices.
+
+        Until a new line takes one in (task#6406).  March's row is put on Feb 1 by hand here.
         """
         rent = _made(seed_user, "bill", MONTHLY, _DEC_1, "1200.00")
         _row_of(rent, _MAR_1).occurs_on = _FEB_1
@@ -259,7 +279,7 @@ class TestWhichPriceABillTheLineTakesInReads:
         assert sorted(
             (row.place_in_line is not None, row.series_number)
             for row in _rows(rent).values() if row.occurs_on == _FEB_1
-        ) == [(False, 1), (True, 2)]
+        ) == [(False, 1), (False, 1)]
 
 
 class TestThePriceQuestion:

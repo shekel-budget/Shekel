@@ -363,31 +363,6 @@ class GenerationSchedule:
         period = self.calendar.require_period(FiledRow.for_row(row))
         return not self.writes_into(period, self.takes_effect.on)
 
-    def is_an_old_bill(self, due_date: date) -> bool:
-        """Whether a row due on *due_date* that the line takes in keeps the price it had.
-
-        **One already due when this pass runs is an older schedule's** (step#5216's
-        task#6205; **ruling#4960**: an old bill costs what it did), so it goes on reading
-        the price series it names.  One due today or later is on the new schedule's dates
-        and is the new schedule's, whatever day the save's amount starts: rent made
-        $2,400.00 every two months on Dec 10, that amount from Mar 1, has Jan 1's at
-        $1,200.00, and $1,300.00 stated on Dec 12 reaches it.
-
-        **One already due that the save's amount reaches back to is the new schedule's
-        too.**  The amount starts before today where the owner typed such a day, or where
-        the new schedule's first date is the payday just gone.
-
-        Args:
-            due_date: The day the row is due as the pass leaves it.
-
-        Returns:
-            ``True`` for one due before today, and before the day the save's amount
-            starts where it states one.
-        """
-        stated = None if self.takes_effect is None else self.takes_effect.amount_from
-        today = self.ctx.as_of
-        return due_date < (today if stated is None else min(today, stated))
-
     def __post_init__(self) -> None:
         """Refuse a window naming a period this owner's calendar does not hold.
 

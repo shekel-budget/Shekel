@@ -12,6 +12,8 @@ save would leave them, and offers the ones that could take the date typed in "Ne
   payment are :func:`~app.services.loan_next_due.settle_on_its_loan`'s;
 * the dates the schedule then gives, and where they stop, are
   :func:`~app.services.recurring_definition.resolved_submission`'s;
+* which row answers each date of a new rhythm is
+  :func:`~app.services.line_start.once_it_begins`'s;
 * whether an unpaid one moves to its new date or keeps its own is
   :func:`~app.services._line_dates.takes_its_new_day`, which the maintain pass asks of each
   row;
@@ -29,6 +31,7 @@ from heapq import merge
 
 from app.services._line_dates import takes_its_new_day
 from app.services.line_places import DefinitionLine, LinePlace
+from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.next_due import SettledNextDue, settle_on_line
 from app.services.off_schedule import staying_off_schedule
@@ -152,13 +155,12 @@ def coming_dates(
     if settled.refusal is not None:
         return ComingDates(refusal=settled.refusal)
     saved = _as_saved(line, settled.submission, definition)
-    staying = staying_off_schedule(
-        line, saved, starts_a_new_rhythm=settled.starts_a_new_rhythm,
-    )
+    begins = once_it_begins(line, saved) if settled.starts_a_new_rhythm else None
+    staying = staying_off_schedule(line, saved, begins)
     return ComingDates(
         dates=_listed(settled, merge(
             _from_an_older_rhythm(line, saved, settled),
-            _of_this_rhythm(line, saved, settled),
+            _of_this_rhythm(line, saved, settled, begins),
             (
                 ComingDate(
                     place_in_line=None, due_now=row.day, due_after=row.day,
@@ -275,6 +277,7 @@ def _stays_due(place: LinePlace, saved: ResolvedRecurrence) -> bool:
 
 def _of_this_rhythm(
     line: DefinitionLine, saved: ResolvedRecurrence, settled: SettledNextDue,
+    begins: BeginningLine | None,
 ) -> Iterator[ComingDate]:
     """Yield the occurrences still to be paid of the rhythm *saved* has, in order.
 
@@ -282,6 +285,7 @@ def _of_this_rhythm(
         line: The line as it stood.
         saved: What the save leaves (:func:`_as_saved`).
         settled: What the date typed came to.
+        begins: The line the save begins, or ``None`` where it repeats as often as it did.
 
     Yields:
         The unpaid rows from before the saved dates start, each on its own day while the
@@ -291,14 +295,13 @@ def _of_this_rhythm(
         (:func:`~app.services.off_schedule.staying_off_schedule`).
     """
     typed_place = settled.submission.typed_place
-    # The rows a change of rhythm takes out of the line answer their dates from then on
-    # (:func:`~app.services.new_rhythm.end_the_old_line`); every other answers its place.
-    left_on = {
-        row.day: row for number, row in line.rows.items()
-        if number >= saved.starts_at_place
-    } if settled.starts_a_new_rhythm else None
-    begins = _rhythm_begins(line, saved, settled)
-    stood = (place for place in line.places() if place.number >= begins)
+    # A change of rhythm settles afresh which row answers each date; on any other save each
+    # row keeps the place it has.
+    held = line.rows if begins is None else {
+        number: line.place_taken_by(row, number) for number, row in begins.rows.items()
+    }
+    first_place = _rhythm_begins(line, saved, settled)
+    stood = (place for place in line.places() if place.number >= first_place)
     now = next(stood, None)
     while now is not None and now.number < saved.starts_at_place:
         if now.number in line.rows and _stays_due(now, saved):
@@ -308,12 +311,9 @@ def _of_this_rhythm(
         while now is not None and now.number < occurrence.place_in_line:
             now = next(stood, None)
         same = now if now is not None and now.number == occurrence.place_in_line else None
-        row = (
-            line.rows.get(occurrence.place_in_line) if left_on is None
-            else left_on.get(occurrence.day)
-        )
         coming = _once_saved(
-            line, saved, occurrence, _Stood(_due_now(line, same), row),
+            line, saved, occurrence,
+            _Stood(_due_now(line, same), held.get(occurrence.place_in_line)),
             is_typed=occurrence.place_in_line == typed_place,
         )
         if coming is not None:

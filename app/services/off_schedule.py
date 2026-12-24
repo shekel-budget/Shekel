@@ -30,12 +30,12 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import recurrence_engine, transfer_recurrence
 from app.services._line_dates import schedule_names
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
+from app.services.line_start import BeginningLine, owner_records_among
 from app.services.recurrence import ResolvedRecurrence, stored_cadence
 from app.services.recurring_definition import resolved_definition
 
@@ -56,7 +56,7 @@ class StayingRow(NamedTuple):
 
 
 class _OnceSaved(NamedTuple):
-    """What a row answers by once a save is made: its place, if it keeps one, and its date."""
+    """A row's place once a save is made, if it has one then, and its date."""
 
     place_in_line: int | None
     occurs_on: date
@@ -117,16 +117,15 @@ def by_hand_on_schedule(
 
 
 def staying_off_schedule(
-    line: DefinitionLine, saved: ResolvedRecurrence, *, starts_a_new_rhythm: bool,
+    line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None,
 ) -> tuple[StayingRow, ...]:
     """Return the unpaid rows that stay due on a day *saved* does not name.
 
     Args:
         line: The definition's line as it stands, before the save.
         saved: What its schedule means once saved, its end the one that stops it.
-        starts_a_new_rhythm: Whether the save changes how often it repeats, so the rows
-            from *saved*'s first place on leave the line and answer their dates
-            (:func:`~app.services.new_rhythm.end_the_old_line`).
+        begins: The line the save begins, where it changes how often the definition
+            repeats, which says the place each row has then; ``None`` where it does not.
 
     Returns:
         The :class:`StayingRow` values in date order, one an earlier save left off the
@@ -135,12 +134,10 @@ def staying_off_schedule(
     template, ctx = line.template, line.ctx
 
     def as_saved(row: Transaction | Transfer) -> _OnceSaved:
-        """Return what *row* answers by once the save is made."""
-        leaves = (
-            starts_a_new_rhythm and row.place_in_line is not None
-            and row.place_in_line >= saved.starts_at_place
+        """Return *row* as the schedule is asked about it once the save is made."""
+        return _OnceSaved(
+            row.place_in_line if begins is None else begins.place_of(row), row.occurs_on,
         )
-        return _OnceSaved(None if leaves else row.place_in_line, row.occurs_on)
 
     off = [
         row for row in _unpaid_rows(template, ctx)
@@ -148,11 +145,7 @@ def staying_off_schedule(
     ]
     if not off:
         return ()
-    engine = (
-        transfer_recurrence if isinstance(template, TransferTemplate)
-        else recurrence_engine
-    )
-    with_records = engine.rows_holding_owner_records(off)
+    with_records = owner_records_among(template, off)
     schedule = GenerationSchedule.for_pass(ctx)
     left_over = {row.id for row in off if schedule.is_left_over(row, line.today)}
     named_now = by_hand_on_schedule(template, ctx)

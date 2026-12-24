@@ -553,7 +553,8 @@ def _leftover_recipient(mutable):
         return None
     # The date is not a name since step#5216: a row that kept its day through a change
     # of its schedule's dates can share one with another place, and the earlier place
-    # is the next obligation.  Rows with no place share no date.
+    # is the next obligation.  Two with no place on one date are refused above: each is
+    # off the schedule, and neither comes first.
     return min(mutable, key=lambda row: (row.occurs_on, row.place_in_line or 0))
 
 

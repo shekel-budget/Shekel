@@ -74,6 +74,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
+from app.services.line_start import begin_the_line
 from app.services.new_rhythm import NewRhythm, end_the_old_line
 from app.services.recurrence import (
     RecurrenceSpec,
@@ -184,8 +185,10 @@ class RepeatChange:
     Attributes:
         after: The repeat it has now, as stored.
         left: The ids of the payments the switch took out of the old repeat's line
-            (:func:`~app.services.new_rhythm.end_the_old_line`): each now answers its own
-            date, which the new repeat names or does not.  Empty where it had no repeat.
+            (:func:`~app.services.new_rhythm.end_the_old_line`) that the new one's did not
+            take in (:func:`~app.services.line_start.begin_the_line`): each is on a day the
+            new repeat has nothing for, or beside the one it has.  Empty where it had no
+            repeat.
     """
 
     after: RecurrenceSpec
@@ -443,9 +446,9 @@ def switch_payment(
     rule keeps its id and every row its lineage.  **It is a change of how often the
     payment repeats** (step#5216, ruling#5684): the new dates go on from the first place
     not paid yet in the current paycheck, and the rows from there on leave the old
-    line, each answering its own date until the pass keeps or retires it or the door
-    asks about it
-    (:func:`~app.services.new_rhythm.end_the_old_line`).  *ctx* may be the pass the
+    line (:func:`~app.services.new_rhythm.end_the_old_line`).  The new line takes in the
+    one that answers each of its dates (:func:`~app.services.line_start.begin_the_line`),
+    and the pass retires the rest or the door asks about them.  *ctx* may be the pass the
     door goes on to regenerate with: it memoizes a rule's resolution by what
     the rule says, never by its id
     (``balance_at._recurrence_memos.resolved_recurrence_of``), so a pass built
@@ -469,6 +472,9 @@ def switch_payment(
     spec = _repeat_from_this_paycheck(template.user_id, shape.unit, ctx)
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
+        begin_the_line(
+            template, ctx, pays_into=template.to_account_id, today=ctx.as_of,
+        )
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())
     line = DefinitionLine.of(template, ctx, ctx.as_of)
     if line is not None:
@@ -478,7 +484,10 @@ def switch_payment(
         place = rhythm.first_open_from(rhythm.resolved.starts_on)
         spec = replace(spec, starts_at_place=place.number)
     reauthor_rule(rule, spec, ctx.calendar())
-    left = frozenset() if line is None else end_the_old_line(
-        template, spec.starts_at_place,
+    if line is None:
+        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
+    left = end_the_old_line(template, spec.starts_at_place)
+    taken = begin_the_line(
+        template, ctx, pays_into=template.to_account_id, today=ctx.as_of, left=left,
     )
-    return RepeatChange(after=recurrence_spec(rule), left=left)
+    return RepeatChange(after=recurrence_spec(rule), left=left - taken)

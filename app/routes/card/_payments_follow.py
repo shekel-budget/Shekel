@@ -10,14 +10,15 @@ the same payments and asks nothing (:mod:`app.routes.card._terms_follow`).
 
 **A switch is a change of how often the payment repeats** (step#5216, **ruling#5684**), so a
 payment here is not re-dated.  Those from today's paycheck on leave the old repeat's line
-and each answers its own date (:func:`app.services.new_rhythm.end_the_old_line`).  Then the
-maintain pass (:func:`~app.services.transfer_recurrence.regenerate_for_template`), the one
-writer of a definition's rows, keeps one on a date the new repeat names, retires one on any
-other, and writes each new date its row.  A row holding the owner's notes or a kept payment
-record is retained where it is and reported, as at every other door that regenerates.
+(:func:`app.services.new_rhythm.end_the_old_line`), and the new one's takes in the one that
+answers each of its dates (:func:`app.services.line_start.begin_the_line`).  Then the
+maintain pass (:func:`~app.services.transfer_recurrence.regenerate_for_template`) keeps
+those, retires the others, and writes each new date its row.  A row holding the owner's
+notes or a kept payment record is retained where it is and reported, as at every other door
+that regenerates.
 
-**Asked of the rows this switch moved, and of no others**: those that left the line and are
-on no date of the new repeat (:func:`_rows_moved`).  The pass reports every typed-over or
+**Asked of the rows this switch moved, and of no others**: those that left the line and the
+new repeat's did not take in (:func:`_rows_moved`).  The pass reports every typed-over or
 deleted row in its window as a conflict, and which of them its repeat no longer names.  One
 left over from an earlier paycheck stays in the line, and one an earlier switch's "keep"
 left is in no line, so neither is asked about.  A typed-over one holding the owner's records
@@ -149,11 +150,11 @@ def _rows_moved(
 
     Args:
         held: What the pass holds back, typed over or deleted.
-        left: The ids of the rows the switch took out of the old repeat's line
-            (:attr:`~app.services.card_payoff.RepeatChange.left`).
+        left: The ids of the rows the switch took out of the old repeat's line and left
+            out of the new one's (:attr:`~app.services.card_payoff.RepeatChange.left`).
 
     Returns:
-        The rows of *left* the new repeat does not name, as the conflict the
+        The rows of *left* the pass finds off the schedule, as the conflict the
         chooser's helpers read, parted by whether each is deleted rather than
         by the pass's lists: a row typed over and then deleted is held as
         typed over, and it is a deleted payment to the owner.  Nothing

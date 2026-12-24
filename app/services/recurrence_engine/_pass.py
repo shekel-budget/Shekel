@@ -65,7 +65,6 @@ from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import owns_its_amount
 from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._plan import resolve_generation_plan
-from app.services.template_amount_service import current_series
 from app.utils.log_events import BUSINESS, log_event
 
 
@@ -173,18 +172,11 @@ class DerivedRows(NamedTuple):
         re_dated: ``{row id: its RowDates}`` for ``MaintainWork.re_dated``, a row its
             line moves (step#5216).  A map of its own because such a row may be one the
             pass writes no other field of: a price typed by hand holds it back.
-        taken: ``{row id: the price series it reads from now on}`` for
-            ``MaintainWork.taken_into_line`` (``Transaction.series_number``, step#5216's
-            task#6205): the definition's current one, or its own where it is an old bill
-            (:meth:`~app.services.generation_schedule.GenerationSchedule.is_an_old_bill`).
-            A map of its own, never one of the engine's derived fields: those are written
-            onto every row the pass keeps, an old schedule's unpaid bill included.
     """
 
     kept: dict
     added: dict
     re_dated: dict
-    taken: dict
 
 
 class RowAsLeft(NamedTuple):
@@ -234,14 +226,12 @@ class RowAsLeft(NamedTuple):
 def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     """Return what this pass creates rows for and which existing rows it keeps.
 
-    **A row is asked by the key it holds** (step#5216,
-    :func:`~app.services._occurrence_claims.answer_key`): a row with a place in
-    its schedule's line by its place, a dated row with no place by its date --
-    the row a schedule added later finds on a date it names, which it takes into
-    its line rather than owing the date again (R-BAL25, R-BAL94): the place is
-    written onto it (``MaintainWork.taken_into_line``, task#5768).  The claims
-    the create arm reads ask the same key, so a row this keeps is never written
-    beside.  A dated row is kept for one of five reasons, asked in this order:
+    **A row is asked by its place in its schedule's line** (step#5216,
+    :func:`~app.services._occurrence_claims.answer_key`), the key the claims the
+    create arm reads ask too, so a row this keeps is never written beside.  A
+    dated row with no place is off the schedule, whatever dates the rule names
+    (:mod:`app.services.line_start`), and only the last of these reasons keeps
+    one.  A dated row is kept for one of five reasons, asked in this order:
 
     * **its line leaves it on its own day**
       (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): the line's
@@ -272,9 +262,8 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     """
     placements = () if plan is None else plan.placements
     dates = None if plan is None else plan.dates
-    # The paycheck each named occurrence is funded in, under each key a row may
-    # answer it by.  The ones in reach are read last, so one of them wins a
-    # key both name, as it did while this map was keyed by date alone.
+    # The paycheck each named occurrence is funded in, under the key a row
+    # answers it by, its place, which no two occurrences share.
     funded_in = {} if plan is None else {
         key: placement.period
         for placement in (*plan.out_of_reach, *placements)
@@ -347,18 +336,9 @@ def _derived_rows(
         ))
         for row in work.update
     }
-    current = current_series(template)
     return DerivedRows(
         re_dated=re_dated,
         kept=kept,
-        taken={
-            row.id: (
-                row.series_number
-                if schedule.is_an_old_bill(kept.get(row.id, row).due_date)
-                else current
-            )
-            for row, _place in work.taken_into_line
-        },
         added={
             create.place_in_line: acts.derive_for(
                 template,

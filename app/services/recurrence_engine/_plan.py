@@ -130,11 +130,9 @@ class GenerationPlan(NamedTuple):
             has none.
         line: Every placement the walk gives, through the schedule's horizon:
             those this pass writes, those out of its reach, those past the saved
-            paychecks and those the books drop.  What a row with no place is
-            taken into (task#5768): a row on one of these dates answers that
-            occurrence by its date (**R-BAL25**, **R-BAL94**), wherever it sits,
-            so the place is the line's to write onto it, never the pass's reach
-            to decide.
+            paychecks and those the books drop.  A row is asked whether its
+            place moves it whichever of them it holds, wherever it sits
+            (``MaintainWork.re_dated``).
         dates: The line's :class:`~app.services._line_dates.LineDates`: which rows
             move to their place's new date and which keep their own (step#5216).
             ``None`` for an owner with no pay periods, who has no rows.

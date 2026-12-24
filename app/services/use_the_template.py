@@ -202,7 +202,8 @@ def _keeps_its_place(
 
     * **It is asked by the key it holds** (step#5216,
       :func:`~app.services._occurrence_claims.answer_key`): its place in its schedule's
-      line, or with none its date, so a row whose line's dates moved is still its line's.
+      line, so a row whose line's dates moved is still its line's, and one with no place is
+      not (:mod:`app.services.line_start`).
     * **An occurrence the definition's books drop is still named.**  Such a row stays where it
       is because that is why the page offers it no move (ruling **R-PC99**).
     * **A row left over from an ended paycheck stays whatever the rule names**

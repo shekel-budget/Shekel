@@ -216,7 +216,7 @@ class TestTheButtonSaysWhatItDoes:
     def test_a_bill_that_lives_on_the_card_is_undone_the_same_way(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The Visa's own bill, matched: the same question, its line freed, still the Visa's bill."""
+        """The Visa's own bill, matched: the same question, its line freed, still the Visa's."""
         card, row = _on_the_card(seed_user, seed_periods_today, account="card")
         line = _matched_on_the_card(seed_user, card, row)
 
@@ -282,7 +282,7 @@ class TestARowOnTheCardCannotRecordNothing:
     def test_a_bill_that_lives_on_the_card_may_record_zero(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """$0.00 withdraws its payment, and $80.00 typed next is on the Visa again, its own account."""
+        """$0.00 withdraws its payment, and $80.00 typed next is on the Visa again, its own."""
         card, row = _on_the_card(seed_user, seed_periods_today, account="card")
 
         assert self._saved_at(auth_client, row.id, "0.00").status_code == 200
@@ -339,7 +339,7 @@ class TestThePageSaysWhatTheCardKeeps:
     def test_the_cards_own_bill_says_it_for_a_move_and_not_for_an_undo(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The Visa's own $800.00 bill: undone it is the Visa's to pay again, -800 + 800 = $0.00."""
+        """The Visa's own $800.00 bill: undone it is the Visa's to pay again, -800 + 800 = 0."""
         card, row = _paid_off_on_the_card(
             auth_client, seed_user, seed_periods_today, lives_there=True,
         )
@@ -390,7 +390,7 @@ class TestTheUndoPress:
     def test_a_page_drawn_before_the_match_is_refused_and_moves_nothing(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Matched in another tab since, which dated the payment: the conflict cell, nothing moved."""
+        """Matched in another tab since, which dated the payment: a conflict, nothing moved."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         stale = undo_button(_popover(auth_client, row.id))
         line = _matched_on_the_card(seed_user, card, row)

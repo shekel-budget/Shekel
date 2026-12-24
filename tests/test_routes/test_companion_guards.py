@@ -482,8 +482,9 @@ class TestCompanionBlockedTransactionRoutes:
         resp = comp.post(f"/transactions/{txn.id}/mark-credit")
         assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("seed_companion")
     def test_companion_blocked_from_undoing_a_payment(
-        self, app, db, auth_client, seed_user, seed_periods_today, seed_companion,
+        self, app, db, auth_client, seed_user, seed_periods_today,
     ):
         """Companion gets 404 on PATCH /transactions/<id> with act=undo, the payment standing.
 
@@ -506,10 +507,11 @@ class TestCompanionBlockedTransactionRoutes:
         assert txn.status.is_settled
         assert auth_client.patch(door, data=press).status_code == 200, "CONTROL: the door is there"
 
+    @pytest.mark.usefixtures("seed_companion")
     def test_companion_blocked_from_undoing_a_transfer(
-        self, app, db, auth_client, seed_user, seed_periods_today, seed_companion,
+        self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """Companion gets 404 on PATCH /transfers/instance/<id> with act=undo, both sides standing."""
+        """Companion gets 404 on a transfer's PATCH with act=undo, both sides standing."""
         xfer = create_transfer(
             seed_user, seed_user["account"], add_savings(seed_user),
             seed_periods_today[4],

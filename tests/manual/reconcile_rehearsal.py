@@ -32,10 +32,11 @@ presses, in the order the doors force:
    when these acts ran (it does since ruling#4901), and the sheet's lines can
    sit under one, so on **ruling#2439** such a line is removed as that list's own notice
    said: Reopen (then Status to Projected), the X, the card's Paid button, then "Closed on"
-   (then "Money moved on") set back to the day the envelope carried.  Measured 2026-10-31 on copies of the acts-1-16 restore: the
-   round trip moves no other line, re-dates only the envelope's own settle day, and with the
-   day typed back ends exactly where a DELETE of the line alone does, but for an envelope a
-   balance check closed, whose day then reads as typed with no link (ruling#2892).
+   (then "Money moved on") set back to the day the envelope carried.  Measured 2026-10-31 on
+   copies of the acts-1-16 restore: the round trip moves no other line, re-dates only the
+   envelope's own settle day, and with the day typed back ends exactly where a DELETE of the
+   line alone does, but for an envelope a balance check closed, whose day then reads as typed
+   with no link (ruling#2892).
    **A Projected row's
    card shows Cancel and Paid as BUTTONS**, and its Status selector only under "More options",
    so the run presses the buttons the owner sees (:func:`_press_cancel`, :func:`_press_paid`).

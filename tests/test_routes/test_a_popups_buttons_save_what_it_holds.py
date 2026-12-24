@@ -13,11 +13,12 @@ Every press here is built from the rendered popup by its button's words
 (:func:`tests._form_controls.press`), never from a hand-written payload.  The payment
 that asks whether a typed balance already holds it is
 ``test_a_typed_payoff_asks_about_the_balance``'s, what Credit's own day and card say
-is ``test_the_credit_press_says_its_day_and_card``'s, and the bank lines Undo CC frees are
+is ``test_the_credit_press_says_its_day_and_card``'s, what another button does with them is
+``test_a_day_changed_beside_credit``'s, and the bank lines Undo CC frees are
 ``test_undo_cc_on_the_card``'s.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from html import unescape
 
@@ -28,11 +29,6 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-# Pylint: ``shekel-private-module-import`` -- what each act leaves for the rest of the save
-# to read has no other surface: the door answers the same either way.
-# pylint: disable-next=shekel-private-module-import
-from app.routes.transactions._press import CreditPress, take_credit
-from app.schemas.validation import PopupAct
 from app.services import pay_period_service, status_seam
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
@@ -800,32 +796,6 @@ class TestABoxAboutMoneyThatMovedBesideSettingARowBack:
         assert _recorded(pay.id)[:3] == (
             _id(StatusEnum.RECEIVED), Decimal("50.00"), seed_user["account"].id,
         )
-
-
-class TestWhoReadsCreditsTwoBoxes:
-    """Every press posts Credit's day and card, and what is left for the rest of the save."""
-
-    _POSTED = {
-        "notes": "by phone", "status_id": 1, "tender_account_id": 2,
-        "credit_on": date(2026, 1, 3), "credit_card_account_id": 3,
-    }
-
-    @pytest.mark.parametrize("act", [None, PopupAct.PAID, PopupAct.UNDO_CREDIT])
-    def test_another_button_drops_them(self, act):
-        """Any other: neither box is left to be read, and Status and "Paid from" are."""
-        data = dict(self._POSTED)
-
-        assert take_credit(data, act) is None
-        assert data == {"notes": "by phone", "status_id": 1, "tender_account_id": 2}
-
-    def test_credit_reads_them_and_drops_status_and_paid_from(self):
-        """Credit: its card and its day, and the two boxes it outranks are gone."""
-        data = dict(self._POSTED)
-
-        assert take_credit(data, PopupAct.CREDIT) == CreditPress(
-            card_account_id=3, day=date(2026, 1, 3),
-        )
-        assert data == {"notes": "by phone"}
 
 
 class TestAPurchaseAddedInTheOpenPopup:

@@ -273,8 +273,11 @@
       to put on the card.
 
       **Both boxes are the form's, under names of their own** (step#5160):
-      every press posts them and Credit alone reads them, where the day under
-      the settled row's `settled_on` would date a payment from checking.
+      every press posts them, and the day drawn is posted beside the day in the
+      box, so a press can tell one nobody touched.  Credit reads both boxes; any
+      other press reads a day that was CHANGED and nothing else, where an
+      untouched one under the settled row's `settled_on` would date a payment
+      from checking by the bill's due date.
       `min` is never later than the day drawn: a browser holds every button of
       a form whose box is out of its bounds, so a day before the pay schedule
       starts, which the press allows untouched, would have stopped Save and
@@ -305,6 +308,8 @@
                max="{{ today.isoformat() }}"
                class="form-control form-control-sm"
                title="The day this went on the card. Change it to the day you bought it if that was another day.">
+        <input type="hidden" name="credit_on_as_rendered" form="{{ form_id }}"
+               value="{{ credit_on.isoformat() }}">
       </div>
     </div>
     <div class="form-text" id="credit-says-{{ txn.id }}">

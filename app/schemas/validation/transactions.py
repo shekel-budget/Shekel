@@ -90,6 +90,16 @@ class TransactionUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "estimated_amount")
+
+    @validates_schema
+    def reject_a_day_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a ``credit_on`` with no rendered companion, by the same rule (step#5160).
+
+        Alone it cannot be told from the day the popup drew, which says nothing
+        about a payment another button records.
+        """
+        reject_figure_without_its_rendered_companion(data, "credit_on")
+
     # WHAT MOVED, and the ONLY thing this door may do with one is hand it to a
     # SETTLE arriving in the same request (plan step X-au-c3).  A figure without
     # a settling status is refused by
@@ -164,13 +174,16 @@ class TransactionUpdateSchema(BaseSchema):
     # the grid's quick edit.
     # ``routes._popup_act`` takes it out before the field loop.
     act = fields.Enum(PopupAct, by_value=True)
-    # CREDIT's own two boxes: the day it puts the row on the card, and the card
-    # when the owner has two or more.  Every press of the form posts them and
-    # only Credit reads them (``routes/transactions/_press.take_credit``), so
+    # The two boxes beside CREDIT: the day it puts the row on the card, and the
+    # card when the owner has two or more.  Every press of the form posts them
+    # (``routes/transactions/_press.take_credit`` says who reads which), so
     # neither shares a name with a box another button reads: as ``settled_on``
-    # the day would date a payment from checking by the bill's due date.  Not
-    # ``allow_none``: an empty box loads as absent, a press that named none.
+    # an untouched day would date a payment from checking by the bill's due
+    # date.  Not ``allow_none``: an empty box loads as absent, a press that
+    # named none.  The day drawn is posted beside the day in the box, as the
+    # Estimated box's figure is and for its reason (ruling **R-JR**).
     credit_on = fields.Date()
+    credit_on_as_rendered = fields.Date()
     credit_card_account_id = RowId()
     version_id = RowId(validate=validate.Range(min=1))
 

@@ -33,6 +33,7 @@ from app.routes.transactions._helpers import (
     _error_transaction_response,
 )
 from app.routes.transactions.forms import redraw_full_edit
+from app.utils.rendered_figure import as_rendered_field
 
 
 def _refused(txn_id, exc, posted: Posted):
@@ -128,11 +129,20 @@ class CreditPress(NamedTuple):
 
 
 def take_credit(data: dict, act: PopupAct | None) -> CreditPress | None:
-    """Take Credit's own two boxes out of a popup's payload, for Credit alone.
+    """Take the two boxes beside Credit out of a popup's payload.
 
-    Every press of the form posts them (step#5160), and on any other act they
-    are dropped here: the day is the bill's due date until somebody changes it,
-    which is no statement about a payment from checking.
+    Every press of the form posts them (step#5160).  Credit reads both.  On any
+    other act:
+
+    * **the day is dropped unless somebody CHANGED it.**  Untouched it is the
+      bill's due date, which says nothing about a payment from checking.  The
+      popup posts the day it drew beside the box's, and the two are compared
+      (ruling **R-JR**): the bill's day worked out again here would read a
+      popup left open past midnight as changed.  A changed one stays in *data*
+      for :func:`._gates._place_a_day_changed_beside_credit`, which knows
+      whether the save records a payment;
+    * **the card is dropped**: it says which card Credit puts the row on, and
+      Credit asks again.
 
     **On Credit, two boxes the others read are dropped instead.**  Status,
     because the button outranks it, as Paid does; and "Paid from", because
@@ -145,14 +155,17 @@ def take_credit(data: dict, act: PopupAct | None) -> CreditPress | None:
         act: The act the button named, or ``None`` for Save.
 
     Returns:
-        The :class:`CreditPress`, or ``None`` for any other button.
+        The :class:`CreditPress`, or ``None`` for any other button, which
+        leaves a changed day in *data* under ``credit_on``.
     """
-    asked = CreditPress(
-        card_account_id=data.pop("credit_card_account_id", None),
-        day=data.pop("credit_on", None),
-    )
+    card_account_id = data.pop("credit_card_account_id", None)
+    drawn = data.pop(as_rendered_field("credit_on"), None)
     if act is not PopupAct.CREDIT:
+        if data.get("credit_on") == drawn:
+            data.pop("credit_on", None)
         return None
     data.pop("status_id", None)
     data.pop("tender_account_id", None)
-    return asked
+    return CreditPress(
+        card_account_id=card_account_id, day=data.pop("credit_on", None),
+    )

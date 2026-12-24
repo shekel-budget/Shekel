@@ -364,6 +364,7 @@ class TestAPressOnARowAlreadyOnACard:
         assert put.status_code == 200
         posted = {
             "act": "credit", "credit_card_account_id": str(visa.id), "credit_on": "2026-01-03",
+            "credit_on_as_rendered": "2026-01-03",
         }
         return visa, amex, row, posted
 

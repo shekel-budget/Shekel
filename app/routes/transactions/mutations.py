@@ -47,6 +47,7 @@ from app.routes.transactions._field_updates import (
 )
 from app.routes.transactions._gates import (
     _reject_tracking_on_income,
+    _place_a_day_changed_beside_credit,
     _reject_generated_due_date_edit,
     _reject_remaking_cash_back,
     _reject_undo_off_a_card,
@@ -92,7 +93,7 @@ def _apply_regular_update(
 ):
     """Apply a PATCH update to a transaction (the inline edit save).
 
-    Runs the five pre-mutation gates, writes the submitted fields
+    Runs the six pre-mutation gates, writes the submitted fields
     (:func:`_apply_field_updates`) and applies the requested status through
     ``transaction_service.apply_requested_status`` -- the status FIRST where
     it lifts a finalised row's lock, the fields first otherwise (*unlock,
@@ -149,7 +150,7 @@ def _apply_regular_update(
     """
     # Read before the save: a refusal's rollback expires the row.
     txn_id = txn.id
-    # The five pre-mutation gates share ONE error exit, the shape
+    # The six pre-mutation gates share ONE error exit, the shape
     # ``transfers.update_transfer`` already uses, so each refusal this arc adds
     # does not push the handler past pylint's too-many-returns threshold.
     # ``or`` preserves the precedence the guards depend on: an illegal status
@@ -175,6 +176,8 @@ def _apply_regular_update(
         or _reject_generated_due_date_edit(txn, data)
         # Gate 5: a card's Cash back row is its redemptions (step#1038).
         or _reject_remaking_cash_back(txn, data)
+        # Gate 6: a day changed beside Credit is the payment's (step#5160).
+        or _place_a_day_changed_beside_credit(txn, data)
     )
     if refusal is not None:
         return refusal
@@ -451,7 +454,7 @@ def update_transaction(txn, _target):
     one commit, as a Save with Status set to Paid does.  The button names its
     act and that picks the status (:func:`~app.routes._popup_act.take_act`).
     **So is its Credit**, which saves the boxes and then puts the row on the
-    card, on the day and the card of two boxes only it reads
+    card, on the day and the card of the two boxes beside it
     (:func:`~app.routes.transactions._press.take_credit`).  **And so is its Undo
     CC**: the row goes back to Projected and off the card, and the boxes are
     then saved, as a Save with Status set back to Projected does.

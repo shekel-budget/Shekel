@@ -8,8 +8,8 @@ a finalised-field lock or an FK error and the row is left untouched on
 rejection.  They share one error exit, which is what keeps the handler inside
 pylint's return-count limit as the arc adds refusals to it.
 
-**It holds FOUR of the chain's five guards, and says which and why rather
-than claiming the set.**  The fifth, ``_helpers._finalised_edit_response``,
+**It holds FIVE of the chain's six guards, and says which and why rather
+than claiming the set.**  The sixth, ``_helpers._finalised_edit_response``,
 stays where it is: it was shared with ``._shadow_mutations`` until leaf
 ``balance:X-bi-6-1`` deleted that module, and moving it here now would be a
 change with no caller asking for it.  A first draft of this docstring said
@@ -30,8 +30,9 @@ is this module's whole membership test.  **Undo CC's refusal**
 button pressed where the others read the payload.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
-the loaded row, and write nothing to the row.  One rewrites the payload: the
-stale-form check pops its pins.
+the loaded row, and write nothing to the row.  Two rewrite the payload: the
+stale-form check pops its pins, and :func:`_place_a_day_changed_beside_credit`
+hands a day to the box that dates a payment.
 """
 
 import logging
@@ -45,6 +46,7 @@ from app.services.transaction_service import verify_requested_status
 
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._helpers import _error_transaction_response
+from app.utils.balance_predicates import settled_status_ids
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +254,44 @@ def _reject_remaking_cash_back(txn, data):
         f"{txn.name} is the cash back your card has redeemed, so its figure is "
         f"the redemptions listed under it. Correct or delete one there, or "
         f"record one with Redeem on the card's page.",
+    )
+
+
+def _place_a_day_changed_beside_credit(txn, data):
+    """Make a day changed beside Credit the payment's, or refuse it where there is none.
+
+    step#5160's two Decisions.  The box is "Money moved on", and a day changed
+    in it is the day the money moved whichever button records the payment: it
+    goes on under the name the paid bill's own box has, ``settled_on``, and is
+    bounded as that one is.  Save on a bill it leaves unpaid records none, and
+    dropping the day there left a later Paid to be dated the day it was
+    pressed, not the day typed.
+
+    **Only that box's day.**  A bare ``settled_on`` beside a status that settles
+    nothing is still dropped by the status seam (ruling **R-EG**): the day a
+    paid row had, posted back beside Status set to Projected.
+
+    Args:
+        txn: The Transaction being edited.
+        data: The schema-loaded PATCH payload, after ``take_act`` and
+            ``take_credit``: ``status_id`` is what the button asks for, and
+            ``credit_on`` is there only for a changed day beside a button that
+            is not Credit.  It never leaves here in *data*, being no column.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when the edit may proceed.
+    """
+    day = data.pop("credit_on", None)
+    if day is None:
+        return None
+    if data.get("status_id", txn.status_id) in settled_status_ids():
+        data["settled_on"] = day
+        return None
+    return _error_transaction_response(
+        txn.id,
+        f'{txn.name} is not being marked paid, so the new day under "Money '
+        'moved on" has nothing to record. Press Paid or Credit to record the '
+        "payment on that day, or put the day back as it was and press Save.",
     )
 
 

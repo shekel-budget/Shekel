@@ -134,7 +134,10 @@ def mark_as_credit(
     the owner's schedule starts (ruling **R-EL**, a door rule the settle verb
     does not hold).  The day the popover showed, posted back untouched, is the
     press's own and is not bounded there, so a row dated before the schedule
-    goes on the card on its date as an unnamed press puts it.  The settle verb
+    goes on the card on its date as an unnamed press puts it.  Untouched is
+    judged by the row's day as this act finds it, after the save's other boxes:
+    a due date changed in the same press makes the day shown one the press
+    names, bounded as a typed one is.  The settle verb
     adds its own refusals: a deleted row, a day that has not come (ruling
     **R-EJ**), a figure it cannot price.  A day on or before the card's books
     open (S11 of the trace) is refused here first, because Credit has a way past

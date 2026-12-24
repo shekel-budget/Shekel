@@ -652,10 +652,11 @@ day that is no close, and it can be cancelled or marked paid by hand. `$800.00` 
 **Payments and closes are priced in one walk by date** (`balance_at/_card_walk.py`), because a
 payment asks for the charges before it and a charge rests on the payments before it. The circle is
 broken by statement: asked whether one was paid, a balance typed since is measured with the charges
-through that statement's close and none later. A balance typed on or after the closing day is taken
-to hold the charge. The walk goes on past the last saved paycheck. The ledger books each charge on
-its closing day as money spent, under the category of the card's Interest item, which is
-Uncategorized until the card has the item and a category is picked for it.
+through that statement's close and none worked out for a later one. One the bank recorded is in the
+books whichever close it is for: it rests on no answer of the app's. A balance typed on or after the
+closing day is taken to hold the charge. The walk goes on past the last saved paycheck. The ledger
+books each charge on its closing day as money spent, under the category of the card's Interest item,
+which is Uncategorized until the card has the item and a category is picked for it.
 
 **The card owns an Interest item and a Fees item**, as it owns its Cash back item (3.7): one table,
 `budget.card_items`, one of each kind per card (`ref.card_item_kinds`; ruling#6719), and one lookup
@@ -665,17 +666,21 @@ takes the place of the one worked out for a close and a fee takes no charge's pl
 its card, budgets `$0.00`, never repeats and has no edit form, and its rows stay paid: a `$29.00`
 fee given back under a row still open would hold `$29.00` back again. Unlike cash back, which Redeem
 records by hand, a charge can be added by hand in the item's list. The app makes each item the first
-time a charge is recorded under it.
+time a charge is recorded under it. **A charge added by hand is posted on the day it is given**
+(step#1247's decision): a purchase waits on top of a typed balance because the card company may not
+have it yet (ruling#5060), and the company makes these itself. `$819.94` typed Feb 10 and `$19.94`
+then added for Feb 5 is `$819.94` owed, never `$839.88`.
 
 **What the bank shows takes the worked-out charge's place** (step#1247's decisions;
-`_card_interest.charge_at`). A recorded interest charge replaces the one worked out for the close
-nearest its day, the earlier of two as near, and counts on the statement that closed however long
-after it is dated: `$800.00` missed and `$19.94` dated Feb 6 for the Feb 5 close is a `$819.94`
-statement, never `$839.88` a day later. The running balance takes it in on its own day, and it is
-never a new purchase of the next cycle. Where the card's imported files together cover every day
-from two before a close to two after, and every line of money out on them is recorded as something
-else, the bank charged none: `$0.00`. A line still to be explained or skipped proves nothing, so the
-charge stays. A fee, and money given back under either item, take no charge's place.
+`_card_interest.charge_at`). A recorded interest charge replaces the one worked out for the last
+close on or before its day, or for one within two days after it, and counts on that close's
+statement: `$800.00` missed and `$19.94` dated Feb 6 for the Feb 5 close is a `$819.94` statement,
+never `$839.88` a day later, and so is one dated Mar 2. The running balance takes it in on its own
+day, and it is never a new purchase of the next cycle. Where the card's imported files together
+cover every day from two before a close to two after, and every line of money out on them is
+recorded as something else, the bank charged none: `$0.00`. A line still to be explained or skipped
+proves nothing, so the charge stays. A fee, and money given back under either item, take no charge's
+place.
 
 **The figure is the card agreement's** (ruling#6125; step#1246, whose decisions hold the options and
 why). Each day of the cycle, `balance x APR / 365` accrues on what the card owes that day, and joins
@@ -701,7 +706,9 @@ grace yet.
 
 The balance updates since the cycle opened are added up (ruling#4178). A net drop comes off what the
 cycle opened on, as a payment in time or a statement entered too high. A net rise is a new purchase
-on the day of the update, because an update never moves what a statement held (ruling#4159).
+on the day of the update, because an update never moves what a statement held (ruling#4159). A rise
+first shown on the closing day accrues nothing for that close: a balance typed then holds the
+interest charged at it, which cannot be among what it is worked out from.
 
 **The charge can be not worked out, which is never `$0.00`**: where it rests on a statement that
 closed before the card's books open (unless they opened owing nothing), or where a balance accrued

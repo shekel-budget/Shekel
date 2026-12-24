@@ -393,9 +393,7 @@ class CardPayments:
         (:func:`app.services.card_statement.close_of_statement_paid_on`).
 
         Args:
-            closes: A close date of the card's: before *on* for the card's page,
-                and any for the interest a cycle is charged, one not closed yet
-                read off the plan (:mod:`._card_interest`).
+            closes: A close date of the card's before *on*.
             on: The pass's day.
             estimated_after: As for :meth:`statements_to_fall_due`.
 

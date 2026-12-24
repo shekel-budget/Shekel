@@ -17,8 +17,9 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_item import card_item_for, held_item
+from app.services.entry_service import update_entry
 from app.services.one_off import place_row_of
-from tests._events import bought, paid
+from tests._events import bought, paid, purchases_of
 from tests._test_helpers import (
     derived_span,
     load_migration_module,
@@ -85,8 +86,8 @@ def charged_under(
         card: The card.
         kind: Which of its items.
         charges: Each ``(amount, the day it was made, the day the bank took it)``: an
-            amount below zero is money given back, and ``None`` a day no statement
-            has shown yet.
+            amount below zero is money given back, and ``None`` no word of the bank's
+            day, as the list's Add gives none.
 
     Returns:
         The item's row for the paycheck holding the first charge's day, Paid.
@@ -103,6 +104,17 @@ def charged_under(
     paid(row, on=first_on)
     db.session.commit()
     return row
+
+
+def posting_days_cleared(row: Transaction) -> None:
+    """Clear the Posted day of every charge under *row*, as its edit form does, committed.
+
+    Args:
+        row: One of a card's items' rows.
+    """
+    for charge in purchases_of(row):
+        update_entry(charge.ref, row.user_id, settle_day=None)
+    db.session.commit()
 
 
 @contextmanager

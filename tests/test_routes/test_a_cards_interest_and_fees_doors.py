@@ -17,6 +17,7 @@ as the owner reads it.  ``test_cash_back_item_doors`` holds the Cash back item's
 own, and the controls: the same acts on an envelope no card names.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 from html import unescape
 from typing import NamedTuple
@@ -34,6 +35,7 @@ from app.utils.dates import display_today
 from tests._card_items import charged_under
 from tests._cards import add_card
 from tests._events import purchases_of
+from tests.test_routes._statement_forms import form_fields
 from tests.test_routes._undo_button import said, undo_button
 
 
@@ -84,6 +86,13 @@ def _charged(seed_user, periods, item, amount="29.00"):
 def _amounts(row):
     """Return what each charge under *row* came to, smallest first."""
     return sorted(charge.amount for charge in purchases_of(row))
+
+
+def _days(row):
+    """Return each charge's date and the day it posted."""
+    return [
+        (charge.happened_on, charge.sides[0].bank_day.day) for charge in purchases_of(row)
+    ]
 
 
 def _save(auth_client, row, **fields):
@@ -234,6 +243,29 @@ def test_a_charge_is_added_to_it_by_hand(
     stored = db.session.get(Transaction, row.id)
     assert _amounts(stored) == [Decimal("5.00"), Decimal("29.00")]
     assert stored.status.is_settled is True
+    # Posted on the day it was given (the step's decision): a card charges it itself.
+    assert _days(stored) == [(display_today(), display_today())] * 2
+
+
+def test_putting_its_date_right_moves_its_posted_day(
+    auth_client, seed_user, seed_periods_today, item,
+):
+    """Its edit form saved with an earlier Bought and Posted as drawn: posted that day too."""
+    row = _charged(seed_user, seed_periods_today, item)
+    (charge,) = purchases_of(row)
+    action = f"/transactions/{row.id}/entries/{charge.ref}?host="
+    listed = _page(auth_client, f"/transactions/{row.id}/entries?editing={charge.ref}")
+    drawn = dict(form_fields(listed, action, attribute="hx-patch"))
+    assert drawn["settled_on"] == display_today().isoformat()
+    yesterday = display_today() - timedelta(days=1)
+
+    saved = auth_client.patch(
+        action, data={**drawn, "purchased_on": yesterday.isoformat()},
+    )
+
+    assert saved.status_code == 200
+    db.session.expire_all()
+    assert _days(db.session.get(Transaction, row.id)) == [(yesterday, yesterday)]
 
 
 def test_an_emptied_list_says_so(auth_client, seed_user, seed_periods_today, item):

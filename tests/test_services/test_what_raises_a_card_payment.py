@@ -41,7 +41,7 @@ from app.services.card_payment_notes import (
 )
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import leg_of
-from tests._card_items import charged_under
+from tests._card_items import charged_under, posting_days_cleared
 from tests._test_helpers import capture_sql_statements, priced_alone
 from tests.test_services.test_card_interest_for_a_cycle import _at_29, _bought
 from tests.test_services.test_card_interest_is_owed import _cancelled, _pass
@@ -229,23 +229,25 @@ class TestAPaymentOfEverythingOwed:
 
         assert _FEB_13 not in _raised(card, _FEB_10)
 
-    @pytest.mark.parametrize("posted", [True, False], ids=["posted", "not shown yet"])
-    def test_a_balance_typed_since_holds_the_banks_figure_once_it_posted(
-        self, seed_user, seed_periods, card, posted,
+    @pytest.mark.parametrize("cleared", [False, True], ids=["posted", "day cleared"])
+    def test_a_balance_typed_since_holds_the_banks_figure_while_it_has_its_day(
+        self, seed_user, seed_periods, card, cleared,
     ):
-        """$20.10 the bank charged Feb 5 and $820.10 typed Feb 10.
+        """$20.10 recorded by hand for Feb 5 and $820.10 typed Feb 10.
 
-        Posted, it is in the figure typed: Feb 13 asks $820.10 with it or without.  Not
-        shown yet, it is on top: Feb 13 asks 820.10 + 20.10 = $840.20, $20.10 of it this.
+        It is in the figure typed: Feb 13 asks $820.10 with it or without.  With its
+        posting day cleared it is on top: 820.10 + 20.10 = $840.20, $20.10 of it this.
         """
-        charged_under(
+        row = charged_under(
             seed_user, seed_periods, card, CardItemKindEnum.INTEREST,
-            ("20.10", _FEB_5, _FEB_5 if posted else None),
+            ("20.10", _FEB_5, None),
         )
+        if cleared:
+            posting_days_cleared(row)
         _true_up(card, "820.10", _FEB_10)
 
         assert _raised(card, _FEB_10).get(_FEB_13) == (
-            None if posted else (Decimal("20.10"), {_FEB_5: Decimal("20.10")})
+            (Decimal("20.10"), {_FEB_5: Decimal("20.10")}) if cleared else None
         )
 
 

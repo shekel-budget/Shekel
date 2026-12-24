@@ -58,7 +58,7 @@ import pytest
 
 from app.services.card_statement import (
     CycleWindow,
-    close_nearest,
+    close_charged_on,
     cycle_containing,
     due_date_for,
     last_close_before,
@@ -389,23 +389,24 @@ class TestTheStatementSequence:
         ]
 
 
-class TestTheCloseNearestADay:
-    """The close an interest charge dated a day is for (step#1247)."""
+class TestTheCloseAChargeIsFor:
+    """The close an interest charge dated a day is for (step#1247's Decision)."""
 
     @pytest.mark.parametrize(("day", "closes"), [
         (date(2026, 2, 5), date(2026, 2, 5)),
         (date(2026, 2, 6), date(2026, 2, 5)),
-        (date(2026, 2, 4), date(2026, 2, 5)),
-        # 15 days after Jan 5 and 16 before Feb 5; then 16 and 15.
-        (date(2026, 1, 20), date(2026, 1, 5)),
-        (date(2026, 1, 21), date(2026, 2, 5)),
-        # 14 days from Feb 5 and from Mar 5: the earlier.
-        (date(2026, 2, 19), date(2026, 2, 5)),
-        (date(2026, 2, 20), date(2026, 3, 5)),
+        # Two days before a close is that close's, and three the one before it.
+        (date(2026, 2, 3), date(2026, 2, 5)),
+        (date(2026, 2, 2), date(2026, 1, 5)),
+        # Nearer the next close, and the last one's all the same.
+        (date(2026, 1, 21), date(2026, 1, 5)),
+        (date(2026, 2, 20), date(2026, 2, 5)),
+        (date(2026, 3, 2), date(2026, 2, 5)),
+        (date(2026, 3, 3), date(2026, 3, 5)),
     ])
-    def test_the_nearer_and_the_earlier_of_two_as_near(self, day, closes):
+    def test_the_last_one_or_one_within_two_days(self, day, closes):
         """Due the 27th, 22 days after a close on the 5th."""
-        assert close_nearest(_one(due_day=27, days=22), day) == closes
+        assert close_charged_on(_one(due_day=27, days=22), day) == closes
 
 
 class TestTheDueDateIsTheClosePlusTheDays:

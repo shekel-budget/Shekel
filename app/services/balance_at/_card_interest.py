@@ -54,15 +54,18 @@ together** (ruling#4178), measured against the books of the statement it opened 
 missed due date, off every day: a payment was in time, and a statement entered
 too high was never owed.  A net rise joins ``new`` on the day of the update: an
 update never moves what a statement held (ruling#4159), so it is a purchase
-nobody recorded.
+nobody recorded.  **A rise first shown on the closing day accrues nothing for that
+close** (step#1247's Decision): a balance typed that day holds the interest charged at
+the close, and the charge cannot be among what it is worked out from.  $800.00 missed
+and $819.94 typed on Feb 5 is charged $19.94 there, not $19.96.
 
 **What the bank shows takes the worked-out charge's place** (step#1247's Decisions,
-:func:`charge_at`).  A recorded interest charge does, at the close nearest its day
-(:class:`InterestRecorded`); and where the card's files cover every day from two before a
-close to two after, with every charge on them recorded and none of them this close's
-interest, the bank charged none: ``0.00``.  A line still to be explained, or skipped, proves
-nothing, so the worked-out charge stays.  A fee and money given back take no charge's
-place: neither is for a close.
+:func:`charge_at`).  A recorded interest charge does, at the last close on or before its
+day, or one within two days after it (:class:`InterestRecorded`); and where the card's
+files cover every day from two before a close to two after, with every charge on them
+recorded and none of them this close's interest, the bank charged none: ``0.00``.  A line
+still to be explained, or skipped, proves nothing, so the worked-out charge stays.  A fee
+and money given back take no charge's place: neither is for a close.
 
 **A statement from before the card's books open is not known**, so a charge that
 rests on one is not worked out (:class:`StatementNotKnown`), but for a card whose
@@ -81,6 +84,7 @@ from typing import TYPE_CHECKING
 from app.enums import CardPaymentModeEnum
 from app.services.card_interest import AprNotStated, cycle_interest
 from app.services.card_statement import (
+    DAYS_A_CLOSE_CAN_PART,
     CycleWindow,
     due_date_for,
     last_close_before,
@@ -96,6 +100,7 @@ if TYPE_CHECKING:
     from app.models.credit_card_params import CreditCardParams
 
 _ZERO_MONEY = Decimal("0.00")
+_ONE_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -129,10 +134,6 @@ class InterestRecorded:
 
 #: What a close charges, whose figure it is, or why it cannot be worked out.
 InterestAnswer = Decimal | InterestRecorded | AprNotStated | StatementNotKnown
-
-#: How far either side of a close the bank's files must show every charge before its
-#: showing no interest says there was none (step#1247's Decision).
-_DAYS_AROUND_A_CLOSE = timedelta(days=2)
 
 
 @dataclass(frozen=True)
@@ -184,11 +185,46 @@ class _AtTheClose:
         opened_on = cycle.previous_close
         if due_on <= cycle.closes or opened_on < self.pricing.owed.walk.opening.opened_on:
             return self.paid_in_full(opened_on)
-        return self.left_of(cycle, cycle.closes) <= ZERO
+        return self.left_of(cycle, cycle.closes, stated_through=cycle.closes) <= ZERO
 
-    def left_of(self, cycle: CycleWindow, day: date) -> Decimal:
-        """Return what is left at the end of *day* of the statement *cycle* opened on."""
-        return self.pricing.left_of_statement(cycle.previous_close, day, self.priced)
+    def left_of(
+        self, cycle: CycleWindow, day: date, *, stated_through: date,
+    ) -> Decimal:
+        """Return what is left at the end of *day* of the statement *cycle* opened on.
+
+        Args:
+            cycle: The cycle closing.
+            day: One of its days.
+            stated_through: The last day a balance update can be dated and count.
+
+        Returns:
+            What is left, negative where more than the statement has gone.
+        """
+        return self.pricing.left_of_statement(
+            cycle.previous_close, day, self.priced, stated_through=stated_through,
+        )
+
+    def updates_read_through(self, cycle: CycleWindow, day: date) -> date:
+        """Return the last day whose balance updates *day* of *cycle* accrues on.
+
+        The day itself, but for a closing day whose own updates raised what is owed:
+        those can be the interest charged at the close, which cannot be among what it
+        is worked out from (step#1247's Decision), so that day reads the day before's.
+        One that lowered it is a payment by the close and counts.
+
+        Args:
+            cycle: The cycle closing.
+            day: One of its days.
+
+        Returns:
+            *day*, or the day before it.
+        """
+        eve = day - _ONE_DAY
+        if day == cycle.closes and self.pricing.owed.moved(
+            cycle.previous_close, after=eve, through=day,
+        ) > ZERO:
+            return eve
+        return day
 
 
 def charge_at(
@@ -216,7 +252,7 @@ def charge_at(
         return InterestRecorded(sum(recorded, ZERO))
     worked_out = interest_at(cycle, pricing, priced, as_of)
     if worked_out != _ZERO_MONEY and pricing.terms.charges_shown.all_recorded(
-        closes - _DAYS_AROUND_A_CLOSE, closes + _DAYS_AROUND_A_CLOSE,
+        closes - DAYS_A_CLOSE_CAN_PART, closes + DAYS_A_CLOSE_CAN_PART,
     ):
         return _ZERO_MONEY
     return worked_out
@@ -298,7 +334,8 @@ class _Owing:
             negative once more than it has gone, which comes off what is new.
         moved_on: What the balance updates since the cycle opened have moved
             what is owed by, by the end of each day
-            (:meth:`~._card_owed._CardOwed.moved`).
+            (:meth:`~._card_owed._CardOwed.moved`,
+            :meth:`_AtTheClose.updates_read_through`).
         charges: The charges its balance took in during the cycle.
     """
 
@@ -328,11 +365,15 @@ def _owing(card: _AtTheClose, cycle: CycleWindow) -> _Owing:
         The :class:`_Owing`.
     """
     opened_on = cycle.previous_close
+    updated = {day: card.updates_read_through(cycle, day) for day in cycle.days}
     return _Owing(
-        old_on={day: card.left_of(cycle, day) for day in cycle.days},
+        old_on={
+            day: card.left_of(cycle, day, stated_through=through)
+            for day, through in updated.items()
+        },
         moved_on={
-            day: card.pricing.owed.moved(opened_on, after=opened_on, through=day)
-            for day in cycle.days
+            day: card.pricing.owed.moved(opened_on, after=opened_on, through=through)
+            for day, through in updated.items()
         },
         charges=[
             charge for charge in card.pricing.bought

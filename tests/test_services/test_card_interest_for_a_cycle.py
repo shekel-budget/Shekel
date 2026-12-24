@@ -20,6 +20,7 @@ day rate of ``0.29 / 365``, to the digits shown:
 ====  ===========
 days  growth
 ====  ===========
+1     0.000794521
 2     0.001589672
 4     0.003181872
 7     0.005574918
@@ -36,6 +37,7 @@ days  growth
 24    0.019243741
 28    0.022486844
 29    0.023299231
+30    0.024112263
 31    0.024925941
 ====  ===========
 """
@@ -276,6 +278,47 @@ class TestABalanceUpdateThatRaisesTheCard:
         _true_up(card, "800.00", _JAN_20)
 
         assert _charge(card, _FEB_5) == Decimal("19.94")
+
+
+class TestABalanceTypedOnTheClosingDay:
+    """It holds the interest charged at that close, so a rise is no purchase of that day."""
+
+    @pytest.mark.parametrize("typed", ["800.00", "819.94", "919.94"])
+    def test_a_rise_accrues_nothing_for_that_close(self, seed_user, seed_periods, typed):
+        """$19.94 whatever is typed on Feb 5: read as a purchase, $819.94 made it $19.96."""
+        card = _bought(seed_user, seed_periods)
+        _true_up(card, typed, _FEB_5)
+
+        assert _charge(card, _FEB_5) == Decimal("19.94")
+
+    def test_it_accrues_from_the_day_after(self, seed_user, seed_periods):
+        """$919.94 typed Feb 5: Mar 5 charges 919.94 x 0.022486844 = 20.686547."""
+        card = _bought(seed_user, seed_periods)
+        _true_up(card, "919.94", _FEB_5)
+
+        assert _charge(card, _MAR_5) == Decimal("20.69")
+
+    def test_nor_does_one_after_a_drop(self, seed_user, seed_periods):
+        """$500.00 typed Jan 20 and $512.46 on Feb 5: 500 x 0.024925941 = 12.462971.
+
+        With the $12.46 accruing on Feb 5 it is 12.472870, $12.47.
+        """
+        card = _bought(seed_user, seed_periods)
+        _true_up(card, "500.00", _JAN_20)
+        _true_up(card, "512.46", _FEB_5)
+
+        assert _charge(card, _FEB_5) == Decimal("12.46")
+
+    def test_a_drop_is_a_payment_by_the_close(self, seed_user, seed_periods):
+        """$500.00 typed Feb 5: 30 days of $800.00, then one of $500.00.
+
+        800 x 0.024112263 = 19.289810; 519.289810 x 0.000794521 = 0.412586.
+        Together 19.702397.
+        """
+        card = _bought(seed_user, seed_periods)
+        _true_up(card, "500.00", _FEB_5)
+
+        assert _charge(card, _FEB_5) == Decimal("19.70")
 
 
 class TestAfterAMissedStatement:

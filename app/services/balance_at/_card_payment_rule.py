@@ -37,7 +37,7 @@ from app.services.bank_file_coverage import ChargesShown, charges_shown
 from app.services.card_apr import CardApr, load_card_aprs
 from app.services.card_item import item_rows_on
 from app.services.card_statement import (
-    close_nearest,
+    close_charged_on,
     close_of_statement_paid_on,
     last_close_before,
     minimum_payment,
@@ -99,9 +99,9 @@ class _CardTerms:
     def close_charged(self, row_id: "int | None", day: date) -> "date | None":
         """Return the close money out of the card on *day* is the interest of.
 
-        The one nearest the day (:func:`~app.services.card_statement.close_nearest`),
-        for an entry under the card's Interest item alone: a fee is for no close
-        (step#1247's Decisions).
+        The last on or before the day, or one closing within two days of it
+        (:func:`~app.services.card_statement.close_charged_on`), for an entry under the
+        card's Interest item alone: a fee is for no close (step#1247's Decisions).
 
         Args:
             row_id: The row the money is under.
@@ -113,7 +113,7 @@ class _CardTerms:
         """
         if self.items.get(row_id) is not CardItemKindEnum.INTEREST or not self.loaded:
             return None
-        return close_nearest(self.loaded, day)
+        return close_charged_on(self.loaded, day)
 
     @property
     def versions(self) -> "list[CreditCardParams]":

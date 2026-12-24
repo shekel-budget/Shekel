@@ -36,9 +36,10 @@ that one (:attr:`CardCharge.bought_on`), because interest runs from it
 
 **Interest the card's records hold is on the statement it was charged on**
 (step#1247's Decisions, :attr:`CardCharge.interest_for`): an entry under the card's
-Interest item takes the place of the interest worked out for the close nearest its day,
-and is on that statement though its bank dated it after.  $19.94 dated Feb 6 for the
-Feb 5 close is on the Feb 5 statement, and no new purchase of the cycle from Feb 6.
+Interest item takes the place of the interest worked out for the last close on or before
+its day (:meth:`~._card_payment_rule._CardTerms.close_charged`), and is on that statement
+though its bank dated it after.  $19.94 dated Feb 6 for the Feb 5 close is on the Feb 5
+statement, and no new purchase of the cycle from Feb 6.
 
 The two days part where a planned charge has no date of its own, which on a
 card is an envelope's unspent budget: dated its paycheck's day, landed no
@@ -158,7 +159,9 @@ def planned_charges(plan: _CashPlan, terms: _CardTerms) -> "list[CardCharge]":
     Args:
         plan: The card's plan.
         terms: Its terms and records, which say what is interest, and of which close:
-            an entry of its own items is in the plan while no statement has shown it.
+            an entry under its Interest item is in the plan where the owner cleared the
+            posting day it is recorded with (:func:`app.services.entry_service._details
+            .charged_on`).
 
     Returns:
         One :class:`CardCharge` per planned item moving the card below zero, in

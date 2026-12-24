@@ -298,7 +298,7 @@ class _CardPricing:
         )
 
     def left_of_statement(
-        self, closes: date, day: date, priced: "list[_Credit]",
+        self, closes: date, day: date, priced: "list[_Credit]", *, stated_through: date,
     ) -> Decimal:
         """Return what is left at the end of *day* of the statement that closed on *closes*.
 
@@ -311,10 +311,12 @@ class _CardPricing:
 
         Args:
             closes: A close date of the card's.
-            day: The day, on or after it and no later than the last saved
-                paycheck's end.
+            day: The day, on or after it.
             priced: The worked-out rows at their price now, every one dated by
                 *day* among them.
+            stated_through: The last day a balance update can be dated and count:
+                *day*, or the day before it
+                (:meth:`~._card_interest._AtTheClose.updates_read_through`).
 
         Returns:
             What is left, negative where more than the statement has gone, which
@@ -326,7 +328,7 @@ class _CardPricing:
         ]
         return self.owed.left_of_statement(
             self.owed.owed_by_date(None, closes, others, known),
-            others, closes, paid_through=day, stated_through=day,
+            others, closes, paid_through=day, stated_through=stated_through,
         )
 
     def rows_by_the_due_date(

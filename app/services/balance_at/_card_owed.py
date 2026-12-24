@@ -28,11 +28,14 @@ movement.  $800.00 missed and $19.94 dated Feb 6 for the Feb 5 close: that state
 $819.94, and so is the card from Feb 6.
 
 **Asked about a statement, a balance typed since is measured against books holding the
-charges through that statement's own close, and none later** (:meth:`_CardOwed.moved`,
-step#1247's Decision).  A later charge can rest on whether that statement was paid, so
-it cannot also be what says so.  $800.00 bought Jan 3, closed Jan 5 and missed, $19.94
-charged Feb 5 and $800.00 typed Feb 10: of January's statement nothing has gone, and
-of February's $819.94 the $19.94 has.
+charges through that statement's own close, and none worked out here for a later one**
+(:meth:`_CardOwed.moved`, step#1247's Decision).  A later charge worked out here can rest
+on whether that statement was paid, so it cannot also be what says so.  $800.00 bought
+Jan 3, closed Jan 5 and missed, $19.94 charged Feb 5 and $800.00 typed Feb 10: of
+January's statement nothing has gone, and of February's $819.94 the $19.94 has.  **A
+recorded charge is in the books whichever close it is for**: it is the bank's word and
+rests on no answer of this app's, so with that $19.94 recorded, the same $800.00 typed
+says $19.94 of January's went.
 
 **What it would owe with no interest is the same card with each charge left off**
 (task#6726, :attr:`_CardOwed.without`), from the day it is owed to the day a balance is
@@ -272,9 +275,9 @@ class _CardOwed:
         """Return what the true-ups after *after*, by *through*, moved what is owed by.
 
         Asked about the statement closing on *closes*: each is measured against books
-        holding the interest charged through that close, and none later (the module
-        docstring).  Added up (ruling#4178), so a typo a later one fixes moves
-        nothing.  A correction's delta is in the held sign, so this is the one sign
+        holding the interest charged through that close, and none worked out here for a
+        later one (the module docstring).  Added up (ruling#4178), so a typo a later one
+        fixes moves nothing.  A correction's delta is in the held sign, so this is the one sign
         flip of their sum; and a charge a true-up holds was owed before it, so the
         same figure typed moved the card by that much less.
 

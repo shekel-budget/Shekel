@@ -27,8 +27,9 @@ task#3133 deleted the writers.  The kinds of line:
   paycheck, since it is no row (ruling#5802), so a reader windowing by paycheck
   files it by its day;
 * **a card's worked-out interest** (step#1247): the charge of each close books its card
-  leg on the closing day and its counter on Uncategorized expense.  It names no
-  paycheck either, for the same reason;
+  leg on the closing day and its counter on the category of the card's Interest item,
+  or Uncategorized before the card has the item or the owner has picked one.  It names
+  no paycheck either, for the same reason;
 * **the account corrections**: each non-loan account's opening and true-ups,
   measured as its balance is (:func:`._account_walk.account_corrections`,
   :func:`._account_anchors.account_correction_lines`) -- a card's by its fold,

@@ -5,8 +5,9 @@ Step#1247's Decisions, task#6678.  The interest worked out for a close
 (``test_card_interest_is_owed.py``'s subject) gives way to what the card's records and
 its bank's files say:
 
-* a recorded interest charge, for the close nearest its day, on the statement that closed
-  however long after it is dated, and no new purchase of the cycle after;
+* a recorded interest charge, for the last close on or before its day or one within two
+  days after it, on the statement that closed, and no new purchase of the cycle after;
+* one recorded by hand, posted on the day it is given, so a balance typed since holds it;
 * files that cover every day from two before the close to two after, every charge on them
   recorded and none of them its interest: $0.00;
 * a fee, and money given back, take no charge's place.
@@ -32,10 +33,12 @@ from app.services.balance_at import (
 from app.services.balance_at._card_interest import InterestRecorded
 from app.services.card_interest import AprNotStated
 from app.services.card_statement import CycleWindow
+from app.services.entry_service import update_entry
 from app.services.statement_import import remove_line
 from app.services.statement_match import skip_line
-from tests._card_items import charged_under
+from tests._card_items import charged_under, posting_days_cleared
 from tests._events import bought, matched, purchases_of
+from tests._test_helpers import an_entered_day
 from tests.test_services.test_card_interest_for_a_cycle import _bought, _charge, _paid
 from tests.test_services.test_card_interest_is_owed import _cancelled, _owes, _pass
 from tests.test_services.test_card_page_figures import _envelope
@@ -46,7 +49,7 @@ from tests.test_services.test_statement_match._builders import a_bank_line, an_i
 _ZERO = Decimal("0.00")
 _JAN_5 = date(2026, 1, 5)
 _JAN_20 = date(2026, 1, 20)
-_JAN_21 = date(2026, 1, 21)
+_FEB_3 = date(2026, 2, 3)
 _FEB_4 = date(2026, 2, 4)
 _FEB_5 = date(2026, 2, 5)
 _FEB_6 = date(2026, 2, 6)
@@ -81,25 +84,33 @@ def _statement(card, closes):
     return statement_closed_on(card, _pass(card), closes).balance
 
 
+def _days(row):
+    """The date and the posting day of the one entry under *row*."""
+    (entry,) = purchases_of(row)
+    bank_day = entry.sides[0].bank_day
+    return entry.happened_on, None if bank_day is None else bank_day.day
+
+
 class TestARecordedCharge:
     """It is the close's charge, wherever its day falls around it."""
 
     @pytest.mark.parametrize("dated", [
-        _JAN_21, _FEB_4, _FEB_5, _FEB_6, _FEB_15,
+        _FEB_3, _FEB_4, _FEB_5, _FEB_6, _FEB_15, _FEB_27,
     ])
-    @pytest.mark.parametrize("posted", [True, False], ids=["posted", "not shown yet"])
+    @pytest.mark.parametrize("cleared", [False, True], ids=["posted", "day cleared"])
     def test_it_is_counted_once_on_the_statement_that_closed(
-        self, seed_user, seed_periods, card, dated, posted,
+        self, seed_user, seed_periods, card, dated, cleared,
     ):
         """$19.94 dated around Feb 5: 819.94 on its statement, then + 18.44 on Mar 5.
 
         Never $839.88, the charge beside the one worked out, and never a new purchase of
-        the cycle after.  Jan 21 is 16 days after Jan 5 and 15 before Feb 5.
+        the cycle after.  Feb 27 is nearer Mar 5, and Mar 5's is not yet charged then.
         """
-        charged_under(
-            seed_user, seed_periods, card, _INTEREST,
-            ("19.94", dated, dated if posted else None),
+        row = charged_under(
+            seed_user, seed_periods, card, _INTEREST, ("19.94", dated, dated),
         )
+        if cleared:
+            posting_days_cleared(row)
 
         assert _charge(card, _FEB_5) == _THE_BANKS
         assert _statement(card, _FEB_5) == Decimal("819.94")
@@ -120,15 +131,24 @@ class TestARecordedCharge:
             Decimal("800.00"), Decimal("800.00"), Decimal("819.94"),
         ]
 
-    def test_as_near_to_two_closes_it_is_the_earlier_ones(
-        self, seed_user, seed_periods, card,
+    @pytest.mark.parametrize(("dated", "feb_5", "mar_5"), [
+        (date(2026, 3, 2), _THE_BANKS, Decimal("18.44")),
+        (date(2026, 3, 3), Decimal("19.94"), _THE_BANKS),
+    ], ids=["three days before", "two days before"])
+    def test_two_days_before_the_next_close_it_is_that_ones(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, seed_user, seed_periods, card, dated, feb_5, mar_5,
     ):
-        """Dated Feb 19, 14 days from Feb 5 and Mar 5: Feb 5's, and Mar 5 works its own out."""
-        day = date(2026, 2, 19)
-        charged_under(seed_user, seed_periods, card, _INTEREST, ("19.94", day, day))
+        """Mar 2 is the last day of Feb 5's charge, and Mar 3 the first of Mar 5's.
 
-        assert _charge(card, _FEB_5) == _THE_BANKS
-        assert _charge(card, _MAR_5) == Decimal("18.44")
+        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5) -- the
+        three fixtures, the day and the two closes' charges.
+        """
+        charged_under(
+            seed_user, seed_periods, card, _INTEREST, ("19.94", dated, dated),
+        )
+
+        assert _charge(card, _FEB_5) == feb_5
+        assert _charge(card, _MAR_5) == mar_5
 
     def test_the_banks_figure_is_the_one_owed(self, seed_user, seed_periods, card):
         """$25.00 where $19.94 was worked out: 825.00, and Mar 5 charges on it.
@@ -186,6 +206,26 @@ class TestARecordedCharge:
         dropped = statement_closed_on(card, _pass(card), _FEB_5).lowered_by_true_ups
         assert dropped.by == Decimal("19.94")
 
+    @pytest.mark.parametrize("recorded", [False, True], ids=["worked out", "recorded"])
+    def test_and_so_is_the_statement_before_it(
+        self, seed_user, seed_periods, card, recorded,
+    ):
+        """$800.00 typed Feb 10, asked of January's $800.00: $19.94 went only where recorded.
+
+        The app's own Feb 5 charge rests on whether January's was paid, so it is no
+        measure of that; the bank's rests on nothing.
+        """
+        if recorded:
+            charged_under(
+                seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_5, _FEB_5),
+            )
+        _true_up(card, "800.00", _FEB_10)
+
+        dropped = statement_closed_on(card, _pass(card), _JAN_5).lowered_by_true_ups
+        assert (None if dropped is None else dropped.by) == (
+            Decimal("19.94") if recorded else None
+        )
+
     def test_it_counts_where_none_could_be_worked_out(
         self, seed_user, seed_periods, unpriced,
     ):
@@ -237,6 +277,126 @@ class TestARecordedCharge:
         }
 
         assert listed == {_FEB_5: [Decimal("19.94")], _MAR_5: []}
+
+
+class TestAChargeRecordedByHand:
+    """Posted on the day it is given, so a balance typed on or after that day holds it."""
+
+    @pytest.mark.parametrize("typed_first", [True, False])
+    def test_a_balance_typed_since_holds_it(
+        self, seed_user, seed_periods, card, typed_first,
+    ):
+        """$819.94 typed Feb 10 and $19.94 recorded for Feb 5, in either order: $819.94.
+
+        On top it owed $839.88, and Mar 5 charged 839.88 x 0.022486844 = $18.89.
+        """
+        if typed_first:
+            _true_up(card, "819.94", _FEB_10)
+        charged_under(seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_5, None))
+        if not typed_first:
+            _true_up(card, "819.94", _FEB_10)
+
+        assert _owes(card, _FEB_10) == Decimal("819.94")
+        assert _charge(card, _FEB_5) == _THE_BANKS
+        assert _charge(card, _MAR_5) == Decimal("18.44")
+
+    def test_a_balance_typed_before_its_day_does_not(self, seed_user, seed_periods, card):
+        """$800.00 typed Feb 5, $19.94 recorded for Feb 6: $819.94 from Feb 6."""
+        _true_up(card, "800.00", _FEB_5)
+        charged_under(seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_6, None))
+
+        assert _owes(card, _FEB_6) == Decimal("819.94")
+
+    def test_nor_does_one_it_was_cleared_from(self, seed_user, seed_periods, card):
+        """Its Posted day cleared, no statement has shown it: on top of the $819.94 typed."""
+        row = charged_under(
+            seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_5, None),
+        )
+        posting_days_cleared(row)
+        _true_up(card, "819.94", _FEB_10)
+
+        assert _owes(card, _FEB_10) == Decimal("839.88")
+
+    def test_a_fee_is_the_same(self, seed_user, seed_periods, card):
+        """$829.00 typed Feb 2, then Jan 28's $29.00 late fee recorded: $829.00."""
+        _true_up(card, "829.00", date(2026, 2, 2))
+        charged_under(
+            seed_user, seed_periods, card, _FEE, ("29.00", date(2026, 1, 28), None),
+        )
+
+        assert _owes(card, _FEB_4) == Decimal("829.00")
+
+    def test_a_purchase_on_the_card_still_waits(self, seed_user, seed_periods, card):
+        """$20.00 of Groceries bought Feb 5 may not have posted: $839.94 (ruling#5060)."""
+        _true_up(card, "819.94", _FEB_10)
+        bought(
+            _envelope(seed_user, seed_periods[2], "20.00"), Decimal("20.00"), _FEB_5,
+            account=card,
+        )
+        db.session.commit()
+
+        assert _owes(card, _FEB_10) == Decimal("839.94")
+
+    def test_its_date_put_right_moves_the_day_it_posted(
+        self, seed_user, seed_periods, card,
+    ):
+        """Recorded for Feb 27, then put right to Feb 5: the $819.94 typed Feb 10 holds it."""
+        _true_up(card, "819.94", _FEB_10)
+        row = charged_under(
+            seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_27, None),
+        )
+        assert _owes(card, _FEB_27) == Decimal("839.88")
+        (charge,) = purchases_of(row)
+
+        update_entry(charge.ref, seed_user["user"].id, purchased_on=_FEB_5)
+        db.session.commit()
+
+        assert _owes(card, _FEB_27) == Decimal("819.94")
+
+    @pytest.mark.parametrize("posted", [_FEB_6, None], ids=["its own day", "cleared"])
+    def test_a_posting_day_of_its_own_stays(
+        self, seed_user, seed_periods, card, posted,
+    ):
+        """Posted Feb 6, or cleared, then its date put right to Feb 4: Posted stays as it was."""
+        row = charged_under(
+            seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_5, _FEB_6),
+        )
+        if posted is None:
+            posting_days_cleared(row)
+        (charge,) = purchases_of(row)
+
+        update_entry(charge.ref, seed_user["user"].id, purchased_on=_FEB_4)
+        db.session.commit()
+
+        assert _days(row) == (_FEB_4, posted)
+
+    @pytest.mark.parametrize("posted", [_FEB_6, None], ids=["typed", "cleared"])
+    def test_so_does_one_said_in_the_same_save(
+        self, seed_user, seed_periods, card, posted,
+    ):
+        """Its date put right from Feb 27 to Feb 5 and Posted typed as Feb 6, or cleared."""
+        row = charged_under(
+            seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_27, None),
+        )
+        (charge,) = purchases_of(row)
+
+        update_entry(
+            charge.ref, seed_user["user"].id, purchased_on=_FEB_5,
+            settle_day=None if posted is None else an_entered_day(posted),
+        )
+        db.session.commit()
+
+        assert _days(row) == (_FEB_5, posted)
+
+    def test_a_purchase_keeps_its_own(self, seed_user, seed_periods):
+        """Groceries bought and posted Feb 10, then bought Feb 7: still posted Feb 10."""
+        row = _envelope(seed_user, seed_periods[2], "20.00")
+        purchase = bought(row, Decimal("20.00"), _FEB_10, bank_day=_FEB_10)
+
+        update_entry(purchase.ref, seed_user["user"].id, purchased_on=_FEB_7)
+        db.session.commit()
+
+        assert _days(row) == (_FEB_7, _FEB_10)
 
 
 class TestWhatTakesNoChargesPlace:

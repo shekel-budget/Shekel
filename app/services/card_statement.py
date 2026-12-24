@@ -164,6 +164,12 @@ _ONE_DAY = timedelta(days=1)
 #: this far for the same reason.
 _LONGEST_DUE_AFTER_CLOSE = timedelta(days=DAYS_FROM_CLOSE_TO_DUE_MAX)
 
+#: How far a card company's own closing day can part from the one its terms work out:
+#: how long before a close its interest can be dated (:func:`close_charged_on`), and how
+#: far either side of one the bank's files must reach to show it charged none
+#: (:func:`app.services.balance_at._card_interest.charge_at`).
+DAYS_A_CLOSE_CAN_PART = timedelta(days=2)
+
 
 @dataclass(frozen=True)
 class CycleWindow:
@@ -549,27 +555,26 @@ def cycle_containing(versions: "list[CreditCardParams]", day: date) -> CycleWind
     )
 
 
-def close_nearest(versions: "list[CreditCardParams]", day: date) -> date:
-    """Return the card's close date nearest *day*, the earlier of two as near.
+def close_charged_on(versions: "list[CreditCardParams]", day: date) -> date:
+    """Return the close an interest charge dated *day* is for (step#1247's Decision).
 
-    The close an interest charge is for (step#1247's Decisions): a card charges
-    interest when a statement closes, and its bank may date the line a day or
-    two after, never before.
+    The last one on or before the day, or one in the
+    :data:`DAYS_A_CLOSE_CAN_PART` days after it.  A card charges interest when a
+    statement closes, so a charge dated between two closes is the earlier one's,
+    however late it was written down; and a bank whose closing day parts from the one
+    worked out here can date it a day or two before.
 
     Args:
         versions: The card's terms versions (non-empty), in any order.
         day: The day.
 
     Returns:
-        The close date, *day* itself where it is one.
+        The close date.
 
     Raises:
         ValueError: When *versions* is empty (a dormant card).
     """
-    cycle = cycle_containing(versions, day)
-    if day - cycle.previous_close <= cycle.closes - day:
-        return cycle.previous_close
-    return cycle.closes
+    return last_close_before(versions, day + DAYS_A_CLOSE_CAN_PART + _ONE_DAY)
 
 
 def statement_sequence(

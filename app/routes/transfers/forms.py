@@ -238,6 +238,11 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         # Whether the card's typed balance already includes this payment
         # (ruling#5127, ruling#6698).
         balance_question=question,
+        # And, under a Yes, whether the paying account's bank had taken it by the last
+        # balance typed for that account (ruling#6763).
+        paying_question=(
+            None if question is None else transfer_service.paying_question(xfer)
+        ),
         settled=transfer_settled_amount(xfer, current_user.id),
         # One date box per side (ruling **R-BAL108**), each prefilled with
         # its side's OWN day or left empty for a side borrowing the other's

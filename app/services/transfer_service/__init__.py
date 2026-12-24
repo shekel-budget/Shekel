@@ -108,6 +108,10 @@ from app.services.transfer_service._placed import (
     date_after_move,
     file_every_transfer,
 )
+from app.services.transfer_service._paying_balance import (
+    PayingQuestion,
+    paying_question,
+)
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
 from app.services.transfer_service._restore import restore_transfer
 from app.services.transfer_service._side_days import SideDay
@@ -118,6 +122,7 @@ from app.services.transfer_service._typed_balance import (
     PaymentAnswer,
     PaymentAsked,
     PaymentsUnanswered,
+    YesAsks,
     counted_in,
     payments_asked,
     record_payment_answers,
@@ -140,9 +145,11 @@ __all__ = [
     "PaymentAnswer",
     "PaymentAsked",
     "PaymentsUnanswered",
+    "PayingQuestion",
     "PayoffMove",
     "SideDay",
     "TransferSpec",
+    "YesAsks",
     "another_transfer_answers",
     "balance_question",
     "counted_in",
@@ -152,6 +159,7 @@ __all__ = [
     "day_after_its_balance",
     "delete_transfer",
     "file_every_transfer",
+    "paying_question",
     "payments_asked",
     "payoff_moves",
     "record_balance_answer",

@@ -51,6 +51,10 @@ from app.services.transfer_service._ownership import (
     _get_owned_category,
     _get_owned_period,
 )
+from app.services.transfer_service._paying_balance import (
+    paying_answer,
+    record_paying_answer,
+)
 from app.services.transfer_service._payoff_move import put_a_payoff_off
 from app.services.match_press import Press
 from app.services.row_valuation import settled_figure
@@ -558,6 +562,10 @@ def _apply_transfer_updates(
     # Which of its card's typed balances the payment is not in, as this save says it:
     # an unanswered question is refused here, before the first write.
     updates["after_balance_id"] = balance_after_this_save(transfer, updates, stated)
+    # And whether the paying account's bank had taken it, which a Yes goes on to say.
+    updates["paying_answer"] = paying_answer(
+        transfer, updates.get("balance_answer"),
+    )
 
     # A PLACED transfer's typed figure RESTATES its definition (ruling
     # **R-BAL92**; **R-BAL96** as amended): the first write of this update,
@@ -640,6 +648,7 @@ def _apply_transfer_updates(
     _apply_remaining_fields(
         transfer, remaining, stated=stated, date_moves=date_moves, press=press,
     )
+    record_paying_answer(transfer, updates.pop("paying_answer"))
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)
 

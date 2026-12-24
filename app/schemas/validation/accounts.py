@@ -94,25 +94,29 @@ class AnchorUpdateSchema(BaseSchema):
 class PaymentAnswerSchema(BaseSchema):
     """What the balance form's window posts of one payment (ruling#6503, task#6704).
 
-    Loads a :class:`~app.services.transfer_service.PaymentAnswer`.  The day comes with a
-    Yes alone, whose box the page opens; a Yes with none is the service's to refuse.
+    Loads a :class:`~app.services.transfer_service.PaymentAnswer`.  The day, and whether
+    the paying account's balance had lost the money (ruling#6763), come with a Yes alone,
+    which opens both; a Yes with one missing is the service's to refuse.
     """
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
-        """Drop a day left blank."""
+        """Drop a day left blank, and an answer not given."""
         return _normalize_empty_inputs(self, data)
 
     answer = BalanceAnswerField(PaymentAnswer, required=True)
     sent_on = fields.Date()
+    paying = BalanceAnswerField()
 
     @post_load
-    def date_the_answer(self, data, **kwargs):
-        """Put the day the payment was sent on the answer it was given with."""
+    def complete_the_answer(self, data, **kwargs):
+        """Put the day the payment was sent, and the paying account's answer, on a Yes."""
         answer = data["answer"]
         if not answer.already_in:
             return answer
-        return replace(answer, sent_on=data.get("sent_on"))
+        return replace(
+            answer, sent_on=data.get("sent_on"), paying=data.get("paying"),
+        )
 
 
 def _cash_back_field() -> fields.Decimal:

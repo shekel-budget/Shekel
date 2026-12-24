@@ -281,8 +281,9 @@ class _Line:
         held_by: The assertion's id, or ``None`` where no assertion holds it:
             always for a line :attr:`waiting`, and for any other line dated after
             the last balance typed.
-        came_after: Whether it is a payment into a card known to have come after a
-            balance typed for the card.
+        came_after: Whether it is a payment known not to be in a balance typed for
+            the account: into a card, made after it, or out of the account that paid
+            one, whose bank had yet to take it.
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
             flight; ``None`` for a planned row or payment, and for a redemption the
             card makes by itself, which have none yet.
@@ -306,8 +307,10 @@ class OnTop(NamedTuple):
         purchases: The purchases on a card nobody had seen post by the day, a row
             Credit put on it among them (ruling#5060 and ruling#5061): negative,
             or positive where refunds outweigh them.
-        payments: The payments into the card that came after its last balance by
-            the day (task#5093): positive.
+        payments: The payments known not to be in the account's last balance by the
+            day, signed into the account: into a card and made after it, positive
+            (task#5093), or out of the account that paid one, whose bank had yet to
+            take it, negative (step#6528).
         purchase_ids: The movements :attr:`purchases` sums, which the card's tick
             list offers (:func:`~._card_books.movements_on_top`), so the list and
             the balance read one rule (task#5094).
@@ -473,7 +476,10 @@ def on_top_by(
     And the payments into it that came after the day's last balance
     (task#5093): $800.00 typed Jan 17 and the $800.00 payment marked paid that day is
     ``$800.00``, and the card owes nothing.
-    ``$0.00`` on every other account, whose assertion holds everything dated by it.
+    On the account that paid it, the payments its bank had yet to take (step#6528):
+    $200.00 sent Jan 13 and not yet out of the $2,000.00 typed that day is ``-$200.00``,
+    and the account holds $1,800.00.  Otherwise ``$0.00`` off a card, whose assertion
+    holds everything dated by it.
 
     Asked only of a day the walk carries an assertion FOR: on any other day a line
     waiting for the next assertion is held by none yet and would be counted here.

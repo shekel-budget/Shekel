@@ -65,6 +65,7 @@ tests/test_models/test_a_cards_cash_back_one_offs_migration/_helpers.py
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_downgrade.py
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_upgrade.py
 tests/test_models/test_a_cards_spending_is_budgeted_on_checking_migration.py
+tests/test_models/test_a_payment_not_yet_out_migration.py: tests the constraints and the migration that name the balance a payment was not yet out of
 tests/test_models/test_a_payment_stands_only_under_a_paid_item.py: tests the constraints and the migration that hold a payment to a paid item
 tests/test_models/test_a_record_an_act_was_handed_says_so_migration.py
 tests/test_models/test_a_record_of_a_made_transfer_keeps_its_definitions_revision_migration.py

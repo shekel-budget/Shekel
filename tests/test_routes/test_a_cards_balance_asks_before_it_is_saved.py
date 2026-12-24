@@ -211,7 +211,8 @@ def _refused(client, account, window, **said):
 
 def _question(html, row):
     """The part of the window *html* that asks about *row*."""
-    legends = [match.start() for match in re.finditer("<legend", html)]
+    # Each payment's own legend, not the one its Yes opens.
+    legends = [match.start() for match in re.finditer('<legend class="fs-6', html)]
     ends = [*legends[1:], html.index("anchor-difference")]
     mine = [
         html[start:end] for start, end in zip(legends, ends)
@@ -332,8 +333,12 @@ class TestTheWindow:
             _JAN_5.isoformat(),
         ]
 
-    def test_each_answer_sends_what_it_says(self, client, card, extra):
-        """The words beside each choice, read with the value that choice posts."""
+    def test_each_answer_sends_what_it_says(self, client, seed_user, card, extra):
+        """The words beside each choice, read with the value that choice posts.
+
+        A Yes opens the two about checking's own balance (**ruling#6763**).
+        """
+        checking = cash_ledger.governing_anchor(seed_user["account"].id).anchor_id
         window = _window(client, card, "800.00")
         said = dict(re.findall(r'<label [^>]*for="([^"]+)">([^<]+)</label>', window))
         offered = dict(re.findall(r'type="radio".*?id="([^"]+)"\s+value="([^"]+)"', window, re.S))
@@ -341,6 +346,8 @@ class TestTheWindow:
         assert {said[choice]: value for choice, value in offered.items()} == {
             "Yes, it is already in it": PaymentAnswer(_shown(extra), True).posted,
             "No, not in it": PaymentAnswer(_shown(extra), False).posted,
+            "Yes, it was already out": _said(checking, True),
+            "No, not yet": _said(checking, False),
         }
 
     def test_one_question_a_payment_oldest_first(

@@ -337,11 +337,15 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
     def after_balance_id(self) -> int | None:
         """The last balance typed for this leg's account that its money is not in, or ``None``.
 
-        :attr:`~app.models.transfer.Transfer.after_balance_id` on the to-side, whose
-        account that balance is of.  ``None`` on the from-side: the fact is about the
-        card paid, never the account that pays it.
+        Each side's own fact, of its own account's balance.  The card's
+        (:attr:`~app.models.transfer.Transfer.after_balance_id`) is on the transfer, since
+        it can be said of a payment not sent yet.  The paying account's is on its record
+        (:attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`,
+        step#6528), since it is said of a payment being marked Paid.
         """
-        return self.transfer.after_balance_id if self.is_income else None
+        if self.is_income:
+            return self.transfer.after_balance_id
+        return None if self.record is None else self.record.after_balance_id
 
     @property
     def tracks_purchases(self) -> bool:

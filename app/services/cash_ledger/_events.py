@@ -426,7 +426,8 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             the balance it was ticked on alone (ruling#5060 and
             ruling#5061).
         after_balance_id: The last balance typed for this account that the movement
-            is known not to be in, for a payment into a card marked paid after it
+            is known not to be in, for a payment into a card marked paid after it and
+            for one the paying account's bank had yet to take
             (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
             ``None`` for every other.  Its one reader is that replay
             (:meth:`~._clearing.StatementCoverage.first_after`).

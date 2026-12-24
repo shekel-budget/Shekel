@@ -9,7 +9,9 @@ could hold, whether it is already in it (**ruling#6503**, **ruling#6516**):
 
 * **Yes** marks it Paid on both accounts on the day he gives (**ruling#6698**), and links
   the card's side to this balance: the balance showed it, so the card's "Has your bank
-  taken these yet?" list does not ask about it again.
+  taken these yet?" list does not ask about it again.  Where a balance typed for the
+  paying account could hold it too, a Yes says whether it was already out of that one
+  (**ruling#6763**, :mod:`._paying_balance`).
 * **No** leaves it unpaid, still to leave the paying account, and names this balance
   (:attr:`~app.models.transfer.Transfer.after_balance_id`).  The next balance asks again.
 * **Unanswered**, nothing is saved, the balance included (:class:`PaymentsUnanswered`).
@@ -76,6 +78,13 @@ from app.services.transfer_service._balance_question import (
     spelled,
 )
 from app.services.transfer_service._card_dates import dated_from
+from app.services.transfer_service._paying_balance import (
+    PayingQuestion,
+    last_balance_of,
+    paying_answer,
+    record_paying_answer,
+    said_the_same,
+)
 from app.services.transfer_service._settle import record_leg_clearing
 from app.services.transfer_service._update import settle_transfer
 from app.utils.balance_predicates import is_projected
@@ -106,11 +115,14 @@ class PaymentAnswer:
             about a $300.00 payment is none about a $500.00 one.
         already_in: Whether the balance typed already includes the payment.
         sent_on: The day it was sent, which a Yes marks it Paid on; ``None`` for a No.
+        paying: What a Yes says of the paying account's last balance, or ``None`` where
+            the page did not ask (:attr:`YesAsks.paying`).
     """
 
     shown: str
     already_in: bool
     sent_on: date | None = None
+    paying: BalanceAnswer | None = None
 
     @property
     def posted(self) -> str:
@@ -134,6 +146,20 @@ class PaymentAnswer:
 
 
 @dataclass(frozen=True)
+class YesAsks:
+    """What a Yes about one payment goes on to say.
+
+    Attributes:
+        sent_on: The day it is filled in with, the owner's to change.
+        paying: The question about the paying account's last balance, for a day sent on
+            or before that balance's; ``None`` where no balance typed could hold it.
+    """
+
+    sent_on: date
+    paying: PayingQuestion | None
+
+
+@dataclass(frozen=True)
 class PaymentAsked:
     """One payment the balance's save asks about, as plain data.
 
@@ -146,7 +172,7 @@ class PaymentAsked:
         amount: What marking it Paid would record.
         dated: The day it is planned for.
         paid_from: The name of the account it leaves.
-        sent_on: The day a Yes is filled in with, the owner's to change.
+        yes: What a Yes goes on to say of it.
     """
 
     transfer_id: int
@@ -155,7 +181,7 @@ class PaymentAsked:
     amount: Decimal
     dated: date
     paid_from: str
-    sent_on: date
+    yes: YesAsks
 
     @property
     def shown(self) -> str:
@@ -291,7 +317,8 @@ def record_payment_answers(
     Raises:
         PaymentsUnanswered: A payment has no answer, one that has an answer changed since
             the page was drawn, or an answer cannot be so: its day is missing, after the
-            balance's, or before what the owner's schedule or an account's records hold.
+            balance's, or before what the owner's schedule or an account's records hold,
+            or a Yes says nothing of the paying account's last balance, which it must.
     """
     if not is_revolving(card):
         return False
@@ -380,6 +407,10 @@ def _as_asked(
         return ()
     calendar = ctx.calendar()
     worth = transaction_service.settle_amounts_by_key(legs, ctx.amounts())
+    paying = {
+        account.id: last_balance_of(account)
+        for account in {leg.transfer.from_account for leg in legs}
+    }
     return tuple(
         PaymentAsked(
             transfer_id=leg.transfer.id,
@@ -388,7 +419,10 @@ def _as_asked(
             amount=worth[cell_key(leg)],
             dated=dated_from(leg.transfer),
             paid_from=leg.transfer.from_account.name,
-            sent_on=filled_in_day(leg.transfer, balance, calendar),
+            yes=YesAsks(
+                sent_on=filled_in_day(leg.transfer, balance, calendar),
+                paying=paying[leg.transfer.from_account_id],
+            ),
         )
         for leg in legs
     )
@@ -424,6 +458,7 @@ def _already_recorded(
         record is not None
         and record.reconciled_by_id == balance.anchor_id
         and recorded_settle_day(record).day == answer.sent_on
+        and said_the_same(transfer, answer.paying)
     )
 
 
@@ -432,26 +467,34 @@ def _record(
 ) -> None:
     """Store one answer: No names the balance, Yes marks the payment Paid and links it.
 
+    A Yes stores what was said of the paying account's last balance with it.
+
     Args:
         leg: The card's side of the payment.
         balance: The balance typed.
         answer: What was said of it.
 
     Raises:
-        AnswerRefused: As :func:`~._balance_question.key_after` and
-            :func:`~._balance_question.days_it_was_sent`.
+        AnswerRefused: As :func:`~._balance_question.key_after`,
+            :func:`~._balance_question.days_it_was_sent` and
+            :func:`~._paying_balance.paying_answer`.
+        PageOutOfDate: As :func:`~._paying_balance.paying_answer`.
         ValidationError: As :func:`~._balance_question.days_it_was_sent`.
     """
     transfer = leg.transfer
-    transfer.after_balance_id = key_after(transfer, balance, BalanceAnswer(
+    said = BalanceAnswer(
         balance_id=balance.anchor_id,
         already_in=answer.already_in,
         sent_on=answer.sent_on,
-    ))
-    if not answer.already_in:
-        return
-    settle_transfer(
-        transfer.id, transfer.user_id,
-        side_days=days_it_was_sent(transfer, answer.sent_on),
+        paying=answer.paying,
     )
+    after_balance_id = key_after(transfer, balance, said)
+    if not answer.already_in:
+        transfer.after_balance_id = after_balance_id
+        return
+    sent = days_it_was_sent(transfer, answer.sent_on)
+    said_of_the_payer = paying_answer(transfer, said)
+    transfer.after_balance_id = after_balance_id
+    settle_transfer(transfer.id, transfer.user_id, side_days=sent)
     record_leg_clearing(leg, balance.anchor_id)
+    record_paying_answer(transfer, said_of_the_payer)

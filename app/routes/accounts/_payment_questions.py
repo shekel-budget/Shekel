@@ -31,9 +31,10 @@ from app.utils.account_validation import _payment_answer_schema
 from app.utils.digit_strings import parse_row_id
 from app.utils.error_fragments import designed_error
 
-#: What the two controls of one payment are named by, before its transfer id.
+#: What the controls of one payment are named by, before its transfer id.
 _ANSWER_PREFIX = "payment_answer-"
 _DAY_PREFIX = "payment_sent_on-"
+_PAYING_PREFIX = "payment_paying-"
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,8 @@ class PaymentQuestion:
         chosen: The answer given already, where the window is drawn again; ``None`` until
             there is one, and for one given before the payment last changed.
         sent_on: The day in the Yes's box: the one given, else the one filled in for him.
+        paying_chosen: What was said already of the paying account's balance, as
+            :attr:`chosen` is; ``None`` too for one said of a balance typed since.
         error: Why the answer was refused, or ``None``.
         starts_here: Whether the cursor starts on it: the one the refusal is about, else
             the first still to be answered.
@@ -53,6 +56,7 @@ class PaymentQuestion:
     payment: PaymentAsked
     chosen: bool | None
     sent_on: date
+    paying_chosen: bool | None
     error: str | None
     starts_here: bool
 
@@ -65,6 +69,11 @@ class PaymentQuestion:
     def day_field(self) -> str:
         """Return the name the day it was sent posts under."""
         return f"{_DAY_PREFIX}{self.payment.transfer_id}"
+
+    @property
+    def paying_field(self) -> str:
+        """Return the name the answer about the paying account posts under."""
+        return f"{_PAYING_PREFIX}{self.payment.transfer_id}"
 
     @property
     def control(self) -> str:
@@ -88,7 +97,9 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
         if transfer_id is None:
             continue
         said = {
-            "answer": posted, "sent_on": form.get(f"{_DAY_PREFIX}{transfer_id}", ""),
+            "answer": posted,
+            "sent_on": form.get(f"{_DAY_PREFIX}{transfer_id}", ""),
+            "paying": form.get(f"{_PAYING_PREFIX}{transfer_id}", ""),
         }
         if not _payment_answer_schema.validate(said):
             answers[transfer_id] = _payment_answer_schema.load(said)
@@ -155,8 +166,12 @@ def _questions(
             payment=payment,
             chosen=None if answer is None else answer.already_in,
             sent_on=(
-                payment.sent_on if answer is None or answer.sent_on is None
+                payment.yes.sent_on if answer is None or answer.sent_on is None
                 else answer.sent_on
+            ),
+            paying_chosen=(
+                None if answer is None or payment.yes.paying is None
+                else payment.yes.paying.heard(answer.paying)
             ),
             error=refused.facts if refused.about == payment.transfer_id else None,
             starts_here=payment.transfer_id == needs_him,

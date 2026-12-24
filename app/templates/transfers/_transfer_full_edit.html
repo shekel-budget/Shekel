@@ -124,7 +124,7 @@
       </div>
     </div>
     {% if balance_question %}
-    {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id, paid_from=xfer.from_account.name, paid_waits=paid_waits) }}
+    {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id, paid_from=xfer.from_account.name, paid_waits=paid_waits, paying=paying_question) }}
     {% endif %}
 
     {# Status selector.  Pre-hint (grid audit D2, ruled 2026-07-11):

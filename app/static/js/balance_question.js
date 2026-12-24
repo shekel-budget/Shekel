@@ -11,7 +11,9 @@
  *
  * What an answer does is drawn under it and shown while it is the one chosen
  * (``data-shown-by`` names its radio): the day a payment was sent is a box of the Yes,
- * so a No posts none.
+ * so a No posts none.  So is whether the payment was already out of the balance typed for
+ * the paying account (ruling#6763), drawn while the day in the box ``data-shown-while-day``
+ * names is on or before ``data-is-by``, that balance's day.
  *
  * Each page swaps these in after load, so the listeners are the document's.
  *
@@ -32,6 +34,12 @@
     return amount.value !== '' && Number(amount.value) !== Number(amount.defaultValue);
   }
 
+  // Two ISO days, which sort as they are spelled.  A blank box is no day.
+  function isBy(part) {
+    var day = document.getElementById(part.dataset.shownWhileDay).value;
+    return day !== '' && day <= part.dataset.isBy;
+  }
+
   function show(part, shown) {
     part.hidden = !shown;
     part.disabled = !shown;
@@ -43,6 +51,9 @@
       .forEach(function(question) { show(question, asks(question)); });
     document.querySelectorAll('[data-shown-by]').forEach(function(part) {
       show(part, document.getElementById(part.dataset.shownBy).checked);
+    });
+    document.querySelectorAll('[data-shown-while-day]').forEach(function(part) {
+      show(part, isBy(part));
     });
   }
 

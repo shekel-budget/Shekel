@@ -137,6 +137,7 @@ from app.services.status_seam._side import (
     free_moving_side_record,
     land_moved_side_record,
     record_side_clearing,
+    record_side_left_out,
     release_side_clearing,
     sync_side_records,
 )
@@ -166,6 +167,7 @@ __all__ = [
     "free_moving_side_record",
     "land_moved_side_record",
     "record_side_clearing",
+    "record_side_left_out",
     "release_side_clearing",
     "sync_side_records",
     "figure_for_status",

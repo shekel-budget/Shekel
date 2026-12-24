@@ -51,11 +51,14 @@
       </legend>
       {{ balance_answers(
            payment, question.field, question.control, question.chosen,
-           {'field': question.day_field, 'value': question.sent_on.isoformat(),
-            'max': read_on.isoformat()},
+           {'field': question.day_field, 'value': question.sent_on, 'max': read_on},
            'It stays unpaid, still to leave ' ~ payment.paid_from
              ~ '. Cancel it if you never sent it.',
            question.starts_here,
+           none if payment.yes.paying is none else {
+             'question': payment.yes.paying, 'field': question.paying_field,
+             'chosen': question.paying_chosen,
+           },
          ) }}
       {% if question.error %}
       <div class="text-danger mt-1" role="alert">{{ question.error }}</div>

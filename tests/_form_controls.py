@@ -259,8 +259,9 @@ class _PopupControls(EnabledFormControls):
     which :func:`press` adds), a disabled option (not offered), a control
     outside the form that names it, and the balance question's disabled
     fieldsets, one inside the other, which ``static/js/balance_question.js``
-    opens: the question while the box it names holds another amount than it was
-    drawn with, and the day a Yes gives while that Yes is chosen.
+    opens and shuts: the question while the box it names holds another amount than
+    it was drawn with, what a Yes gives while that Yes is chosen, and what is asked of
+    the paying account while the day in the box it names is by that account's balance.
     """
 
     def __init__(self, form_id, typed):
@@ -281,8 +282,9 @@ class _PopupControls(EnabledFormControls):
             self.form = attributes if self._inside else self.form
             return
         if tag == "fieldset":
+            follows = attributes.keys() & {"data-shown-by", "data-shown-while-day"}
             self._fieldsets.append(
-                "disabled" in attributes and not self._opens(attributes),
+                bool(follows or "disabled" in attributes) and not self._opens(attributes),
             )
             return
         if (
@@ -317,6 +319,10 @@ class _PopupControls(EnabledFormControls):
             if name in self.typed:
                 return self.typed[name] == says
             return says in self.controls.get(name, [])
+        if "data-shown-while-day" in attributes:
+            name, drawn = self._boxes.get(attributes["data-shown-while-day"], (None, None))
+            day = self.typed.get(name, drawn)
+            return bool(day) and day <= attributes["data-is-by"]
         name, drawn = self._boxes.get(attributes.get("data-asks-of-amount"), (None, None))
         return name in self.typed and Decimal(self.typed[name]) != Decimal(drawn)
 

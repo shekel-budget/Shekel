@@ -169,9 +169,11 @@ class CashOutstandingDifference:
         on_top: The purchases on a card nobody had seen post by that day, which
             the declared balance leaves out and :attr:`books` therefore does too
             (ruling#5060): negative for purchases, ``0.00`` off a card.
-        paid_since: The payments into a card dated by that day and known to have
-            come after the declared balance (task#5093), left out of
-            :attr:`books` for the same reason: ``0.00`` off a card.
+        paid_since: The payments dated by that day and known not to be in the
+            declared balance, left out of :attr:`books` for the same reason and
+            signed into the account: positive into a card, for one that came after
+            its balance (task#5093), and negative out of the account that paid it,
+            for one its bank had yet to take (step#6528).
     """
 
     opened_on: date

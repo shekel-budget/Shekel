@@ -122,11 +122,15 @@ class BalanceAnswer:
         sent_on: The day an unpaid payment was sent, which a Yes marks it Paid on.
             ``None`` for a No, for a payment already paid, and on a list, whose
             statement dates the tick.
+        paying: What a Yes says of the last balance typed for the paying account
+            (**ruling#6763**, :mod:`._paying_balance`), which holds the payment where it
+            was already out of it; ``None`` where the page did not ask.
     """
 
     balance_id: int
     already_in: bool
     sent_on: date | None = None
+    paying: "BalanceAnswer | None" = None
 
     @property
     def posted(self) -> str:
@@ -208,7 +212,7 @@ class BalanceQuestion:
         """Return what a save that needs the answer and has none is told."""
         return (
             "Nothing was saved. Say whether this payment is already in the balance "
-            f"you typed for this card for {_said_as(self.balance.observed_on)}."
+            f"you typed for this card for {said_as(self.balance.observed_on)}."
         )
 
 
@@ -255,7 +259,7 @@ class AskedBeforePaid(AnswerRefused):
         )
 
 
-def _said_as(day: date) -> str:
+def said_as(day: date) -> str:
     """Return *day* as the question names one: ``Jan 17``."""
     return f"{day:%b} {day.day}"
 
@@ -448,14 +452,14 @@ def _refuse_a_day_not_recorded(transfer: Transfer, day: date) -> None:
     if not records_reach(transfer.from_account, day):
         raise AnswerRefused(
             f"Nothing was saved. The first balance of {transfer.from_account.name} "
-            f"already leaves out a payment sent {_said_as(day)}. Cancel this payment "
+            f"already leaves out a payment sent {said_as(day)}. Cancel this payment "
             "instead."
         )
     if not records_reach(transfer.to_account, day):
         started = required_books_start(transfer.to_account_id).opened_on
         raise AnswerRefused(
             f"Nothing was saved. The records of {transfer.to_account.name} start "
-            f"after {_said_as(started)}. Give a later day."
+            f"after {said_as(started)}. Give a later day."
         )
 
 
@@ -614,8 +618,8 @@ def key_after(
     read_on = balance.observed_on
     if answer.sent_on is not None and answer.sent_on > read_on:
         raise AnswerRefused(
-            f"Nothing was saved. A payment sent {_said_as(answer.sent_on)} cannot be "
-            f"in the balance you typed for {_said_as(read_on)}. Give the day it was "
+            f"Nothing was saved. A payment sent {said_as(answer.sent_on)} cannot be "
+            f"in the balance you typed for {said_as(read_on)}. Give the day it was "
             "sent, or say it is not in it."
         )
     if transfer.after_balance_id == answer.balance_id:

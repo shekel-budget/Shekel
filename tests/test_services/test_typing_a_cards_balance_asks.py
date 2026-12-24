@@ -39,6 +39,8 @@ from app.services.transfer_service import (
     PaymentAnswer,
     PaymentAsked,
     PaymentsUnanswered,
+    PayingQuestion,
+    YesAsks,
 )
 from app.utils.balance_predicates import is_projected
 from tests._events import BankDay, HowKnown, Side, event_of, side_on
@@ -212,14 +214,23 @@ class TestWhatIsAsked:
     """Which payments, and what a page is given to ask with."""
 
     @pytest.mark.usefixtures("on_jan_10")
-    def test_the_question_carries_the_payment(self, card, extra):
-        """The payment by name, its amount and date, where it leaves, and the day a Yes holds."""
+    def test_the_question_carries_the_payment(self, seed_user, card, extra):
+        """The payment by name, its amount and date, where it leaves, and the day a Yes holds.
+
+        And the last balance typed for checking, which a Yes goes on to ask about
+        (**ruling#6763**).
+        """
         asked = _refusal(card, "800.00", _JAN_10)
 
         assert (asked.facts, asked.about) == (_UNANSWERED, None)
         assert asked.payments == (PaymentAsked(
             transfer_id=extra.id, version_id=extra.version_id, name="Extra to the Visa",
-            amount=Decimal("200.00"), dated=_JAN_5, paid_from="Checking", sent_on=_JAN_5,
+            amount=Decimal("200.00"), dated=_JAN_5, paid_from="Checking",
+            yes=YesAsks(sent_on=_JAN_5, paying=PayingQuestion(
+                account_name="Checking", typed=Decimal("1000.00"),
+                balance=cash_ledger.cash_anchor_facts(seed_user["account"].id)[-1],
+                already_out=None,
+            )),
         ),)
 
     @pytest.mark.usefixtures("on_jan_10")
@@ -331,7 +342,7 @@ class TestTheNextBalance:
     ):
         """Filled in with Jan 10: $800.00 was read, then 800 - 200 = $600.00, as Jan 15 says."""
         asked = _refusal(card, "600.00", _JAN_15)
-        assert [payment.sent_on for payment in asked.payments] == [_JAN_10]
+        assert [payment.yes.sent_on for payment in asked.payments] == [_JAN_10]
 
         _asked_then(card, "600.00", _JAN_15, {extra: _yes(_JAN_10)})
 
@@ -363,7 +374,7 @@ class TestTheNextBalance:
         """Its paycheck ended Jan 15: an old date could fall inside a checking balance since."""
         asked = _refusal(card, "600.00", _JAN_17)
 
-        assert [payment.sent_on for payment in asked.payments] == [_JAN_17]
+        assert [payment.yes.sent_on for payment in asked.payments] == [_JAN_17]
 
 
 class TestABalanceForAnEarlierDay:

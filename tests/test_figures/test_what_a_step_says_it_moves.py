@@ -16,6 +16,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.services import carry_forward_service, transaction_service, transfer_service
 from app.services.balance_at import BalanceContext
+from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from tests._card_items import below_the_card_items
 from tests._cards import add_card, add_savings
@@ -31,6 +32,7 @@ from tests._test_helpers import (
     make_expense_template,
     typed,
 )
+from tests.test_services.test_due_date_repeat_read_pass import _terms
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a
 # test stages a bank line, a scope and an accepted act as the app does.
 # pylint: disable=shekel-private-module-import
@@ -166,6 +168,35 @@ def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
             )
             for part, value in (("count", count), ("total", total))
         },
+    }
+
+
+def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
+    """One page is new for each account, by step#1247's module, and nothing else moves.
+
+    The card with terms was charged nothing, so its page says no amount.  A card with no terms
+    and an account that is no card have none.  An account whose card page was not read gains none.
+    """
+    card, dormant = add_card(seed_user), add_card(seed_user, "No terms yet")
+    db.session.flush()
+    set_terms(card.id, card.user_id, None, _terms(due_day=27, days=22))
+    db.session.commit()
+    kept = {
+        "balance/1/x": "610.00",
+        f"page/accounts/{card.id}/card": "819.29, 0.00",
+        f"page/accounts/{dormant.id}/card": "0.00",
+        f"page/accounts/{world.checking}/card": "answered 404",
+    }
+    module = _MODULES / "a_card_says_its_interest.py"
+
+    done, written = _expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        **kept,
+        f"page/accounts/{card.id}/card/interest": "no amount",
+        f"page/accounts/{dormant.id}/card/interest": "answered 404",
+        f"page/accounts/{world.checking}/card/interest": "answered 404",
     }
 
 

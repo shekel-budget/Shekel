@@ -54,6 +54,7 @@ ceiling to stay under and no pair to keep together.
 """
 
 import logging
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -309,6 +310,35 @@ def unmodeled_source_refusal(from_account: Account) -> str | None:
     except ValidationError as refused:
         return str(refused)
     return None
+
+
+def accounts_a_transfer_may_leave(accounts: Iterable[Account]) -> list[Account]:
+    """Return the *accounts* a transfer may leave: what a From box lists.
+
+    **The one list every screen offering a source reads** (step#5006,
+    ruling#6730): the transfer form, the loan and investment pages' prompts
+    (:mod:`app.services.transfer_sources`) and the Transfer pane on a bank
+    line.  All but the pane wrote a list of their own, and each had
+    drifted from :func:`reject_unmodeled_source`, so each offered an account
+    whose transfer is refused.
+
+    A filter over accounts rather than a read by owner, because which
+    accounts are ACTIVE has its one home already
+    (``account_service.list_active_accounts``), and a screen that also asks
+    where the money goes holds that whole list for its To box.
+
+    Args:
+        accounts: The accounts a screen would offer, each with its
+            ``account_type`` loaded.
+
+    Returns:
+        Those :func:`unmodeled_source_refusal` has nothing to say of, in the
+        order given.
+    """
+    return [
+        account for account in accounts
+        if unmodeled_source_refusal(account) is None
+    ]
 
 
 def _reject_payment_before_origination(

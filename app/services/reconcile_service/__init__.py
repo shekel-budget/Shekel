@@ -130,6 +130,8 @@ from app.services.reconcile_service._offers import (
     OutstandingTransaction,
     ReconcileSubmission,
     Section,
+    SettleNoun,
+    Tally,
     TickForm,
 )
 from app.services.reconcile_service._named import (
@@ -153,10 +155,12 @@ __all__ = [
     "OutstandingTransaction",
     "ReconcileSubmission",
     "Section",
+    "SettleNoun",
     "SharedMatch",
     "SharedPartner",
     "SharedShown",
     "Statement",
+    "Tally",
     "TickForm",
     "marked_payments",
     "outstanding_set",

@@ -83,7 +83,7 @@ def fields_of(record: object, *not_figures: str) -> "Iterator[tuple[str, Decimal
 
     Args:
         record: The dataclass instance.
-        not_figures: The fields that are no figure: what the figure is named by, or a label.
+        not_figures: The fields that are no figure of their own: what the figure is named by.
     """
     for (name,), value in facts_in(record, *not_figures):
         yield name, value

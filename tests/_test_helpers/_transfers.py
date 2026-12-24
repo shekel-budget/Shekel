@@ -251,6 +251,65 @@ def create_transfer(
     )
 
 
+def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
+    """Press Paid on *transfer*, as if the day were *settled_on*.
+
+    The settle half of :func:`create_settled_transfer`, for a transfer a test already
+    has.  Routes through ``transfer_service.update_transfer``, the ``mark_done``
+    chokepoint the route uses.
+
+    **The press lands on *settled_on* by pinning the writer's ONE clock read**
+    -- the day a pair with no evidence borrows
+    (``transfer_service._status``'s ``display_today``) -- for the length of the
+    settle, and nothing else.  Not ``time_machine``: a suite running under
+    :func:`freeze_today` has replaced every module's ``datetime`` with a class
+    whose ``now`` a traveller cannot reach, and those are exactly the loan
+    suites that pin a past day.  So the press CHECKS the pin was read: one that
+    stopped reaching the writer (the read moved) fails here, naming itself, instead
+    of settling every fixture on today in silence.
+
+    Args:
+        transfer: The Projected transfer, flushed.
+        settled_amount: When not ``None``, the figure the owner typed as what moved.
+        settled_on: The civil day Paid is pressed on; ``None`` presses it on the
+            owner's today.
+    """
+    # Pylint: ``import-outside-toplevel`` -- the lazy-app-import convention every helper in
+    # this module follows; ``shekel-private-module-import`` -- the day is read in the
+    # settle's own module, and only there can the read be pinned.
+    # pylint: disable=import-outside-toplevel,shekel-private-module-import
+    from unittest import mock
+
+    from app import ref_cache
+    from app.enums import StatusEnum
+    from app.services import transfer_service
+    from app.services.transfer_service import _status as transfer_status
+
+    update_kwargs = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
+    if settled_amount is not None:
+        # The service's key is the VALUE -- the figure and who wrote it, a
+        # person's here as the popover's would be (plan step X-bi-3e-1) --
+        # under the name the door reads; ``update_transfer`` ignores a key it
+        # does not know, so the old column-named key would settle at the plan
+        # and say nothing.
+        update_kwargs["figure"] = typed(settled_amount)
+    if settled_on is None:
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, **update_kwargs
+        )
+        return
+    with mock.patch.object(
+        transfer_status, "display_today", return_value=settled_on,
+    ) as clock:
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, **update_kwargs
+        )
+    assert clock.called, (
+        f"Paid was pressed on transfer {transfer.id} for {settled_on}, but the pin on "
+        "the writer's clock read no longer reaches it (see this helper's docstring)"
+    )
+
+
 def create_settled_transfer(
     seed_user, db_session, from_account, to_account, period,
     amount=Decimal("100.00"), settled_amount=None,
@@ -275,16 +334,9 @@ def create_settled_transfer(
     recorded; a test whose subject is a day the owner TYPED states it per side
     through the verb (``side_days``) rather than through this builder.
 
-    **The press lands on *settled_on* by pinning the writer's ONE clock read**
-    -- the day a pair with no evidence borrows
-    (``transfer_service._status``'s ``display_today``) -- for the length of the
-    settle, and nothing else.  Not ``time_machine``: a suite running under
-    :func:`freeze_today` has replaced every module's ``datetime`` with a class
-    whose ``now`` a traveller cannot reach, and those are exactly the loan
-    suites that pin a past day.  So the build CHECKS its own result: both sides
-    must read ``borrowed`` on *settled_on* afterwards, and a pin that stopped
-    reaching the writer (the read moved) fails here, naming itself, instead of
-    settling every fixture on today in silence.
+    **The press lands on *settled_on*** through :func:`press_paid_on_transfer`, and
+    the build CHECKS its own result: both sides must read ``borrowed`` on
+    *settled_on* afterwards.
 
     Flushes via the service; the caller commits.
 
@@ -338,38 +390,19 @@ def create_settled_transfer(
     # pylint: disable=import-outside-toplevel  -- same lazy-app-import
     # convention every helper in this module follows, ``AmountOwnership``
     # alone excepted.
-    from unittest import mock
-
-    from app import ref_cache
-    from app.enums import SettledDayBasisEnum, StatusEnum
+    from app.enums import SettledDayBasisEnum
     from app.models.transaction_entry import TransactionEntry
-    from app.services import transfer_service
     from app.services.settle_day import SettleDay, recorded_settle_day
-    from app.services.transfer_service import _status as transfer_status
 
     transfer = create_transfer(
         seed_user, from_account, to_account, period,
         amount=amount, name=name, scenario=scenario, due_date=due_date,
     )
-    update_kwargs = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
-    if settled_amount is not None:
-        # The service's key is the VALUE -- the figure and who wrote it, a
-        # person's here as the popover's would be (plan step X-bi-3e-1) --
-        # under the name the door reads; ``update_transfer`` ignores a key it
-        # does not know, so the old column-named key would settle at the plan
-        # and say nothing.
-        update_kwargs["figure"] = typed(settled_amount)
+    press_paid_on_transfer(
+        transfer, settled_amount=settled_amount, settled_on=settled_on,
+    )
     if settled_on is None:
-        transfer_service.update_transfer(
-            transfer.id, seed_user["user"].id, **update_kwargs
-        )
         return transfer
-    with mock.patch.object(
-        transfer_status, "display_today", return_value=settled_on,
-    ):
-        transfer_service.update_transfer(
-            transfer.id, seed_user["user"].id, **update_kwargs
-        )
     pressed = SettleDay(day=settled_on, basis=SettledDayBasisEnum.BORROWED)
     # Each side's day is its RECORD's since plan step ``balance:X-bi-6-4d-2``
     # (R-BAL167 class 4: read by its own SQL over the side links, not through
@@ -389,7 +422,7 @@ def create_settled_transfer(
     assert sides == expected, (
         f"create_settled_transfer pressed Paid on {settled_on} but the sides "
         f"read {sides}: the pin on the writer's clock read no longer reaches "
-        "it (see this builder's docstring)"
+        "it (see press_paid_on_transfer)"
     )
     return transfer
 

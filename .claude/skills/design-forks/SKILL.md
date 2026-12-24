@@ -13,12 +13,11 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
 
 0. **A decision, or one of the four kinds?** Sort it first. A fork that is none of rule 8's four
    kinds is a decision: make it by items 1-5 and record it on the card before the work that rests on
-   it (`quill decide step#N --body-file TEXT`): the problem, the options, the choice, why, and any
-   ruling of Josh's it departs from. A fork that looks like one of the kinds is tested before it is
+   it, by item 6. A fork that looks like one of the kinds is tested before it is
    asked: hand a fresh subagent the problem and the code, never your options, to find only whether
    it really is one (a fact: do his records already show it; any other: does it change what its kind
    names, such as a screen he uses today). One that is not is a decision. One that is, is always
-   asked, however sure the research, by items 6 and 7, carrying items 1-5 and a recommendation.
+   asked, however sure the research, by items 7 and 8, carrying items 1-5 and a recommendation.
 
 ## Deciding
 
@@ -35,10 +34,23 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
    outranks time and effort.
 5. **Prior decisions are revisitable** when evidence favors a better way, within rule 8's line for
    Josh's rulings: a decision that departs from one names it and why.
+6. **Record it, one choice a run:** `quill decide step#N --says SENTENCE --departs ruling#R
+   --body-file TEXT`, `--departs` once for each ruling of Josh's it goes against, or
+   `--departs-none`.
+   - SENTENCE is all of it Josh reads unless he opens it: what now happens, in his own words for
+     the thing, no identifier he does not use. Two choices in one sentence are two runs.
+   - A ruling is departed from when the choice does what it says not to, or does not do what it
+     says. One that only builds on it, or fills what it left open, departs from none; the text says
+     which rulings it was read against when that was close.
+   - TEXT holds the problem, the options, the choice and why.
+   - Josh reads each week's decisions on the board's Direction page, those against a ruling first,
+     and may reopen one. What he reopens is a task of the step, or a step of its own once that has
+     shipped, holding his words: decide it again from the start, his words weighed as the newest
+     evidence, and record the answer as a new decision, though it chooses the same.
 
 ## Asking (the four kinds only)
 
-6. **The shape.** After the alert CLAUDE.md requires, a question that needs background is plain
+7. **The shape.** After the alert CLAUDE.md requires, a question that needs background is plain
    prose, the turn's last message. Each decision opens with its question in one plain sentence
    ending in "?" and names its kind; then two or three lines of background in terms of his own
    money and screens (each identifier defined, each screen by its own name); then lettered options,
@@ -46,7 +58,7 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
    asking for a letter per question ("1A 2A"). A short single question whose options need no
    background (a go-ahead, a fact) may be an AskUserQuestion instead, standing alone: he may never
    see the text before it.
-7. **Held by its step.** The lane holding the step asks it live, and files his answer as a ruling,
+8. **Held by its step.** The lane holding the step asks it live, and files his answer as a ruling,
    his words word for word (`quill file ruling --owner step#N`). A lane that stops before he answers
    files the question owning its step and blocks the step on it (`quill file question --owner
    step#N`, then `quill block step#N --by question#Q`), so no lane builds on a guess, and goes on

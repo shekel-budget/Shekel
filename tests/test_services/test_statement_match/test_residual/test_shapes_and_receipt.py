@@ -198,7 +198,8 @@ class TestTheReceiptNamesIt:
         **Both members are ALREADY settled on the bank's own day, with the
         bank's own basis**, by a first match of the same three since undone
         (which leaves their days and takes the difference it recorded away),
-        so ``_apply_day`` returns early for each and every day count is zero.  That is the whole point of the case: the
+        so ``_apply_day`` returns early for each and every day count is zero.
+        That is the whole point of the case: the
         recorded difference is then the ONLY thing the pass did, so a
         ``moved_nothing`` blind to it would render *"Nothing moved."* over a
         row this pass created -- the same false sentence ``repriced_count`` was

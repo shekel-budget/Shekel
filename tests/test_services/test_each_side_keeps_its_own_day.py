@@ -26,7 +26,6 @@ from tests._ledger_reads import (
     net_booked_by_day,
 )
 from tests._test_helpers import (
-    an_asserted_day,
     an_entered_day,
     an_observed_day,
     create_savings_account,
@@ -241,8 +240,10 @@ class TestAFigureCorrection:
             owner = seed_user["user"].id
             left = display_today() - timedelta(days=6)
             arrived = display_today() - timedelta(days=4)
+            # Ticked on a balance typed that day, and then the bank showed it.
             anchor = an_assertion(seed_user, observed_on=left, balance="700.00")
             in_balance(anchor, xfer)
+            shown(xfer, Decimal("-300.00"), left, account=seed_user["account"])
             transfer_service.update_transfer(
                 xfer.id, owner,
                 side_days=(transfer_service.SideDay(
@@ -257,7 +258,7 @@ class TestAFigureCorrection:
             )
             db.session.commit()
 
-            assert _days(xfer) == (an_asserted_day(left), an_entered_day(arrived))
+            assert _days(xfer) == (an_observed_day(left), an_entered_day(arrived))
             assert _records(xfer)[0].reconciled_by_id == anchor.id
 
 

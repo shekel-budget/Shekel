@@ -407,8 +407,8 @@ class TestTheDatabaseLocksTheTransfer:
     def _raw_insert(transfer_id, from_account_id, to_account_id, owner_id):
         """Return the record click's first half: both sides' records, raw, in one statement.
 
-        A settle's pair, dated today with neither bank's word, whose figure and Paid status the second
-        half stores (:meth:`_raw_figure`): a transfer holds a record on both
+        A settle's pair, dated today with neither bank's word, whose figure and
+        Paid status the second half stores (:meth:`_raw_figure`): a transfer holds a record on both
         sides exactly while it is paid at a figure above zero (the band, graded
         at COMMIT), so a save that records a payment writes all four.  Each
         record states no figure and no figure source: a side's record holds

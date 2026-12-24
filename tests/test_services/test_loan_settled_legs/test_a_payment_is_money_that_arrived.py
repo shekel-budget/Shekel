@@ -108,7 +108,7 @@ class TestAMonthClosedAtNothing:
 
 
 class TestTwoPaymentsDueOnOneDay:
-    """The earlier paycheck's is walked first, then the one recorded first, whatever the bank did."""
+    """The earlier paycheck's first, then the one recorded first, whatever the bank did."""
 
     def test_in_two_paychecks(self, app, seed_user, seed_periods):
         """$600.00 recorded first, in the later paycheck: the earlier one's $400.00 goes first.

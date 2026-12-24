@@ -504,11 +504,11 @@ def reject_cancelling_held_purchases(
     checking of `$1,000.00`.  Cancelled, the `$40.00` would sit under a plan no
     screen draws.
 
-    **The words name only what the owner can do today** (a Decision on
-    step#6230, departing from the ruling's words): remove the purchase, where
+    **The words name only what the owner can do today** (**ruling#6721**, in
+    place of ruling#2033's own): remove the purchase, where
     it was never real, or mark the plan paid, which closes it at the `$40.00`
-    spent and gives the other `$60.00` back.  The ruling's own words offered to
-    move it to another plan too, which no screen does until step#6660.
+    spent and gives the other `$60.00` back.  Moving it to another plan, which
+    ruling#2033's words offered, joins them once a screen does it (step#6660).
 
     **No trigger stands behind it, and no balance rests on it**: money that
     moved counts whatever became of its plan

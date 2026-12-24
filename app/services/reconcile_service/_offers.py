@@ -18,6 +18,7 @@ Architecture (``CLAUDE.md``):
 """
 
 import enum
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -50,9 +51,9 @@ class OfferKind(enum.Enum):
     **R-EY** exist to prevent.  An arm knows what it produced; a renderer
     guessing from shape does not.
 
-    **The member's VALUE is the section heading the panel prints**, and
-    :attr:`section_label` says so at the call site, because a bare ``.value``
-    does not tell a reader the string is user-visible copy.
+    **The member's VALUE is the section heading the panel prints**, but for a
+    card's refunds, and :meth:`section_label` says so at the call site, because a
+    bare ``.value`` does not tell a reader the string is user-visible copy.
 
     **The definition ORDER is the section order**, and plan step X-f2-c3 added
     ``TRANSFER`` below as exactly that -- an addition, not an edit.  A rank map
@@ -80,13 +81,21 @@ class OfferKind(enum.Enum):
         """
         return _KIND_RANK[self]
 
-    @property
-    def section_label(self) -> str:
+    def section_label(self, *, on_a_card: bool) -> str:
         """Return the heading the panel prints above this kind's first block.
+
+        Money coming in that is no transfer is a deposit to a cash account and a
+        refund to a card (**ruling#6568**), so that one heading asks which list it
+        is on.  The others read the same on both.
+
+        Args:
+            on_a_card: Whether the list is a credit card's.
 
         Returns:
             The user-visible section heading.
         """
+        if on_a_card and self is OfferKind.DEPOSIT:
+            return "Refunds"
         return self.value
 
     @property
@@ -130,6 +139,68 @@ _KIND_NOTES = {
         "other account is settled at the same time."
     ),
 }
+
+
+class SettleNoun(enum.Enum):
+    """What the panel's sentence calls the settle offers it counts together.
+
+    **ruling#6568** (step#4572).  A direction has no one name: money out of
+    checking is a payment and money in a deposit, while money out of a card is a
+    charge, and money into one is either the payment that pays it or a refund, which
+    pays nothing.  The set counted by direction alone, in checking's words, so a
+    card's list called an ``$800.00`` charge "1 payment" and added a ``$250.00``
+    payment to a ``$15.00`` refund as "2 deposits".
+
+    **The definition ORDER is the order the sentence names them in**, money out
+    first, as :class:`OfferKind`'s is the sections'.
+
+    Each value is the noun's ``(singular, plural)``.
+    """
+
+    CHARGE = ("charge", "charges")
+    PAYMENT = ("payment", "payments")
+    DEPOSIT = ("deposit", "deposits")
+    REFUND = ("refund", "refunds")
+
+    def counted(self, count: int) -> str:
+        """Return the noun as it follows *count* in a sentence.
+
+        Args:
+            count: How many are counted.
+
+        Returns:
+            The singular for one, else the plural.
+        """
+        singular, plural = self.value
+        return singular if count == 1 else plural
+
+    @classmethod
+    def of(cls, offer: "OutstandingTransaction", *, on_a_card: bool) -> "SettleNoun":
+        """Return what *offer* is to the account whose list it is on.
+
+        Money that leaves a card is owed on it, so on a card every offer that is not
+        money in is a charge: a bill, an envelope's close, and a transfer out,
+        which only an account re-typed to a card still holds
+        (finding#3733).  Coming in, a transfer is the payment and everything else a
+        refund.
+
+        It is the offer's kind of money and not its amount's sign.  An envelope that
+        holds only a return closes below zero and nets among the charges, as it does
+        among checking's payments and as a refund does among purchases (ruling
+        **bank_import:R-II**).
+
+        Args:
+            offer: The settle offer.
+            on_a_card: Whether the list is a credit card's.
+
+        Returns:
+            The offer's noun.
+        """
+        if not on_a_card:
+            return cls.DEPOSIT if offer.is_income else cls.PAYMENT
+        if not offer.is_income:
+            return cls.CHARGE
+        return cls.PAYMENT if offer.kind is OfferKind.TRANSFER else cls.REFUND
 
 
 class TickForm(enum.Enum):
@@ -203,7 +274,7 @@ class Section:
     which is not a state the panel has.
 
     Attributes:
-        label: The heading, from :attr:`OfferKind.section_label`.
+        label: The heading, from :meth:`OfferKind.section_label`.
         note: The sentence under it, or ``None``.  The TRANSFER section has
             one (:attr:`OfferKind.section_note`).
     """
@@ -283,8 +354,9 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             legitimately IS total spend
             (``cash_ledger.off_statement_sum`` is the difference).
         is_income: Whether this row is money ARRIVING.  The panel counts
-            deposits separately from payments (ruling **R-FD**) because a
-            deposit and a bill do not sum to anything a reader wants.
+            money in separately from money out (ruling **R-FD**) because a
+            deposit and a bill do not sum to anything a reader wants; what it
+            calls each is :class:`SettleNoun`'s.
         kind: The section this offer puts its block in, TAGGED by the arm that
             produced it rather than derived downstream -- see
             :class:`OfferKind` for the two defects deriving it caused.  This
@@ -606,12 +678,25 @@ class OutstandingGroup:
 
 
 @dataclass(frozen=True)
+class Tally:
+    """How many offers of one kind a set holds, and what they come to.
+
+    Attributes:
+        count: How many ticks they are.
+        total: The SIGNED sum of their amounts.
+    """
+
+    count: int
+    total: Decimal
+
+
+@dataclass(frozen=True)
 class OutstandingSet:
     """What a statement of one civil day could still settle, grouped.
 
-    **There are THREE tallies and deliberately no fourth that sums them**
-    (ruling **R-FA**, extended by **R-FD**).  A single ``total`` double-counts
-    the moment the close tick joins the purchases: an envelope settles at
+    **Each kind of money has its own tally and deliberately none sums them**
+    (ruling **R-FA**, extended by **R-FD** and **ruling#6568**).  A single
+    ``total`` double-counts the moment the close tick joins the purchases: an envelope settles at
     ``sum(entries)``, so counting its two `$40` / `$60` purchases AND its `$100`
     close reports `$200` against `$100` of money.  And a payment and a deposit
     do not sum to anything a reader wants.  Naming each tally for exactly what
@@ -638,12 +723,13 @@ class OutstandingSet:
             what the envelope's reservation is really holding, since `$120.00`
             is expected to leave and `$45.00` to arrive.  The count stays a
             count of ROWS: it says how many ticks the owner has to make.
-        payment_count: How many EXPENSE rows the set offers -- an envelope's
-            own close, or a bill.  Ticking one settles the row.
-        payment_total: What those rows would book.
-        deposit_count: How many INCOME rows the set offers -- money the
-            projection is still waiting to arrive (ruling **R-FD**).
-        deposit_total: What those rows would book.
+        settles: The settle offers -- an envelope's own close, a bill, money
+            the projection is still waiting to arrive, a transfer's leg --
+            tallied under what each is to this account
+            (:class:`SettleNoun`), in that class's order: how many there are,
+            and what ticking them would book.  It holds only the nouns
+            something is counted under, so a card's never names a deposit nor
+            checking's a charge.
 
     Counting lives here and not in the template because these are the figures
     the panel's copy pluralises on, and money-adjacent counting belongs on the
@@ -653,10 +739,7 @@ class OutstandingSet:
     groups: "tuple[OutstandingGroup, ...]"
     purchase_count: int
     purchase_total: Decimal
-    payment_count: int
-    payment_total: Decimal
-    deposit_count: int
-    deposit_total: Decimal
+    settles: "Mapping[SettleNoun, Tally]"
 
     @classmethod
     def empty(cls) -> "OutstandingSet":
@@ -664,17 +747,15 @@ class OutstandingSet:
 
         The ROUTE's shape for an account carrying no assertion at all: there is
         no day for anything to be inside of, so the producer is never asked.
-        It is a constructor here rather than a literal there because the zeros
-        are MONEY, and the services boundary is where money is built (a route
+        It is a constructor here rather than a literal there because the zero
+        is MONEY, and the services boundary is where money is built (a route
         composing ``Decimal("0.00")`` is the shape ``outstanding_total`` had
         before plan step X-f2-c1, and it is how a caller ends up quantising).
         """
-        zero = Decimal("0.00")
         return cls(
             groups=(),
-            purchase_count=0, purchase_total=zero,
-            payment_count=0, payment_total=zero,
-            deposit_count=0, deposit_total=zero,
+            purchase_count=0, purchase_total=Decimal("0.00"),
+            settles={},
         )
 
     @property
@@ -694,11 +775,7 @@ class OutstandingSet:
         wrong for a different reason each leaf; "nothing to tick" survives all
         of them.
         """
-        return (
-            self.purchase_count == 0
-            and self.payment_count == 0
-            and self.deposit_count == 0
-        )
+        return self.purchase_count == 0 and not self.settles
 
 
 @dataclass(frozen=True)

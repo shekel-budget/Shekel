@@ -62,6 +62,8 @@ from ._offers import (
     OutstandingSet,
     OutstandingTransaction,
     Section,
+    SettleNoun,
+    Tally,
 )
 
 
@@ -208,7 +210,7 @@ def _block_order(
 
 
 def _sectioned(
-    groups: "list[OutstandingGroup]",
+    groups: "list[OutstandingGroup]", *, on_a_card: bool,
 ) -> "tuple[OutstandingGroup, ...]":
     """Return *groups* with a section label on the first block of each kind.
 
@@ -220,6 +222,8 @@ def _sectioned(
 
     Args:
         groups: The blocks, already ordered by :func:`_block_order`.
+        on_a_card: Whether the list is a credit card's, which one heading asks
+            (:meth:`~._offers.OfferKind.section_label`).
 
     Returns:
         The same blocks, each carrying a :class:`Section` where its kind
@@ -232,7 +236,7 @@ def _sectioned(
         labelled.append(replace(
             group,
             section=Section(
-                label=group.kind.section_label,
+                label=group.kind.section_label(on_a_card=on_a_card),
                 note=group.kind.section_note,
             ) if starts_a_section else None,
         ))
@@ -242,18 +246,18 @@ def _sectioned(
 
 def _tally(
     offers: "list[OutstandingPurchase | OutstandingTransaction]",
-) -> "tuple[int, Decimal]":
-    """Return ``(count, total)`` for one kind of offer.
+) -> Tally:
+    """Return the count and the total of one kind of offer.
 
-    Stated once because the set publishes the same pair THREE times -- purchases,
-    payments and deposits (rulings **R-FA** / **R-FD**) -- and a hand-written
+    Stated once because the set publishes the same pair for its purchases and for
+    each noun its settles go under (rulings **R-FA** / **R-FD**) -- and a hand-written
     second sum is where one of them ends up counting another's rows.  It takes
     anything carrying an ``amount``, which is both offer types, because the
     reduction is about a list of money and not about which arm produced it.
 
     **The sum is SIGNED and it nets** (ruling **bank_import:R-II**, plan step
     ``bank_import:X-gj-2b-3``).  A refund is a negative purchase, so the
-    purchase tally over `$120.00` and `-$45.00` is ``(2, 75.00)`` -- two rows to
+    purchase tally over `$120.00` and `-$45.00` is 2 and `$75.00` -- two rows to
     tick, and `$75.00` of net movement the envelope is still holding back.  The
     alternative -- summing magnitudes, or splitting the tally by direction --
     would make the figure disagree with the reservation the panel's own
@@ -267,22 +271,28 @@ def _tally(
         How many, and what they are worth -- the count of ROWS and the SIGNED
         sum of their amounts.
     """
-    return (
-        len(offers),
-        sum((offer.amount for offer in offers), Decimal("0.00")),
+    return Tally(
+        count=len(offers),
+        total=sum((offer.amount for offer in offers), Decimal("0.00")),
     )
 
 
-def _summarise(groups: "tuple[OutstandingGroup, ...]") -> OutstandingSet:
+def _summarise(
+    groups: "tuple[OutstandingGroup, ...]", *, on_a_card: bool,
+) -> OutstandingSet:
     """Reduce the assembled blocks into the set the boundary publishes.
 
-    **Every tally is read off the BLOCKS, so the three pairs describe exactly
-    what the panel renders.**  The two settle tallies were reduced over the
+    **Every tally is read off the BLOCKS, so they describe exactly
+    what the panel renders.**  The settle tallies were reduced over the
     arms' own map until pay-calendar plan step C4-a-2 moved them here; a block
     carries the settle the map held, so the answer is the same and it now has
     one source instead of two.  Each pair goes through :func:`_tally` for that
-    function's own reason: three sums of one set written three ways is where one
+    function's own reason: sums of one set written several ways is where one
     of them ends up counting another's rows.
+
+    **A settle goes under what it IS to this account**
+    (:meth:`~._offers.SettleNoun.of`), the one place its noun is decided, and a
+    noun nothing goes under is left out rather than published as a zero.
 
     Split from :func:`outstanding_set` because assembling the blocks and
     reducing them are two jobs, and holding both put sixteen names in one
@@ -291,30 +301,29 @@ def _summarise(groups: "tuple[OutstandingGroup, ...]") -> OutstandingSet:
     Args:
         groups: The blocks, ordered and sectioned -- the value the set will
             publish, so nothing here can tally a set the caller does not ship.
+        on_a_card: Whether the list is a credit card's.
 
     Returns:
         The :class:`~app.services.reconcile_service.OutstandingSet`.
     """
-    settles = [
-        group.settle for group in groups if group.settle is not None
-    ]
-    purchase_count, purchase_total = _tally(
+    purchases = _tally(
         [purchase for group in groups for purchase in group.purchases],
     )
-    payment_count, payment_total = _tally(
-        [offer for offer in settles if not offer.is_income],
-    )
-    deposit_count, deposit_total = _tally(
-        [offer for offer in settles if offer.is_income],
-    )
+    named: "dict[SettleNoun, list[OutstandingTransaction]]" = {
+        noun: [] for noun in SettleNoun
+    }
+    for group in groups:
+        if group.settle is not None:
+            named[SettleNoun.of(group.settle, on_a_card=on_a_card)].append(
+                group.settle,
+            )
     return OutstandingSet(
         groups=groups,
-        purchase_count=purchase_count,
-        purchase_total=purchase_total,
-        payment_count=payment_count,
-        payment_total=payment_total,
-        deposit_count=deposit_count,
-        deposit_total=deposit_total,
+        purchase_count=purchases.count,
+        purchase_total=purchases.total,
+        settles={
+            noun: _tally(offers) for noun, offers in named.items() if offers
+        },
     )
 
 
@@ -460,7 +469,10 @@ def outstanding_set(
     # their own leg -- and keyed by a pair no row id can equal.
     groups.extend(_transfers.outstanding_transfers(statement, basis))
     groups.sort(key=_block_order)
-    return _summarise(_sectioned(groups))
+    on_a_card = statement.card_books_open_on is not None
+    return _summarise(
+        _sectioned(groups, on_a_card=on_a_card), on_a_card=on_a_card,
+    )
 
 
 def record_reconciliation(

@@ -127,6 +127,8 @@ from app.services.reconcile_service._offers import (
     OutstandingTransaction,
     ReconcileSubmission,
     Section,
+    SettleNoun,
+    Tally,
     TickForm,
 )
 from app.services.reconcile_service._purchases import record_settled_days
@@ -143,7 +145,9 @@ __all__ = [
     "OutstandingTransaction",
     "ReconcileSubmission",
     "Section",
+    "SettleNoun",
     "Statement",
+    "Tally",
     "TickForm",
     "marked_payments",
     "outstanding_set",

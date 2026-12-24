@@ -327,7 +327,8 @@ def outstanding_transfers(
 
     **The tally follows the LEG and the section follows the ACT.**
     ``is_income`` puts the from-side among the payments and the to-side among
-    the deposits, because that is what a statement shows; ``kind`` is
+    the deposits, or on a card among the payments that pay it (ruling#6568,
+    :class:`~._offers.SettleNoun`), because that is what a statement shows; ``kind`` is
     ``TRANSFER`` for both, because a transfer is one act and reads as one
     section (ruling **R-FC**).
 

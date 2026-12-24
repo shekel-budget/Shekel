@@ -110,7 +110,7 @@ def _period(seed_periods, day):
 
 
 def _bought(seed_user, seed_periods, card, *purchases):
-    """One row on *card* holding each purchase ``(amount, made_on, posted_on)``, committed.
+    """One envelope on *card* holding each purchase ``(amount, made_on, posted_on)``, committed.
 
     Budgeted at what they net to, so it holds nothing back and only its
     movements move the card.  A negative amount is a refund; ``posted_on``
@@ -120,7 +120,7 @@ def _bought(seed_user, seed_periods, card, *purchases):
     row = add_txn(
         db.session, seed_user, _period(seed_periods, made_on), "Groceries",
         sum((Decimal(amount) for amount, _, _ in purchases), _ZERO),
-        due_date=made_on, account=card,
+        due_date=made_on, account=card, is_envelope=True,
     )
     for amount, on, posted_on in purchases:
         add_entry(db.session, seed_user, row, Decimal(amount), on, settled_on=posted_on)

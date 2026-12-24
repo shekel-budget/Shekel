@@ -561,16 +561,16 @@ def is_projected(row: Transaction | Transfer) -> bool:
 def is_cancelled(txn: Transaction) -> bool:
     """Return True iff *txn*'s status is ``Cancelled``.
 
-    Centralizes the inline ``status_id == cancelled_id`` comparisons
-    in ``app/routes/grid/`` (skip-cancelled row-key collection,
-    mirroring the templates' ``!= STATUS_CANCELLED`` guards in
-    ``grid.html``, ``_mobile_grid.html``) and ``entry_service.py``
-    (block entries on cancelled-status transactions). Pure status
-    equality, does not consider ``is_deleted``.
+    The one Python spelling of ``status_id == cancelled_id``, asked by the
+    grid (which draws a cancelled item after a live one in a shared cell,
+    and leaves it off the phone's Plan tab), the companion's page (which
+    leaves it out) and the purchase door (which refuses a purchase under
+    one).  Pure status equality, does not consider ``is_deleted``: a
+    different question from ``is_balance_contributing``, which leaves out a
+    soft-deleted row too.
 
-    Note that this predicate asks another question than
-    ``is_balance_contributing``, which leaves out a soft-deleted row too:
-    a Cancelled row is the one the grid omits from the row-key set.
+    A transfer or one side of it answers as a row does: only its
+    ``status_id`` is read.
 
     Args:
         txn: a ``Transaction`` instance with ``status_id`` populated.

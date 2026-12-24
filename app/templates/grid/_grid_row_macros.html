@@ -420,8 +420,11 @@
       (task#3698, `draws_blank`, as the desktop cell asks); the card's
       `aria-label` still says it. -#}
   {% set blank = draws_blank(txn, display_amount) %}
+  {#- A cancelled item's card says the grey word where its figure was, as its
+      desktop cell does (ruling#6683), and opens onto Open Full alone. -#}
+  {% set cancelled = txn.status_id == STATUS_CANCELLED %}
   {#- Why a card payment asks for less (ruling#5805), or none. -#}
-  {% set redemption_note = redemption_notes[key] if is_leg else none %}
+  {% set redemption_note = redemption_notes[key] if is_leg and not cancelled else none %}
   {% set es = entry_sums.get(key) if entry_sums is defined else none %}
   {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
   {% if show_progress %}
@@ -440,7 +443,7 @@
         aria-expanded="false"
         aria-controls="{{ _aid }}"
         aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {{ money(remaining|abs) }} {% if over_budget %}over{% else %}remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
-      <span class="text-truncate me-2">
+      <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
         {{ rk.display_name }}
         {% if drawn %}
           {% if drawn.is_settled %}
@@ -449,13 +452,16 @@
             <span class="badge-credit ms-1">CC</span>
           {% endif %}
         {% endif %}
-        {% if is_leg %}
+        {% if is_leg and not cancelled %}
           <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
         {% endif %}
         {% if redemption_note is not none %}
           <i class="bi bi-piggy-bank text-accent ms-1 small" aria-hidden="true"></i>
         {% endif %}
       </span>
+      {% if cancelled %}
+      <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
+      {% else %}
       <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
         {% if show_progress %}
           {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
@@ -463,6 +469,7 @@
           {{ money(display_amount, cents=false) }}
         {% endif %}
       </span>
+      {% endif %}
     </li>
     {# Unified expansion -- one Bootstrap collapse holding every
        detail block (progress detail, envelope entries list, action
@@ -558,7 +565,7 @@
          element.  (The earlier "This Period vs Plan" framing of this
          duplicate was inaccurate -- the Plan tab uses
          ``render_row_static`` and emits no entries list at all.) #}
-      {% if not is_leg and txn.tracks_purchases and entry_lists %}
+      {% if not is_leg and txn.tracks_purchases and entry_lists and not cancelled %}
         {% set _entry_data = entry_lists.get(txn.id) %}
         {% if _entry_data is not none %}
           {% set entries = _entry_data.entries %}

@@ -59,8 +59,8 @@ class _Credit:
             redemption is none: it lowers what is owed, but a minimum counts
             payments alone (ruling#4258).
         recorded: Whether the card has been recorded taking it in, so that
-            :attr:`held_from` is the day it really arrived.  ``False`` for
-            money planned, worked out or estimated.
+            :attr:`held_from` is the day it really did.  ``False`` for money
+            planned, worked out or estimated.
     """
 
     dated_on: date
@@ -72,14 +72,18 @@ class _Credit:
 
     @property
     def arrived_on(self) -> date:
-        """The day it reached the card, so whether it was in by a due date (finding#6106).
+        """The day it counts from when asked whether it was in by a due date.
 
-        Recorded, the day the card's balance took it in, which is after
-        :attr:`dated_on` for a row paid late.  Not recorded, no such day is
-        known, so it is the day it is dated: an overdue row not yet marked reads
-        as planned, never as late.
+        A recorded payment, the day the card's balance took it in, which is
+        after :attr:`dated_on` for a row paid late (finding#6106).  Anything else
+        the day it is dated: a payment not recorded, as no other day is known for
+        it; and a refund or a redemption, recorded or not, because ruling#5785
+        counts those dated by the due date (step#1246's Decision 11), so one made
+        in time counts whatever day it posts.
         """
-        return self.held_from if self.recorded else self.dated_on
+        if self.recorded and self.is_payment:
+            return self.held_from
+        return self.dated_on
 
     def as_arrived(self) -> "_Credit":
         """Return the same money, counted from the day it arrived (:attr:`arrived_on`)."""

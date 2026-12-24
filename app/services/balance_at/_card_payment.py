@@ -117,7 +117,8 @@ way until it is ticked (ruling#5061).
 **Whether a statement was paid by a due date that has passed reads the day money
 arrived instead** (finding#6106, ruling#5785): $800 dated Jan 27 and moved Jan 30
 is off what is left now, but was not in by Jan 27, so its minimum was missed and
-grace lost (:attr:`_Payment.by_arrival`).  No price of a row reads it.
+grace lost (:attr:`_Payment.by_arrival`).  A refund keeps the day it was made.
+No price of a row reads it.
 
 **A card's statements still to fall due are the rule asked of their due dates**
 (task#2681, ruling#4116, ruling#4117 and ruling#4118):

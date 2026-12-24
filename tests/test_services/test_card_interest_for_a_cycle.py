@@ -46,6 +46,7 @@ from tests.test_services.test_card_page_figures import (
     _swipe,
     _terms_from,
 )
+from tests.test_services.test_card_payment_dates import _bought_and_refunded
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import (
     _card,
@@ -228,6 +229,47 @@ class TestAfterAMissedStatement:
         _paid(seed_user, card, seed_periods[4], ("100.00", mar_10, mar_10))
 
         assert _charge(card, _APR_5) == _ZERO
+
+
+class TestARefund:
+    """It counts from the day it was made, as a purchase does from the day it was bought."""
+
+    @pytest.mark.parametrize("posted_on", [None, date(2026, 1, 30)])
+    def test_made_by_the_due_date_it_keeps_grace(
+        self, seed_user, seed_periods, posted_on,
+    ):
+        """$700 paid and $100 refunded Jan 20, in flight or posted Jan 30: $0.00.
+
+        Counted from the day it posted, $100.00 would have been unpaid at the
+        due date, and would accrue until Jan 30: $1.94.
+        """
+        card = _at_29(_card(seed_user))
+        _bought_and_refunded(
+            seed_user, card, seed_periods[0],
+            bought=("800.00", _JAN_3), refund=("100.00", _JAN_20, posted_on),
+        )
+        _paid(seed_user, card, seed_periods[1], ("700.00", _JAN_20, _JAN_20))
+
+        assert _charge(card, _FEB_5) == _ZERO
+
+    def test_a_new_purchases_refund_comes_off_the_statement(
+        self, seed_user, seed_periods,
+    ):
+        """$500 bought Jan 8 and returned Jan 9, posted Jan 26, $800.00 missed: $19.13.
+
+        A refund by the due date counts toward the statement whatever it
+        returns, so $300.00 of it accrues from the first day and the $500 from
+        Jan 8: 2 days of $300.00, then 29 of $800.00.  300 x 0.001589672 =
+        0.476902; 800.476902 x 0.023299231 = 18.650496.  Together 19.127398.
+        """
+        card = _bought(seed_user, seed_periods)
+        _bought_and_refunded(
+            seed_user, card, seed_periods[0],
+            bought=("500.00", _JAN_8),
+            refund=("500.00", date(2026, 1, 9), date(2026, 1, 26)),
+        )
+
+        assert _charge(card, _FEB_5) == Decimal("19.13")
 
 
 class TestACardInGrace:

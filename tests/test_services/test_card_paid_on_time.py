@@ -3,9 +3,10 @@ Shekel Budget App -- a card's statement is paid on time by the day its money arr
 
 Step#1246's task#6115, finding#6106 and ruling#5785: once a statement's due date
 has passed, whether its minimum was met and its grace kept reads the day each
-recorded payment or refund reached the card, never the earlier day its row was
-planned for.  What is left to pay now, and every payment row's price, still read
-the earlier of the two days, so a payment made late is not paid twice.
+recorded payment reached the card, never the earlier day its row was planned
+for.  A refund counts from the day it was made.  What is left to pay now, and
+every payment row's price, still read a payment's earlier day, so one made late
+is not paid twice.
 
 **The card** opens owing $0.00 on Jan 2, closes on the 5th and falls due on the
 27th, its minimum 2% of the balance with a $25.00 floor.  $800.00 is bought on
@@ -216,22 +217,30 @@ class TestAPaymentPlannedByTheClose:
 
 
 class TestARefund:
-    """A refund lowers the statement from the day it posts, not the day it was made."""
+    """A refund lowers the statement from the day it was made, whatever day it posts."""
 
-    @pytest.mark.parametrize(("posted_on", "left"), [
-        (_JAN_27, "0.00"), (_JAN_30, "100.00"),
-    ], ids=["posted-by-the-due-date", "posted-after-it"])
-    def test_it_counts_from_the_day_it_posts(
-        self, seed_user, seed_periods, posted_on, left,
+    @pytest.mark.parametrize(("made_on", "posted_on", "left"), [
+        (_JAN_20, None, "0.00"),
+        (_JAN_20, _JAN_27, "0.00"),
+        (_JAN_20, _JAN_30, "0.00"),
+        (_JAN_28, None, "100.00"),
+        (_JAN_28, _JAN_30, "100.00"),
+    ], ids=[
+        "made-in-time-in-flight", "made-and-posted-in-time", "made-in-time-posted-late",
+        "made-late-in-flight", "made-and-posted-late",
+    ])
+    def test_it_counts_from_the_day_it_was_made(
+        self, seed_user, seed_periods, made_on, posted_on, left,
     ):
-        """$800 bought, $700 paid and $100 refunded Jan 20: kept only if that posts by Jan 27.
+        """$800 bought, $700 paid and $100 refunded: kept when it was made by Jan 27.
 
-        $800 - $700 = $100.00 was left without the refund, and $0.00 with it.
+        ruling#5785 counts a refund dated by the due date.  $800 - $700 = $100.00
+        was left without it, and $0.00 with it.
         """
         card = _card(seed_user)
         _bought_and_refunded(
             seed_user, card, seed_periods[0],
-            bought=("800.00", _JAN_3), refund=("100.00", _JAN_20, posted_on),
+            bought=("800.00", _JAN_3), refund=("100.00", made_on, posted_on),
         )
         _paid(seed_user, card, seed_periods[1], ("700.00", _JAN_20, _JAN_20))
 

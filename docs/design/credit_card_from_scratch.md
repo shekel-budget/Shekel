@@ -658,9 +658,10 @@ the day it opened, each by whether it was paid in full by its due date
 | missed | paid | what was owed, until it is paid off, and no new purchase |
 | missed | missed | everything owed |
 
-A payment counts from the day its money arrived (finding#6106), and a purchase from the day it was
-bought, never before the cycle opened; the day it posted decides only which cycle holds it. A
-statement not due until the close or later has lost no grace yet.
+A payment counts from the day its money arrived (finding#6106), a refund from the day it was made
+(ruling#5785), and a purchase from the day it was bought, never before the cycle opened; the day it
+posted decides only which cycle holds it. A statement not due until the close or later has lost no
+grace yet.
 
 **The charge can be not worked out, which is never `$0.00`**: where it rests on a statement that
 closed before the card's books open (unless they opened owing nothing), or where a balance accrued

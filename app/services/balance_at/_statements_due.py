@@ -177,7 +177,7 @@ class PaidWith:
         payments: The transfers into the card dated after its balance was
             taken and by its due date; once that has passed, those that
             arrived then (:attr:`~._card_credits._Credit.arrived_on`), as
-            every figure here.
+            :attr:`next_payment` reads them too.
         credits: The other money into the card in that window, a refund or a
             redemption, which lowers what is owed, and so the statement
             balance's and the card's figures, but is no payment toward the
@@ -253,10 +253,10 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
             :attr:`due_on`, by amount (ruling#5785): the same rule read on
             the earlier of the pass's day and :attr:`due_on`.  So until then
             it is :attr:`still_to_pay` itself.  After it a true-up dated by
-            :attr:`due_on` counts, and a payment or refund that had reached the
-            card by then, whatever day its row is dated (finding#6106,
-            :attr:`~._card_credits._Credit.arrived_on`); one that arrived later
-            never does.  :attr:`balance` still goes by the row's day, so a
+            :attr:`due_on` counts, and a refund made by then, and a payment that
+            had reached the card by then, whatever day its row is dated
+            (finding#6106, :attr:`~._card_credits._Credit.arrived_on`); one that
+            arrived later never does.  :attr:`balance` still goes by the row's day, so a
             payment dated by the close that arrived after :attr:`due_on` is off
             the balance and leaves the statement unpaid here.
             :attr:`minimum_met`, :attr:`grace_kept` and :attr:`shortfall` read
@@ -300,7 +300,7 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
 
         Ruling **R-CC2**'s test, as ruling#5785 reads it: none of the
         statement balance's figure left then (:attr:`left_by_due_date`).
-        Payments and refunds in by then and true-ups dated by then count, as
+        Payments in by then and refunds and true-ups dated by then count, as
         each lowers what is owed, and a payment that arrived late never does,
         though its row was dated in time (finding#6106).  A true-up that
         cleared the card keeps it: owing nothing, no interest is charged,

@@ -111,7 +111,7 @@ class _Payment:
         counts_to: The latest date money can carry and still shrink it.
         transfer_id: Its row, whose own money is never a credit against it;
             ``None`` for one asked of a due date, which has no money of its own.
-        by_arrival: Whether money counts from the day it arrived
+        by_arrival: Whether a payment counts from the day it arrived
             (:meth:`~._card_credits._Credit.as_arrived`) and not the day it is
             dated: for what was left at a due date that has passed, and nothing
             else (step#1246's Decision 9).

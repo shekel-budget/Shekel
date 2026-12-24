@@ -23,10 +23,12 @@ bought by that day (step#1246's Decision 10):
 $800.00 on the Jan 5 statement, due Jan 27, $500 paid Jan 20, at 29%: with the one
 before it paid, $300.00 accrues on all 31 days, Jan 6 to Feb 5, $7.48.
 
-**Money counts from the day it arrived**
-(:attr:`~._card_credits._Credit.arrived_on`), as the due date's own answer counts
-it, so a payment not yet marked paid, which the balance takes in tomorrow, counts
-here from its own day.  **A purchase counts from the day it was bought**, and
+**A payment counts from the day it arrived, and a refund from the day it was
+made** (:attr:`~._card_credits._Credit.arrived_on`), as the due date's own answer
+counts them, so a payment not yet marked paid, which the balance takes in
+tomorrow, counts here from its own day.  A refund comes off ``old`` even when it
+returns a newer purchase, because the due date counts it toward the statement
+(step#1246's Decision 11).  **A purchase counts from the day it was bought**, and
 never before the cycle opened: its posting day decides only which cycle holds it
 (:class:`~._card_charges.CardCharge`).  A balance update dated by the missed due
 date is inside ``old`` there, so from the first day: a payment was in time, and a
@@ -211,10 +213,11 @@ def _days_of(cycle: CycleWindow) -> "list[date]":
 def _owed_by_arrival(
     fold: AssembledCashFold, cycle: CycleWindow,
 ) -> "dict[date, Decimal]":
-    """Return what the card owes at the end of each day of *cycle*, money in by its arrival.
+    """Return what the card owes at the end of each day of *cycle*, payments by their arrival.
 
-    The card's balance, less any money that arrived by the day which the balance
-    takes in later: a payment dated by then and not yet marked paid.
+    The card's balance, less any money that counts by the day which the balance
+    takes in later (:attr:`~._card_credits._Credit.arrived_on`): a payment dated by
+    then and not yet marked paid, or a refund made by then and not yet posted.
 
     Args:
         fold: The card's fold.

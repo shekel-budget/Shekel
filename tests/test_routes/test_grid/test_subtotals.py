@@ -526,6 +526,7 @@ class TestGridPeriodSubtotalCanonical:
                 scenario_id=seed_user["scenario"].id,
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Groceries"].id,
+                is_envelope=True,
             )
             db.session.flush()
 
@@ -672,6 +673,7 @@ class TestGridPeriodSubtotalCanonical:
                 scenario_id=seed_user["scenario"].id,
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Groceries"].id,
+                is_envelope=True,
             )
             db.session.flush()
             # $750.00 is what the RECORDS say that day -- the $1,000.00

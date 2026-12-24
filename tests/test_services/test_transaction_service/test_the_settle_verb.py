@@ -499,7 +499,8 @@ class TestASettleBooksTheFreshestFigure:
         Act 1's ordering, re-graded from the X-aq side.  A row that is BOTH
         envelope-tracked with entries AND income keeps ``sum(entries)`` -- the
         freshest answer for an envelope is its own record of what it cost, not
-        a recompute of what it was expected to be.
+        a recompute of what it was expected to be.  No door makes such a row; it is
+        built past them, as :class:`TestSettleFromEntriesIncome` says of its own.
         """
         with app.app_context():
             template = _make_template(seed_user, income=True)

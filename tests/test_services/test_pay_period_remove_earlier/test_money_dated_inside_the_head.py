@@ -83,7 +83,10 @@ class TestMoneyDatedInsideTheHead:
         with app.app_context():
             user_id = seed_user["user"].id
             _added_head(user_id, 2)
-            row = add_txn(db.session, seed_user, seed_periods[0], "Food", "90.00")
+            row = add_txn(
+                db.session, seed_user, seed_periods[0], "Food", "90.00",
+                is_envelope=True,
+            )
             add_entry(
                 db.session, seed_user, row, Decimal("25.00"), self.DAY,
                 settled_on=self.DAY, description="Market",
@@ -275,7 +278,10 @@ class TestMoneyDatedInsideTheHead:
         with app.app_context():
             user_id = seed_user["user"].id
             _added_head(user_id, 2)
-            row = add_txn(db.session, seed_user, seed_periods[0], "Food", "90.00")
+            row = add_txn(
+                db.session, seed_user, seed_periods[0], "Food", "90.00",
+                is_envelope=True,
+            )
             add_entry(
                 db.session, seed_companion, row, Decimal("25.00"), self.DAY,
                 settled_on=self.DAY, description="Market",

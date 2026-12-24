@@ -511,6 +511,8 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             _settle(envelope)
             db.session.flush()
             assert envelope.covering_movements == []
+            # The popover's untick: the one way a plan that tracks no purchases
+            # comes to hold one.
             envelope.template.is_envelope = False
             db.session.flush()
             assert envelope.tracks_purchases is False

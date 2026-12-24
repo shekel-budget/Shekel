@@ -9,8 +9,9 @@ from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._events import bought, paid
 from tests._test_helpers import (
-    add_entry,
+    add_txn,
     an_entered_day,
     generate_row_of,
     make_expense_template,
@@ -335,15 +336,15 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
-            envelope = _settled(
-                db, seed_user, seed_periods[4], "Groceries", "100.00",
-                date(2026, 3, 3),
+            envelope = add_txn(
+                db.session, seed_user, seed_periods[4], "Groceries", "100.00",
+                is_envelope=True,
             )
-            add_entry(
-                db.session, seed_user, envelope, Decimal("31.00"),
-                date(2026, 3, 3), settled_on=date(2026, 3, 3),
-                description="Food Lion",
+            bought(
+                envelope, Decimal("31.00"), date(2026, 3, 3),
+                bank_day=date(2026, 3, 3), description="Food Lion",
             )
+            paid(envelope, on=date(2026, 3, 3))
             db.session.commit()
 
             detail = bank_agreement.day_detail(

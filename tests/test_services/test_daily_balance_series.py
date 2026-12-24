@@ -72,7 +72,7 @@ _APR_LAST = date(2026, 4, 30)
 def _add_txn(
     db, seed_user, period, name, amount, *,
     is_income=False, due_date=None,
-    status=StatusEnum.PROJECTED, settled_amount=None,
+    status=StatusEnum.PROJECTED, settled_amount=None, is_envelope=False,
 ):
     """Insert one transaction on ``period`` for the seed user's account."""
     type_id = ref_cache.txn_type_id(
@@ -88,6 +88,7 @@ def _add_txn(
         scenario_id=seed_user["scenario"].id,
         transaction_type_id=type_id,
         due_date=due_date,
+        is_envelope=is_envelope,
     )
     txn.status_id = status_id
     # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
@@ -317,7 +318,7 @@ class TestDailySeriesEdges:
             account = seed_user["account"]
             txn = _add_txn(
                 db, seed_user, seed_periods[6], "Groceries", "500.00",
-                due_date=date(2026, 4, 5),
+                due_date=date(2026, 4, 5), is_envelope=True,
             )
             entry = TransactionEntry(
                 **figure_source_columns(),

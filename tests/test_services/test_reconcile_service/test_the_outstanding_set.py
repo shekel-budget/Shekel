@@ -655,15 +655,15 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
     """
 
     @staticmethod
-    def _bill(seed_user, period, name="Electricity"):
-        """Create one projected bill in *period*, due on its payday.
+    def _bill(seed_user, period, name="Electricity", *, is_envelope=False):
+        """Create one projected bill in *period*, due on its payday, or an envelope.
 
         The engine's row of an every-paycheck definition, which
         ``compute_due_date`` dates on the paycheck's own start.
         """
         template = make_expense_template(
             db.session, seed_user, amount="180.00",
-            name=name, category_key="Groceries",
+            name=name, category_key="Groceries", is_envelope=is_envelope,
         )
         return generate_row_of(template, period)
 
@@ -763,7 +763,9 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
         offered either.
         """
         with app.app_context():
-            later = self._bill(seed_user, seed_periods[1], "Internet")
+            later = self._bill(
+                seed_user, seed_periods[1], "Spending money", is_envelope=True,
+            )
             _make_entry(later, seed_user["user"], amount="30.00")
             db.session.commit()
 

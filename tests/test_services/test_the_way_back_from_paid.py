@@ -121,7 +121,7 @@ class TestTheLocksWords:
             f"Pharmacy is paid, so {said}undo the payment first."
         )
 
-    def test_a_cancelled_item_names_projected(self, seed_user, seed_periods):
+    def test_a_cancelled_item_names_the_undo_of_its_cancel(self, seed_user, seed_periods):
         """Nothing was paid, so there is nothing to undo, and the category is locked too."""
         row = _pharmacy(seed_user, seed_periods[0])
         transaction_service.apply_requested_status(
@@ -131,7 +131,7 @@ class TestTheLocksWords:
 
         assert status_seam.locked_edit_refusal(row, None, _EVERY_FACT) == (
             "Pharmacy is cancelled, so its planned amount, category, paycheck and "
-            "due date are locked. To change them, set it back to Projected first."
+            "due date are locked. To change them, undo the cancel first."
         )
 
     @pytest.mark.parametrize("paid, new_status, edited", [

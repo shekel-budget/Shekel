@@ -338,8 +338,9 @@ design settles.
   one per date (ruling#6442), and a second charge for one thing is a second payment, so the merge
   waits until a bill takes two (step#6239). Adding one offers to add to the one already there. On
   different days of one paycheck they are two plans. With no day, an item has one plan a paycheck.
-- **An item is drawn in a paycheck** when it has a plan there that is not cancelled, money waiting
-  there, or money counted there.
+- **An item is drawn in a paycheck** when it has a plan there, money waiting there, or money counted
+  there. A cancelled plan counts for nothing and is drawn as the grey word "Cancelled" (ruling#6683,
+  ruling#6684), which opens its card to undo the cancel.
 - **A plan can be drawn in two paychecks**: what was paid in one, what waits in the next. So a cell
   is named by plan and paycheck, where today the plan alone names it (`cell_key` in
   `app/services/transfer_legs/_leg.py`).

@@ -235,9 +235,11 @@ def cash_leg_of(txn, gross: Decimal) -> Decimal:
     """Return the signed cash a PROJECTED *txn* would move settling at *gross*.
 
     The one sign rule for a ROW -- *gross, signed by the transaction TYPE*
-    (``+`` income, ``-`` expense) -- behind the same TOTAL contributing gate
-    :func:`movement_cash_leg` applies to a movement: a non-contributing row is
-    worth ``0.00`` whatever *gross* says.  Its one caller is the statement
+    (``+`` income, ``-`` expense) -- behind the contributing gate: a Cancelled
+    or soft-deleted row will settle at nothing, so it is worth ``0.00``
+    whatever *gross* says.  That is a question about a PLAN, and
+    :func:`movement_cash_leg`, which values money that has moved, does not ask
+    it.  Its one caller is the statement
     matcher (``statement_match._settle_price.settle_prices``, plan step
     ``bank_import:X-f6a-2``),
     which must compare a bank line against what the app would move if the
@@ -279,14 +281,14 @@ def movement_cash_leg(txn: Transaction, entry) -> Decimal:
     row's since ``credit_card:CC-5-2``) -- this function answers how much
     and which way, and takes no position on where.
 
-    **TOTAL over the fact that makes a movement move nothing**, so a caller
-    that forgets to pre-filter still reads the right figure: a movement under
-    a NON-CONTRIBUTING parent -- soft-deleted or Cancelled -- moves
-    nothing, the family's zero :func:`cash_leg_of` states for the parent
-    (ruling **R-FM**).  A purchase the old CC flag marked was the other such
-    fact until step#1034 put each on the card it was bought on (ruling#5552,
-    finding#2975): a purchase on a card is a movement ON the card, and this
-    figure is what it moves there.
+    **It asks nothing of the parent's STATE** (step#6230): the money moved,
+    whatever became of the plan it was recorded for, so a movement under a
+    Cancelled or soft-deleted parent moves its whole figure like any other.
+    It was worth ``0.00`` until that step, a second statement of the gate the
+    loader held (:func:`~._movement_scope._movements_of`).  A purchase the old
+    CC flag marked moved nothing too, until step#1034 put each on the card it
+    was bought on (ruling#5552, finding#2975): a purchase on a card is a
+    movement ON the card, and this figure is what it moves there.
 
     It does NOT read ``settled_on``: whether a movement has POSTED is a
     question about the event stream and the ledger, which both load the
@@ -296,21 +298,18 @@ def movement_cash_leg(txn: Transaction, entry) -> Decimal:
     what the bank would show for it.  The one figure all three want is this.
 
     Args:
-        txn: The movement's parent, contributing or not: a plan row, or a
+        txn: The movement's parent, in any state: a plan row, or a
             :class:`~app.services.transfer_legs.TransferLeg` whose record the
-            movement is (leaf ``X-bi-6-4a``), which answers ``is_income``,
-            ``is_deleted`` and ``status`` off its transfer and side.
+            movement is (leaf ``X-bi-6-4a``), which answers ``is_income``
+            off its side.
         entry: One of its ``budget.transaction_entries`` rows.
 
     Returns:
-        The signed ``Decimal``: positive INTO the account, ``0.00`` for a
-        movement under a non-contributing parent.  A stored
+        The signed ``Decimal``: positive INTO the account.  A stored
         REFUND (a negative purchase, ruling **bank_import:R-II**) passes
         through as money coming back, because this is arithmetic and not a
         case analysis.
     """
-    if not is_balance_contributing(txn):
-        return Decimal("0.00")
     return _signed_by_type(txn, _moved_figure(txn, entry))
 
 

@@ -22,7 +22,8 @@ stacked on the figure it names.
   graded rather than asserted in prose.  Both tiers read ONE SQL statement
   (:data:`app.opening_infrastructure.SETTLED_MOVEMENTS_SQL`); these cases plant
   the rows the two could most plausibly disagree about -- a SOFT-DELETED
-  movement (which the balance fold ignores and the constraint counts) and a
+  row, its payment taken off and its own settled day kept (which the balance
+  fold does not see and the constraint counts), and a
   posted PURCHASE (the other half of the movement UNION) -- and pin that
   they do not.
 * ``test_the_ledger_and_the_door.py``'s :class:`TestThePostedLedgerFollows` --
@@ -31,8 +32,8 @@ stacked on the figure it names.
   the new day and nothing on the old.
 
 **Why the movement row set is graded from the WIDE side.** A predicate that
-narrowed to the fold's contributing rows would look right and be wrong: a
-soft-deleted movement is restored by an ``UPDATE`` of ``is_deleted`` alone, and
+narrowed to what the fold reads would look right and be wrong: a
+soft-deleted row is restored by an ``UPDATE`` of ``is_deleted`` alone, and
 the movement trigger fires ``UPDATE OF settled_on, account_id``, so a restored
 pre-books row would pass every tier untouched.  The cost is over-refusal, which
 is the safe direction, and it is only safe if both tiers over-refuse the SAME

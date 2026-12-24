@@ -94,9 +94,9 @@ def destinations_for(
       statement calls cash back reaches it through the income door, by what
       the bank said and never by a pick, and no other line is one;
     * it CONTRIBUTES to a balance and is not soft-deleted
-      (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Cancelled row records no cash, so a purchase filed under one
-      would post nothing (ruling **R-FM**);
+      (:func:`~app.utils.balance_predicates.balance_contributing_clause`) --
+      ``create_entry`` refuses a purchase under a Cancelled plan, which
+      expects no more spending;
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
       clause**, asked of the purchase doors' own rule

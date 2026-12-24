@@ -590,7 +590,7 @@ class TestThePatchDoorTakesTheTender:
 
         Re-expressed by ruling#3104 (:func:`tests._cards.add_savings`): a Savings bill
         paid from Checking, where it was a Checking bill paid from the card,
-        whose undo is ``test_undo_cc_on_the_card``'s.  The payment goes with
+        whose undo is ``test_undo_payment_on_the_card``'s.  The payment goes with
         the undo (step#6229).
         """
         with app.app_context():

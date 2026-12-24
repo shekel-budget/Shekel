@@ -444,7 +444,7 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
 
     **The advice is the PARENT's too since leaf ``X-bi-6-4d-1``**: a
     transfer's payment is corrected on the TRANSFER -- its "Money moved on"
-    box for that side's account and its Actual, the labels its popover shows
+    box for that side's account and its "Amount moved", the labels its page shows
     while the transfer is marked paid -- and a transfer has no purchases to
     be closed from, so the row's advice ("edit the row's settle day ...
     closing the row from its own purchases") named acts no transfer has.  It
@@ -467,8 +467,8 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
             f"This is the payment record of {parent.name}, written when "
             "that transfer was marked paid. It is not a purchase: change it "
             "on the transfer itself, through its \"Money moved on\" day "
-            f"for {parent.account.name} and its Actual, which the transfer "
-            "shows while it is marked paid."
+            f"for {parent.account.name} and its \"Amount moved\", which the "
+            "transfer shows while it is marked paid."
         )
     raise ValidationError(
         f"This is the payment record of {parent.name}, "

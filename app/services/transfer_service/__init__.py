@@ -53,13 +53,15 @@ one, and it has a NAME** (plan step X-f2-c3, ruling **R-FA**).  FOUR doors can
 move a transfer into the settled band and exactly one of them froze an
 auto-derived loan payment's live cash -- so the same payment booked one figure
 through the grid and another through the transfers page, which is finding
-**N-219**'s shape on this table.  Two entry points answer it, and the split is
+**N-219**'s shape on this table.  Three entry points answer it, and the split is
 ``transaction_service``'s exactly:
 
 * :func:`settle_transfer` is the VERB -- "this transfer reached the bank" --
   and it is what a door that means only that calls.  Its rules are
   :mod:`._settle`'s: the amount, each side's settle day, and whether a submitted
   figure is a human's CORRECTION or the panel's own prefill echoed back.
+* :func:`undo_transfer` is its opposite, and the only other named one: "take
+  that payment back" (step#6229).
 * :func:`update_transfer` takes an arbitrary field bag and DISPATCHES to the
   same act when one of those fields settles the row, so a fifth door cannot be
   written without the rule.
@@ -108,6 +110,7 @@ from app.services.transfer_service._side_days import SideDay
 from app.services.transfer_service._settle import (
     record_leg_clearing,
 )
+from app.services.transfer_service._undo import undo_transfer
 from app.services.transfer_service._update import (
     settle_transfer,
     update_transfer,
@@ -135,6 +138,7 @@ __all__ = [
     "record_leg_clearing",
     "reject_unmodeled_source",
     "settle_transfer",
+    "undo_transfer",
     "unmodeled_source_refusal",
     "update_transfer",
 ]

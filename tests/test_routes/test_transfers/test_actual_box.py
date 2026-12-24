@@ -209,7 +209,7 @@ class TestTransferActualBox:
     def test_the_box_renders_on_a_settled_transfer_and_is_not_disabled(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A finalised transfer offers the Actual box, ENABLED.
+        """A finalised transfer offers the amount box, ENABLED.
 
         The whole ruling in one assertion.  A draft of this step drew the
         transaction twin of this box gated on ``locked`` -- and every
@@ -241,7 +241,7 @@ class TestTransferActualBox:
                 )
                 # The BUDGET decision beside it stays locked, which is what
                 # makes the contrast the ruling draws visible on one screen.
-                assert field_is_disabled(body, "amount"), (
+                assert 'name="amount"' not in body, (
                     f"{url} left the plan editable on a finalised transfer"
                 )
 

@@ -388,7 +388,7 @@ def re_point_movement(
     docstring), for its two callers: a settled row's payment when its tender
     changes (``status_seam._covering._re_point``, plan step
     ``credit_card:CC-5-3``: a re-settle naming another account, a "Paid
-    from" correction, Credit, Undo CC) and a recorded purchase when its CC
+    from" correction, Credit) and a recorded purchase when its CC
     tick changes (``entry_service._doors.update_entry``).  Four
     consequences, in this order:
 

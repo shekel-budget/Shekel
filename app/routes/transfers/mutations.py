@@ -602,10 +602,9 @@ def _grade_submitted_side_days(xfer, data):
     included -- is that side's own, ``entered``.
 
     **Why a drop rather than a refusal on a revert** (ruling **R-EG**): both
-    full-edit forms re-submit the row's whole state, and the documented way to
-    unlock a finalised transfer is to set Status to Projected in that same
-    form -- so a revert arrives carrying the days the boxes held, which the
-    rule drops.
+    full-edit forms re-submit the row's whole state, and a page drawn before
+    step#6229 undid a payment by its own Status box -- so a revert arrives
+    carrying the days the boxes held, which the rule drops.
 
     Args:
         xfer: The transfer being PATCHed, for its current status (the fallback

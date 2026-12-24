@@ -37,8 +37,8 @@ class TestCreditWorkflow:
     The old Undo CC's tests (``credit_workflow.unmark_credit``: the payback it
     deleted, a soft-deleted payback it kept, its owner and missing-row
     refusals) went with it at step#1034, which left no row in Credit
-    (ruling#5552).  Undo CC's refusal of a row not on a card is graded in
-    ``tests/test_services/test_undo_cc_takes_the_row_off_the_card.py``.
+    (ruling#5552).  What undoing a row on a card does is graded in
+    ``tests/test_services/test_undo_payment_takes_the_row_off_the_card.py``.
     """
 
     def test_cannot_credit_income(self, app, db, seed_user, seed_periods):

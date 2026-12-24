@@ -542,13 +542,13 @@ class ShownIds(fields.Field):
 class ShownLinesSchema(BaseSchema):
     """A press that posts nothing but the lines its page named.
 
-    The presses that load no other schema to declare :class:`ShownIds` on
+    The press that loads no other schema to declare :class:`ShownIds` on
     (plan step ``credit_card:CC-5-4a-5``): the purchase list's X (a DELETE,
-    so the query string) and the bill popover's Undo CC (a DELETE too).  The
-    transfer instance DELETE reads no field: no
+    so the query string).  The transfer instance DELETE reads no field: no
     template renders it, so every request it takes named nothing.  The
     transaction DELETE's dialog names its purchases too
-    (``TransactionDeleteSchema``).
+    (``TransactionDeleteSchema``), and a paid item's Undo its page's version
+    (:class:`UndoPaymentSchema`).
     """
 
     @pre_load
@@ -557,6 +557,18 @@ class ShownLinesSchema(BaseSchema):
         return _normalize_empty_inputs(self, data)
 
     shown_lines = ShownIds(allow_none=True)
+
+
+class UndoPaymentSchema(ShownLinesSchema):
+    """A paid item's Undo button, on a bill's page and a transfer's (task#6502).
+
+    The bank lines its dialog named, and the version of the item its page was
+    drawn from.  The version is REQUIRED: the dialog names an amount, a day
+    and an account, every correction of which moves the version, so a press
+    that states none cannot be told from one whose page is out of date.
+    """
+
+    version_id = RowId(required=True, validate=validate.Range(min=1))
 
 
 def _reject_envelope_on_income(data, message):

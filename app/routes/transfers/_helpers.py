@@ -23,6 +23,7 @@ from app.schemas.validation import (
     TransferTemplateUpdateSchema,
     TransferCreateSchema,
     TransferUpdateSchema,
+    UndoPaymentSchema,
 )
 from app.enums import RecurrenceUnitEnum
 from app.routes._mobile_card import RenderTarget, render_mobile_card
@@ -52,6 +53,9 @@ _create_schema = TransferTemplateCreateSchema()
 _update_schema = TransferTemplateUpdateSchema()
 _xfer_create_schema = TransferCreateSchema()
 _xfer_update_schema = TransferUpdateSchema()
+# The Undo button's: the version of the transfer its page drew, and the bank
+# lines its question named (task#6502).
+_undo_payment_schema = UndoPaymentSchema()
 #: The refusal of an edit that points a worked-out card payment at another
 #: account (plan step credit_card:CC-6), the card twin of
 #: ``LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION``: its amount is the card's to work

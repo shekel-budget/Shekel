@@ -123,9 +123,8 @@ redraws"*.  A companion's purchase X and CC un-tick are refused whenever they
 would free a line, because no page may show a companion the owner's statement
 (:class:`~app.services.match_press.OwnerOnly`, rulings **R-CC130** and
 **R-CC132**).
-The purchase X, the CC un-tick, Undo CC and Status leaving Credit name their
-lines first since plan step ``credit_card:CC-5-4a-5b`` (ruling **R-CC80**,
-finding **CC-367** closed).
+The purchase X, the CC un-tick and Undo name their lines first since plan step
+``credit_card:CC-5-4a-5b`` (ruling **R-CC80**, finding **CC-367** closed).
 
 **Nothing that marks an item Paid frees a line** (step#6229): an undo takes the
 payment away, so an unpaid item holds none for a settle to take out of a

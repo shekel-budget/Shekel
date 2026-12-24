@@ -3,10 +3,10 @@ Shekel Budget App -- What a page NAMED before the press
 
 One translation, made identically by every door a page with ONE set of
 withdrawal captions posts to: the transaction popover's Save and Delete
-(``routes/transactions/mutations.py``) and its Undo CC
-(``routes/transactions/credit.py``), the transfer popover's Save
-(``routes/transfers/mutations.py``), and the purchase list's X and edit form
-(``routes/entries.py``).
+(``routes/transactions/mutations.py``) and its Undo
+(``routes/transactions/undo.py``), the transfer popover's Save
+(``routes/transfers/mutations.py``) and its Undo (``routes/transfers/undo.py``),
+and the purchase list's X and edit form (``routes/entries.py``).
 
 **The act that takes a movement off the books asks what the owner was SHOWN**
 (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC81** / **R-CC127**): the

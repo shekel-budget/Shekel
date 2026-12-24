@@ -112,7 +112,7 @@ class TestAPaidTransfer:
         balances = every_balance(seed_user, seed_periods_today)
         page = auth_client.get(f"/transfers/{xfer.id}/full-edit").get_data(as_text=True)
         assert not field_is_disabled(page, "category_id")
-        assert field_is_disabled(page, "amount"), "CONTROL: its plan stays locked"
+        assert 'name="amount"' not in page, "CONTROL: its plan stays locked"
 
         response = auth_client.patch(f"/transfers/instance/{xfer.id}", data={
             "version_id": str(xfer.version_id), "category_id": str(_rent(seed_user)),

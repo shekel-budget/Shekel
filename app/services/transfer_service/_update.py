@@ -136,10 +136,10 @@ def _grade_submitted_figure(
 
     **An ECHO is DROPPED rather than refused, and that is why this mutates
     *updates* instead of only raising.**  Both full-edit forms re-submit the
-    whole row, and the documented way to unlock a finalised transfer is to set
-    Status to Projected in that same form -- so a revert arrives carrying the
-    Actual box's untouched contents.  Refusing that would break the unlock path
-    on every settled transfer, which is the trap ruling **R-EG** removed for the
+    whole row, and a page drawn before step#6229 undid a payment by setting its
+    own Status box to Projected -- so a revert can arrive carrying the amount
+    box's untouched contents.  Refusing that would refuse such a page's undo of
+    every settled transfer, which is the trap ruling **R-EG** removed for the
     settle day.  A figure the user CHANGED is a different thing and is refused.
 
     The record is the transfer's one settled figure, read off the transfer

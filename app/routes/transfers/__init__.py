@@ -28,6 +28,7 @@ Module map:
 * :mod:`app.routes.transfers.mutations` -- single-instance mutations (edit /
   ad-hoc create / delete / mark-done / cancel), co-located so their shared
   service-update + cell-response parallel code stays intra-file.
+* :mod:`app.routes.transfers.undo` -- the Undo door of a paid transfer.
 """
 
 # Re-export ``transfers_bp`` from the leaf declaration module so consumers that
@@ -43,6 +44,7 @@ from app.routes.transfers import templates  # noqa: F401, E402
 from app.routes.transfers import lifecycle  # noqa: F401, E402
 from app.routes.transfers import forms  # noqa: F401, E402
 from app.routes.transfers import mutations  # noqa: F401, E402
+from app.routes.transfers import undo  # noqa: F401, E402
 
 
 __all__ = ["transfers_bp"]

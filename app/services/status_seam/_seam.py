@@ -78,15 +78,15 @@ def settle_day_for_status(
 
     **The edit doors' half of the settled-iff-dated invariant, stated once**
     (plan step X-f1c, ruling **R-EG**).  Both full-edit forms submit the row's
-    whole state on Save, and the documented way to unlock a finalised row is to
-    set Status to Projected in that same form -- so a revert arrives as
+    whole state on Save, and a page drawn before step#6229 undid a payment by
+    setting its own Status box to Projected -- so a revert can arrive as
     ``{status_id: Projected, settled_on: <the day the row already carried>}``.
     That day is a stale ECHO of the state being left, not an assertion that
     money moved: the user picked Projected, which says it did not.  The seam's
     own :func:`reject_settle_day_without_settled_status` refuses that pair with
     a 400 -- correctly, for a SERVICE caller, which is asserting both facts on
-    purpose -- and applying that refusal to a form submission would make the
-    only documented unlock path fail on every settled row.
+    purpose -- and applying that refusal to a form submission would refuse such
+    a page's undo of every settled row.
 
     So the rule is: **a day counts only when the row is moving INTO (or staying
     in) the settled band.**  Anywhere else it is dropped and the seam clears the
@@ -345,7 +345,7 @@ def apply_status_change(
 
     The ONE place a ``Transaction.status_id`` or a ``Transfer.status_id`` may be
     assigned.  Every status-changing path -- the manual ``mark_done`` branch,
-    the inline PATCH, ``cancel``, ``mark_as_credit`` / ``unmark_credit``, the
+    the inline PATCH, ``cancel``, ``mark_as_credit``, ``undo_payment``, the
     envelope ``transaction_service.settle_from_entries``, and a transfer's one
     status writer (``transfer_service._status.apply_status_to_all_three``) --
     routes through here so the status mechanics are uniform and impossible to
@@ -653,9 +653,9 @@ def apply_status_change(
     # Read BEFORE the assignment too, and for the same reason: whether this
     # revert takes a row OFF THE CARD is a question about the status it is
     # leaving (task#3055).  A row put on the card is stored Paid
-    # with its payment on the card and drawn Credit, and leaving that state
-    # is Undo CC whichever door asks for it, so the covering arm below logs it
-    # as one when it takes the payment away.
+    # with its payment on the card and drawn Credit, so the covering arm below
+    # logs ``credit_unmarked`` when it takes the payment away, whichever door
+    # asked.
     off_the_card = (
         isinstance(row, Transaction)
         and new_status_id not in settled_status_ids()

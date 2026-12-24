@@ -19,10 +19,11 @@ from app.services import (
     transfer_service,
 )
 from app.services.card_today import date_left_by_a_move
-from app.services.pay_calendar import calendar_for
+from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.state_machine import allowed_transitions
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
+from app.routes._paid_panel import transfer_undo
 from app.routes._period_options import period_move_options
 from app.routes._refused_press import RedrawnCard
 from app.routes._render_helpers import (
@@ -155,9 +156,10 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
     # the submitted id and moves the transfer; both legs read its period.
     calendar = calendar_for(current_user.id)
     periods = period_move_options(calendar, xfer.pay_period_id)
-    # The sides' records, loaded ONCE for both of their readers below -- the
-    # two day boxes and the withdrawal caption (ledger row **BAL-530**: the
-    # figures and the caption each loaded them) -- into the transfer's own
+    # The sides' records, loaded ONCE for their readers below -- the two day
+    # boxes, what an undo takes away and the withdrawal caption (ledger row
+    # **BAL-530**: the figures and the caption each loaded them) -- into the
+    # transfer's own
     # lists, which each side's record is read off (**ruling#1984**).
     # The figures read none since plan step ``balance:X-bi-6-4d-2``: both are
     # the transfer's.
@@ -172,6 +174,11 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(xfer, calendar),
         page_refusal=page_refusal,
+        # What a paid transfer's popover says of undoing it (step#6229), and
+        # ``None`` for one that is not paid, whose body is the planned one.
+        undo=transfer_undo(xfer),
+        # Its own paycheck, named on a paid one's context line.
+        period=calendar.require_period(FiledRow.for_row(xfer)),
         xfer=xfer, statuses=statuses, categories=categories, periods=periods,
         # What picking each paycheck does to a card's payoff row, which a move
         # cancels (ruling#4910): empty for every other transfer.
@@ -199,9 +206,10 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         # Pre-hint (grid audit D2): the status dropdown disables
         # transitions the state machine would reject.
         allowed_status_ids=allowed_transitions(xfer),
-        # **What a $0.00 Actual would WITHDRAW** (plan step
-        # ``credit_card:CC-5-4a-3``, ruling **R-CC59**): the caption under
-        # the Actual box, read through the same twin the seam's write uses.
+        # **What a $0.00 amount, or an undo, would WITHDRAW** (plan step
+        # ``credit_card:CC-5-4a-3``, ruling **R-CC59**; step#6229): the caption
+        # under a paid transfer's boxes and its Undo's question, read through
+        # the same twin the seam's write uses.
         payment_withdraws=_payment_withdrawal(xfer),
     )
 

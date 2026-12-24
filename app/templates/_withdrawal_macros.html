@@ -1,11 +1,10 @@
 {% from "_money_macros.html" import money %}
 {#- **The clause every withdrawal disclosure shares** (plan step
     credit_card:CC-5-4a-3): what a press withdraws, named by its bank lines.
-    The bill popover's "Paid from" pick, its Actual box's $0.00, its Status
-    set back to Projected, its Undo CC and its delete dialog, and the
-    transfer popover's Actual box and Status say it (rulings R-CC46 /
-    R-CC56 / R-CC59, step#6229) -- one spelling here rather than one per
-    screen; the delete dialog and the pick spelled it twice until this step.
+    The purchase list and the bill popover's delete dialog say it -- one
+    spelling here rather than one per screen.  A paid item's own boxes and its
+    Undo said it too until task#6502, which gave them the shorter words of
+    ruling#6495 (`_paid_item_macros.html`).
     `w` is a match_withdrawal.MatchWithdrawal; the caller supplies the verb's
     subject before it and the full stop after. -#}
 {% macro frees_lines(w) -%}
@@ -23,9 +22,18 @@ withdraws {{ w.matches }} accepted match{{ '' if w.matches == 1 else 'es' }}, so
     shape, day and figure, rather than `frees_lines`' clause: it fills a
     browser confirm, so it is PLAIN TEXT, and `w` is the same withdrawal the
     X posts back (`shown_line_ids`).  The caller writes the question before
-    it. -#}
-{% macro unexplained_again(w) -%}
-The bank's {% for line in w.lines %}{{ line.posted_on.strftime('%-m/%-d') }} {{ money(line.amount) }}{{ ', ' if not loop.last }}{% endfor %} line{{ '' if w.lines | length == 1 else 's' }} will be unexplained again on your statement screen.
+    it.  `signed` as `line_figures` takes it. -#}
+{% macro unexplained_again(w, signed=true) -%}
+The bank's {{ line_figures(w, signed) }} will be unexplained again on your statement screen.
+{%- endmacro %}
+{#- **The lines a withdrawal frees by day and figure alone**: "10/6 $120.00
+    line", or "10/6 $120.00 and 10/7 $5.00 lines".  `signed` prints each as the
+    bank states it, negative for money leaving, which a purchase list needs: a
+    refund sits among the purchases there.  A paid item's page says one
+    payment's own line, and takes it unsigned as its amount box does
+    (ruling#6495). -#}
+{% macro line_figures(w, signed=true) -%}
+{% for line in w.lines %}{{ line.posted_on.strftime('%-m/%-d') }} {{ money(line.amount if signed else line.amount | abs) }}{{ ' and ' if loop.revindex == 2 else ', ' if not loop.last }}{% endfor %} line{{ '' if w.lines | length == 1 else 's' }}
 {%- endmacro %}
 {#- **What a caption NAMED, as the page posts it back** (plan step
     credit_card:CC-5-4a-5, rulings R-CC81 / R-CC127): the ids of the lines

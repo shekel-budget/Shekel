@@ -79,7 +79,7 @@ class TestTheActsName:
         assert status_seam.undo_act(row) == "undo the deposit"
 
     @pytest.mark.parametrize("bought, act", [
-        (("30.00",), "reopen it"), ((), "undo the payment"),
+        (("30.00",), "reopen the envelope"), ((), "undo the payment"),
     ])
     def test_an_envelope_closed_from_its_purchases_is_reopened(
         self, seed_user, seed_periods, bought, act,

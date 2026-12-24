@@ -1,15 +1,15 @@
 """
-Shekel Budget App -- Undo CC takes the row off the card (task#3055)
+Shekel Budget App -- Undo payment takes the row off the card (task#3055, task#6502)
 
 **ruling#2887**, "Paid means paid": a Credit press puts the row on the card
 (task#2929), stored Paid with its payment on the card and drawn Credit
-(task#3054).  Undo CC says the money did not go on the card, so it sets the row
+(task#3054).  Undo payment says no such payment was made, so it sets the row
 back to Projected and the status seam takes its payment away
 (``status_seam._covering._undo_payment``, step#6229; it kept the payment and
 moved it onto the row's own account until then): a later Paid leaves
-checking, and a later Credit puts it back on the card.  Setting Status back to
-Projected is the same act (``transaction_service.apply_requested_status``, the
-door ``undo_credit`` takes).
+checking, and a later Credit puts it back on the card.  It was "Undo CC", a
+verb of its own for a row on a card, until task#6502; a row paid from checking
+is undone by the same act now.
 
 **The one example**: $800 of groceries dated Jan 3, its row in the Jan 2
 paycheck, on a card whose books open before Jan 2, closing on the 5th and due
@@ -51,8 +51,8 @@ def _status(member):
 
 
 def _undo(row):
-    """Press Undo CC on *row* and commit; return the row read fresh."""
-    transaction_service.undo_credit(row)
+    """Press Undo payment on *row* and commit; return the row read fresh."""
+    transaction_service.undo_payment(row)
     db.session.commit()
     db.session.expire_all()
     return db.session.get(Transaction, row.id)
@@ -68,7 +68,7 @@ def _paid_on(row, day):
     return db.session.get(Transaction, row.id)
 
 
-class TestUndoCcTakesTheRowOffTheCard:
+class TestUndoPaymentTakesTheRowOffTheCard:
     """The row goes back to Projected, planned on checking, its payment gone."""
 
     def test_the_row_is_projected_on_checking_with_no_payment(
@@ -94,7 +94,7 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert status_seam.tender_account_id_of(row) == seed_user["account"].id
 
     def test_the_card_no_longer_owes_it(self, seed_user, seed_periods):
-        """Read Jan 10: the card -$800.00 on Jan 3 before Undo CC, 0 - 0 = $0.00 after."""
+        """Read Jan 10: the card -$800.00 on Jan 3 before Undo payment, 0 - 0 = $0.00 after."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
@@ -104,7 +104,7 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == _ZERO
 
     def test_a_later_paid_leaves_checking(self, seed_user, seed_periods):
-        """Undo CC, then Paid on Jan 10: checking 1,000 - 800 = $200.00, the card $0.00.
+        """Undo payment, then Paid on Jan 10: checking 1,000 - 800 = $200.00, the card $0.00.
 
         The one-click tick names no account, so it books on the default
         (``tender_account_id_of``), the row's own account.  Before task#3055 the
@@ -121,7 +121,7 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
     def test_a_later_credit_puts_it_back_on_the_card(self, seed_user, seed_periods):
-        """Undo CC, then Credit: $800.00 on the card from Jan 3 again, -$800.00."""
+        """Undo payment, then Credit: $800.00 on the card from Jan 3 again, -$800.00."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
 
@@ -136,8 +136,8 @@ class TestUndoCcTakesTheRowOffTheCard:
             Decimal("1000.00"), Decimal("-800.00"),
         )
 
-    def test_a_figure_typed_on_the_card_goes_with_undo_cc(self, seed_user, seed_periods):
-        """$812.00 typed as what the card took, Undo CC, Paid: the plan's $800.00 leaves checking.
+    def test_a_figure_typed_on_the_card_goes_with_the_undo(self, seed_user, seed_periods):
+        """$812.00 typed as what the card took, Undo payment, Paid: the plan's $800.00 leaves checking.
 
         The figure goes with the payment it recorded (step#6229), so
         1,000 - 800 = $200.00 on Jan 10.  A revert kept it until then (ruling
@@ -165,7 +165,7 @@ class TestUndoCcTakesTheRowOffTheCard:
     def test_a_payment_the_cards_statement_cleared_is_taken_away(
         self, seed_user, seed_periods,
     ):
-        """Undo CC on a payment the card's statement showed: it goes, its link with it.
+        """Undo payment on a payment the card's statement showed: it goes, its link with it.
 
         The link is planted as the card's reconcile panel writes it, on the
         card's governing assertion.
@@ -184,10 +184,10 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert row.status_id == _status(StatusEnum.PROJECTED)
 
     def test_the_posted_ledger_follows_the_payment(self, seed_user, seed_periods):
-        """Credit posts -800.00 on the card, Undo CC reverses it, a later Paid posts it on checking.
+        """Credit posts -800.00 on the card, Undo payment reverses it, a later Paid posts it on checking.
 
         Each account's line of the ledger, as a change from before the press:
-        the card -800.00 after Credit, then -800 + 800 = $0.00 after Undo CC;
+        the card -800.00 after Credit, then -800 + 800 = $0.00 after Undo payment;
         checking $0.00 until Paid on Jan 10 posts -800.00 there, the card still
         $0.00.
         """
@@ -210,15 +210,15 @@ class TestUndoCcTakesTheRowOffTheCard:
         _paid_on(row, _JAN_10)
         assert moved() == (-_EIGHT_HUNDRED, _ZERO)
 
-    def test_a_second_undo_cc_is_refused_and_changes_nothing(self, seed_user, seed_periods):
-        """Undo CC on a row already off the card (a stale tab): refused in words, still a plan."""
+    def test_a_second_undo_is_refused_and_changes_nothing(self, seed_user, seed_periods):
+        """Undo payment on a row already off the card (a stale tab): refused in words, still a plan."""
         _card(seed_user)
         row = _undo(_press(_groceries(seed_user, seed_periods[0])))
 
-        with pytest.raises(
-            ValidationError, match="Cannot unmark credit on a 'Projected' transaction",
-        ):
-            transaction_service.undo_credit(row)
+        with pytest.raises(ValidationError, match=(
+            "^Groceries is projected, so there is no payment to undo.$"
+        )):
+            transaction_service.undo_payment(row)
 
         db.session.rollback()
         db.session.expire_all()
@@ -226,26 +226,12 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert row.status_id == _status(StatusEnum.PROJECTED)
         assert row.entries == []
 
-    def test_setting_status_back_to_projected_is_the_same_act(self, seed_user, seed_periods):
-        """The Status dropdown's door: the payment gone, the card back to $0.00."""
-        card = _card(seed_user)
-        row = _press(_groceries(seed_user, seed_periods[0]))
-
-        transaction_service.apply_requested_status(row, _status(StatusEnum.PROJECTED))
-        db.session.commit()
-        db.session.expire_all()
-        row = db.session.get(Transaction, row.id)
-
-        assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert row.entries == []
-        assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == _ZERO
-
 
 class TestABillThatLivesOnTheCard:
     """A row whose own account is the card is planned there after its payment is undone."""
 
-    def test_undo_cc_leaves_it_planned_on_the_card(self, seed_user, seed_periods):
-        """Paid on the card (drawn Credit), Undo CC: Projected, still the card's bill.
+    def test_the_undo_leaves_it_planned_on_the_card(self, seed_user, seed_periods):
+        """Paid on the card (drawn Credit), Undo payment: Projected, still the card's bill.
 
         The card is the account the bill names (ruling#2926), so it is
         planned there, and a bill on the card counts from its date marked or not
@@ -267,24 +253,45 @@ class TestABillThatLivesOnTheCard:
         assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
 
 
-class TestEveryOtherRowIsRefused:
-    """A row not on a card: refused in words, and nothing moves.
+class TestARowNotOnACard:
+    """The one act, on a row whose payment is not on a card, and on one holding none.
 
-    An old Credit row's case stood here until step#1034: its Undo CC deleted
-    its CC Payback, and the migration put every such row on the card
-    (ruling#5552).
+    "Undo CC" refused every such row until task#6502, a paid one with "Only
+    Credit transactions can be unmarked".
     """
 
-    def test_a_row_paid_from_checking_is_refused(self, seed_user, seed_periods):
-        """Paid on checking is not drawn Credit: refused in words, still Paid."""
-        _card(seed_user)
+    def test_a_row_paid_from_checking_is_undone_by_the_same_act(
+        self, seed_user, seed_periods,
+    ):
+        """Paid from checking on Jan 10, then undone: checking 200.00 -> 1,000.00.
+
+        Read Jan 10: 1,000 - 800 = $200.00 with the payment, and $1,000.00
+        without it, the row planned on checking again and landing the next day
+        (ruling R-G).  The card, never touched, stays $0.00.
+        """
+        card = _card(seed_user)
         row = _paid_on(_groceries(seed_user, seed_periods[0]), _JAN_10)
+        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
-        with pytest.raises(ValidationError, match="Only Credit transactions can be unmarked"):
-            transaction_service.undo_credit(row)
+        row = _undo(row)
 
-        db.session.rollback()
+        assert row.status_id == _status(StatusEnum.PROJECTED)
+        assert (row.settled_on, row.entries) == (None, [])
+        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("1000.00"), _ZERO)
+
+    def test_a_cancelled_row_is_refused_and_stays_cancelled(self, seed_user, seed_periods):
+        """Cancelled in another tab: a button that says "Undo payment" brings no plan back."""
+        row = _groceries(seed_user, seed_periods[0])
+        transaction_service.apply_requested_status(row, _status(StatusEnum.CANCELLED))
+        db.session.commit()
+
+        with pytest.raises(ValidationError, match=(
+            "^Groceries is cancelled, so there is no payment to undo.$"
+        )):
+            transaction_service.undo_payment(row)
+
+        db.session.commit()
         db.session.expire_all()
-        row = db.session.get(Transaction, row.id)
-        assert row.status_id == _status(StatusEnum.DONE)
-        assert [m.account_id for m in row.entries] == [seed_user["account"].id]
+        assert db.session.get(Transaction, row.id).status_id == (
+            _status(StatusEnum.CANCELLED)
+        )

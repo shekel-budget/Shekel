@@ -141,7 +141,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
             response = auth_client.patch(f"/transactions/{txn.id}", data=fields)
 
             html = _redrawn(response, f"txn-full-edit-{txn.id}")
-            assert "zero-withdraws-" not in html, "nothing is matched now"
+            assert "matched-to-" not in html, "nothing is matched now"
             _committed()
             row = db.session.get(Transaction, txn.id)
             assert [m.amount for m in row.covering_movements] == [

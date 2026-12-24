@@ -27,6 +27,7 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests.test_routes._statement_forms import ReconcileFormReader
+from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import (
     _form_fields,
     _popover,
@@ -133,16 +134,15 @@ class TestTheBoxStatesTheOwnBudget:
         ]
         assert "Spending Money: $257.60 -- Projected" in _cell(auth_client, target)
 
-    @pytest.mark.parametrize("form", _FORMS)
-    def test_a_paid_row_shows_the_same_two_figures_locked(
-        self, auth_client, holding_a_carry, seed_periods, form,
+    def test_a_paid_rows_quick_edit_shows_the_same_two_figures_locked(
+        self, auth_client, holding_a_carry, seed_periods,
     ):
         """Marked Paid the box is disabled, still the own `$100.00`, the carry still under it."""
         _source, target = holding_a_carry
         transaction_service.settle_transaction(target)
         db.session.commit()
 
-        html = _form(auth_client, target, form)
+        html = _form(auth_client, target, "quick-edit")
 
         box = re.search(
             r'<input[^>]*name="estimated_amount"[^>]*>', html, re.S,
@@ -152,6 +152,21 @@ class TestTheBoxStatesTheOwnBudget:
         assert _carried_lines(html, target) == [
             f"+ $157.60 carried from {_day_of(seed_periods[1])}",
         ]
+
+    def test_a_paid_rows_page_says_the_same_two_figures_as_text(
+        self, auth_client, holding_a_carry, seed_periods,
+    ):
+        """Marked Paid its page draws no estimate box (ruling#6495): both figures, one line."""
+        _source, target = holding_a_carry
+        transaction_service.settle_transaction(target)
+        db.session.commit()
+
+        html = _form(auth_client, target, "full-edit")
+
+        assert 'name="estimated_amount"' not in html
+        assert (
+            f"Planned $100.00 + $157.60 carried from {_day_of(seed_periods[1])} Due"
+        ) in said(html)
 
     @pytest.mark.parametrize("form", _FORMS)
     def test_two_envelopes_carried_in_are_two_lines(

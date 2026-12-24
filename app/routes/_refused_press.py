@@ -2,8 +2,8 @@
 Shekel Budget App -- How a refused press is answered
 
 ONE decision for the doors of a full-edit popover that can free a bank line or
-delete a purchase -- the transaction popover's Save and Delete
-(``routes/transactions``) and the transfer popover's Save
+delete a purchase -- the transaction popover's Save, Delete and Undo
+(``routes/transactions``) and the transfer popover's Save and Undo
 (``routes/transfers``): whether a refusal REDRAWS the popover or is the
 surface's ordinary error.  Their Paid and Received free nothing (step#6229),
 so a refusal of one is always the ordinary error.

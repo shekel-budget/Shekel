@@ -4,8 +4,8 @@ Shekel Budget App -- Status Seam
 The single status-mechanics primitive for BOTH status-bearing rows.
 ``apply_status_change`` is the ONE place a ``Transaction.status_id`` or a
 ``Transfer.status_id`` is assigned.  Every status-changing path -- the manual
-``mark_done`` branch, the inline PATCH, ``cancel``, ``mark_as_credit`` /
-``unmark_credit``, the envelope ``settle_from_entries``, and the transfer
+``mark_done`` branch, the inline PATCH, ``cancel``, ``mark_as_credit``,
+``undo_payment``, the envelope ``settle_from_entries``, and the transfer
 service's one status writer for a transfer -- routes through it so the status
 mechanics are uniform and impossible to skip.
 
@@ -140,8 +140,10 @@ from app.services.status_seam._side import (
     sync_side_records,
 )
 from app.services.status_seam._way_back import (
+    UndoAct,
     cash_back_refusal,
     locked_edit_refusal,
+    reject_an_undo_of_nothing,
     undo_act,
     undo_refusal,
 )
@@ -176,6 +178,8 @@ __all__ = [
     "tender_account_id_of",
     "cash_back_refusal",
     "locked_edit_refusal",
+    "UndoAct",
+    "reject_an_undo_of_nothing",
     "undo_act",
     "undo_refusal",
     "deleted_row_payment_refusal",

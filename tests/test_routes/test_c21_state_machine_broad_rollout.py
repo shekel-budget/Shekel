@@ -3,7 +3,7 @@ Shekel Budget App -- C-21 Follow-up: Broad State Machine Rollout
 
 Verifies that ``verify_transition`` is wired into every state-changing
 endpoint that previously bypassed it: mark_done, cancel_transaction,
-and unmark_credit.  Cancelled rows can no longer slip into
+and undo_payment (unmark_credit until task#6502).  Cancelled rows can no longer slip into
 Paid/Received via these endpoints; identity transitions still succeed
 so HTMX double-clicks remain idempotent.  The old Credit rows' cases (a
 Credit row refused Paid and Cancelled, and its Undo CC deleting its CC
@@ -16,10 +16,13 @@ Audit reference: F-046 / F-047 / F-161 -- broad rollout following the
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import Status, TransactionType
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import account_service, status_seam
 from tests._test_helpers import (
@@ -183,50 +186,37 @@ class TestCancelTransactionStateMachine:
 
 
 # ══════════════════════════════════════════════════════════════════════
-# /transactions/<id>/unmark-credit
+# /transactions/<id>/undo-payment
 # ══════════════════════════════════════════════════════════════════════
 
 
-class TestUnmarkCreditStateMachine:
-    """``unmark_credit`` previously rewrote ``status_id`` to Projected
-    on any caller-supplied row -- including a Paid row that had no
-    payback to clean up.  The follow-up added a bespoke "must be in
-    Credit status" guard, which since step#1034 is Undo CC's refusal of a
-    row not on a card (``transaction_service.undo_credit``)."""
+class TestUndoPaymentStateMachine:
+    """``unmark_credit`` once rewrote ``status_id`` to Projected on any
+    caller-supplied row, and its follow-up guard refused a row not on a card.
+    The Undo button took its place at task#6502 and refuses a row that is not
+    paid (``status_seam.reject_an_undo_of_nothing``): a cancelled one above
+    all, whose legal move to Projected would bring a plan back."""
 
-    def test_paid_row_rejected_with_friendly_message(
-        self, app, auth_client, seed_user, seed_periods_today,
+    @pytest.mark.parametrize("status_name", ["Projected", "Cancelled"])
+    def test_a_row_not_paid_is_rejected_with_friendly_message(
+        self, app, auth_client, seed_user, seed_periods_today, status_name,
     ):
-        """Calling unmark-credit on a Paid row is refused with a
-        message that names the offending status."""
+        """400 naming the row and its status, which stays as it was."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            _walk_to(txn, "Paid")
+            _walk_to(txn, status_name)
 
-            resp = auth_client.delete(f"/transactions/{txn.id}/unmark-credit")
+            resp = auth_client.post(
+                f"/transactions/{txn.id}/undo-payment",
+                data={"version_id": str(txn.version_id), "shown_lines": ""},
+            )
+
             assert resp.status_code == 400
-            body = resp.data.decode()
-            assert "Paid" in body
-            assert "Only Credit" in body
-            db.session.refresh(txn)
-            # Row stays Paid -- the bespoke guard fires before the
-            # service writes anything.
-            assert txn.status.name == "Paid"
-
-    def test_projected_row_rejected_with_friendly_message(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """A Projected row also fails the bespoke guard -- there is
-        no Credit state to revert from."""
-        with app.app_context():
-            txn = _create_projected_expense(seed_user, seed_periods_today)
-
-            resp = auth_client.delete(f"/transactions/{txn.id}/unmark-credit")
-            assert resp.status_code == 400
-            body = resp.data.decode()
-            assert "Projected" in body
-            db.session.refresh(txn)
-            assert txn.status.name == "Projected"
+            assert (
+                f"Test Expense is {status_name.lower()}, so there is no payment to undo."
+            ) in resp.data.decode()
+            db.session.expire_all()
+            assert db.session.get(Transaction, txn.id).status.name == status_name
 
 # ══════════════════════════════════════════════════════════════════════
 # Transfer legs: route exception handling
@@ -498,60 +488,3 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
             assert reread_xfer.status_id == ref_cache.status_id(
                 StatusEnum.PROJECTED,
             )
-
-
-# ══════════════════════════════════════════════════════════════════════
-# Service-level Undo CC guard tests
-# ══════════════════════════════════════════════════════════════════════
-
-
-class TestUnmarkCreditServiceGuard:
-    """Direct service-level tests for Undo CC's guard,
-    ``transaction_service.undo_credit`` (``credit_workflow.unmark_credit``'s
-    until step#1034 deleted it).  Route-level coverage above
-    confirms the 400 translation; these tests pin the exception type
-    and message produced by the service so future refactors do not
-    silently regress the friendly-message contract."""
-
-    def test_raises_on_paid_status(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """Undo CC on a Paid txn raises ValidationError naming
-        the status."""
-        import pytest
-
-        from app.exceptions import ValidationError
-        from app.services import transaction_service
-
-        with app.app_context():
-            txn = _create_projected_expense(seed_user, seed_periods_today)
-            _walk_to(txn, "Paid")
-
-            with pytest.raises(ValidationError) as excinfo:
-                transaction_service.undo_credit(txn)
-            msg = str(excinfo.value)
-            assert "Paid" in msg
-            assert "Only Credit" in msg
-
-    def test_raises_on_cancelled_status(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """Undo CC on a Cancelled txn raises ValidationError too --
-        the bespoke guard fires before the state machine layer.
-
-        The second specimen exists so the guard is shown refusing more than one
-        non-Credit status; it was ``Settled`` -- the terminal archive -- until
-        plan step **balance:X-am** deleted it, and the guard reads
-        ``status.name`` rather than a status set, so any other status does."""
-        import pytest
-
-        from app.exceptions import ValidationError
-        from app.services import transaction_service
-
-        with app.app_context():
-            txn = _create_projected_expense(seed_user, seed_periods_today)
-            _walk_to(txn, "Cancelled")
-
-            with pytest.raises(ValidationError) as excinfo:
-                transaction_service.undo_credit(txn)
-            assert "Cancelled" in str(excinfo.value)

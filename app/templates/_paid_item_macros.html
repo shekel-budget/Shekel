@@ -1,0 +1,111 @@
+{% from "_money_macros.html" import money %}
+{% from "_withdrawal_macros.html" import line_figures, unexplained_again %}
+{#- **What a paid item's page says of its payment, on a bill's page and a
+    transfer's** (step#6229, the panel of ruling#6495): the button that takes
+    the payment back, the question it asks first, the bank line the payment is
+    matched to, and the plan's facts an undo opens.  `undo` is
+    `routes._paid_panel`'s `RowUndo` or `TransferUndo`; `w` is a
+    `match_withdrawal.MatchWithdrawal` or None. -#}
+
+{#- **The Undo button, or why there is none.**  One button, alone in its row, in
+    the words `status_seam.undo_act` gives.  It posts what the page showed: the
+    item's version, the bank lines the question named, and the leg's account
+    where a transfer's page was opened from a grid cell.  Where the undo would
+    be refused the reason stands in its place, so no press meets a refusal the
+    page already knew. -#}
+{% macro undo_control(undo, question, url, target_id, version_id, lines, leg_account_id=none) %}
+{%- if undo.refusal is not none %}
+<div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
+  <i class="bi bi-lock-fill"></i> {{ undo.refusal }}
+</div>
+{%- else %}
+<div class="d-flex gap-1 flex-wrap mb-2">
+  <button type="button" class="btn btn-xs btn-outline-secondary flex-grow-1"
+          hx-post="{{ url }}"
+          hx-target="#{{ target_id }}" hx-swap="innerHTML"
+          hx-disabled-elt="this"
+          hx-vals='{"version_id": "{{ version_id }}", "shown_lines": "{{ lines }}"{% if leg_account_id is not none %}, "leg_account_id": "{{ leg_account_id }}"{% endif %}}'
+          hx-confirm="{{ question | trim }}">
+    <i class="bi bi-arrow-counterclockwise"></i> {{ undo.act.button }}
+  </button>
+</div>
+{%- endif %}
+{% endmacro %}
+
+{#- **What pressing Undo on a paid row does, as its question says it.**  Plain
+    text: it fills a dialog.  The payment that goes and the plan the row goes
+    back to; for an envelope, the purchases that stay and what it holds back
+    again.  Then whatever else moves: the later paycheck a carried envelope's
+    leftover comes out of (ruling#4901), the card the undo leaves in credit
+    (ruling#3955), and the bank line that is unexplained again (R-CC80). -#}
+{% macro row_undo_question(txn, undo, planned, carry, left_in_credit, w) -%}
+{%- set again = 'received' if txn.is_income else 'paid' -%}
+{%- if undo.reopens -%}
+Reopen {{ txn.name }}?
+{%- if undo.purchases %} Its {{ undo.purchases }} purchase{{ ' stays' if undo.purchases == 1 else 's stay' }}
+{%- else %} It has no purchases
+{%- endif %}
+{%- if undo.held_back > 0 %}, and the {{ money(undo.held_back) }} left of its budget is held back again.
+{%- else %}, and nothing is left of its budget to hold back.
+{%- endif %}
+{%- else -%}
+Undo this {{ 'deposit' if txn.is_income else 'payment' }}?
+{%- if undo.payment %} The {{ money(undo.payment.amount) }} {{ again }} on {{ undo.payment.moved_on.strftime('%b %-d') }}{% if not txn.is_income %} from {{ undo.payment.account_name }}{% endif %} is removed, and {{ txn.name }}
+{%- else %} {{ txn.name }} was closed at $0.00, and it
+{%- endif %} is waiting to be {{ again }} again at its planned {{ money(planned) }}.
+{%- endif %}
+{%- if carry %} The {{ money(carry.amount) }} it carried into the {{ carry.target.pay_period.start_date.strftime('%b %-d') }} paycheck comes out of that paycheck. Marking it paid again does not put it back; carrying it forward again does.
+{%- endif %}
+{%- if left_in_credit and left_in_credit.by_an_undo %} {{ left_in_credit.card.name }} will be {{ money(left_in_credit.figure) }} in credit.
+{%- endif %}
+{%- if w and w.frees_a_line %} {{ unexplained_again(w, signed=false) }}
+{%- endif %}
+{%- endmacro %}
+
+{#- The same question for a transfer, whose payment is on both its accounts.  It
+    names no planned amount: a payment the app works out may ask another figure
+    once this one is gone. -#}
+{% macro transfer_undo_question(xfer, undo, amount, w) -%}
+Undo this payment?
+{%- if undo.moved is none %} It was closed at $0.00, and the transfer
+{%- elif undo.moved.left_on == undo.moved.reached_on %} The {{ money(amount) }} moved on {{ undo.moved.left_on.strftime('%b %-d') }} is removed from both accounts, and the transfer
+{%- else %} The {{ money(amount) }} that left {{ xfer.from_account.name }} on {{ undo.moved.left_on.strftime('%b %-d') }} and reached {{ xfer.to_account.name }} on {{ undo.moved.reached_on.strftime('%b %-d') }} is removed from both accounts, and the transfer
+{%- endif %} is waiting to be paid again.
+{%- if w and w.frees_a_line %} {{ unexplained_again(w, signed=false) }}
+{%- endif %}
+{%- endmacro %}
+
+{#- **The bank line a payment is matched to, and what unmatches it**, under the
+    payment's boxes (rulings R-CC46 / R-CC56 / R-CC59).  Saving another account
+    or $0.00 withdraws the match; another amount or day does not.  Each is named
+    only where its box is drawn and takes it. -#}
+{% macro matched_to(w, dom_id, account=false, zero=false) %}
+<div class="form-text mb-2" id="{{ dom_id }}">
+  Matched to the bank's {{ line_figures(w, signed=false) }}.
+  {%- if account or zero %} {{ 'Another account, or $0.00,' if account and zero else 'Another account' if account else '$0.00' }} unmatches {{ 'it' if w.lines | length == 1 else 'them' }}.{% endif %}
+</div>
+{% endmacro %}
+
+{#- **The plan an undo opens, as text**: the amount, due date and paycheck the
+    item was planned at, which its payment did not change.  `undo` says how
+    they are changed, and nothing where the undo would be refused, whose reason
+    stands above.  `due_is_its_repeats`: the date comes from how the item
+    repeats, so no undo opens it. -#}
+{% macro plan_facts(undo, planned, due_date, period_label, due_is_its_repeats, carried=none) %}
+<div class="small text-body-secondary mb-2">
+  <dl class="row gx-2 gy-0 mb-1">
+    <dt class="col-4 fw-normal text-muted">Planned</dt>
+    <dd class="col-8 mb-0 text-end font-mono">{{ money(planned) }}{% if carried %}{{ carried }}{% endif %}</dd>
+    <dt class="col-4 fw-normal text-muted">Due</dt>
+    <dd class="col-8 mb-0 text-end">{{ due_date.strftime('%b %-d, %Y') if due_date is not none else '--' }}</dd>
+    <dt class="col-4 fw-normal text-muted">Paycheck</dt>
+    <dd class="col-8 mb-0 text-end">{{ period_label }}</dd>
+  </dl>
+  {%- if undo.refusal is none %}
+  To change {{ 'the planned amount or the paycheck' if due_is_its_repeats else 'these' }}, {{ undo.act }} first.
+  {%- endif %}
+  {%- if due_is_its_repeats %}
+  The due date comes from how this repeats: change it there to move every one.
+  {%- endif %}
+</div>
+{% endmacro %}

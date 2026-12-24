@@ -1,15 +1,12 @@
 """
-Shekel Budget App -- Transaction route package: the two Credit doors.
+Shekel Budget App -- Transaction route package: the Credit door.
 
 Credit puts a row on the credit card (``transaction_service.mark_as_credit``,
-task#2929) and Undo CC takes it off again
-(``transaction_service.undo_credit``, task#3055).  **Moved out of
-:mod:`.mutations` at task#3056**, a pure move, because the press's
-own day and card would take that module (997 lines) past this project's
-1,000-line bound (ruling **balance:R-IR**: the session that breaks a module
-splits it).  The two doors
-are one concern -- the press and its undo -- and share nothing with the PATCH
-save or Mark Paid beyond the package helpers they already import.
+task#2929); the Undo every paid row has takes it off again
+(:mod:`.undo`).  **Moved out of :mod:`.mutations` at task#3056**, a pure
+move, because the press's own day and card would take that module (997 lines)
+past this project's 1,000-line bound (ruling **balance:R-IR**: the session that
+breaks a module splits it).
 """
 
 import logging
@@ -21,7 +18,6 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.routes._render_helpers import render_transaction_cell
-from app.routes._shown_lines import read_posted
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _INVALID_REFERENCE_MSG,
@@ -29,11 +25,9 @@ from app.routes.transactions._helpers import (
     _error_transaction_response,
     _get_owned_transaction,
     _stale_transaction_response,
-    _undo_credit_schema,
 )
-from app.routes.transactions._press import _refused_press, _refused_settle
+from app.routes.transactions._press import _refused_settle
 from app.services import transaction_service
-from app.services.match_press import Press
 from app.utils.auth_helpers import require_owner
 from app.utils.error_fragments import flatten_schema_errors
 
@@ -78,48 +72,5 @@ def mark_credit(txn_id):
         return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
     except (NotFoundError, ValidationError) as exc:
         return _refused_settle(txn_id, exc)
-    response = render_transaction_cell(txn)
-    return response, 200, {"HX-Trigger": "gridRefresh"}
-
-
-@transactions_bp.route("/transactions/<int:txn_id>/unmark-credit", methods=["DELETE"])
-@require_owner
-def unmark_credit(txn_id):
-    """Undo CC: take a row off the card (task#3055).
-
-    ``transaction_service.undo_credit``.  Optimistic locking: see
-    :func:`mark_credit`.  The button posts the bank lines its caption named
-    (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**),
-    and a card out of date is redrawn (**R-CC128**).
-    """
-    txn = _get_owned_transaction(txn_id)
-    if txn is None:
-        return "Not found", 404
-    errors = _undo_credit_schema.validate(request.args)
-    if errors:
-        return _error_transaction_response(
-            txn_id, flatten_schema_errors(errors), status=422,
-        )
-    posted = read_posted(_undo_credit_schema.load(request.args))
-
-    try:
-        with Press(posted.shown) as one_save:
-            transaction_service.undo_credit(txn, press=one_save)
-        db.session.commit()
-    except StaleDataError:
-        logger.info(
-            "Stale-data conflict on unmark_credit id=%d", txn_id,
-        )
-        return _stale_transaction_response(txn_id)
-    except ValidationError as exc:
-        # Raised when ``undo_credit`` refuses the request -- a row not on a
-        # card, e.g. a Paid row on checking, or the books holding the
-        # revert.  The fragment names the offending status so the user
-        # understands why; a card out of date is redrawn instead (ruling
-        # **R-CC128**).  No ``NotFoundError`` reaches here: the press names
-        # no account, and the row was proven the owner's above.  The old
-        # Undo CC re-loaded it by owner and could raise one, until step#1034
-        # deleted it.
-        return _refused_press(txn_id, exc, posted)
     response = render_transaction_cell(txn)
     return response, 200, {"HX-Trigger": "gridRefresh"}

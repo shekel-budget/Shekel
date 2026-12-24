@@ -198,14 +198,13 @@ class DrawnStatus:
     """What the screen shows of an item's status (:func:`drawn_status`).
 
     Attributes:
-        name: The word its labels, the popover's context line and the
-            dropdown's own option say: the stored status's, or
-            :data:`CREDIT_LABEL` for a row on a card.
+        name: The word its labels and the popover's context line say: the
+            stored status's, or :data:`CREDIT_LABEL` for a row on a card.
         is_settled: Whether it carries the Paid tick.  ``False`` for a row on
             a card, which is stored Paid and draws CC in the tick's place
             (finding#3063).
         on_card: Whether it is a row Paid on a credit card: the CC badge, the
-            credit chip and the popover's Undo CC.
+            credit chip.
     """
 
     name: str
@@ -219,9 +218,8 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     **The one answer to "what status does the owner see"** (task#3054), a
     Jinja global of the same name: the cell's chip and badge, the mobile
     card's and the Plan row's badge, the word in their labels and on the
-    popover's context line, the popover's Credit / Undo CC choice and the
-    label of its Status dropdown's own option, and the analytics calendar's
-    entries (:mod:`~app.services.calendar_day_flows`).
+    popover's context line, and the analytics calendar's entries
+    (:mod:`~app.services.calendar_day_flows`).
 
     **Worked out from two stored facts** (ruling#5810): the row is Paid and
     its payment's account is a card (``status_seam.settled_on_a_card``).

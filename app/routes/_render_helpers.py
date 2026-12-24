@@ -169,7 +169,7 @@ def fragment_basis(item: PlanItem) -> AmountBasis:
     row is worth, and what its own figure is), so one request derives one
     basis.  A render that reads more than its item opens the pass itself and
     asks :func:`amounts_against` for that pass's basis (the full-edit popover,
-    whose Undo CC line reads the card's balance, task#3095).
+    whose left-in-credit line reads the card's balance, task#3095).
 
     Args:
         item: The row or transfer side the fragment renders.

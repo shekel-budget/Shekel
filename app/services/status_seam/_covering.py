@@ -606,8 +606,7 @@ def _undo_payment(
     """Take *row*'s payment away: it left the settled band, so nothing moved.
 
     **Undo payment** (step#6229, ruling#2030), and every door that takes a row
-    out of the band reaches it: Status set back to Projected, and Undo CC,
-    which is the same act on a payment on a card.  The payment leaves through
+    out of the band reaches it, whichever account the payment is on.  The payment leaves through
     the one removal act (:func:`_withdraw`), which withdraws a match naming it,
     so its bank line waits to be matched again; it frees that line only where
     *press*'s page named it (ruling **R-CC127**).  A row holding no payment --
@@ -615,7 +614,7 @@ def _undo_payment(
     take, and its purchases are not touched.
 
     **A row taken off a credit card is logged here** (``credit_unmarked``,
-    naming the card), the one place both doors reach.  Owed to the *press*,
+    naming the card), the one place every such door reaches.  Owed to the *press*,
     which logs it only once the save is not refused.
 
     Args:

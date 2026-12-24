@@ -1,6 +1,5 @@
-{% from "_money_macros.html" import money %}
 {% from "_balance_question.html" import balance_question_fields %}
-{% from "_withdrawal_macros.html" import frees_lines, page_refusal_banner, shown_line_ids %}
+{% from "_withdrawal_macros.html" import page_refusal_banner %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
    Form submits via HTMX PATCH targeting the original cell by ID.
@@ -8,9 +7,9 @@
    Expected context: xfer, statuses, categories, budgets, settled.
    ``budgets`` is ``{transfer_id: what this transfer's amount IS}`` from
    ``routes._render_helpers.transfer_budgets``; ``settled`` is
-   ``{transfer_id: what it recorded}`` from ``transfer_settled_amount``.  Two
-   producers rather than one because the quick edit renders a plan and no
-   record.
+   ``{transfer_id: what it recorded}`` from ``transfer_settled_amount``, which
+   the paid body reads.  Two producers rather than one because the quick edit
+   renders a plan and no record.
    ``balance_question`` is ``transfer_service.balance_question``'s answer.
    Optional: leg_account_id -- when opened from a transfer LEG's grid cell
    (plan step balance:X-bi-6-1, ruling R-BAL87: the account that leg is on),
@@ -19,36 +18,22 @@
    transfers page's #xfer-cell-<xfer.id>, and post the id back so the
    route renders the leg's cell.
 
-   Finalised transfers (is_immutable: Paid / Received /
-   Cancelled) lock the BUDGET DECISIONS -- the amount, the period,
-   the due date: those inputs are disabled so they neither accept nor submit a
-   value (matching the route guard #26 -- a disabled input is omitted from the
-   POST, so a notes-only save still succeeds).  The category is locked on a
-   Cancelled transfer alone: no balance reads one, so a paid transfer's is open
-   (step#6229).  The Status dropdown and Notes
-   stay editable; set Status to Projected to unlock the amounts.
-
-   **The two OBSERVED FACTS are not locked**: what the bank actually moved
-   (Actual) and the day it moved it (Money moved on).  A lock protects a
-   decision from being rewritten; an observation gets corrected when the
-   statement disagrees, and neither requires reverting the transfer (developer
-   ruling, 2026-08-17).
+   **A PAID transfer's body is another file** (step#6229, ruling#6495):
+   ``transfers/_transfer_full_edit_paid.html``, drawn when the route found
+   something to undo (``undo``).  This one is the body of a transfer still
+   planned, and of a Cancelled one: that one locks the BUDGET DECISIONS -- the
+   amount, the period, the due date, the category -- by disabling those inputs,
+   so they neither accept nor submit a value (matching the route guard #26 -- a
+   disabled input is omitted from the POST, so a notes-only save still
+   succeeds).  The Status dropdown and Notes stay editable; set Status to
+   Projected to unlock the rest.
 #}
 {% set locked = xfer.status and xfer.status.is_immutable %}
 {% set target_id = leg_dom_id(xfer.id, leg_account_id) if leg_account_id else "xfer-cell-" ~ xfer.id %}
-{#- **The card's two payment captions, their one predicate stated ONCE** (plan
-    step credit_card:CC-5-4a-5, rulings R-CC59 / R-CC127): a $0.00 typed in
-    Actual, and Status set back to Projected (step#6229), each take BOTH legs'
-    payments off the books, so each names the lines `payment_withdraws` frees
-    -- the route's one read of that -- and the card posts those ids back
-    (`shown_lines`, below) exactly when they rendered.  Paid frees nothing and
-    posts nothing: only a paid transfer holds payments. -#}
-{% set payment_captions = payment_withdraws and payment_withdraws.frees_a_line
-   and xfer.status and xfer.status.is_settled %}
 {#- The root's id is what a press refused as out of date redraws (ruling
     R-CC128, "Redraw all"); `card_id` is the route's one spelling of it. -#}
 <div class="txn-full-edit-content" id="{{ card_id }}">
-  <div class="d-flex justify-content-between align-items-center mb-2">
+  <div class="d-flex justify-content-between align-items-center{{ '' if undo else ' mb-2' }}">
     <small class="fw-semibold text-truncate mw-px-200" title="{{ xfer.name or 'Transfer' }}">
       {{ xfer.name or 'Transfer' }}
     </small>
@@ -59,6 +44,9 @@
       is true now (ruling R-CC128). -#}
   {% if page_refusal %}{{ page_refusal_banner(page_refusal) }}{% endif %}
 
+  {% if undo %}
+  {% include "transfers/_transfer_full_edit_paid.html" %}
+  {% else %}
   <form hx-patch="{{ url_for('transfers.update_transfer', xfer_id=xfer.id) }}"
         hx-target="#{{ target_id }}"
         hx-swap="innerHTML"
@@ -68,12 +56,10 @@
        xfer.version_id and short-circuits with 409 when the form is
        stale (commit C-18). #}
     <input type="hidden" name="version_id" value="{{ xfer.version_id }}">
-    {#- **What this card's caption NAMED** (plan step
-        credit_card:CC-5-4a-5, ruling R-CC127): the lines `payment_withdraws`
-        frees when the two captions rendered, else nothing -- posted on every
-        Save.  ALWAYS rendered: a card that named nothing says so. -#}
-    <input type="hidden" name="shown_lines"
-           value="{{ shown_line_ids(payment_withdraws) if payment_captions else '' }}">
+    {#- **This card NAMES no bank line** (plan step credit_card:CC-5-4a-5,
+        ruling R-CC127), and says so: only a paid transfer holds payments
+        (step#6229). -#}
+    <input type="hidden" name="shown_lines" value="">
 
     {# Pass leg_account_id so the transfer route handler renders the
        leg's grid cell rather than the transfers page's cell.  Only
@@ -82,30 +68,16 @@
       <input type="hidden" name="leg_account_id" value="{{ leg_account_id }}">
     {% endif %}
 
-    {# Finalised-row notice (#26): the amount / period / category / due-date
-       below are locked until the transfer is reverted to Projected via the
-       Status dropdown, the category on a Cancelled one alone.
-
-       **It names WHICH amount, because the card has two.**  It read "Set Status
-       to Projected to edit the amount" three lines above an Actual box whose
-       own tooltip says the opposite -- two contradictory instructions about a
-       money field on one screen, and following the wrong one was measured to
-       discard the figure the user had just typed.  The transaction card was
-       disambiguated in the same step; this one was not until a neutral review
-       named it (2026-08-18). #}
+    {# Cancelled notice (#26): the plan below is locked until the transfer is
+       set back to Projected via the Status dropdown. #}
     {% if locked %}
     <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
-      <i class="bi bi-lock-fill"></i> This transfer is finalised. Set
-      <strong>Status</strong> to Projected to change the <strong>amount</strong>
-      or the period{{ '' if xfer.status.is_settled else ' or the category' }}. What your bank actually moved, and the day it
-      moved, you can correct right here.
+      <i class="bi bi-lock-fill"></i> This transfer is cancelled. Set
+      <strong>Status</strong> to Projected to change its amount, paycheck, due
+      date or category.
     </div>
     {% endif %}
 
-    {# The PLAN and the RECORD, side by side, because they are two different
-       facts about this transfer and neither edits the other (developer ruling,
-       2026-08-17).  Amount is the budget decision; Actual is what the bank
-       really moved. #}
     <div class="row g-2 mb-2">
       <div class="col">
         <label class="form-label mb-0 small">Amount</label>
@@ -139,75 +111,6 @@
         <input type="hidden" name="amount_as_rendered"
                value="{{ budgets[xfer.id] }}">
       </div>
-      {# **The ACTUAL: what the bank really moved.**
-
-         **Deliberately NOT disabled on a finalised transfer**, exactly like the
-         "Money moved on" date below and for the identical reason: the #26 lock
-         protects BUDGET DECISIONS from being rewritten, and this is an OBSERVED
-         FACT about the bank, which gets corrected when the statement disagrees.
-
-         **Until this box existed the transfer card was inconsistent with
-         itself**: the settle DAY was correctable in place and the FIGURE was
-         not, so restating what moved meant reverting the transfer, editing, and
-         settling again -- and a revert RETAINED the recorded figure (until
-         step#6229), so the re-settle silently re-booked the old number over the
-         re-planned one.
-         The lock produced a wrong figure, not friction.
-
-         Rendered for any SETTLED transfer, because that is exactly when the
-         fact exists.  There is no purchases branch here, unlike the transaction
-         card: a transfer holds no purchase -- every entry filed under it is a
-         side record (``ck_transaction_entries_side_link_is_a_record``) -- so a
-         transfer's figure is always the correctable kind.  (Measured on the
-         2026-08-17 production clone, while a transfer's legs were shadow rows:
-         0 shadows envelope-tracked, 0 entries attached to a shadow.)
-
-         ``min`` / ``max`` mirror the schema's ``_NON_NEGATIVE_MONETARY``,
-         the same browser-first / server-backstop layering the "Money moved
-         on" box below uses: the column is ``Numeric(12, 2)``, and an
-         unbounded figure reached the DATABASE as a ``DataError`` -- not an
-         ``IntegrityError``, so no route caught it and Save 500'd in
-         silence (adversarial review, 2026-08-18).
-
-         Prefilled from ``settled[xfer.id]`` -- the figure the transfer
-         stores -- so an untouched Save posts the same figure back and the
-         service writes nothing (``status_seam.correction_record``'s echo
-         rule).  Submitting a DIFFERENT number records it once, on the
-         transfer, as a human's correction.
-
-         The transfer stores one figure for both sides, so this is one box
-         for the transfer, where "Money moved on" is one box per side (each
-         side's record keeps its own day). #}
-      {% if xfer.status and xfer.status.is_settled %}
-      {# A settled transfer ALWAYS stores a figure since plan step
-         balance:X-bi-6-4d-2: ``0.00`` for a close of nothing (ruling
-         R-BAL365).  The "records NOTHING" legacy shape
-         (finding N-181) this box rendered EMPTY for has no spelling now; a
-         real figure typed over ``0.00`` is still the repair. #}
-      <div class="col">
-        <label class="form-label mb-0 small" for="settled-amount-{{ xfer.id }}">
-          Actual
-        </label>
-        <input type="number" step="0.01" inputmode="decimal"
-               name="settled_amount" id="settled-amount-{{ xfer.id }}"
-               value="{{ settled[xfer.id] }}"
-               min="0" max="10000000"
-               class="form-control form-control-sm"
-               title="What your bank actually moved. Correct it if your statement shows a different amount -- you do not need to set the transfer back to Projected to do that. Clearing the box does nothing; set Status to Projected to say the money did not move.">
-        {#- **What $0.00 here WITHDRAWS** (plan step credit_card:CC-5-4a-3,
-            ruling R-CC59, extending R-CC56 to this popover).  A transfer of
-            nothing moves nothing, so the status seam takes BOTH legs'
-            payments off the books, and every match naming either is
-            withdrawn -- said here, under the box, before the Save.
-            `payment_withdraws` is the route's one read of what the two
-            payments' leaving frees. -#}
-        {%- if payment_captions %}
-        <div class="form-text" id="zero-withdraws-{{ xfer.id }}">
-          Recording $0.00 {{ frees_lines(payment_withdraws) }}.
-        </div>
-        {%- endif %}
-      </div>
-      {% endif %}
     </div>
     {% if balance_question %}
     {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id) }}
@@ -233,11 +136,6 @@
         </option>
         {% endfor %}
       </select>
-      {%- if payment_captions %}
-      <div class="form-text" id="undo-withdraws-{{ xfer.id }}">
-        Setting Status to Projected takes this payment away and {{ frees_lines(payment_withdraws) }}.
-      </div>
-      {%- endif %}
     </div>
 
     {# Pay period selector -- move this transfer to a different period;
@@ -281,28 +179,7 @@
     </div>
     {% endif %}
 
-    {# Category #}
-    <div class="mb-2">
-      <label class="form-label mb-0 small">Category</label>
-      <select name="category_id" class="form-select form-select-sm"
-              {{ 'disabled' if locked and not xfer.status.is_settled else '' }}>
-        <option value="">-- None --</option>
-        {% for cat in categories %}
-        <option value="{{ cat.id }}" {{ 'selected' if xfer.category_id == cat.id else '' }}>
-          {{ cat.group_name }}: {{ cat.item_name }}
-        </option>
-        {% endfor %}
-      </select>
-    </div>
-
-    {# Notes #}
-    <div class="mb-2">
-      <label class="form-label mb-0 small">Notes</label>
-      <input type="text" name="notes"
-             value="{{ xfer.notes or '' }}"
-             class="form-control form-control-sm"
-             placeholder="Notes">
-    </div>
+    {% include "transfers/_transfer_category_and_notes.html" %}
 
     {# Due Date -- an INPUT on a transfer no rule generated, TEXT on a
        generated one.  The transaction twin in
@@ -365,62 +242,6 @@
       {% endif %}
     </div>
 
-    {# Money moved on -- ONE BOX PER SIDE (ruling R-BAL108; plan step
-       balance:X-bi-6-4c-3, where it was one box for the pair, ruling R-ED).
-       Each side keeps its own day and says how it is known (ruling R-BAL142):
-       the bank showed it, it was reconciled, the owner typed it, or it is a
-       guess borrowed from the other side.  Rendered ONLY for a settled
-       transfer, because that is exactly when the fact exists.  Deliberately NOT
-       disabled on a finalised transfer, unlike the amount / period / category /
-       due-date above: those are BUDGET DECISIONS the #26 lock protects, and
-       this is an OBSERVED FACT about the bank, corrected when the statement
-       disagrees.  The ONLY correction door for the legacy settled rows whose
-       day was invented from a pay period's start (finding N-181).
-
-       ``side_boxes`` is ``_render_helpers.transfer_side_boxes``: the SAME
-       producer the PATCH grades each submission against, off the legs'
-       records.  A side with evidence is PREFILLED with its own day, so an
-       untouched Save is an echo and states nothing.  A side BORROWING the other
-       side's day renders EMPTY with the borrowed day in its caption (ruling
-       R-BAL164), so typing any day there -- the borrowed one included -- makes
-       it that side's own; leaving it empty keeps it following.  A card's side
-       with none keeps the payment's own date (ruling#4906), and follows a
-       day typed in the other side's box.  A side with no
-       caption holds no day (a ``$0.00`` close moved nothing); typing one there
-       records it.
-
-       Changing a box MOVES MONEY on that side: its day is the ``entry_date``
-       its ledger posting is filed under, and a side borrowing it follows; the
-       service re-dates the postings and both accounts' anchor corrections in
-       the same request.  An empty submit means "leave it alone", never "clear
-       it" (the schema fields are not ``allow_none``); set Status to Projected
-       to remove the days.
-
-       ``max`` is TODAY (ruling R-EJ): a settled transfer's money has already
-       moved.  The browser refuses first; ``status_seam.reject_future_settle_day``
-       is the backstop.  ``min`` is the schedule's floor (ruling R-EL). #}
-    {% if xfer.status and xfer.status.is_settled %}
-    {% for box in side_boxes %}
-    <div class="mb-2">
-      <label class="form-label mb-0 small" for="{{ box.field }}-{{ xfer.id }}">
-        Money moved on, {{ box.account_name }}
-      </label>
-      <input type="date" name="{{ box.field }}" id="{{ box.field }}-{{ xfer.id }}"
-             value="{{ box.prefill.day.isoformat() if box.prefill is not none else '' }}"
-             min="{{ settle_day_min.isoformat() }}"
-             max="{{ today.isoformat() }}"
-             class="form-control form-control-sm"
-             {% if box.caption is not none %}aria-describedby="{{ box.field }}-caption-{{ xfer.id }}"{% endif %}
-             title="The day your bank actually moved this on {{ box.account_name }}. Correct it if your statement shows a different day. Leaving it empty changes nothing. Setting Status to Projected says the money did not move, and discards any day typed here.">
-      {% if box.caption is not none %}
-      <div class="form-text small" id="{{ box.field }}-caption-{{ xfer.id }}">
-        {{ box.caption }}
-      </div>
-      {% endif %}
-    </div>
-    {% endfor %}
-    {% endif %}
-
     {# Save / Cancel buttons #}
     <div class="d-flex gap-1 mb-2">
       <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
@@ -454,4 +275,5 @@
     </button>
     {% endif %}
   </div>
+  {% endif %}
 </div>

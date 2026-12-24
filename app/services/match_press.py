@@ -136,7 +136,7 @@ class Press:
       way.  So the door's rollback undoes the save, and its commit comes
       AFTER the ``with`` block.  **A save that reached NO match step is not
       compared**: a card's captions each name what one kind of submission
-      would free -- a ``$0.00`` Actual, Undo, a "Paid from" change -- and the
+      would free -- a ``$0.00`` amount, Undo, a "Paid from" change -- and the
       card posts them as one set, so a notes-only Save on it frees nothing and
       is not graded (ruling **R-CC135**: *"One-row buttons behave as now"*).
       Two pages PROMISED instead that their save would free exactly what they

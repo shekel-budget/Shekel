@@ -6,19 +6,22 @@ paycheck and due date it was planned at -- stays locked until the payment is
 undone (step#6229).  So a page that meets the lock tells the owner to undo
 first, and it may say so only where the undo would be accepted.  This module is
 the one answer to that, read by the two save doors' refusal
-(:func:`locked_edit_refusal`) and by the purchase list's
-(``entry_service.closed_purchases_refusal``), so no page sends the owner to an
-act another door then refuses.
+(:func:`locked_edit_refusal`), by the purchase list's
+(``entry_service.closed_purchases_refusal``) and by the paid item's own page,
+which draws its Undo button only there (``routes._paid_panel``), so no page
+sends the owner to an act another door then refuses.
 
 Reads the row, its definition and the row its budget was carried into, and
 writes nothing.  The refusals themselves are asked again by the seam's writer
 (:func:`._seam.apply_status_change`; a transfer's by
-``transfer_service.apply_status_to_all_three``), which is what holds them.  One
-of them is this module's to raise, a card's Cash back row
-(:func:`reject_reopening_cash_back`).
+``transfer_service.apply_status_to_all_three``), which is what holds them.  Two
+of them are this module's to raise: a card's Cash back row
+(:func:`reject_reopening_cash_back`), and an undo pressed on an item that is
+not paid (:func:`reject_an_undo_of_nothing`).
 """
 
 from collections.abc import Iterable
+from enum import StrEnum
 from typing import Optional
 
 from app.exceptions import ValidationError
@@ -35,7 +38,29 @@ from app.services.status_seam._refusals import (
 from app.utils.balance_predicates import settled_status_ids
 
 
-def undo_act(row: StatusBearingRow) -> str:
+class UndoAct(StrEnum):
+    """What taking a paid item back is called, each in the words of a sentence.
+
+    A member IS its phrase, as it follows "to change it,"; :attr:`button` is
+    the same act as its button says it, so a page's button and the refusal
+    that sends the owner to it name one act.
+    """
+
+    PAYMENT = "undo the payment"
+    DEPOSIT = "undo the deposit"
+    REOPEN = "reopen the envelope"
+
+    @property
+    def button(self) -> str:
+        """The act's button, in the words the owner picked (ruling#6495)."""
+        return {
+            UndoAct.PAYMENT: "Undo payment",
+            UndoAct.DEPOSIT: "Undo deposit",
+            UndoAct.REOPEN: "Reopen",
+        }[self]
+
+
+def undo_act(row: StatusBearingRow) -> UndoAct:
     """Return what taking *row* back from paid is called: "undo the payment", or its like.
 
     A paid row that holds a payment has it undone, a deposit's where the money
@@ -49,13 +74,33 @@ def undo_act(row: StatusBearingRow) -> str:
             loadable.
 
     Returns:
-        The act, in the words that follow "to change it,".
+        The :class:`UndoAct`.
     """
     if isinstance(row, Transfer):
-        return "undo the payment"
+        return UndoAct.PAYMENT
     if not row.covering_movements and (row.tracks_purchases or row.purchases):
-        return "reopen it"
-    return "undo the deposit" if row.is_income else "undo the payment"
+        return UndoAct.REOPEN
+    return UndoAct.DEPOSIT if row.is_income else UndoAct.PAYMENT
+
+
+def reject_an_undo_of_nothing(row: StatusBearingRow) -> None:
+    """Refuse an undo pressed on an item that is not paid.
+
+    A page drawn while the item was paid can press it after another tab undid
+    or cancelled it.  Without this a cancelled item would come back Projected,
+    the one move out of cancelled, through a button that said "Undo payment".
+
+    Args:
+        row: The row or transfer pressed.
+
+    Raises:
+        ValidationError: When *row* is not settled.  A 400.
+    """
+    if row.status_id not in settled_status_ids():
+        raise ValidationError(
+            f"{row.name or 'This transfer'} is {row.status.name.lower()}, so "
+            "there is no payment to undo."
+        )
 
 
 def cash_back_refusal(row: Transaction) -> Optional[str]:

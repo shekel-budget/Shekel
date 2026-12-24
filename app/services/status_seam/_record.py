@@ -547,11 +547,11 @@ def is_put_on_a_card(row: Transaction) -> bool:
     """Return whether *row* is Paid on a credit card it does not live on.
 
     **The one answer to "was this row put on the card from another account"**
-    (task#3055, ruling#2887), so to "does Undo CC take it off the card": the
-    undo removes the payment, and the reopened row is planned on its own
-    account again.  A bill that lives on the card is drawn Credit too, and
-    undoing it leaves it planned on the card.  Asked by the popover for the
-    caption that says so, by the status seam for what an undo logs, and by
+    (task#3055, ruling#2887), so to "does an undo take it off the card": the
+    undo removes the payment, and the row is planned on its own account again.
+    A bill that lives on the card is drawn Credit too, and undoing it leaves it
+    planned on the card.  Asked by the popover for the caption that says so, by
+    the status seam for what an undo logs, and by
     ``transaction_service._credit`` for what the card is left holding.
 
     A "Paid from" correction moves such a row's payment to another account in

@@ -12,7 +12,9 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
+from tests._cards import add_savings
 from tests._test_helpers import (
+    create_transfer,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
@@ -479,6 +481,53 @@ class TestCompanionBlockedTransactionRoutes:
         comp = sign_in_seed_companion(app)
         resp = comp.post(f"/transactions/{txn.id}/mark-credit")
         assert resp.status_code == 404
+
+    def test_companion_blocked_from_undoing_a_payment(
+        self, app, db, auth_client, seed_user, seed_periods_today, seed_companion,
+    ):
+        """Companion gets 404 on POST /transactions/<id>/undo-payment, the payment standing.
+
+        The page's own press, on a row they may mark paid: the owner's then goes
+        through, so the 404 is theirs and not a missing URL's.
+        """
+        txn = _create_companion_test_transaction(
+            db, seed_user, seed_periods_today,
+            companion_visible=True,
+        )
+        assert auth_client.post(f"/transactions/{txn.id}/mark-done").status_code == 200
+        db.session.expire_all()
+        press = {"version_id": str(txn.version_id), "shown_lines": ""}
+        door = f"/transactions/{txn.id}/undo-payment"
+
+        comp = sign_in_seed_companion(app)
+        assert comp.post(door, data=press).status_code == 404
+
+        db.session.expire_all()
+        assert txn.status.is_settled
+        assert auth_client.post(door, data=press).status_code == 200, "CONTROL: the door is there"
+
+    def test_companion_blocked_from_undoing_a_transfer(
+        self, app, db, auth_client, seed_user, seed_periods_today, seed_companion,
+    ):
+        """Companion gets 404 on POST /transfers/instance/<id>/undo-payment, both sides standing."""
+        xfer = create_transfer(
+            seed_user, seed_user["account"], add_savings(seed_user),
+            seed_periods_today[4],
+        )
+        db.session.commit()
+        assert auth_client.post(
+            f"/transfers/instance/{xfer.id}/mark-done",
+        ).status_code == 200
+        db.session.expire_all()
+        press = {"version_id": str(xfer.version_id), "shown_lines": ""}
+        door = f"/transfers/instance/{xfer.id}/undo-payment"
+
+        comp = sign_in_seed_companion(app)
+        assert comp.post(door, data=press).status_code == 404
+
+        db.session.expire_all()
+        assert xfer.status.is_settled
+        assert auth_client.post(door, data=press).status_code == 200, "CONTROL: the door is there"
 
     def test_companion_blocked_from_delete(
         self, app, db, seed_user, seed_periods_today, seed_companion,

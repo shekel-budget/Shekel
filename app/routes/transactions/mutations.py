@@ -201,9 +201,9 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # transition, exactly as the transfer side's day correction is
     # (:func:`transfer_service._status.apply_status_to_all_three`).
     # ``settle_day_for_status`` drops a day submitted alongside a revert out of
-    # the settled band (ruling **R-EG**), so the documented unlock path (set
-    # Status to Projected to edit the amounts) is not broken by the form
-    # re-submitting the day the row already carried.
+    # the settled band (ruling **R-EG**), so a page drawn before step#6229, whose
+    # Status box undid a payment, is not refused for re-submitting the day the
+    # row already carried.
     #
     # **This route does NOT decide what applying a status MEANS** --
     # ``transaction_service.apply_requested_status`` does.  Calling the seam
@@ -325,9 +325,9 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # (it moves to another grid row); an in-place edit only needs the
     # balance rows recomputed.  ``gridRefresh`` reloads the page (app.js);
     # the returned cell still swaps first, which is harmless before reload.
-    # The Actual box restates what a carried envelope cost and the Status box
-    # undoes its carry, so the rows its budget had rolled into are redrawn with
-    # it (plan step balance:X-ax).
+    # A corrected amount restates what a carried envelope cost, and a save that
+    # sets it back undoes its carry, so the rows its budget had rolled into are
+    # redrawn with it (plan step balance:X-ax).
     return (
         render_transaction_cell(txn) + render_carried_into_cells(carried_into),
         200,
@@ -532,7 +532,7 @@ def delete_transaction(txn_id):
 
     Responds with ``gridRefresh`` rather than ``balanceChanged`` because the
     row LEAVES the grid, which an in-place cell swap cannot express -- the same
-    reason ``cancel_transaction`` and ``unmark_credit`` keep it.  The body is
+    reason ``cancel_transaction`` and ``undo_payment`` keep it.  The body is
     empty: there is no cell left to render.
 
     Refusals (``deletion_refusal``) come back as the designed error fragment

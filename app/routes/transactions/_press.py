@@ -4,7 +4,7 @@
 whose popover wiring pushed that module past ``max-module-lines`` -- the
 shape :mod:`._gates` took at X-au-j.  Two answers, by what the press can be
 refused for: a press that can take a payment off the books
-(:func:`_refused_press`, the popover's Save, Delete and Undo CC) may be out of
+(:func:`_refused_press`, the popover's Save, Delete and Undo) may be out of
 date and redraw its popover, by the ONE decision both route packages share
 (:func:`app.routes._refused_press.answer_refused_press`); a press that settles
 (:func:`_refused_settle`, Paid, Received and Credit) frees no bank line

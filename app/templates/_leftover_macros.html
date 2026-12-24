@@ -177,6 +177,18 @@ This paycheck only. It normally {{ usual.normally }}.
 {% endcall %}
 {% endmacro %}
 
+{# The Carry Forward window's: what an envelope's paycheck does with its money left
+   over, beside its name (ruling#6635, "5A"), and whether the owner chose it for that
+   paycheck alone. #}
+{% macro leftover_tag(row) %}
+{% for here in LEFTOVER_CHOICES if here.id == row.leftover_outcome_id %}
+<span class="small text-body-secondary">
+  <i class="bi {{ here.icon }}" aria-hidden="true"></i>
+  {{ here.name }}{{ '' if here.id == row.leftover_answer_id else ', this paycheck only' }}
+</span>
+{% endfor %}
+{% endmacro %}
+
 {# The Recurring page's: the answer the current paycheck reads, in words under the
    expense's name, pressed to change it there (ruling#6635, "3C").  `payday` is that
    paycheck's first day.

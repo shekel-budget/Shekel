@@ -6,7 +6,7 @@ what its purchases came to.  It is reached two ways: every DOOR settles through
 :func:`._settle.settle_transaction`, the verb that decides what a settle books
 and calls this when the row holds purchases, while ``carry_forward_service``
 calls it directly for a batch, naming the row each envelope's unspent budget
-rolls into.
+rolls into, or none for one whose money goes back to checking (step#6530).
 
 It was the last function of :mod:`._settle` until plan step ``balance:X-ax``
 gave it that name to write and took the module past the 1000-line cap.  The cut
@@ -51,19 +51,22 @@ def settle_from_entries(
     verb, which chooses this branch when the row holds purchases (ruling
     **R-BAL78**: whatever its definition's flag says), while
     ``carry_forward_service._execute`` calls this directly
-    because it settles a batch whose unspent budgets roll forward
-    (see ``docs/carry-forward-aftermath-design.md`` Option F, and ruling
-    **R-FJ** below).
+    because it settles a batch whose unspent budgets roll forward, or go back
+    to checking (see ``docs/carry-forward-aftermath-design.md`` Option F, and
+    ruling **R-FJ** below).
 
     **An EMPTY entry list settles at ``Decimal("0")`` here and at the row's own
     estimate through :func:`~._settle.settle_transaction`, and that difference is RULED
     rather than incidental** (ruling **R-FJ**, finding **N-230**).  The two are
-    answering different questions, and **the LINK is what tells them apart**
-    (*rolled_into*, plan step ``balance:X-ax``, **ruling#3973**).  A
+    answering different questions, and **what each writes tells them apart**: a
+    door's close books a payment, and Carry Forward's books none.  A
     carried envelope's unspent budget is the next paycheck's: the close
-    records which row it rolled into, and that row's amount counts whatever
+    records which row it rolled into (*rolled_into*, plan step
+    ``balance:X-ax``, **ruling#3973**), and that row's amount counts whatever
     this one did not spend, derived from this row each time it is read -- so
-    booking the estimate here would count the same dollars twice.  A DOOR
+    booking the estimate here would count the same dollars twice.  One whose
+    money goes back to checking spent nothing and is linked to nothing, so
+    booking the estimate would take money out that never left (step#6530).  A DOOR
     relocates nothing: pressing Paid on an envelope says the budget is
     finished, and booking ``$0.00`` would record that no money left the
     account while marking the row Paid.  So the choice is the CALLER's act
@@ -158,9 +161,10 @@ def settle_from_entries(
             does not own.
         rolled_into: The row *txn*'s unspent budget rolls into, or ``None``
             for a close that carries nothing (the statement matcher's, the
-            reconcile panel's and the Paid button's).  ``carry_forward_service``
+            reconcile panel's, the Paid button's, and Carry Forward's of an
+            envelope whose money goes back to checking).  ``carry_forward_service``
             is the one caller that names one, and it names one for a FULLY
-            SPENT envelope too (**ruling#3976**), so a purchase removed
+            SPENT envelope that carries over too (**ruling#3976**), so a purchase removed
             later still rolls forward.  A row of *txn*'s own definition and
             scenario, as ``fk_transactions_rolled_into`` requires.
 

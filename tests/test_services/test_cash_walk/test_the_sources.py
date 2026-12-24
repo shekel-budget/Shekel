@@ -303,20 +303,21 @@ class TestAttributionIsOneKey:
 
 
 class TestTheWalkSeesOnlyItsOwnRows:
-    """Scope: this account, this scenario, contributing rows only."""
+    """Scope: this account and this scenario, whatever state the plan is in."""
 
-    def test_a_non_contributing_row_is_excluded_whatever_it_carries(
+    def test_a_hidden_transfers_payment_counts_until_its_save_is_refused(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """A soft-deleted transfer's settled leg must move nothing on the walk.
+        """Hiding a transfer changes nothing about the $80.00 that left checking.
 
-        The guard that matters most for money: every valuation is TOTAL over
-        the contributing gate -- a movement under a non-contributing parent
-        moves nothing (``movement_cash_leg``, ruling **R-FM**) and the row is
-        worth nothing (``covered_cash_leg``, ruling **R-BAL81**) -- but without
-        the SQL exclusion the row would still enter the stream.  Both defences
-        were pinned until plan step ``balance:X-bi-6-4d-2`` (the row absent,
-        AND every valuation of it zero); the second is pinned since (below).
+        The walk, ``movement_cash_leg`` and ``covered_cash_leg`` ask nothing of
+        a movement's parent (step#6230), so inside the save that hides the
+        transfer its payment is still worth ``-$80.00`` and checking reads
+        ``1,000.00 - 80.00 = $920.00``, as it did before.  Every one of them
+        read ``0.00``, and checking its $1,000.00 opening, until that step: a
+        hidden plan's money counted for nothing.  Its first Decision rules the
+        change.  What keeps the state out of the books is the database, which
+        refuses the commit.
 
         **The hidden row is a transfer's leg because no other can hold a
         movement** (ruling **R-CC92**, plan step ``credit_card:CC-5-4a-4``):
@@ -337,15 +338,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         refuses a transfer hidden holding one.  The transfer is hidden by
         SQL with the payments left on, the Checking leg -- its transfer and
         its side's record -- is valued inside the save, and the commit is
-        then refused.  It also hid the transfer's two twin rows by SQL; from
-        plan step ``balance:X-bi-6-4d-2``'s create door on there are none, so
-        that statement touched no row (measured at that step's
-        vacuous-residue checkpoint), and it is dropped.
-        DROPPED: ``settled_cash_facts(...) == []``.  Inside the save the walk
-        lists the hidden transfer's record as a fact at ``0.00``: finding
-        **BAL-534** deleted the walk's hidden-transfer filter, because the
-        state cannot be committed.  Every valuation is still zero and the
-        balance is unmoved.
+        then refused.
         """
         # pylint: disable=import-outside-toplevel
         from sqlalchemy import text
@@ -369,7 +362,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         db.session.commit()
         assert [fact.delta for fact in settled_cash_facts(
             account.id, scenario.id,
-        )] == [Decimal("-80.00")], "the leg must reach the walk while it counts"
+        )] == [Decimal("-80.00")], "the leg must reach the walk before it is hidden"
 
         # Hidden the way the soft delete left it until the step, less the
         # twins it also flagged (none exist since plan step
@@ -390,14 +383,14 @@ class TestTheWalkSeesOnlyItsOwnRows:
         ).one()
 
         assert leg.is_deleted is True
-        assert covered_cash_leg(leg, leg.account_id) == Decimal("0.00")
+        assert covered_cash_leg(leg, leg.account_id) == Decimal("-80.00")
         assert leg.covering_movements, (
             "the leg must carry its payment or this grades nothing"
         )
         assert {
             movement_cash_leg(leg, entry) for entry in leg.covering_movements
-        } == {Decimal("0.00")}
-        assert _running_balance(account, scenario) == Decimal("1000.00")
+        } == {Decimal("-80.00")}
+        assert _running_balance(account, scenario) == Decimal("920.00")
 
         with refused_by_database_rule(
             "was deleted while it still holds a recorded payment",

@@ -35,7 +35,6 @@ from app.services.transfer_legs import (
     TransferLeg,
     recorded_transfer_legs,
 )
-from app.utils.balance_predicates import balance_contributing_clause
 
 
 def _on_account(account_id: int) -> ColumnElement[bool]:
@@ -126,8 +125,10 @@ def rows_moving_money_on(account_id: int) -> ColumnElement[bool]:
     by, WHATEVER account the row is filed on: a Savings bill marked Paid from
     checking has its money on checking.  The analytics calendar loads such a
     row though it is on no member of the set (ruling#4938), so a figure
-    its totals count always has a line.  The scenario and the contributing
-    gate are the loader's own (``cash_flow_set._scoped``).
+    its totals count has a line.  The scenario and the contributing
+    gate are the loader's own (``cash_flow_set._scoped``), so the one figure
+    with no line is money under a cancelled plan, which no door makes
+    (``status_seam._refusals.reject_cancelling_held_purchases``).
 
     Args:
         account_id: The account the money moved on.
@@ -153,8 +154,8 @@ def _movements_of(
     (:func:`~._events.in_flight_movements`, the
     un-dated ones) so the two are a PARTITION of the same set rather than two
     filters that could disagree about which movements exist at all (plan step
-    ``balance:X-bi-4a``).  Four clauses, each load-bearing (a fifth, leaving
-    out a purchase the old CC flag marked, went at step#1034, which put each
+    ``balance:X-bi-4a``).  Three clauses, each load-bearing (one leaving
+    out a purchase the old CC flag marked went at step#1034, which put each
     on the card it was bought on: ruling#5552, finding#2975):
 
     * *scope* -- WHOSE movements: one account's for the fold
@@ -165,21 +166,21 @@ def _movements_of(
       fold's alone, until that task.
     * the parent's ``scenario_id`` -- a movement's scenario is its plan row's,
       read through ``transaction_id`` and never copied (ruling **R-BAL35**).
-    * the parent is BALANCE-CONTRIBUTING -- the shared
-      :func:`~app.utils.balance_predicates.balance_contributing_clause`, so a
-      soft-deleted or Cancelled parent's movements are worth nothing
-      here, and the worked-out ledger, which books this same load, holds no
-      line for one.
     * the parent is a PLAN ROW, by the join on ``transaction_id``: a
       transfer side's movement names no row (plan step
       ``balance:X-bi-6-4d-2``, ruling **R-BAL88**) and is read with its
       transfer by :func:`_dated_arms`' other arm.
 
-    Deliberately NOT narrowed by the parent's STATUS: a dated purchase
-    against a still-Projected envelope has left the bank exactly as one
-    against a closed envelope has, and an un-dated purchase against a closed
-    envelope is in flight exactly as one against an open envelope is
-    (ruling **R-BAL77**).
+    **Deliberately NOT narrowed by the parent's STATE, cancelled and deleted
+    included** (step#6230): what the bank did is no fact about the plan.  A
+    dated purchase against a still-Projected envelope has left the bank
+    exactly as one against a closed envelope has, and an un-dated purchase
+    against a closed envelope is in flight exactly as one against an open
+    envelope is (ruling **R-BAL77**).  Until step#6230 this left out a
+    Cancelled or soft-deleted parent's movements, so cancelling an envelope
+    that held a `$40.00` purchase the bank had taken raised the balance by
+    `$40.00` (finding#1451, finding#2040).  What a plan still EXPECTS is the
+    question its state answers, and :func:`~._facts.planned_cash_rows` asks it.
 
     The parent rides along through ``contains_eager`` on the join that
     already scopes the query, so no movement costs a second SELECT for its
@@ -206,7 +207,6 @@ def _movements_of(
         .filter(
             scope,
             Transaction.scenario_id == scenario_id,
-            balance_contributing_clause(),
             *narrowing,
         )
         .all()
@@ -222,22 +222,13 @@ def _dated_arms(
     movements (:func:`_movements_of`), and each transfer LEG's
     (:func:`app.services.transfer_legs.recorded_transfer_legs`) under the
     same scope stated over the TRANSFER, its period, side and figure read
-    there.  **The transfer arm states no contributing gate in
-    SQL** (finding **BAL-534**, deleted at plan step ``balance:X-bi-6-4d-2``
-    rather than graded): a DATED side record cannot sit under a deleted
-    transfer (``app.deleted_row_infrastructure``'s transfer arm) nor under
-    one that is not Paid or Received (``app.side_band_infrastructure``), so
-    the filter selected nothing the dated narrowing did not; the walk's
-    :func:`~._cash_leg.movement_cash_leg`, which values a movement for the
-    walk and the worked-out ledger alike, still asks the leg's gate.
+    there.  **Neither arm asks its parent's state** (:func:`_movements_of`
+    says why; the transfer arm's own filter went first, at plan step
+    ``balance:X-bi-6-4d-2``, finding **BAL-534**).
 
-    **Two narrowings, each load-bearing** (:func:`_movements_of` holds the
-    scope, scenario and contributing gate):
-
-    * ``settled_on IS NOT NULL`` -- the day the bank was seen to take the
-      money (:func:`_dated`).
-    * the parent is BALANCE-CONTRIBUTING -- a soft-deleted or Cancelled
-      parent's movements are worth nothing, as they post nothing.
+    **One narrowing of its own** (:func:`_movements_of` holds the scope and
+    the scenario): ``settled_on IS NOT NULL``, the day the bank was seen to
+    take the money (:func:`_dated`).
 
     These were :func:`~._events.settled_cash_facts`' own two queries until
     task#2526 gave the worked-out ledger the same two.
@@ -292,10 +283,7 @@ def _movement_pairs(
     The worked-out ledger's movement stream (task#2526): each
     dated movement beside the parent a reader books its lines from -- its
     plan row, or the :class:`~app.services.transfer_legs.TransferLeg` whose
-    record it is.  The transfer arm states no contributing gate in SQL
-    (:func:`_dated_arms`), and a reader that books lines need not ask it: it
-    values each through :func:`~._cash_leg.movement_cash_leg`, which is
-    ``0.00`` under a parent that contributes to no balance.
+    record it is.
 
     Args:
         rows: The plan-row movements, each with ``.transaction`` populated.

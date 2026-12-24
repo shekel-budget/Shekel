@@ -305,8 +305,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "cash_leg_of",
     # The MOVEMENT's twin of ``cash_leg_of`` (plan step X-bi-3b,
     # ruling **R-BAL35**): what ONE purchase or covering movement moves
-    # through its parent's account, its whole figure in the PARENT's
-    # direction, total over the card partition and the contributing gate.
+    # through its own account, its whole figure in the PARENT's direction,
+    # whatever the parent's state (step#6230).
     # Six readers spelled ``-amount`` for themselves before it (the walk's
     # fact producer, the ledger writer's target, the seam's family valuation,
     # the matcher's offer, register and undo).  Non-producing for the family's

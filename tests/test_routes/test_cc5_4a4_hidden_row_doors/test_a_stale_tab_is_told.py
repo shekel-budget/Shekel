@@ -14,7 +14,12 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
-from tests._test_helpers import derived_span, generate_row_of, make_expense_template
+from tests._test_helpers import (
+    derived_span,
+    generate_row_of,
+    make_expense_template,
+    leftover_answer_for,
+)
 
 from ._helpers import (
     _occurrence,
@@ -64,7 +69,7 @@ def _placed_one_off(seed_user, period, *, name, amount, is_envelope):
             name=name,
             amount=Decimal(amount),
             category_id=seed_user["categories"]["Groceries"].id,
-            is_envelope=is_envelope,
+            leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
         ),
         derived_span(period),
         scenario_id=seed_user["scenario"].id,

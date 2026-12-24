@@ -19,6 +19,7 @@ from tests._test_helpers import (
     current_pay_period,
     one_off_row_of,
     resolved_amount,
+    leftover_answer_for,
 )
 
 
@@ -144,6 +145,7 @@ class TestBornProjected:
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "status_id": str(done_id),   # crafted: must be ignored
                 "account_id": str(seed_user["account"].id),
             })
@@ -175,6 +177,7 @@ class TestBornProjected:
                 "pay_period_id": seed_periods_today[0].id,
                 "scenario_id": seed_user["scenario"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "status_id": str(received_id),   # crafted: must be ignored
             })
             assert response.status_code == 201
@@ -336,7 +339,10 @@ class TestCreateFragmentsCarryThePeriodId:
 
             created = auth_client.post(
                 "/transactions/inline",
-                data={**hidden, "estimated_amount": "42.00"},
+                data={
+                    **hidden, "estimated_amount": "42.00",
+                    "leftover_answer_id": leftover_answer_for(),
+                },
             )
             assert created.status_code == 201, created.get_data(as_text=True)
 

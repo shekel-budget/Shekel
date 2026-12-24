@@ -63,6 +63,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -106,6 +107,7 @@ def _account_with_a_planned_bill(seed_user, seed_periods):
         account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Planned bill",
     )
     db.session.add(template)

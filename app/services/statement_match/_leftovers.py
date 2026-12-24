@@ -117,6 +117,8 @@ if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
     # right: a line is built before the pass that rules on it exists.  The
     # safeguard value is an annotation for the same reason: it is set by
     # that pass, after the line exists.
+    from app.services.pay_calendar import DerivedPeriod
+
     from ._already_held import AlreadyHeld
     from ._verdict import RuleVerdict
 
@@ -509,7 +511,7 @@ def _creatable_lines(
                 add_shut.append(barred)
             continue
         creatable.append(_one_creatable(
-            line, _period_id_for(calendar, line.happened_on), by_period,
+            line, calendar.period_containing(line.happened_on), by_period,
             answers.view,
         ))
     return _SplitLines(
@@ -711,7 +713,7 @@ def _marked_joining(
 
 def _one_creatable(
     line: BankLine,
-    period_id: "int | None",
+    period: "DerivedPeriod | None",
     by_period: "dict[int, list[PurchaseDestination]]",
     view: RuleView,
 ) -> CreatableLine:
@@ -719,7 +721,7 @@ def _one_creatable(
 
     Args:
         line: The bank line.
-        period_id: The pay period covering the day it was MADE, or ``None``.
+        period: The pay period covering the day it was MADE, or ``None``.
         by_period: The offerable destinations, grouped by period.
         view: What the owner has said and what it can resolve against.
 
@@ -737,6 +739,7 @@ def _one_creatable(
         period test, which is what let plan step ``bank_import:X-gm`` add a
         second refusal to this value without adding a second guard.
     """
+    period_id = None if period is None else period.period_id
     offered = by_period.get(period_id, [])
     withheld = _add_refusal(line, period_id)
     return CreatableLine(
@@ -751,7 +754,7 @@ def _one_creatable(
         placement=(
             None if withheld is not None
             else placements_for(
-                line.merchant_id, view, offered, period_id=period_id,
+                line.merchant_id, view, offered, period=period,
             )
         ),
         withheld=withheld,

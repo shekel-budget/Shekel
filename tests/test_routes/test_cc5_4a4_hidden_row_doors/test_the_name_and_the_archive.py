@@ -22,6 +22,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_salary_profile,
     typed,
+    leftover_answer_for,
 )
 from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
 
@@ -251,6 +252,7 @@ class TestAnArchivedItemsRowSaysArchived:
                 account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                leftover_answer_id=leftover_answer_for(),
                 name="Day Job",
             )
             db.session.add(template)

@@ -24,10 +24,13 @@ Module map:
 * :mod:`app.routes.templates._bp` -- ``templates_bp`` declaration (leaf;
   cycle-break).
 * :mod:`app.routes.templates.surface` -- the unified ``/templates`` Recurring
-  page and its Monthly / Per-paycheck unit toggle, over both template kinds.
+  page over both template kinds, its Monthly / Per-paycheck unit toggle, and
+  the words under an expense's name that change its money left over there.
 * :mod:`app.routes.templates.crud` -- recurring-TRANSACTION template CRUD:
   create, edit, update, archive, unarchive, hard-delete, and the kind-agnostic
   recurrence-preview fragment endpoint.
+* :mod:`app.routes.templates._edit` -- the one act that saves a change to an item,
+  which the edit form and the Recurring page's words both call.
 """
 
 # Re-export ``templates_bp`` from the leaf declaration module so consumers that

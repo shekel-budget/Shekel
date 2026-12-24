@@ -41,13 +41,16 @@ def _create_expense(seed_user, seed_periods_today, *, is_envelope=False):
 
 
 def _option_tag(html, status_id):
-    """Return the ``<option>`` tag chunk for *status_id* from *html*.
+    """Return the Status box's ``<option>`` tag chunk for *status_id*.
 
-    Splitting on ``<option`` keeps each option's attributes in one
+    Read inside the Status box alone: another of the card's dropdowns has
+    options with the same numbers ("Money left over", step#6530).  Splitting on ``<option`` keeps each option's attributes in one
     chunk regardless of attribute order or line wrapping, so the
     assertions below cannot false-positive on a neighbouring option.
     """
-    for chunk in html.split("<option")[1:]:
+    before, found, after = html.partition('name="status_id"')
+    assert found, f"the fragment has no Status box: {before[:200]}"
+    for chunk in after.partition("</select>")[0].split("<option")[1:]:
         tag = chunk.split(">", 1)[0]
         if f'value="{status_id}"' in tag:
             return tag

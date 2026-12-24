@@ -39,6 +39,11 @@ _MIGRATION = load_migration_module(
 #: before it reads the schema this revision left, and up LAST.
 _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
 
+#: The newer revision that names a definition by the superkey this one adds,
+#: ``uq_transaction_templates_id_user`` (task#6655: one paycheck's choice for
+#: money left over), so it steps down before this one and up after it.
+_M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
+
 #: The three revisions above that hold a made transfer's record to the owner
 #: column this revision's downgrade drops, newest first (task#5267's transfer
 #: key and the two checks written over it since).  The round trip steps down
@@ -142,6 +147,7 @@ class TestBothDirections:
             owners[creation.id] = bundle["user"].id
         assert len(set(owners.values())) == 2
         at_head = _constraints()
+        _run(_M_CHOICE.downgrade, db.session)
         _run(_M_ITEM.downgrade, db.session)
         for newer in _ABOVE:
             _run(newer.downgrade, db.session)
@@ -199,6 +205,7 @@ class TestBothDirections:
         for newer in reversed(_ABOVE):
             _run(newer.upgrade, db.session)
         _run(_M_ITEM.upgrade, db.session)
+        _run(_M_CHOICE.upgrade, db.session)
 
         assert _constraints() == at_head
 

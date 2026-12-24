@@ -24,6 +24,7 @@ from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
     resolved_amount,
+    leftover_answer_for,
 )
 from app.models.amount_ownership import AmountOwnership
 from app.services import status_seam
@@ -415,6 +416,7 @@ class TestLoanAccountTransactionGuard:
             "category_id": category.id,
             "pay_period_id": seed_periods_today[0].id,
             "transaction_type_id": expense.id,
+            "leftover_answer_id": leftover_answer_for(),
             "scenario_id": seed_user["scenario"].id,
         }
 

@@ -21,6 +21,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     populate_in_a_fresh_pass,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -87,7 +88,7 @@ def _monthly_bill_from(seed_user, starts_on, *, is_envelope=False):
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name="Rent",
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     _db.session.add(template)
     _db.session.flush()

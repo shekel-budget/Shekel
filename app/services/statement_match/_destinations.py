@@ -179,7 +179,7 @@ def destinations_for(
     rows = (
         db.session.query(Transaction)
         .options(
-            # ``tracks_purchases`` below reads ``template.is_envelope`` for
+            # ``tracks_purchases`` below reads the definition's answer for
             # every template-generated row, so the template travels with the
             # scan for the same reason ``_transaction_candidates`` loads it:
             # a predicate in the comprehension must not cost a query per row.

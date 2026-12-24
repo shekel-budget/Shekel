@@ -35,6 +35,7 @@ from tests._test_helpers import (
     made_up_state,
     made_up_year,
     start_test_pay_list,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
 from app.tax_law import TaxLaw
@@ -87,6 +88,7 @@ class TestThePaycheckSeesTheWholeSchedule:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Car Payment"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            leftover_answer_id=leftover_answer_for(),
             name="Day Job",
         )
         db.session.add(template)

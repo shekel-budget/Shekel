@@ -768,7 +768,9 @@ def regenerate_keep_through_period(
 
 #: What :func:`_regenerable` reads off a row of each table, loaded with it.
 _REGENERABLE_READS = {
-    Transaction: (Transaction.template, Transaction.carried_from),
+    Transaction: (
+        Transaction.template, Transaction.carried_from, Transaction.leftover_choice,
+    ),
     Transfer: (Transfer.template,),
 }
 
@@ -893,14 +895,25 @@ def _as_its_rule_wrote_it(row) -> bool:
     back, what holds it is the money carried into it
     (:func:`_items_held` tells the two apart).
 
+    **An envelope the owner set differently for its paycheck is one they changed**
+    (step#6530): the rule writes the row back and not the choice, which goes with
+    the paycheck.  A choice whose row is gone from the paycheck is not asked about:
+    nothing is left there for it to speak of, and no screen shows it to be taken
+    back (a Decision on step#6530).
+
     Args:
         row: A live ``Transaction`` or ``Transfer``.
 
     Returns:
         ``True`` for a Projected row of a repeating definition that is no
-        override.
+        override and has no choice of its own for money left over.
     """
-    return row.recurs and not row.is_override and is_projected(row)
+    chosen = (
+        isinstance(row, Transaction) and row.leftover_choice_in_force is not None
+    )
+    return (
+        row.recurs and not row.is_override and is_projected(row) and not chosen
+    )
 
 
 def settled_item_count(user_id: int) -> int:

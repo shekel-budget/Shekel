@@ -35,6 +35,7 @@ from tests._test_helpers import (
     create_account_of_type,
     load_migration_module,
     run_migration_callable,
+    leftover_answer_for,
 )
 
 _MIGRATION = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
@@ -56,7 +57,7 @@ def _spending_on(account, name="Cash back"):
         category_id=None,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
-        is_envelope=True,
+        leftover_answer_id=leftover_answer_for(is_envelope=True),
     )
     db.session.add(template)
     db.session.flush()

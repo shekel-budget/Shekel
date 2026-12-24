@@ -19,18 +19,16 @@ _MERCHANT = 4001
 
 
 def _view(*rules, templates=None, categories=frozenset(), stale=None,
-          stale_categories=None, placeable=None, placed=None):
+          stale_categories=None):
     """Return the rule view these resolvers read, built by hand.
 
     Built here rather than through :meth:`RuleView.build` because these cases
     grade the RESOLVER: stating the inputs literally is what lets a case pin
     one of them (an archived category, a template with no row) without
     arranging the database into that shape first.  The reads themselves are
-    graded by the cases that go through ``review_set``.  *placeable* and
-    *placed* are the PLACE arm's two reads (leaf 7b-3 of ``balance:X-bi-7b``),
-    empty unless a case states them: no definition is placeable, so a
-    TEMPLATE answer with no row in the paycheck stays UNRESOLVED here, as it
-    did before that leaf.
+    graded by the cases that go through ``review_set``.  No definition is
+    placeable (the PLACE arm's own cases build their view), so a TEMPLATE
+    answer with no row in the paycheck stays UNRESOLVED here.
     """
     return RuleView(
         rules={rule.merchant_id: rule for rule in rules},
@@ -38,8 +36,7 @@ def _view(*rules, templates=None, categories=frozenset(), stale=None,
         active_categories=categories,
         stale_templates=stale or {},
         stale_categories=stale_categories or {},
-        placeable_templates=placeable or {},
-        placed_periods=placed or {},
+        placeable_templates={},
     )
 
 

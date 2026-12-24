@@ -29,9 +29,10 @@ delete, and this module is its twin for the edit.
    transfer twin drew after an adversarial review of plan step R10-b
    measured a route applying a definition unconditionally.  **A changed
    CATEGORY goes to every row besides, as a changed name does**
-   (:func:`_file_every_row`, step#6229).  The FLAGS need
-   no propagation at all: ``Transaction.tracks_purchases`` and
-   ``visible_to_companion`` read the definition for every row it names.
+   (:func:`_file_every_row`, step#6229).  What
+   happens to money left over and the companion flag need no propagation at
+   all: ``Transaction.tracks_purchases`` and ``visible_to_companion`` read the
+   definition for every row it names.
 
 Boundary discipline (``CLAUDE.md`` Architecture): ORM rows and plain data
 in, plain data out, no Flask import.  It MUTATES and does NOT commit -- the
@@ -62,9 +63,13 @@ from app.utils.balance_predicates import is_projected_clause
 # corrects the version a date reads, **R-BAL29**).  A setattr here would write
 # an attribute no column holds (plan step X-bp dropped ``default_amount``), so
 # the save would state no price and say nothing.
+#
+# What happens to money left over is absent because it too is dated (step#6530):
+# ``leftover_setting_service.save_answer`` is its one writer, stated by a door
+# before it calls :func:`apply_fields`.
 EDITABLE_FIELDS = frozenset({
     "name", "category_id", "transaction_type_id",
-    "account_id", "is_envelope", "companion_visible",
+    "account_id", "companion_visible",
 })
 
 

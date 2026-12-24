@@ -2,10 +2,11 @@
 
 Every value is a frozen dataclass over ``Decimal`` literals: the law is data the
 release carries, never a row a user or a deploy can write (ruling
-**salary:R-SAL74**).  A year is checked when its module is imported, so a
-transcription slip in next year's figures -- a bracket ladder with a gap, a
-filing status left out, a rate written as a percent -- stops the application
-from starting rather than pricing a paycheck against it.
+**salary:R-SAL74**).  Each value checks itself as it is built, and a year when
+the law is assembled, both as the app starts, so a transcription slip in next
+year's figures -- a bracket ladder with a gap, a filing status left out, a rate
+written as a percent -- stops the application from starting rather than pricing
+a paycheck against it.
 
 **The checks replace the per-user tables' constraints, one for one, and are
 never narrower.**  Until plan step salary:X-at-1 each user's copy of the law sat
@@ -184,9 +185,11 @@ class FederalCredits:
     The child tax credit and the refundable part of it per qualifying child
     (IRC sec. 24(a) and (h)), and the credit per other dependent (sec.
     24(h)(4)): the law states each once for every filing status, so a year
-    states each once (ruling#3340).  Until step#3206 every
+    holds each once (ruling#3340).  Until step#3206 every
     filing status stated its own copy -- four a year -- and nothing refused
-    copies that disagreed.
+    copies that disagreed.  The first two are published for each year; the
+    other-dependent credit is the statute's, one figure for every year it
+    holds (step#3408, :mod:`app.tax_law._federal_statutes`).
 
     ``withholding_child_credit_amount`` is the per-child credit Form W-4's
     Step 3 claims where it DIFFERS from the return's, and ``None`` where the
@@ -227,7 +230,12 @@ class FederalCredits:
 
 @dataclass(frozen=True)
 class FicaRules:
-    """One tax year's Social Security and Medicare rules (they carry no filing status)."""
+    """One tax year's Social Security and Medicare rules (they carry no filing status).
+
+    The wage base is published for each year.  The three rates and the
+    threshold are the statute's, each one figure for every year it holds
+    (step#3408, :mod:`app.tax_law._federal_statutes`).
+    """
 
     ss_rate: Decimal
     ss_wage_base: Decimal
@@ -433,7 +441,11 @@ class TaxYearLaw:
 
     ``sources`` names each published document the year's figures were
     transcribed from, so a reader checking a figure knows where to look and a
-    reader adding next year knows what to look for.  The federal rules cover
+    reader adding next year knows what to look for.  ``statute_sources`` cites
+    the federal statutes whose figures the year shares with others
+    (:func:`app.tax_law._assembly.year_law` fills it); it is a field of its
+    own so that a year citing no document of its own is still refused, though
+    every year cites those.  The federal rules cover
     every filing status, the per-child credits are stated once for all of them
     (ruling#3340), and FICA is always present, or the year does not load;
     a state appears only where the app supports it, and a state the app
@@ -446,6 +458,7 @@ class TaxYearLaw:
     federal_credits: FederalCredits
     fica: FicaRules
     states: Mapping[str, StateYearLaw]
+    statute_sources: tuple[str, ...] = ()
 
     def __post_init__(self):
         """Refuse a year out of range, lacking a status, its credits or FICA, or a source."""

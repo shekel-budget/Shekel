@@ -34,7 +34,11 @@ from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
-from tests._test_helpers import create_savings_account, make_salary_profile
+from tests._test_helpers import (
+    create_savings_account,
+    make_salary_profile,
+    leftover_answer_for,
+)
 from tests._definition_price import newest_price
 
 
@@ -49,6 +53,7 @@ def _txn_template(seed_user, amount="165.30", name="Geico"):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db.session.add(template)

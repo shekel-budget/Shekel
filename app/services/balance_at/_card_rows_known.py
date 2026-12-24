@@ -40,6 +40,12 @@ read Feb 20 is owed through Feb 20.  Taken as made on Feb 11, it stopped accruin
 interest (step#1247's Decision).  One typed since says that it went, and rule 2
 counts it from the first.
 
+**What a later balance shows went is asked about one statement**, the one T is asked
+of, so it is measured against books holding no interest charged since that statement
+closed (:meth:`~._card_owed._CardOwed.moved`, step#1247's Decision): $800 owed and
+unmarked, $19.94 charged Feb 5 and $800 typed Feb 10 shows nothing went, where
+measured with the charge it would show $19.94.
+
 **Only the first later balance is read**, because it says what had gone by its own
 day, and each one after it measures what moved since that one: a purchase nobody
 recorded, in a balance typed in March, says nothing of January's payment.
@@ -57,60 +63,54 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no query, no write; all
 money is :class:`~decimal.Decimal`.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 from app.utils.money import ZERO
 
-from ._assertions import CashAnchorCorrection
 from ._card_credits import _Credit
-from ._statements_due import moved_by_true_ups
+from ._card_owed import _CardOwed
 
 
 def rows_known_by(
     day: date,
+    closes: date,
     rows: "list[_Credit]",
-    corrections: "Sequence[CashAnchorCorrection]",
+    card: _CardOwed,
     priced_then: "Callable[[], list[_Credit]]",
 ) -> "list[_Credit]":
     """Return a card's worked-out rows, those dated by *day* as the end of it knew them.
 
     Args:
         day: The day (the module docstring's T).
-        rows: Every worked-out row at its price now.
-        corrections: The card's true-ups' corrections, the fold's own.
+        closes: The close of the statement *day* is asked about, by *day*.
+        rows: The worked-out rows at their price now, every one dated by *day*
+            among them.
+        card: What the card owes, and what each balance typed moved it by.
         priced_then: The rows dated by *day*, oldest first, priced reading no
             true-up and no money after it.  Asked only where a balance was
             typed for it or since.
 
     Returns:
-        One credit per row.  One dated after *day* is at its price now: it is
+        One credit per row of *rows*.  One dated after *day* is at its price now: it is
         no money in by then, and the first of them is the payment that comes
         next.  With no balance typed for *day* or since, each is at its price
         now, dated as rule 3 says (:func:`_from_the_day_known`).
     """
-    typed_on = min(
-        (
-            correction.observed_on for correction in corrections
-            if correction.observed_on >= day
-        ),
-        default=None,
-    )
+    typed_on = card.first_typed_from(day)
     if typed_on is None:
-        return [_from_the_day_known(credit, corrections) for credit in rows]
+        return [_from_the_day_known(credit, card) for credit in rows]
     # Typed for *day* itself, nothing went between the two: rule 1 is rule 2's cap at $0.00.
-    went = max(ZERO, -moved_by_true_ups(corrections, day, typed_on))
+    went = max(ZERO, -card.moved(closes, after=day, through=typed_on))
     return [
         *_capped_together(priced_then(), went),
         *(credit for credit in rows if credit.dated_on > day),
     ]
 
 
-def _from_the_day_known(
-    credit: _Credit, corrections: "Sequence[CashAnchorCorrection]",
-) -> _Credit:
+def _from_the_day_known(credit: _Credit, card: _CardOwed) -> _Credit:
     """Return *credit*, a row at its price now, dated the day it can be taken as made.
 
     Its own date, unless a balance was typed for that day or after it: that
@@ -120,17 +120,14 @@ def _from_the_day_known(
     Args:
         credit: The row at its price now, no balance typed for the day asked
             about or since.
-        corrections: The card's true-ups' corrections.
+        card: What the card owes, and the days a balance was typed for it.
 
     Returns:
         The credit, its date moved to :attr:`~._card_credits._Credit.held_from`
         where a balance shows it had not gone.
     """
-    shown_not_gone = any(
-        credit.dated_on <= correction.observed_on < credit.held_from
-        for correction in corrections
-    )
-    if shown_not_gone:
+    typed_on = card.first_typed_from(credit.dated_on)
+    if typed_on is not None and typed_on < credit.held_from:
         return replace(credit, dated_on=credit.held_from)
     return credit
 

@@ -5,15 +5,24 @@ company adds when a cycle closes: which part of the card's balance accrues on
 each day of it, handed to the one walk of those days
 (:func:`app.services.card_interest.cycle_interest`).
 
+**It is asked of the card as it stands at the close** (step#1247): its payments dated by
+then and the interest of every earlier close, never of the finished balance, which holds
+this charge too.  The walk that prices the two in date order asks it once for each
+close (:mod:`._card_walk`), and the charge is a line of the card's books on its closing
+day, inside the statement that closes (:class:`~._card_owed.InterestCharge`), so a
+later cycle's ``old`` holds it.  $800.00 unpaid from Jan 5 at 29% is charged $19.94 on
+Feb 5, and Mar 5's cycle accrues $819.94.
+
 **Two statements decide it**, each by whether it was paid in full by its due
-date (:attr:`~._statements_due.StatementToFallDue.grace_kept`): the one the cycle
+date (:meth:`~._card_pricing._CardPricing.left_by_the_due_date`, which the card's page
+reads too, :attr:`~._statements_due.StatementToFallDue.grace_kept`): the one the cycle
 opened on, and the last to fall due by the day it opened, which says whether
 grace was already lost.  **The one the cycle opened on is asked by the close
 where that comes before its due date** (finding#6671): the card company works the
 charge out at the close, from what it knows then, so nothing paid later moves it.
 
 With ``old`` what is left at a day's end of what the cycle opened on, worked out as
-that answer works it out (:meth:`~._card_payment.CardPayments.left_of_statement`),
+that answer works it out (:meth:`~._card_pricing._CardPricing.left_of_statement`),
 and ``new`` what has been charged since (step#1246's Decisions 10 and 12).  The two
 part only where a change of terms makes two statements fall due on one day, as that
 answer is asked by the due date and this by the close (step#6611):
@@ -40,7 +49,8 @@ never before the cycle opened: its posting day decides only which cycle holds it
 (:class:`~._card_charges.CardCharge`).
 
 **A balance update is read by what those since the cycle opened moved the card by
-together** (ruling#4178).  A net drop comes off ``old``, so on a first miss, by the
+together** (ruling#4178), measured against the books of the statement it opened on
+(:meth:`~._card_owed._CardOwed.moved`).  A net drop comes off ``old``, so on a first miss, by the
 missed due date, off every day: a payment was in time, and a statement entered
 too high was never owed.  A net rise joins ``new`` on the day of the update: an
 update never moves what a statement held (ruling#4159), so it is a purchase
@@ -50,8 +60,6 @@ nobody recorded.
 rests on one is not worked out (:class:`StatementNotKnown`), but for a card whose
 books opened owing nothing, which had paid it.
 
-Nothing here adds the charge to the card's balance: step#1247 makes it a row.
-
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
@@ -60,29 +68,26 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 from typing import TYPE_CHECKING
 
-from app.models.account import Account
-from app.services.account_projection import is_revolving
-from app.services.card_apr import load_card_aprs
+from app.enums import CardPaymentModeEnum
+from app.services.card_apr import CardApr, load_card_aprs
 from app.services.card_interest import AprNotStated, cycle_interest
 from app.services.card_statement import (
     CycleWindow,
-    cycle_containing,
     due_date_for,
     last_close_before,
 )
 from app.services.liability_sign import owed
 from app.utils.money import ZERO
 
-from ._card_charges import CardCharge, card_charges_in
-from ._cash_fold import AssembledCashFold, assembled_fold
-from ._statements_due import moved_by_true_ups
+from ._card_charges import CardCharge, planned_charges, recorded_charges
+from ._card_credits import _Credit
+from ._card_pricing import _CardPricing
 
 if TYPE_CHECKING:
     from app.models.credit_card_params import CreditCardParams
-
-    from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -104,69 +109,134 @@ class StatementNotKnown:
     closes: date
 
 
-def card_interest(
-    card: Account, ctx: "BalanceContext", closes: date,
-) -> "Decimal | AprNotStated | StatementNotKnown":
-    """Return the interest *card* charges when the cycle closing on *closes* closes.
+#: What a close charges, or why it cannot be worked out.
+InterestAnswer = Decimal | AprNotStated | StatementNotKnown
 
-    Read against the plan for what is still to come, so an open or a later
-    cycle's charge is the one the plan as it stands leads to.
 
-    Args:
-        card: The card.
-        ctx: The read pass.
-        closes: One of the card's close dates, no later than the last saved
-            paycheck's end.
+@dataclass(frozen=True)
+class _AtTheClose:
+    """A card at one of its closes: what its interest is worked out from.
 
-    Returns:
-        The charge in cents, ``0.00`` in grace; or what it could not be worked
-        out for: the statement before the books, or the first day a balance
-        accrued with no APR stated.
-
-    Raises:
-        ValueError: *card* is not a revolving account; *closes* is no close
-            date of its; or it is past the last saved paycheck, where a payment
-            due has no row and every statement would read as missed.
-        ForeignAccountError: The card belongs to another owner.
-        BaselineMissingError: This pass has no baseline scenario.
-        AmountUnresolvable: The card has no terms, so no cycle.
+    Attributes:
+        pricing: The card's books, with the interest of every earlier close.
+        priced: Its worked-out payments dated by the close, priced.
+        as_of: The read pass's day.
     """
-    if not is_revolving(card):
-        raise ValueError(
-            f"Account {card.id} is not a credit card, so no cycle of its "
-            f"closes on {closes}."
+
+    pricing: _CardPricing
+    priced: "list[_Credit]"
+    as_of: date
+
+    def paid_in_full(self, closes: date) -> bool:
+        """Return whether the statement closing on *closes* was paid in full by its due date.
+
+        Args:
+            closes: A close of the card's, its due date by this close.
+
+        Returns:
+            Whether none of its balance was left then (ruling#5785); ``True`` for one
+            that closed before the books opened, which its caller asks of a card
+            that opened owing nothing alone.
+        """
+        if closes < self.pricing.owed.walk.opening.opened_on:
+            return True
+        due_on = due_date_for(self.pricing.terms.versions, closes)
+        return self.pricing.left_by_the_due_date(
+            CardPaymentModeEnum.STATEMENT_BALANCE, due_on, self.as_of,
+            self.pricing.rows_by_the_due_date(due_on, self.as_of, self.priced),
+        ) <= ZERO
+
+    def paid_by_the_close(self, cycle: CycleWindow, due_on: date) -> bool:
+        """Return whether the statement *cycle* opened on was paid in full, as its close knows it.
+
+        By its due date (:meth:`paid_in_full`), or by the cycle's last day where a
+        change of terms puts the due date after it.
+
+        Args:
+            cycle: The cycle closing.
+            due_on: The due date of the statement it opened on.
+
+        Returns:
+            Whether nothing was left of it by then.
+        """
+        opened_on = cycle.previous_close
+        if due_on <= cycle.closes or opened_on < self.pricing.owed.walk.opening.opened_on:
+            return self.paid_in_full(opened_on)
+        return self.left_of(cycle, cycle.closes) <= ZERO
+
+    def left_of(self, cycle: CycleWindow, day: date) -> Decimal:
+        """Return what is left at the end of *day* of the statement *cycle* opened on."""
+        return self.pricing.left_of_statement(cycle.previous_close, day, self.priced)
+
+
+class CardInterest:
+    """What a card is charged at each of its closes, asked one close at a time.
+
+    Holds what no close changes: the charges on the card, and its APRs, read at most
+    once and only if something accrues, so a card in grace reads none.
+    """
+
+    def __init__(self, pricing: _CardPricing, as_of: date) -> None:
+        """Bind the card and the read pass's day.
+
+        Args:
+            pricing: The card's books.  Its walk, plan and terms alone are read, which
+                no close's interest changes.
+            as_of: The read pass's day.
+        """
+        self._card_id = pricing.terms.card_id
+        self._versions = pricing.terms.versions
+        self._opening = pricing.owed.walk.opening
+        self._as_of = as_of
+        self._charges = [
+            *recorded_charges(pricing.owed.walk), *planned_charges(pricing.plan),
+        ]
+
+    @cached_property
+    def _aprs(self) -> "list[CardApr]":
+        """The card's APR series."""
+        return load_card_aprs(self._card_id)
+
+    def at(
+        self, cycle: CycleWindow, pricing: _CardPricing, priced: "list[_Credit]",
+    ) -> InterestAnswer:
+        """Return the interest charged when *cycle* closes (the module docstring).
+
+        Args:
+            cycle: One of the card's cycles, closing after its books opened and no
+                later than the last saved paycheck's end.
+            pricing: The card's books, with the interest of every earlier close.
+            priced: Its worked-out payments dated by the close, priced.
+
+        Returns:
+            The charge in cents, ``0.00`` in grace; or what it could not be worked
+            out for: the statement before the books, or the first day a balance
+            accrued with no APR stated.
+        """
+        earlier = _last_to_fall_due_by(self._versions, cycle.previous_close)
+        opening = self._opening
+        if earlier < opening.opened_on and owed(opening.opening_equity) > ZERO:
+            return StatementNotKnown(closes=earlier)
+        card = _AtTheClose(pricing, priced, self._as_of)
+        before = card.paid_in_full(earlier)
+        due_on = due_date_for(self._versions, cycle.previous_close)
+        if before and due_on >= cycle.closes:
+            return _ZERO_MONEY
+        opened_on = card.paid_by_the_close(cycle, due_on)
+        if before and opened_on:
+            return _ZERO_MONEY
+        return cycle_interest(
+            cycle,
+            _accruing(
+                cycle,
+                _owing(card, cycle, [
+                    charge for charge in self._charges if cycle.contains(charge.on)
+                ]),
+                repaid_by=due_on if before else cycle.opens,
+                purchases_accrue=not opened_on,
+            ),
+            self._aprs,
         )
-    fold = assembled_fold(card, ctx)
-    versions = fold.card_payments.terms.versions
-    cycle = cycle_containing(versions, closes)
-    horizon = fold.calendar.horizon()
-    if cycle.closes != closes or horizon is None or closes > horizon:
-        raise ValueError(
-            f"Card {card.id} has no cycle to charge interest for closing on "
-            f"{closes}: it must be a closing date (the next is {cycle.closes}) "
-            f"on or before the last saved paycheck's end ({horizon})."
-        )
-    earlier = _last_to_fall_due_by(versions, cycle.previous_close)
-    opening = fold.walk.opening
-    if earlier < opening.opened_on and owed(opening.opening_equity) > ZERO:
-        return StatementNotKnown(closes=earlier)
-    before = _paid_in_full(fold, ctx.as_of, earlier)
-    due_on = due_date_for(versions, cycle.previous_close)
-    if before and due_on >= closes:
-        return _ZERO_MONEY
-    opened_on = _paid_by_the_close(fold, ctx.as_of, cycle, due_on)
-    if before and opened_on:
-        return _ZERO_MONEY
-    owing = _owing(fold, cycle, card_charges_in(card, ctx, cycle))
-    return cycle_interest(
-        cycle,
-        _accruing(
-            cycle, owing,
-            repaid_by=due_on if before else cycle.opens,
-            purchases_accrue=not opened_on,
-        ),
-        load_card_aprs(card.id),
-    )
 
 
 def _last_to_fall_due_by(
@@ -191,60 +261,17 @@ def _last_to_fall_due_by(
     return closes
 
 
-def _paid_in_full(fold: AssembledCashFold, as_of: date, closes: date) -> bool:
-    """Return whether the statement closing on *closes* was paid in full by its due date.
-
-    Args:
-        fold: The card's fold.
-        as_of: The read pass's day.
-        closes: A close of the card's.
-
-    Returns:
-        :attr:`~._statements_due.StatementToFallDue.grace_kept`; ``True`` for one
-        that closed before the books opened, which its caller asks of a card
-        that opened owing nothing alone.
-    """
-    if closes < fold.walk.opening.opened_on:
-        return True
-    return fold.card_payments.statement_closed_on(
-        closes, as_of, fold.card_estimate.payments_after,
-    ).grace_kept
-
-
-def _paid_by_the_close(
-    fold: AssembledCashFold, as_of: date, cycle: CycleWindow, due_on: date,
-) -> bool:
-    """Return whether the statement *cycle* opened on was paid in full, as its close knows it.
-
-    By its due date (:func:`_paid_in_full`), or by the cycle's last day where a
-    change of terms puts the due date after it.
-
-    Args:
-        fold: The card's fold.
-        as_of: The read pass's day.
-        cycle: The cycle a charge closes.
-        due_on: The due date of the statement it opened on.
-
-    Returns:
-        Whether nothing was left of it by then.
-    """
-    opened_on = cycle.previous_close
-    if due_on <= cycle.closes or opened_on < fold.walk.opening.opened_on:
-        return _paid_in_full(fold, as_of, opened_on)
-    return fold.card_payments.left_of_statement(opened_on, cycle.closes) <= ZERO
-
-
 @dataclass(frozen=True)
 class _Owing:
     """What a card owes over one cycle, by day, split as its interest reads it.
 
     Attributes:
         old_on: What is left at the end of each day of the statement the cycle
-            opened on (:meth:`~._card_payment.CardPayments.left_of_statement`):
+            opened on (:meth:`~._card_pricing._CardPricing.left_of_statement`):
             negative once more than it has gone, which comes off what is new.
         moved_on: What the balance updates since the cycle opened have moved
             what is owed by, by the end of each day
-            (:func:`~._statements_due.moved_by_true_ups`).
+            (:meth:`~._card_owed._CardOwed.moved`).
         charges: The charges its balance took in during the cycle.
     """
 
@@ -264,26 +291,23 @@ class _Owing:
 
 
 def _owing(
-    fold: AssembledCashFold, cycle: CycleWindow, charges: "list[CardCharge]",
+    card: _AtTheClose, cycle: CycleWindow, charges: "list[CardCharge]",
 ) -> _Owing:
     """Return what the card owes over *cycle*, what it opened on apart from what is new.
 
     Args:
-        fold: The card's fold.
+        card: The card at the close.
         cycle: The cycle.
         charges: The charges its balance took in during it.
 
     Returns:
         The :class:`_Owing`.
     """
-    payments = fold.card_payments
+    opened_on = cycle.previous_close
     return _Owing(
-        old_on={
-            day: payments.left_of_statement(cycle.previous_close, day)
-            for day in cycle.days
-        },
+        old_on={day: card.left_of(cycle, day) for day in cycle.days},
         moved_on={
-            day: moved_by_true_ups(payments.corrections, cycle.previous_close, day)
+            day: card.pricing.owed.moved(opened_on, after=opened_on, through=day)
             for day in cycle.days
         },
         charges=charges,
@@ -314,4 +338,4 @@ def _accruing(
     return accruing
 
 
-__all__ = ["StatementNotKnown", "card_interest"]
+__all__ = ["CardInterest", "InterestAnswer", "StatementNotKnown"]

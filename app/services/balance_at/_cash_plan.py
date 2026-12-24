@@ -286,7 +286,7 @@ class _CashPlan:
         money by the day the balance holds it reads the days and figures the
         balance does.  The money into a card its payment rule reads
         (:func:`~._card_credits._planned_credits`) and the charges on it
-        (:func:`~._card_charges.card_charges_in`) are this list, each by its
+        (:func:`~._card_cycle_doors.card_charges_in`) are this list, each by its
         sign.  A card's worked-out payments are not here, as they are not in
         :attr:`by_day`.
         """

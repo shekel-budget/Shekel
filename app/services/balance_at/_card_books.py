@@ -6,8 +6,10 @@ own date, marked or not (ruling#2926; :mod:`._cash_plan`), and redeems its cash
 back by itself with nothing recorded (ruling#5569, task#6167), so its books hold
 more than the movements recorded on it: those items, those redemptions, and the
 true-ups measured with them in, all but a purchase nobody has seen post, which
-counts on top (ruling#5060).  The worked-out ledger the Statements read books both, and reads
-them here, off the fold every balance of the card is read from, so it neither
+counts on top (ruling#5060).  They hold the interest worked out for its closes too
+(step#1247), which the true-ups are measured with and :class:`CardBooks` does not hand
+the ledger yet: task#6679 books it.  The worked-out ledger the Statements read books
+both, and reads them here, off the fold every balance of the card is read from, so it neither
 prices an item nor replays a true-up a second time.
 
 The card's tick list reads the same fold (:func:`movements_on_top`,
@@ -50,8 +52,8 @@ class CardBooks:
             record shows, through the last saved paycheck or the pass's day, the
             later, in date order (:attr:`~._cash_fold.AssembledCashFold.redemptions`).
         corrections: One :class:`~._assertions.CashAnchorCorrection` per true-up,
-            by business date, each measured with the items and redemptions dated
-            by it in, but the items that count on top
+            by business date, each measured with the items, redemptions and
+            worked-out interest dated by it in, but the items that count on top
             (:attr:`~._cash_plan.OwnDatedItem.counts_on_top`).
     """
 
@@ -66,7 +68,8 @@ def card_books(account: Account, ctx: "BalanceContext") -> CardBooks:
     Read off the pass's one assembled fold (:func:`~._cash_fold.assembled_fold`),
     so each figure is the one the card's own balance steps by: the opening, the
     recorded movements, these items, these redemptions and these corrections
-    through a day sum to that balance, short of what is still to happen.
+    through a day sum to that balance, short of what is still to happen and of the
+    interest worked out (the module docstring).
 
     **It asks no account's kind.**  Only a card counts an item from its own date,
     and only a card redeems cash back, so off one

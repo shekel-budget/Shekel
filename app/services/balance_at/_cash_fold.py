@@ -30,9 +30,10 @@ from:
   (ruling#2926).  The cash twin of the loan timeline's projections
   (:mod:`app.services.balance_at._loan_stream`).  See
   :mod:`._cash_plan`.  What a card counts from its own date is a line of its
-  books, among the ACTUAL steps, and so is each redemption it makes by itself,
-  worked out and no row (:func:`~._cash_steps.card_lines`, task#6167); past the
-  last saved paycheck those join the next tier.
+  books, among the ACTUAL steps, and so are each redemption it makes by itself and
+  the interest of each close, worked out and no row
+  (:func:`~._cash_steps.card_lines`, task#6167 and step#1247); past the last saved
+  paycheck the redemptions join the next tier.
 * the **ESTIMATED** steps -- past the owner's last saved paycheck, where no
   row exists, what each recurring definition on the account would generate
   there, priced as its row would be and landing where its row would (plan
@@ -142,9 +143,13 @@ from app.services.pay_calendar import PayCalendar, PeriodWindow
 
 from ._assertions import CardLine, CashAnchorCorrection, assertion_corrections
 from ._card_estimate import CardEstimate
+from ._card_credits import _planned_credits, _recorded_credits
+from ._card_owed import _CardOwed
 from ._card_payment import CardPayments
 from ._card_payment_rule import _CardTerms
+from ._card_pricing import _CardPricing
 from ._card_rewards import AutomaticRedemption, RewardsWalk
+from ._card_walk import walk_card
 from ._cash_estimate import EstimatedCashTier, EstimatedFlow, PricedOccurrence
 from ._cash_plan import _CashPlan, _cash_plan, _planned_day_nets
 from ._cash_steps import card_lines, recorded_steps, running_steps
@@ -264,7 +269,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             EQUITY (plan step X-f3c-2a, ruling R-GX).
         _unestimated_steps: The dated deltas, ASCENDING by date -- the
             ACTUAL tier and the PLANNED tier merged into one list, a card's
-            automatic redemptions in its books among them.  Read only
+            automatic redemptions and worked-out interest among them.  Read only
             by :meth:`through`, which adds the ESTIMATED tier to them.
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`
             (its settled source facts and its balance assertions).
@@ -284,7 +289,8 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         plan: The account's :class:`~._cash_plan._CashPlan` (its still-Projected rows, the
             day each lands on, and the live override map).
         day_nets: The PLANNED tier's per-day nets, row by row: a card's
-            automatic redemptions are none of them (:attr:`redemptions`).
+            automatic redemptions are none of them (:attr:`redemptions`), nor is
+            its worked-out interest.
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`
             these steps were CLAMPED by, added by pay-calendar plan step
             **C4-a-1** for the reason :attr:`account_id` and
@@ -299,11 +305,10 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             rather than adding a check that catches it.
         card_payments: What this account's worked-out card payments are priced
             at (:class:`~._card_payment.CardPayments`; plan step
-            ``credit_card:CC-6``).  Built for every account; it prices nothing
-            until asked, and a card whose plan holds a worked-out row asks it
-            during assembly, to step each row's price into the running total
-            (:func:`_assemble`).  A card whose plan holds none is asked only
-            by a row outside it, and an account that is not a card never is.
+            ``credit_card:CC-6``), and what each of its closes charges
+            (step#1247).  Priced during assembly, which steps each row's price and
+            each charge into the running total (:func:`_fold_walk`); an account
+            that is not a card has neither.
         estimate: The account's ESTIMATED tier
             (:class:`~._cash_estimate.EstimatedCashTier`), worked out through
             whatever day a reader asks :meth:`through` for.  Excluded from
@@ -375,7 +380,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         steps on (:func:`~._cash_steps.card_lines`), so a reader listing the
         books' lines lists those.
         """
-        return card_lines(self.plan, self.redemptions)
+        return card_lines(self.plan, self.redemptions, self.card_payments.charges)
 
     @property
     def recorded_steps(self) -> "list[tuple[date, Decimal]]":
@@ -391,10 +396,11 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     def row_steps(self) -> "list[tuple[date, Decimal]]":
         """What the account's recorded and own-dated ROWS move, on their days.
 
-        :attr:`recorded_steps` less a card's automatic redemptions, which are no
-        row (ruling#5802): what a reader grouping rows by the day each moved adds.
+        :attr:`recorded_steps` less a card's automatic redemptions (ruling#5802) and
+        its worked-out interest (step#1247), which are no row: what a reader grouping
+        rows by the day each moved adds.
         """
-        return recorded_steps(self.walk, card_lines(self.plan, ()))
+        return recorded_steps(self.walk, card_lines(self.plan, (), ()))
 
     @cached_property
     def recorded_transfers_in(self) -> tuple[RecordedTransferIn, ...]:
@@ -745,51 +751,55 @@ def _fold_walk(
     # the walk and the payment rule.
     terms = _CardTerms(account.id)
     rewards = RewardsWalk(walk, plan, calendar, estimate, terms)
-    card_payments = _payments_over(
-        terms, walk, plan, calendar, rewards.in_the_books(),
+    redemptions = rewards.in_the_books()
+    pricing = _pricing_over(terms, walk, plan, calendar, redemptions)
+    walked = walk_card(pricing, estimate.ctx.as_of)
+    card_payments = CardPayments(
+        pricing=walked.pricing, priced_rows=walked.rows,
+        interest=walked.interest, redemptions=redemptions,
     )
-    # A card's worked-out payments are priced off the running total WITHOUT
-    # them, then join it (plan step credit_card:CC-6): each is a later step on
-    # the same total, never a second producer's series.
+    # A card's worked-out payments and closes are priced off the running total
+    # WITHOUT them, then join it (plan step credit_card:CC-6 and step#1247): each
+    # is a later step on the same total, never a second producer's series.
     day_nets = _planned_day_nets(plan)
-    steps = card_payments.steps
-    if plan.worked_out:
+    steps, corrections = pricing.owed.steps, pricing.owed.corrections
+    if plan.worked_out or card_payments.charges:
+        laid_on = card_lines(plan, redemptions, card_payments.charges)
+        corrections = assertion_corrections(walk, laid_on)
         day_nets = card_payments.with_prices(day_nets)
-        steps = running_steps(
-            walk, card_lines(plan, card_payments.redemptions),
-            card_payments.corrections, day_nets,
-        )
+        steps = running_steps(walk, laid_on, corrections, day_nets)
     return AssembledCashFold(
         account_id=account.id,
         scenario_id=plan.basis.scenario_id,
         seed=walk.opening.opening_equity, _unestimated_steps=steps, walk=walk,
-        corrections=card_payments.corrections, plan=plan, day_nets=day_nets,
+        corrections=corrections, plan=plan, day_nets=day_nets,
         calendar=calendar, card_payments=card_payments, estimate=estimate,
         rewards=rewards,
     )
 
 
-def _payments_over(
+def _pricing_over(
     terms: _CardTerms,
     walk: CashLedgerWalk,
     plan: _CashPlan,
     calendar: PayCalendar,
     redemptions: "tuple[AutomaticRedemption, ...]",
-) -> CardPayments:
-    """Return the account's worked-out payments over its books holding *redemptions*.
+) -> _CardPricing:
+    """Return the payment rule over the account's books holding *redemptions*, no interest in them.
 
-    **The RESET policy, applied ONCE for every reader of the fold** (plan step
-    X-f3c-1): each true-up's correction, measured with a card's lines dated by
-    it in (:func:`~._assertions.assertion_corrections`; ruling#2926,
-    ruling#5060), then the running total those corrections and lines step, which
-    the payments are priced off.  It is what the walk itself used to do; it moved
-    out because what an assertion does to a running total differs by account kind
-    (ruling R-FO) and the walk may not consult one (ruling R-J).
+    **The RESET policy** (plan step X-f3c-1): each true-up's correction, measured with
+    a card's lines dated by it in (:func:`~._assertions.assertion_corrections`;
+    ruling#2926, ruling#5060), then the running total those corrections and lines
+    step, which the payments and closes are priced off.  It is what the walk itself
+    used to do; it moved out because what an assertion does to a running total differs
+    by account kind (ruling R-FO) and the walk may not consult one (ruling R-J).
 
     One function for the real fold and for the same books with no automatic
     redemption (:func:`_payments_unredeemed`): a redemption in the books moves the
     total and the step each true-up makes in it together, so the total without
-    one is worked out over again, never by taking the redemption out of it.
+    one is worked out over again, never by taking the redemption out of it.  The
+    interest is laid on what these books say is owed instead, as each worked-out
+    payment is, so no close makes them over again (:mod:`._card_owed`).
 
     Args:
         terms: The card's terms.
@@ -799,21 +809,28 @@ def _payments_over(
         redemptions: The automatic redemptions the books hold.
 
     Returns:
-        The :class:`~._card_payment.CardPayments`, its ``steps`` the running total
-        before any worked-out payment.
+        The :class:`~._card_pricing._CardPricing`.  An account that is not a card has
+        no payment to price, so its credits are not listed.
     """
-    laid_on = card_lines(plan, redemptions)
+    laid_on = card_lines(plan, redemptions, ())
     corrections = assertion_corrections(walk, laid_on)
-    return CardPayments(
-        terms=terms,
-        steps=running_steps(walk, laid_on, corrections, _planned_day_nets(plan)),
-        walk=walk, plan=plan, calendar=calendar, corrections=corrections,
-        redemptions=redemptions,
+    return _CardPricing(
+        terms=terms, plan=plan, calendar=calendar,
+        owed=_CardOwed(
+            walk=walk,
+            steps=running_steps(walk, laid_on, corrections, _planned_day_nets(plan)),
+            others=[] if plan.card is None else [
+                *_recorded_credits(walk, calendar),
+                *_planned_credits(plan, calendar),
+                *(redemption.as_credit() for redemption in redemptions),
+            ],
+            corrections=corrections, charges=(),
+        ),
     )
 
 
 def _payments_unredeemed(folded: AssembledCashFold) -> CardPayments:
-    """Return the card's payments as if it redeemed no cash back by itself.
+    """Return the card's payments priced as if it redeemed no cash back by itself.
 
     What a payment's marker compares its price with (ruling#5805,
     :mod:`._lowered_payments`): the same walk and plan, the books holding no
@@ -825,19 +842,29 @@ def _payments_unredeemed(folded: AssembledCashFold) -> CardPayments:
     which what is left of a statement reads
     (:meth:`~._card_owed._CardOwed.left_of_statement`): money nobody recorded, the
     same whether or not the card redeems.  Measured over these books, a true-up
-    would show a drop of the redemption it holds, which nobody made.
+    would show a drop of the redemption it holds, which nobody made.  **So is the
+    interest its closes charge** (step#1247): worked out again without a redemption, a
+    statement its payments cleared would read $25.00 short, and the marker would say
+    the cash back saved a month's interest on top.
 
     Args:
         folded: The card's fold.
 
     Returns:
-        The :class:`~._card_payment.CardPayments`, priced when asked.
+        The :class:`~._card_payment.CardPayments`.
     """
-    return replace(
-        _payments_over(
-            folded.card_payments.terms, folded.walk, folded.plan, folded.calendar, (),
-        ),
-        corrections=folded.corrections,
+    real = folded.card_payments
+    pricing = _pricing_over(
+        real.terms, folded.walk, folded.plan, folded.calendar, (),
+    )
+    pricing = replace(pricing, owed=replace(
+        pricing.owed,
+        corrections=real.pricing.owed.corrections, charges=real.charges,
+    ))
+    return CardPayments(
+        pricing=pricing,
+        priced_rows=tuple(pricing.rows_priced(pricing.ordered_rows, [])),
+        interest=real.interest, redemptions=(),
     )
 
 

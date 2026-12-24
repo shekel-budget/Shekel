@@ -11,6 +11,9 @@ days is ``test_card_interest.py``'s.
 cycle closing Feb 5 is Jan 6 to Feb 5, 31 days; the one closing Mar 5 is Feb 6
 to Mar 5, 28 days.  Read on Apr 6, all of it past, unless a test says so.
 
+**What a close charges is owed from that day** (step#1247), so a later cycle accrues
+it: $800.00 unpaid is charged $19.94 on Feb 5, and the Feb 5 statement is $819.94.
+
 **Every figure is worked by hand** from ``n`` days' growth of one balance at a
 day rate of ``0.29 / 365``, to the digits shown:
 
@@ -22,6 +25,7 @@ days  growth
 7     0.005574918
 8     0.006373868
 9     0.007173453
+10    0.007973673
 11    0.008774528
 12    0.009576020
 13    0.010378149
@@ -44,7 +48,8 @@ import pytest
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._card_interest import StatementNotKnown, card_interest
+from app.services.balance_at._card_cycle_doors import card_interest
+from app.services.balance_at._card_interest import StatementNotKnown
 from app.services.card_apr import set_apr
 from app.services.card_interest import AprNotStated
 from app.services.card_terms import set_terms
@@ -250,16 +255,16 @@ class TestABalanceUpdateThatRaisesTheCard:
         assert _charge(card, _FEB_5) == Decimal("6.88")
 
     def test_it_stays_out_where_new_purchases_do(self, seed_user, seed_periods):
-        """Missed, then $800 paid Feb 20 and $500.00 owed typed Feb 21: $9.04 all the same.
+        """Missed, then $819.94 paid Feb 20 and $500.00 owed typed Feb 21: $9.27 all the same.
 
         The Feb 5 statement was paid in full, so its cycle is charged for the 14
-        days of $800.00 alone, as beside a $100 purchase.
+        days of $819.94 alone, as beside a $100 purchase.
         """
         card = _bought(seed_user, seed_periods)
-        _paid(seed_user, card, seed_periods[3], ("800.00", _FEB_20, _FEB_20))
+        _paid(seed_user, card, seed_periods[3], ("819.94", _FEB_20, _FEB_20))
         _true_up(card, "500.00", date(2026, 2, 21))
 
-        assert _charge(card, _MAR_5) == Decimal("9.04")
+        assert _charge(card, _MAR_5) == Decimal("9.27")
 
     @pytest.mark.parametrize("typed", ["1300.00", "300.00"])
     def test_one_put_right_by_the_due_date_changes_nothing(
@@ -277,43 +282,61 @@ class TestAfterAMissedStatement:
     """The Jan 5 statement missed: the cycle closing Mar 5 accrues what is owed each day."""
 
     def test_missed_again(self, seed_user, seed_periods):
-        """$800.00 on all 28 days: x 0.022486844 = 17.989475."""
+        """$819.94 on all 28 days: x 0.022486844 = 18.437863."""
         card = _bought(seed_user, seed_periods)
 
-        assert _charge(card, _MAR_5) == Decimal("17.99")
+        assert _charge(card, _MAR_5) == Decimal("18.44")
 
     def test_what_is_repaid_in_time_accrued_until_then(self, seed_user, seed_periods):
-        """$500 paid Feb 20: 14 days of $800.00, then 14 of $300.00.
+        """$500 paid Feb 20: 14 days of $819.94, then 14 of $319.94.
 
-        800 x 0.011180916 = 8.944733; 308.944733 x 0.011180916 = 3.454285.
-        Together 12.399018, where a first miss would be $300.00 throughout, 6.75.
+        819.94 x 0.011180916 = 9.167680; 329.107680 x 0.011180916 = 3.679725.
+        Together 12.847405, where a first miss would be $319.94 throughout, 7.19.
         """
         card = _bought(seed_user, seed_periods)
         _paid(seed_user, card, seed_periods[3], ("500.00", _FEB_20, _FEB_20))
 
-        assert _charge(card, _MAR_5) == Decimal("12.40")
+        assert _charge(card, _MAR_5) == Decimal("12.85")
 
     def test_paid_in_full_it_is_charged_until_paid_and_purchases_are_not(
         self, seed_user, seed_periods,
     ):
-        """$800 paid Feb 20, $100 bought Feb 10: 14 days of $800.00 and its interest alone.
+        """$819.94 paid Feb 20, $100 bought Feb 10: 14 days of $819.94 and its interest alone.
 
-        800 x 0.011180916 = 8.944733; that x 0.011180916 = 0.100010.  Together
-        9.044743.  The $100 accruing too would make it $10.97.
+        819.94 x 0.011180916 = 9.167680; that x 0.011180916 = 0.102503.  Together
+        9.270183.  The $100 accruing too would make it $11.19.
+        """
+        card = _bought(seed_user, seed_periods)
+        _spent(seed_user, card, seed_periods[2], "100.00", _FEB_10)
+        _paid(seed_user, card, seed_periods[3], ("819.94", _FEB_20, _FEB_20))
+
+        assert _charge(card, _MAR_5) == Decimal("9.27")
+
+    def test_paid_short_by_the_interest_it_was_not_paid_in_full(
+        self, seed_user, seed_periods,
+    ):
+        """The same with $800.00 paid: $19.94 of the statement is missed, so the $100 accrues too.
+
+        4 days of $819.94: x 0.003181872 = 2.608944; 10 of $919.94: 922.548944 x
+        0.007973673 = 7.356103; 14 of $119.94: 129.905047 x 0.011180916 = 1.452457.
+        Together 11.417504.
         """
         card = _bought(seed_user, seed_periods)
         _spent(seed_user, card, seed_periods[2], "100.00", _FEB_10)
         _paid(seed_user, card, seed_periods[3], ("800.00", _FEB_20, _FEB_20))
 
-        assert _charge(card, _MAR_5) == Decimal("9.04")
+        assert _charge(card, _MAR_5) == Decimal("11.42")
 
     def test_two_in_a_row_paid_in_full_stop_it(self, seed_user, seed_periods):
-        """The Feb 5 statement paid Feb 20 and Mar 5's $100.00 paid Mar 10: Apr 5 charges $0.00."""
+        """Feb 5's $819.94 paid Feb 20 and Mar 5's $109.27 paid Mar 10: Apr 5 charges $0.00.
+
+        Mar 5's statement is the $100 bought Feb 10 and the $9.27 charged that day.
+        """
         card = _bought(seed_user, seed_periods)
         _spent(seed_user, card, seed_periods[2], "100.00", _FEB_10)
-        _paid(seed_user, card, seed_periods[3], ("800.00", _FEB_20, _FEB_20))
+        _paid(seed_user, card, seed_periods[3], ("819.94", _FEB_20, _FEB_20))
         mar_10 = date(2026, 3, 10)
-        _paid(seed_user, card, seed_periods[4], ("100.00", mar_10, mar_10))
+        _paid(seed_user, card, seed_periods[4], ("109.27", mar_10, mar_10))
 
         assert _charge(card, _APR_5) == _ZERO
 
@@ -396,7 +419,11 @@ class TestAStatementFromBeforeTheBooks:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_one_closing_the_day_they_open_is_known(self, seed_user):
-        """Opened Jan 5 owing $800.00 and nothing paid: Jan 5's was missed, so Mar 5 is $17.99."""
+        """Opened Jan 5 owing $800.00 and nothing paid: Jan 5's was missed, so Mar 5 is $17.99.
+
+        28 days of $800.00: Feb 5's charge rests on Dec 5's statement, which is not
+        known, so it added nothing.
+        """
         card = _opened_owing(seed_user, "800.00", date(2026, 1, 5))
 
         assert _charge(card, _MAR_5) == Decimal("17.99")
@@ -438,24 +465,25 @@ class TestACycleCutShort:
         assert _charge(card, _APR_5) == Decimal("7.48")
 
     def test_after_one_already_missed_what_is_owed_accrues(self, seed_user, seed_periods):
-        """$800 bought Jan 10, Jan 23's statement missed Feb 15: 13 days of $800.00 to Mar 5.
+        """$800 bought Jan 10, Jan 23's statement missed Feb 15: 13 days of $817.99 to Mar 5.
 
-        Feb 21 to Mar 5: x 0.010378149 = 8.302519.
+        Feb 20's close charged 28 days of the $800.00, 17.989475.  Feb 21 to Mar 5:
+        817.99 x 0.010378149 = 8.489222.
         """
         card = self._card(seed_user)
         _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 10))
 
-        assert _charge(card, _MAR_5) == Decimal("8.30")
+        assert _charge(card, _MAR_5) == Decimal("8.49")
 
     @pytest.mark.parametrize("paid", [None, "1300.00"])
     def test_what_is_paid_after_the_close_never_moves_its_charge(
         self, seed_user, seed_periods, paid,
     ):
-        """finding#6671: $800 bought Jan 10 and missed, $500 on Feb 21: $13.49 either way.
+        """finding#6671: $800 bought Jan 10 and missed, $500 on Feb 21: $13.68 either way.
 
-        At Mar 5's close Feb 20's statement is unpaid, so the new $500.00 accrues
-        too: 13 days of $1,300.00, x 0.010378149 = 13.491594.  $1,300.00 paid on
-        Mar 10, by its Mar 15 due date, made it $8.30, the $800.00 alone.
+        At Mar 5's close Feb 20's $817.99 is unpaid, so the new $500.00 accrues
+        too: 13 days of $1,317.99, x 0.010378149 = 13.678297.  $1,300.00 paid on
+        Mar 10, by its Mar 15 due date, would make it $8.49, the $817.99 alone.
         """
         card = self._card(seed_user)
         _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 10))
@@ -464,24 +492,24 @@ class TestACycleCutShort:
             mar_10 = date(2026, 3, 10)
             _paid(seed_user, card, seed_periods[4], (paid, mar_10, mar_10))
 
-        assert _charge(card, _MAR_5) == Decimal("13.49")
+        assert _charge(card, _MAR_5) == Decimal("13.68")
 
     def test_paid_by_the_close_new_purchases_accrue_nothing(
         self, seed_user, seed_periods,
     ):
-        """The same, $800.00 paid Feb 25: the statement is paid, so only what was owed accrues.
+        """The same, $817.99 paid Feb 25: the statement is paid, so only what was owed accrues.
 
-        Feb 21 to 24, 4 days of $800.00: x 0.003181872 = 2.545497, then 9 days on that
-        interest alone: x 0.007173453 = 0.018260.  Together 2.563757; the $500.00
+        Feb 21 to 24, 4 days of $817.99: x 0.003181872 = 2.602739, then 9 days on that
+        interest alone: x 0.007173453 = 0.018671.  Together 2.621410; the $500.00
         accruing 13 days would add 5.19.
         """
         card = self._card(seed_user)
         _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 10))
         _spent(seed_user, card, seed_periods[3], "500.00", date(2026, 2, 21))
         feb_25 = date(2026, 2, 25)
-        _paid(seed_user, card, seed_periods[3], ("800.00", feb_25, feb_25))
+        _paid(seed_user, card, seed_periods[3], ("817.99", feb_25, feb_25))
 
-        assert _charge(card, _MAR_5) == Decimal("2.56")
+        assert _charge(card, _MAR_5) == Decimal("2.62")
 
 
 class TestADueDateThatIsTheClosingDay:

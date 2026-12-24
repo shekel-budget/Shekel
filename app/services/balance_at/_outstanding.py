@@ -381,8 +381,10 @@ def _books_balance_at(
     (ruling#2926): nothing further need be recorded for that bill, so a
     declared balance holding it is no difference.  **So is a redemption the card
     made by itself** (task#6167): the balance declared off its site is net of it, so
-    $1,250.00 bought, $25.00 redeemed and $1,225.00 declared is no difference.  A
-    purchase nobody has seen post
+    $1,250.00 bought, $25.00 redeemed and $1,225.00 declared is no difference.  **And
+    the interest worked out for its closes** (step#1247), which that balance holds
+    from the closing day: $800.00 bought, $19.94 charged and $819.94 declared is none
+    either.  A purchase nobody has seen post
     is in them too, and in no declared balance (ruling#5060), so the caller
     takes it back out before comparing: $250.00 declared over $250.00 of posted
     records and a $55.00 purchase not ticked is no difference, where this alone

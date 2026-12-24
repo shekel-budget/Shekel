@@ -13,16 +13,12 @@ money is :class:`~decimal.Decimal`.
 """
 
 import enum
-from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
-from app.services.liability_sign import owed
 from app.utils.money import ZERO
-
-from ._assertions import CashAnchorCorrection
 
 
 class StatementShortfall(enum.Enum):
@@ -47,7 +43,6 @@ _CHOICE_ORDER = (
     CardPaymentModeEnum.CARD_BALANCE,
 )
 
-_ONE_DAY = timedelta(days=1)
 _ZERO_MONEY = Decimal("0.00")
 
 
@@ -102,34 +97,6 @@ class PaymentsThrough:
     after: "NextCardPayment | None"
 
 
-def moved_by_true_ups(
-    corrections: "Sequence[CashAnchorCorrection]", after: date, through: date,
-) -> Decimal:
-    """Return what the true-ups dated after *after*, by *through*, moved what is owed by.
-
-    Added up (ruling#4178), so a typo a later one fixes moves nothing.  A
-    correction's delta is in the held sign, so this is the one sign flip of
-    their sum.
-
-    Args:
-        corrections: The card's true-ups' corrections, the fold's own
-            (:attr:`~._card_payment.CardPayments.corrections`).
-        after: The day before the first that counts.
-        through: The last day that counts.
-
-    Returns:
-        Positive when together they raised what the card owes, negative when
-        they lowered it, zero with none.
-    """
-    return owed(sum(
-        (
-            correction.delta for correction in corrections
-            if after < correction.observed_on <= through
-        ),
-        ZERO,
-    ))
-
-
 @dataclass(frozen=True)
 class TrueUpDrop:
     """What true-ups lowered the card by, together, with no payment recorded.
@@ -139,7 +106,8 @@ class TrueUpDrop:
     the balance went down, asking that the payment be recorded if it was one.
     ruling#4178: every true-up since the statement's balance was taken is
     added up, and a drop is named only when together they lowered the card, by
-    the total, as of the latest.  Each figure is a true-up's correction
+    the total, as of the latest (:meth:`~._card_owed._CardOwed.dropped`).  Each
+    figure is a true-up's correction
     (:attr:`~._assertions.CashAnchorCorrection.delta`): what the owner stated
     over what the records, and the card's rows dated by then, already held.  So
     a payment recorded, or one planned at the owner's own figure and dated by
@@ -155,43 +123,6 @@ class TrueUpDrop:
 
     on: date
     by: Decimal
-
-    @classmethod
-    def between(
-        cls, corrections: "Sequence[CashAnchorCorrection]",
-        valued_on: date, lands_on: date,
-    ) -> "TrueUpDrop | None":
-        """Return what the true-ups the payment rule reads after *valued_on* lowered the card by.
-
-        ruling#4159 and ruling#4178 (:mod:`._card_payment`'s docstring).  The
-        window is the rule's own: after the statement's balance was taken, and
-        by the day before the asked payment lands, the last day the rule reads
-        a true-up for it.  The corrections in it are added up, so a typo a
-        later true-up fixes, or a charge that posts after one, lowers nothing
-        (:func:`moved_by_true_ups`).
-
-        Args:
-            corrections: The card's true-ups' corrections, the fold's own
-                (:attr:`~._card_payment.CardPayments.corrections`).
-            valued_on: The day the statement's balance is taken at.
-            lands_on: The day a payment asked of its due date lands (ruling
-                R-G).
-
-        Returns:
-            The drop, dated the latest true-up in the window; ``None`` when
-            there is none, or together they did not lower the card.
-        """
-        through = lands_on - _ONE_DAY
-        moved = moved_by_true_ups(corrections, valued_on, through)
-        if moved >= ZERO:
-            return None
-        return cls(
-            on=max(
-                correction.observed_on for correction in corrections
-                if correction.observed_on <= through
-            ),
-            by=-moved,
-        )
 
 
 @dataclass(frozen=True)

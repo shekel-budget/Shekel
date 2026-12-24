@@ -84,7 +84,10 @@ def _typed_for(
     counts from its own date once a balance is typed for that date or later
     (:func:`~._cash_plan._held_by_a_true_up`).  The redemptions the card makes by
     itself are the fold's own: typing a balance earns and redeems no cash back, so
-    the figure measured against holds each one made by *day* (task#6167).  Off a
+    the figure measured against holds each one made by *day* (task#6167).  So is the
+    interest worked out for its closes, as the records say it until the figure is typed:
+    that figure can itself say whether a statement was paid (:mod:`._card_rows_known`),
+    and nobody knows it here.  Off a
     card the plan reads nothing of the walk, so it is not loaded again.
 
     Args:
@@ -111,7 +114,7 @@ def _typed_for(
     plan = _cash_plan(
         account, folded.plan.basis, ctx.as_of, folded.calendar, walk,
     )
-    return walk, card_lines(plan, folded.redemptions)
+    return walk, card_lines(plan, folded.redemptions, folded.card_payments.charges)
 
 
 def records_balance_at(

@@ -24,8 +24,9 @@ The identity every column satisfies, in terms of
 (the boundary form, so the FIRST period is covered too -- it has no predecessor
 column to subtract).  A modelled account adds two more terms above this layer;
 see :mod:`._grid`.  **The one account it does not hold for is a card that
-redeems its cash back by itself**: its balance moves by each redemption too,
-which no figure here names (ruling#5802, :class:`CashPeriodFigures`).
+redeems its cash back by itself, or is charged interest the app works out**: its
+balance moves by each of those too, which no figure here names (ruling#5802,
+step#1247, :class:`CashPeriodFigures`).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
@@ -74,8 +75,11 @@ class CashPeriodFigures:
     plus every automatic redemption dated in the period
     (:attr:`~._cash_fold.AssembledCashFold.redemptions`): $1,100.00 bought and
     $25.00 redeemed read a :attr:`net` of -$1,100.00, a :attr:`period_timing` of
-    $0.00 and a balance $1,075.00 lower.  Every other account, and a card
-    redeemed by hand, has none, and the identity is exact.
+    $0.00 and a balance $1,075.00 lower.  **So is the interest worked out for its
+    closes** (step#1247, :attr:`~._card_payment.CardPayments.charges`), no row either:
+    each charge dated in the period takes the balance that much lower.  Every other
+    account, and a card redeemed by hand that is charged none, has neither, and the
+    identity is exact.
 
     An INTEREST account's modelled accrual is NOT in :attr:`balance` (this is
     the kind-blind CASH-FLOW view), so a grid layering it back on adds R-K's
@@ -426,10 +430,10 @@ def _cash_sums(
     ``paid_at``'s display-timezone day under ruling R-DH), a card's row on its own
     date (ruling#2926), and a planned row on the day ruling R-G lands it.
     Assertions are NOT here -- they are :func:`_assertion_sums`, because an
-    assertion is not a row.  Nor are a card's automatic redemptions, which are
-    no row either (ruling#5802): the books hold them and
-    :attr:`~._cash_fold.AssembledCashFold.row_steps` leaves them out, so none
-    reads as money budgeted to another paycheck.
+    assertion is not a row.  Nor are a card's automatic redemptions (ruling#5802)
+    and its worked-out interest (step#1247), which are no row either: the books hold
+    them and :attr:`~._cash_fold.AssembledCashFold.row_steps` leaves them out, so
+    none reads as money budgeted to another paycheck.
 
     Args:
         folded: The account's assembled fold.

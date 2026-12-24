@@ -36,7 +36,7 @@ from app.services.balance_at import (
     cash_balance_at,
     statement_closed_on,
 )
-from app.services.balance_at._card_interest import card_interest
+from app.services.balance_at._card_cycle_doors import card_interest
 from tests.test_services.test_card_interest_for_a_cycle import _at_29
 from tests.test_services.test_card_payment_dates import _bought_and_refunded
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -429,6 +429,10 @@ class TestAPaymentABalanceShowsHadNotGone:
 
     $800.00 bought Jan 3 at 29%, a payment of the statement on each due date, Jan
     27's never sent and unmarked, and $800.00 typed Feb 10.
+
+    Feb 5's statement holds the $19.94 charged that day (step#1247), $819.94, and the
+    balance typed shows $19.94 of it gone: all of Jan 27's row that can have been sent,
+    so it counts from the first day and $800.00 accrues throughout.
     """
 
     @pytest.fixture(name="never_sent")

@@ -75,10 +75,12 @@ class CardLine(NamedTuple):
     """A line of a card's books that no dated movement records, as the replay asks it.
 
     What a card counts beside its recorded movements, whatever it is: a plan item
-    on its own date (:meth:`~._cash_plan.OwnDatedItem.as_line`, ruling#2926) and a
+    on its own date (:meth:`~._cash_plan.OwnDatedItem.as_line`, ruling#2926), a
     redemption the card makes by itself on its own day
-    (:meth:`~._card_rewards.AutomaticRedemption.as_line`, task#6167).  One shape, so
-    every reader of the books takes both in one list
+    (:meth:`~._card_rewards.AutomaticRedemption.as_line`, task#6167) and the
+    interest worked out for a cycle on its closing day
+    (:meth:`~._card_owed.InterestCharge.as_line`, step#1247).  One shape, so
+    every reader of the books takes them in one list
     (:func:`~._cash_steps.card_lines`) and none can leave a kind out.
 
     Attributes:
@@ -269,6 +271,51 @@ def _true_up_holding(
     return coverage.anchor_holding(source, source.after_balance_id)
 
 
+def _card_line_held_by(
+    coverage: StatementCoverage, line: CardLine,
+) -> "int | None":
+    """Return the assertion a line of a card's books that nothing records is inside.
+
+    The clearing rule for a :class:`CardLine`: its day decides, but for one that
+    counts on top of every balance typed, which none holds (ruling#5060).
+
+    Args:
+        coverage: The account's clearing rule.
+        line: The line.
+
+    Returns:
+        The assertion's id, or ``None`` where none holds it.
+    """
+    if line.counts_on_top:
+        return None
+    return coverage.anchor_holding(_PlannedLine(line.day), line.after_balance_id)
+
+
+def day_held(walk: CashLedgerWalk, line: CardLine) -> "date | None":
+    """Return the day of the balance typed for a card that first holds *line*.
+
+    The clearing rule the replay asks (:func:`_card_line_held_by`), as a day: what a
+    charge the walk of a card's closes works out needs to know, because from that day
+    on what the card owes is the figure typed, the charge in it
+    (:mod:`._card_owed`).
+
+    Args:
+        walk: The card's walk.
+        line: The line.
+
+    Returns:
+        The day, or ``None`` where no balance typed holds it.
+    """
+    held_by = _card_line_held_by(walk.coverage, line)
+    return next(
+        (
+            anchor.observed_on for anchor in walk.anchor_facts
+            if anchor.anchor_id == held_by
+        ),
+        None,
+    )
+
+
 @dataclass(frozen=True)
 class _Line:
     """One line of the account's books, and the assertion it is inside.
@@ -288,8 +335,9 @@ class _Line:
         came_after: Whether it is a payment into a card known to have come after a
             balance typed for the card.
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
-            flight; ``None`` for a planned row or payment, and for a redemption the
-            card makes by itself, which have none yet.
+            flight; ``None`` for a planned row or payment, for a redemption the
+            card makes by itself and for its worked-out interest, which have none
+            yet.
         name: What a :class:`CardLine` is called (a transfer's side can have no
             name); ``None`` for a recorded movement, which its movement names.
     """
@@ -357,10 +405,7 @@ def _lines(
     lines.extend(
         _Line(
             day=line.day, amount=line.net, waiting=line.counts_on_top,
-            held_by=None if line.counts_on_top
-            else coverage.anchor_holding(
-                _PlannedLine(line.day), line.after_balance_id,
-            ),
+            held_by=_card_line_held_by(coverage, line),
             came_after=line.after_balance_id is not None,
             movement_id=line.movement_id, name=line.name,
         )
@@ -375,8 +420,8 @@ class DatedLines(NamedTuple):
     Attributes:
         recorded: ``(day, amount)`` for every line not waiting to post: the
             account's settled movements, and on a card its rows and payments
-            counted from their own dates (ruling#2926) and the redemptions it
-            makes by itself (task#6167).
+            counted from their own dates (ruling#2926), the redemptions it
+            makes by itself (task#6167) and its worked-out interest (step#1247).
         waiting: ``(day, amount)`` for every line of a card's waiting to post
             (:attr:`_Line.waiting`); empty on every other account.
     """
@@ -418,13 +463,13 @@ class BooksLine(NamedTuple):
     Attributes:
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
             flight, or ``None`` for a card's row or payment counted from its date
-            (ruling#2926) and a redemption the card makes by itself (task#6167),
-            which no movement records yet.
+            (ruling#2926), a redemption the card makes by itself (task#6167) and
+            its worked-out interest (step#1247), which no movement records yet.
         amount: What it moves the account by, signed into the account.
         waiting: Whether it is a card's line waiting to post (:attr:`_Line.waiting`,
             ruling#5371): in the day's ``waiting``, not its ``recorded``.
-        name: What a card's item counted from its own date, or its own
-            redemption, is called, or ``None`` for a recorded movement, which
+        name: What a card's item counted from its own date, its own redemption or
+            its interest is called, or ``None`` for a recorded movement, which
             its movement names, and for a transfer's side, which has no name of
             its own.
     """
@@ -610,6 +655,12 @@ def assertion_corrections(
     Feb 4, and $1,225.00 typed Feb 10 measures $0.00 of difference.  *Until then the
     redemption was dated the reader's tomorrow, after every true-up, so the
     $25.00 came off the $1,225.00 a second time.*
+
+    **It includes the interest worked out for a cycle that closed on or before its
+    day** (step#1247): $800.00 owed, $19.94 charged Feb 5 and $819.94 typed Feb 10
+    measure $0.00 of difference.  One typed on the closing day is taken to hold it,
+    though the card company may post it that night; the next one typed puts that
+    right.
 
     **Every caller says whether the account is a card, and what it lays on the
     records, and nothing is the default** (task#4583): the read fold hands a

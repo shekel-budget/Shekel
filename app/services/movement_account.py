@@ -549,10 +549,10 @@ def on_a_card(entry: TransactionEntry) -> bool:
 
     **The one predicate the screens mark a purchase CC by**
     (task#3143): the grid cell's and the phone card's "includes $X on CC"
-    (``entry_service.compute_entry_sums``), and the purchase list's CC badge
+    (``entry_service.compute_entry_sums``), and the purchase list's card mark
     and its edit tick's checked state (``entry_service.entry_list_view``),
-    so the cell's figure is the sum of the purchases the list badges.  Until
-    then the screen had two spellings: the sum and the badge read the old
+    so the cell's figure is the sum of the purchases the list marks.  Until
+    then the screen had two spellings: the sum and the mark read the old
     flag alone, so a purchase the CC tick put on the card
     (task#2930, task#3142), which carries no flag, read as a checking
     purchase beside an edit tick drawn ticked.
@@ -571,7 +571,7 @@ def on_a_card(entry: TransactionEntry) -> bool:
       Checking under a row that
       lives on a card, or under a row on Savings (ruling#3227: every
       row's "Paid from" offers its own account and every account that holds
-      cash).  It is on no card, and badging it CC would say the opposite of
+      cash).  It is on no card, and marking it as on one would say the opposite of
       the account the purchase list names beside it.  The reconcile panel's
       cash figure partitions on
       ``_moves_elsewhere`` and not on this, rightly: it says what the
@@ -581,7 +581,7 @@ def on_a_card(entry: TransactionEntry) -> bool:
       on the card a row lives on.  That purchase is on its row's account,
       which ``_moves_elsewhere`` does not count either: the row is the
       card's, and its edit form draws no tick
-      (:func:`tick_cards`), so a CC badge would mark a purchase its own form
+      (:func:`tick_cards`), so a card mark would mark a purchase its own form
       cannot un-tick.  A purchase on ANOTHER card under that row is on a
       card (the purchase list names that card, and its tick, un-ticked, moves
       it onto the row's), so the row's cell counts it, and only it, on CC.

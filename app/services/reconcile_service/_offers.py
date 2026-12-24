@@ -98,7 +98,8 @@ class OfferKind(enum.Enum):
 
         Money coming in that is no transfer is a deposit to a cash account and a
         refund to a card (**ruling#6568**), so that one heading asks which list it
-        is on.  Every other heading is true on both.
+        is on.  The others read the same on both, "Paid from this account" over a
+        reopened deposit or refund included, as ruling **R-CC111** accepted.
 
         Args:
             on_a_card: Whether the list is a credit card's.
@@ -197,10 +198,16 @@ class SettleNoun(enum.Enum):
     def of(cls, offer: "OutstandingTransaction", *, on_a_card: bool) -> "SettleNoun":
         """Return what *offer* is to the account whose list it is on.
 
-        On a card every offer going out is a charge, a bill, an envelope's close and
-        a row paid from it alike, because a transfer out of a card is refused
-        (``transfer_service``'s endpoint rules).  Coming in, a transfer is the
-        payment and everything else a refund.
+        Money that leaves a card is owed on it, so on a card every offer that is not
+        money in is a charge: a bill, an envelope's close, a row paid from it, and a
+        transfer out, which only an account re-typed to a card still holds
+        (finding#3733).  Coming in, a transfer is the payment and everything else a
+        refund.
+
+        It is the offer's kind of money and not its amount's sign.  An envelope that
+        holds only a return closes below zero and nets among the charges, as it does
+        among checking's payments and as a refund does among purchases (ruling
+        **bank_import:R-II**).
 
         Args:
             offer: The settle offer.

@@ -351,7 +351,10 @@ class TestWhatTheListCounts:
 
         words = self._says(auth_client, card)
 
-        assert "Refunds 01/17 Shoes returned" in words
+        assert (
+            "Tick everything your statement shows as posted: 1 purchase (-$15.00) counting "
+            "on top of that balance until ticked. Refunds 01/17 Shoes returned"
+        ) in words
         assert "deposit" not in words.lower()
 
     def test_each_is_summed_apart(self, auth_client, seed_user, seed_periods):

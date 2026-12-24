@@ -11,10 +11,11 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext, cash_balance_at
+from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import bought, purchases_of
@@ -23,6 +24,7 @@ from tests._popups import bills_popup
 from tests._test_helpers import (
     cancelled_by_hand,
     create_envelope_txn,
+    one_off_row_of,
 )
 
 #: This paycheck in ``seed_periods_today``.
@@ -193,6 +195,45 @@ class TestWhatTheWordsSayToDo:
 
         assert paid.status_code == 200
         assert _is(groceries, StatusEnum.DONE)
+        assert purchases_of(groceries) == held
+        assert _checking(seed_user) == Decimal("960.00")
+
+
+    def test_mark_it_paid_with_the_tracking_box_unticked(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """What it holds is what it closes at, whatever its box says since (R-BAL78).
+
+        A one-time Groceries, whose box its own popup draws: $40.00 bought, then "Track
+        individual purchases" un-ticked and saved.  Cancelling is refused as before, and
+        Paid, which the refusal names, closes it at the $40.00.
+        """
+        groceries = one_off_row_of(
+            seed_periods_today[_NOW], name="Groceries", amount="100.00",
+            user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+            scenario_id=seed_user["scenario"].id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            category_id=seed_user["categories"]["Groceries"].id,
+            is_envelope=True,
+        )
+        db.session.commit()
+        _spent(groceries, "40.00")
+        held = purchases_of(groceries)
+        unticked = press(
+            bills_popup(auth_client, groceries), "Save", is_envelope="false",
+        ).send(auth_client)
+        assert unticked.status_code == 200
+        db.session.expire_all()
+        assert not groceries.tracks_purchases, "precondition: the box is off"
+
+        refused = _by_the_button(auth_client, groceries)
+        paid = press(bills_popup(auth_client, groceries), "Paid").send(auth_client)
+
+        assert refused.status_code == 400
+        assert _HOLDS_ONE in refused.get_data(as_text=True)
+        assert paid.status_code == 200
+        assert _is(groceries, StatusEnum.DONE)
+        assert settled_figure(groceries) == Decimal("40.00")
         assert purchases_of(groceries) == held
         assert _checking(seed_user) == Decimal("960.00")
 

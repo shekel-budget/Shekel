@@ -22,8 +22,8 @@ Create was refused either way.  Now:
   where the money goes is always chosen.
 * **A link names an account and this places it** (ruling#6731): From where a
   transfer may leave it, else To.
-* **An edit form opens on what is stored**, an account neither list would
-  offer a new transfer included.
+* **An edit form opens on what is stored**, and each box keeps its stored
+  account where the list above leaves it out.
 """
 
 from dataclasses import dataclass

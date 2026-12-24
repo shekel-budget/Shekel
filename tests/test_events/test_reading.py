@@ -4,20 +4,16 @@ Every other test of money that moved will trust these readings, so a reading tha
 the wrong column would be wrong everywhere at once.  Each case here builds one event with a
 value of its own in every column, checks the whole of what is read against literals, and then
 changes ONE column by SQL and requires the reading of that fact, and no other, to change.
-
-The days are the owner's bootstrap paycheck's first day and those after it, so nothing here
-depends on the day it runs.
 """
 
 from dataclasses import replace
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, TxnTypeEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services.entry_service import EntryDetails, create_entry
@@ -47,10 +43,8 @@ from tests._events import (
 )
 from tests._test_helpers import (
     add_entry,
-    create_account_of_type,
     create_settled_transfer,
     create_transfer,
-    one_off_row_of,
     settle_cash_row,
     typed,
 )
@@ -66,29 +60,15 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 
-
-def _day(seed_user, after=0):
-    """The bootstrap paycheck's first day, or the day *after* that many days."""
-    return seed_user["bootstrap_period"].start_date + timedelta(days=after)
-
-
-def _row(seed_user, name, amount, *, is_envelope=False):
-    """A planned expense on checking in the bootstrap paycheck."""
-    return one_off_row_of(
-        seed_user["bootstrap_period"], name=name, amount=amount,
-        user_id=seed_user["user"].id, account_id=seed_user["account"].id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        is_envelope=is_envelope,
-    )
+from ._plans import a_plan, day_of, savings_of
 
 
 def _purchase(seed_user):
     """An envelope holding one $40.25 purchase, made on day 2, that the bank took on day 3."""
-    envelope = _row(seed_user, "Groceries", "200.00", is_envelope=True)
+    envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
     add_entry(
-        db.session, seed_user, envelope, Decimal("40.25"), _day(seed_user, 2),
-        settled_on=_day(seed_user, 3), description="Kroger",
+        db.session, seed_user, envelope, Decimal("40.25"), day_of(seed_user, 2),
+        settled_on=day_of(seed_user, 3), description="Kroger",
     )
     db.session.commit()
     return envelope
@@ -97,17 +77,10 @@ def _purchase(seed_user):
 def _bill(seed_user):
     """A $120.00 bill the owner paid on day 1."""
     bill = settle_cash_row(
-        _row(seed_user, "Electric", "120.00"), settled_on=_day(seed_user, 1),
+        a_plan(seed_user, "Electric", "120.00"), settled_on=day_of(seed_user, 1),
     )
     db.session.commit()
     return bill
-
-
-def _savings(seed_user):
-    """The owner's savings account."""
-    account = create_account_of_type(seed_user, db.session, "Savings", "Savings")
-    db.session.commit()
-    return account
 
 
 def _change(ref, **columns):
@@ -143,10 +116,10 @@ class TestAPurchase:
             kind=Kind.PURCHASE, description="Kroger",
             sides=(Side(
                 seed_user["account"].id, None,
-                BankDay(_day(seed_user, 3), HowKnown.OWNER),
+                BankDay(day_of(seed_user, 3), HowKnown.OWNER),
             ),),
             shares=(Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),),
-            held_happened_on=_day(seed_user, 2),
+            held_happened_on=day_of(seed_user, 2),
         ),)
 
     @pytest.mark.parametrize("fact", [
@@ -159,8 +132,8 @@ class TestAPurchase:
         """Each column, changed on its own by SQL, moves its own fact and nothing else."""
         del app
         envelope = _purchase(seed_user)
-        savings = _savings(seed_user)
-        balance = an_assertion(seed_user, observed_on=_day(seed_user, 3))
+        savings = savings_of(seed_user)
+        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 3))
         before = event_of(envelope)
         [side], [share] = before.sides, before.shares
         other_user = seed_second_user["user"].id
@@ -170,19 +143,19 @@ class TestAPurchase:
                 replace(before, shares=(replace(share, amount=Decimal("-7.10")),)),
             ),
             "happened_on": (
-                {"purchased_on": _day(seed_user, 1)},
-                replace(before, held_happened_on=_day(seed_user, 1)),
+                {"purchased_on": day_of(seed_user, 1)},
+                replace(before, held_happened_on=day_of(seed_user, 1)),
             ),
             "bank_day": (
-                {"settled_on": _day(seed_user, 5)},
+                {"settled_on": day_of(seed_user, 5)},
                 replace(before, sides=(replace(
-                    side, held_bank_day=BankDay(_day(seed_user, 5), HowKnown.OWNER),
+                    side, held_bank_day=BankDay(day_of(seed_user, 5), HowKnown.OWNER),
                 ),)),
             ),
             "known": (
                 {"settled_day_basis_id": _basis(SettledDayBasisEnum.OBSERVED)},
                 replace(before, sides=(replace(
-                    side, held_bank_day=BankDay(_day(seed_user, 3), HowKnown.BANK),
+                    side, held_bank_day=BankDay(day_of(seed_user, 3), HowKnown.BANK),
                 ),)),
             ),
             "said_by": (
@@ -221,7 +194,7 @@ class TestAPurchase:
         _change(event_of(envelope).ref, settled_on=None, settled_day_basis_id=None)
 
         assert event_of(envelope).side.bank_day is None
-        assert event_of(envelope).happened_on == _day(seed_user, 2)
+        assert event_of(envelope).happened_on == day_of(seed_user, 2)
 
     def test_a_purchase_that_is_gone_reads_as_none(self, app, seed_user):
         """An event is asked for by what a page names it by, before and after it goes."""
@@ -249,7 +222,7 @@ class TestAPayment:
         )
         assert share_for(paid, bill) == Share(Plan(bill.id), Decimal("120.00"), WhoSaid.PLAN)
         assert side_on(paid, seed_user["account"]).in_balance_id is None
-        assert paid.happened_on == _day(seed_user, 1)
+        assert paid.happened_on == day_of(seed_user, 1)
 
     def test_a_day_the_owner_gave_is_not_the_banks(self, app, seed_user):
         """After Paid the bank has said nothing, so asking for its day fails by name."""
@@ -268,12 +241,12 @@ class TestAPayment:
         del app
         bill = _bill(seed_user)
         _change(
-            event_of(bill).ref, settled_on=_day(seed_user, 4), purchased_on=_day(seed_user, 4),
+            event_of(bill).ref, settled_on=day_of(seed_user, 4), purchased_on=day_of(seed_user, 4),
             settled_day_basis_id=_basis(member),
         )
 
         paid = event_of(bill)
-        assert paid.side.bank_day == BankDay(_day(seed_user, 4), known)
+        assert paid.side.bank_day == BankDay(day_of(seed_user, 4), known)
         with pytest.raises(WrongDay, match="ask the side's bank_day"):
             _ = paid.happened_on
 
@@ -306,16 +279,16 @@ class TestATransfer:
     def test_paid_with_no_evidence_it_happened_that_day(self, app, seed_user):
         """Both sides are worked out from the day Paid was pressed."""
         del app
-        savings = _savings(seed_user)
+        savings = savings_of(seed_user)
         transfer = create_settled_transfer(
             seed_user, db.session, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("500.00"),
-            settled_on=_day(seed_user, 2),
+            settled_on=day_of(seed_user, 2),
         )
         db.session.commit()
 
         moved = event_of(transfer)
-        worked_out = BankDay(_day(seed_user, 2), HowKnown.WORKED_OUT)
+        worked_out = BankDay(day_of(seed_user, 2), HowKnown.WORKED_OUT)
         assert (moved.ref, moved.kind, moved.record.version) == (None, Kind.TRANSFER, None)
         assert moved.sides == (
             Side(seed_user["account"].id, None, worked_out), Side(savings.id, None, worked_out),
@@ -323,16 +296,16 @@ class TestATransfer:
         assert moved.shares == (
             Share(Plan(transfer.id, is_transfer=True), Decimal("500.00"), WhoSaid.PLAN),
         )
-        assert moved.happened_on == _day(seed_user, 2)
+        assert moved.happened_on == day_of(seed_user, 2)
 
     def test_each_side_reads_its_own_day(self, app, seed_user):
         """One side the bank showed on day 6: that side alone changes, and the day it
         happened is no longer held."""
         del app
-        savings = _savings(seed_user)
+        savings = savings_of(seed_user)
         transfer = create_settled_transfer(
             seed_user, db.session, seed_user["account"], savings,
-            seed_user["bootstrap_period"], settled_on=_day(seed_user, 2),
+            seed_user["bootstrap_period"], settled_on=day_of(seed_user, 2),
         )
         db.session.commit()
         db.session.execute(
@@ -341,15 +314,15 @@ class TestATransfer:
                 "settled_day_basis_id = :basis WHERE income_transfer_id = :transfer"
             ),
             {
-                "day": _day(seed_user, 6), "transfer": transfer.id,
+                "day": day_of(seed_user, 6), "transfer": transfer.id,
                 "basis": _basis(SettledDayBasisEnum.OBSERVED),
             },
         )
 
         moved = event_of(transfer)
-        assert side_on(moved, savings).bank_day == BankDay(_day(seed_user, 6), HowKnown.BANK)
+        assert side_on(moved, savings).bank_day == BankDay(day_of(seed_user, 6), HowKnown.BANK)
         assert side_on(moved, seed_user["account"]).bank_day == BankDay(
-            _day(seed_user, 2), HowKnown.WORKED_OUT,
+            day_of(seed_user, 2), HowKnown.WORKED_OUT,
         )
         with pytest.raises(WrongDay, match="ask the side's bank_day"):
             _ = moved.happened_on
@@ -359,8 +332,8 @@ class TestATransfer:
         banks' day and not the day the owner moved the money."""
         del app
         transfer = create_settled_transfer(
-            seed_user, db.session, seed_user["account"], _savings(seed_user),
-            seed_user["bootstrap_period"], settled_on=_day(seed_user, 2),
+            seed_user, db.session, seed_user["account"], savings_of(seed_user),
+            seed_user["bootstrap_period"], settled_on=day_of(seed_user, 2),
         )
         db.session.commit()
         db.session.execute(
@@ -368,12 +341,12 @@ class TestATransfer:
                 "UPDATE budget.transaction_entries SET settled_on = :day, "
                 "settled_day_basis_id = :basis"
             ),
-            {"day": _day(seed_user, 6), "basis": _basis(SettledDayBasisEnum.OBSERVED)},
+            {"day": day_of(seed_user, 6), "basis": _basis(SettledDayBasisEnum.OBSERVED)},
         )
 
         moved = event_of(transfer)
         assert [side.bank_day for side in moved.sides] == [
-            BankDay(_day(seed_user, 6), HowKnown.BANK),
+            BankDay(day_of(seed_user, 6), HowKnown.BANK),
         ] * 2
         with pytest.raises(WrongDay, match="ask the side's bank_day"):
             _ = moved.happened_on
@@ -381,11 +354,11 @@ class TestATransfer:
     def test_the_amount_is_the_transfers(self, app, seed_user):
         """The figure is read off the transfer, where the owner's correction is stored."""
         del app
-        savings = _savings(seed_user)
+        savings = savings_of(seed_user)
         transfer = create_settled_transfer(
             seed_user, db.session, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("500.00"),
-            settled_amount=Decimal("480.15"), settled_on=_day(seed_user, 2),
+            settled_amount=Decimal("480.15"), settled_on=day_of(seed_user, 2),
         )
         db.session.commit()
 
@@ -397,7 +370,7 @@ class TestATransfer:
         """A plan alone moves nothing, and asking for its one event says so."""
         del app
         transfer = create_transfer(
-            seed_user, seed_user["account"], _savings(seed_user), seed_user["bootstrap_period"],
+            seed_user, seed_user["account"], savings_of(seed_user), seed_user["bootstrap_period"],
         )
         db.session.commit()
 
@@ -409,8 +382,8 @@ class TestATransfer:
         """Naming one side's stored row as an event fails and says what to ask."""
         del app
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], _savings(seed_user),
-            seed_user["bootstrap_period"], settled_on=_day(seed_user, 2),
+            seed_user, db.session, seed_user["account"], savings_of(seed_user),
+            seed_user["bootstrap_period"], settled_on=day_of(seed_user, 2),
         )
         db.session.commit()
         side_id = db.session.execute(
@@ -434,7 +407,7 @@ class TestThePlansLoadedList:
         assert len(events_of(envelope)) == 1, "a list that agrees passes"
 
         if act == "written":
-            add_entry(db.session, seed_user, envelope, Decimal("3.00"), _day(seed_user, 2))
+            add_entry(db.session, seed_user, envelope, Decimal("3.00"), day_of(seed_user, 2))
         else:
             db.session.execute(
                 text("DELETE FROM budget.transaction_entries WHERE id = :ref"), {"ref": ref},
@@ -457,7 +430,7 @@ class TestThePlansLoadedList:
         assert len(envelope.entries) == 1
 
         create_entry(envelope.id, seed_user["user"].id, EntryDetails(
-            figure=typed(Decimal("8.40")), description="Aldi", purchased_on=_day(seed_user, 2),
+            figure=typed(Decimal("8.40")), description="Aldi", purchased_on=day_of(seed_user, 2),
         ))
 
         assert [one.amount for one in purchases_of(envelope)] == [
@@ -472,7 +445,7 @@ class TestThePlansLoadedList:
         envelope.entries.append(TransactionEntry(
             account_id=envelope.account_id, owner_id=envelope.user_id,
             user_id=envelope.user_id, amount=Decimal("5.00"), description="Aldi",
-            purchased_on=_day(seed_user, 2), figure_source_id=kept.figure_source_id,
+            purchased_on=day_of(seed_user, 2), figure_source_id=kept.figure_source_id,
         ))
 
         assert [one.amount for one in events_of(envelope)] == [Decimal("40.25"), Decimal("5.00")]
@@ -487,11 +460,11 @@ class TestAMatch:
         bill = _bill(seed_user)
         statement = an_import(seed_user)
         line = a_bank_line(
-            seed_user, statement, amount="-120.00", posted_on=_day(seed_user, 2),
+            seed_user, statement, amount="-120.00", posted_on=day_of(seed_user, 2),
             description="ELECTRIC CO",
         )
         alone = a_bank_line(
-            seed_user, statement, amount="-9.99", posted_on=_day(seed_user, 2),
+            seed_user, statement, amount="-9.99", posted_on=day_of(seed_user, 2),
             description="NOBODY",
         )
         db.session.commit()
@@ -509,4 +482,4 @@ class TestAMatch:
         assert matches() == (accepted,)
         assert match_on(line.id) == accepted
         assert match_on(alone.id) is None
-        assert event_of(bill).side.bank_day == BankDay(_day(seed_user, 2), HowKnown.BANK)
+        assert event_of(bill).side.bank_day == BankDay(day_of(seed_user, 2), HowKnown.BANK)

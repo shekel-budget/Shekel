@@ -3,10 +3,12 @@
 A test that means "$40.00 left checking on Jan 5" says so through this package and names no
 table or column, so the tables can be replaced (step#6237) while the test stays as it is.
 The words are in :mod:`._values`, and how today's tables are read into them in :mod:`._read`.
+The acts that make money move are in :mod:`._acts`, each through the app's own door.
 
 A test whose subject IS a column, a constraint or a migration names it, as before.
 """
 
+from ._acts import bought, in_balance, matched, paid, planted, reopened, transferred
 from ._read import (
     all_events,
     event,
@@ -46,13 +48,20 @@ __all__ = [
     "WhoSaid",
     "WrongDay",
     "all_events",
+    "bought",
     "event",
     "event_of",
     "events_of",
+    "in_balance",
     "match_on",
+    "matched",
     "matches",
+    "paid",
     "payment_of",
+    "planted",
     "purchases_of",
+    "reopened",
     "share_for",
     "side_on",
+    "transferred",
 ]

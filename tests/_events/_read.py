@@ -129,12 +129,13 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
         .where(_TRANSFERS.id == transfer_id)
     ).one()
     sides = tuple(Side(row.account_id, row.reconciled_by_id, _bank_day(row)) for row in rows)
-    days = {side.held_bank_day for side in sides}
-    [only, *others] = days
-    if only is None and not others:
+    left = sides[0].held_bank_day
+    if left is None:
         happened_on = _NO_DAY
-    elif only is not None and only.known is HowKnown.WORKED_OUT and not others:
-        happened_on = only.day
+    elif all(side.held_bank_day.known is HowKnown.WORKED_OUT for side in sides):
+        # The day the money left, and not a day the two share: a card counts a payment
+        # sent late from its due date (ruling#4906).
+        happened_on = left.day
     else:
         happened_on = _BANK_ONLY
     return Event(

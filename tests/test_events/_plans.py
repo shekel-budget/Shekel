@@ -1,0 +1,37 @@
+"""The plans and days the package's own tests make money move on.
+
+The days are the owner's bootstrap paycheck's first day and those after it, which are in
+the past, so nothing here depends on the day it runs.
+"""
+
+from datetime import timedelta
+
+from app import ref_cache
+from app.enums import TxnTypeEnum
+from app.extensions import db
+from tests._test_helpers import create_account_of_type, one_off_row_of
+
+
+def day_of(seed_user, after=0):
+    """The bootstrap paycheck's first day, or the day *after* that many days."""
+    return seed_user["bootstrap_period"].start_date + timedelta(days=after)
+
+
+def a_plan(seed_user, name, amount, *, is_envelope=False, is_income=False):
+    """An open plan on checking in the bootstrap paycheck: a bill unless said otherwise."""
+    return one_off_row_of(
+        seed_user["bootstrap_period"], name=name, amount=amount,
+        user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+        scenario_id=seed_user["scenario"].id,
+        transaction_type_id=ref_cache.txn_type_id(
+            TxnTypeEnum.INCOME if is_income else TxnTypeEnum.EXPENSE,
+        ),
+        is_envelope=is_envelope,
+    )
+
+
+def savings_of(seed_user):
+    """The owner's savings account."""
+    account = create_account_of_type(seed_user, db.session, "Savings", "Savings")
+    db.session.commit()
+    return account

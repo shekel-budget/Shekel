@@ -219,7 +219,6 @@ from app.models.transfer import Transfer
 from app.services.card_statement import due_date_for
 from app.services.card_terms import due_dates_of
 from app.services.cash_ledger import CashLedgerWalk
-from app.services.liability_sign import owed
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import transfer_side_leg
 from app.utils.money import ZERO
@@ -230,12 +229,12 @@ from ._card_credits import (
     _counted_after,
     _Credit,
     _first_paid_after,
-    _is_own,
     _money_coming,
     _payments_apart,
     _planned_credits,
     _recorded_credits,
 )
+from ._card_owed import _CardOwed
 from ._card_payment_rows import rows_from
 from ._card_payment_rule import (
     _MODE_RULES,
@@ -255,7 +254,6 @@ from ._cash_plan import (
     _WorkedOutRow,
     dated_on_a_card,
 )
-from ._fold import sample_cumulative
 from ._least_payment import _least_payment_paying_it
 from ._statements_due import (
     _CHOICE_ORDER,
@@ -328,6 +326,11 @@ class CardPayments:
             + _planned_credits(self.plan, self.calendar)
             + [redemption.as_credit() for redemption in self.redemptions]
         )
+
+    @cached_property
+    def _owed(self) -> _CardOwed:
+        """What the card owes by day, before its worked-out rows and with those priced so far."""
+        return _CardOwed(walk=self.walk, steps=self.steps, others=self._others)
 
     @cached_property
     def priced_rows(self) -> "list[_PricedPayment]":
@@ -435,7 +438,7 @@ class CardPayments:
                     recorded=False,
                 ),
                 credits_through=answer.credits_through,
-                restated_on=self._last_true_up(answer.balance_on),
+                restated_on=self._owed.last_true_up(answer.balance_on),
             ))
         return priced
 
@@ -459,111 +462,6 @@ class CardPayments:
             xfer.template,
             self.calendar.require_period(FiledRow.for_row(xfer)),
             dated_on=dated_on, lands_on=lands_on, transfer_id=xfer.id,
-        )
-
-    def _last_true_up(self, day: date) -> date:
-        """Return the last day the card's balance was stated, by *day*.
-
-        Args:
-            day: The latest day it can be.
-
-        Returns:
-            That day, the account's first statement among them, on the day it
-            was stated for (never ``budget.account_openings``' day, which a
-            restated opening moves); ``date.min`` with none.
-        """
-        return max(
-            (
-                fact.observed_on for fact in self.walk.anchor_facts
-                if fact.observed_on <= day
-            ),
-            default=date.min,
-        )
-
-    def _owed_without(
-        self,
-        own: "int | None",
-        day: date,
-        priced: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]",
-    ) -> Decimal:
-        """Return what the card owes at the end of *day*, a payment's own money out.
-
-        The running total before the worked-out rows (the class docstring),
-        then the rows already priced and the money the total does not hold.
-
-        Args:
-            own: The payment's :attr:`_Payment.transfer_id`, whose recorded
-                money is taken back out.
-            day: The day.
-            priced: The worked-out rows already priced.
-            debits: Money out of the card the running total does not hold,
-                each ``(the day it lands, its signed amount)``.
-
-        Returns:
-            What is owed, negative for a card in credit.
-        """
-        before_the_rows = sample_cumulative(
-            self.walk.opening.opening_equity, self.steps, [day],
-        )[day]
-        held = before_the_rows + sum(
-            (
-                credit.amount for credit in priced
-                if credit.held_from <= day
-            ),
-            ZERO,
-        ) + sum((amount for lands_on, amount in debits if lands_on <= day), ZERO)
-        own_money_inside = sum(
-            (
-                credit.amount for credit in self._others
-                if _is_own(credit, own) and credit.held_from <= day
-            ),
-            ZERO,
-        )
-        return owed(held) + own_money_inside
-
-    def _others_than(
-        self, own: "int | None", priced: "list[_Credit]",
-    ) -> "list[_Credit]":
-        """Return every credit a payment may count: all but its own money.
-
-        Args:
-            own: The payment's :attr:`_Payment.transfer_id`.
-            priced: The worked-out rows already priced.
-
-        Returns:
-            The credits.
-        """
-        return [
-            credit for credit in self._others + priced
-            if not _is_own(credit, own)
-        ]
-
-    def _owed_by_date(
-        self,
-        own: "int | None",
-        day: date,
-        others: "list[_Credit]",
-        priced: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]",
-    ) -> Decimal:
-        """Return what the card owes on the rule's day, by date: A before its figure.
-
-        What :meth:`_owed_without` holds at the end of *day*, less the money
-        dated by then that it does not hold yet (the module docstring's A).
-
-        Args:
-            own: The payment's :attr:`_Payment.transfer_id`.
-            day: The rule's day.
-            others: The credits the payment may count (:meth:`_others_than`).
-            priced: The worked-out rows already priced.
-            debits: See :meth:`_owed_without`.
-
-        Returns:
-            What is owed, negative for a card in credit.
-        """
-        return self._owed_without(own, day, priced, debits) - _money_coming(
-            others, day, day,
         )
 
     def _price(self, payment: _Payment, priced: "list[_Credit]") -> Decimal:
@@ -608,22 +506,22 @@ class CardPayments:
         """
         rule = _MODE_RULES[payment.mode]
         valued_on = rule.valued_on(payment.on_paydays, payment.dated_on, self.terms)
-        others = self._others_than(payment.transfer_id, priced)
+        others = self._owed.others_than(payment.transfer_id, priced)
         if payment.by_arrival:
             others = [credit.as_arrived() for credit in others]
         counted = _payments_apart(others)[0] if rule.payments_only else others
         asked = rule.figure(
-            self._owed_by_date(
+            self._owed.owed_by_date(
                 payment.transfer_id, valued_on, others, priced, debits,
             ),
             valued_on, self.terms,
         ) - _counted_after(counted, valued_on, payment.counts_to)
 
         before_landing = payment.lands_on - _ONE_DAY
-        restated_on = self._last_true_up(before_landing)
+        restated_on = self._owed.last_true_up(before_landing)
         left_from = max(valued_on, restated_on)
         left_through = max(payment.counts_to, before_landing)
-        left_now = self._owed_without(
+        left_now = self._owed.owed_without(
             payment.transfer_id, left_from, priced, debits,
         ) - _money_coming(others, left_from, left_through)
         if left_now < asked:
@@ -779,8 +677,8 @@ class CardPayments:
             The :class:`StatementToFallDue`.
         """
         lands_on = landing_day(due_on, on)
-        others = self._others_than(None, priced)
-        balance = self._owed_by_date(None, closes, others, priced, ())
+        others = self._owed.others_than(None, priced)
+        balance = self._owed.owed_by_date(None, closes, others, priced, ())
         passed = on > due_on
         payments, rest = _payments_apart(
             [credit.as_arrived() for credit in others] if passed else others

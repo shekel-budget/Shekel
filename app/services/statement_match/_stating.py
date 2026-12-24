@@ -17,7 +17,7 @@ delete arm here and no submission that means *forget what I said*: the owner
 who wants no standing answer for a merchant states :attr:`~._rules.RuleAnswer.
 ALWAYS_ASK`, which is an answer.  The screen's *I have not said* never reaches
 this module -- the route drops it -- which is why
-:class:`~._rules.RuleSubmission` can require its answer at all.
+:class:`~._rule_submission.RuleSubmission` can require its answer at all.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read.  :func:`state_rules`
@@ -29,6 +29,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, replace
 
+from app import ref_cache
+from app.enums import CardItemKindEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.category import Category
@@ -40,81 +42,21 @@ from app.utils.log_events import (
 )
 
 from ._accounts import PassAccounts
-from ._creations import NewEnvelope, PurchaseDestination
 from ._bars import CreationBars
-from ._rules import (
-    RuleAnswer,
-    StandingRule,
-    account_merchants,
-    offerable_templates,
-)
+from ._item_lines import ItemChoice, item_choices_on
+from ._offerable import offerable_templates
+from ._rule_submission import RuleSubmission
+from ._rules import RuleAnswer, StandingRule, account_merchants
 
 
 _logger = logging.getLogger(__name__)
 
-
-@dataclass(frozen=True)
-class RuleSubmission:
-    """What the owner submitted about ONE merchant.
-
-    Ids and names only, and no line and no figure: stating a rule is not an
-    act on money, and the door re-derives everything it checks from the ids.
-
-    **It names no OWNER and no ACCOUNT**, for the reason
-    :class:`~._creations.PurchaseCreation` states: whose account this is, is the
-    route's one proved statement, and a submission carrying its own pair would
-    be a second one that could disagree with it.
-
-    Attributes:
-        merchant_id: Which merchant this answers for.  **The id and not the
-            name** (plan step ``bank_import:X-gd-1``): the form used to post
-            the bank's own string back, so the door's whole defence against a
-            crafted merchant was a scope comparison in Python; it posts the
-            merchant ROW now, which ``fk_merchant_rules_merchant_account``
-            holds to this account.
-        answer: The answer.  **Not optional, and ruling R-GS is why**: there
-            is no withdrawal, so there is no submission that means *forget what
-            I said*.  The screen's do-nothing option means *I am not stating
-            anything about this merchant*, which the route drops before this
-            door sees it -- an act on no row does not travel as a value.
-        template_id: For :attr:`RuleAnswer.TEMPLATE`.
-        envelope_name: For :attr:`RuleAnswer.NEW_ENVELOPE`.
-        category_id: Likewise.
-        income_category_id: For :attr:`RuleAnswer.INCOME_CATEGORY` -- what a
-            DEPOSIT from this merchant IS (**R-HT(a)**), which is a different
-            question from ``category_id``'s and therefore a different field.
-
-    **The four fields below are read only for the answer that uses them**
-    (:func:`_columns_of`), so a submission pairing :attr:`RuleAnswer.NEVER`
-    with a ``template_id`` writes a *never a purchase* row rather than a
-    template one.  It used to copy all three onto the row unconditionally,
-    which made this a public door whose stored row could contradict its own
-    stated answer if a caller paired them wrong -- reachable only by a caller
-    inside this app, and this is the shape the project fixes structurally
-    rather than by asking callers to be careful.
-    """
-
-    merchant_id: int
-    # Pylint: ``duplicate-code`` -- this field block is structurally identical
-    # to :class:`~._rules.StandingRule`'s, and the two are deliberately
-    # separate DOMAIN values rather than one shared shape.  A ``StandingRule``
-    # is a VALIDATED stored answer: ``ck_merchant_rules_one_answer`` guarantees
-    # its fields agree with its answer, and its ``answer`` is DERIVED from
-    # those fields by ``RuleAnswer.of``.  A ``RuleSubmission`` is an
-    # UNVALIDATED wire value: its ``answer`` is STATED, and the fields below
-    # are read only for the answer that uses them, so a submission pairing
-    # ``NEVER`` with a ``template_id`` is legal here and writes a *never a
-    # purchase* row -- which is ``_columns_of``'s whole design.  Merging them
-    # would put "guaranteed consistent" and "may be inconsistent" on one type
-    # and take that guarantee away from the reader that has it.  One-sided:
-    # ``StandingRule``'s block stays un-disabled.
-    # pylint: disable=duplicate-code
-    answer: RuleAnswer
-    template_id: "int | None" = None
-    envelope_name: "str | None" = None
-    category_id: "int | None" = None
-    income_category_id: "int | None" = None
-    # pylint: enable=duplicate-code
+#: The answer columns a stated rule's log event carries: each id the row may
+#: name.  An envelope's NAME is the owner's own words and stays out of a log,
+#: and the event's ``answer`` says the flag.
+_LOGGED_COLUMNS: "frozenset[str]" = frozenset({
+    "template_id", "category_id", "income_category_id", "card_item_kind_id",
+})
 
 
 @dataclass(frozen=True)
@@ -156,7 +98,7 @@ def _trimmed(statement: RuleSubmission) -> RuleSubmission:
 
 
 def _columns_of(statement: RuleSubmission) -> "dict[str, object]":
-    """Return the five columns *statement*'s answer comes to.
+    """Return the six columns *statement*'s answer comes to.
 
     **The ONE statement of what each answer stores**, and the inverse of
     :meth:`RuleAnswer.of`.  Both the comparison (:func:`_same_answer`) and the
@@ -176,7 +118,7 @@ def _columns_of(statement: RuleSubmission) -> "dict[str, object]":
             :func:`trimmed <_trimmed>`.
 
     Returns:
-        ``{column: value}`` for all five answer columns, every one of them
+        ``{column: value}`` for all six answer columns, every one of them
         stated -- there is no "leave this as it was", because restating a rule
         replaces the whole answer.
 
@@ -206,6 +148,10 @@ def _columns_of(statement: RuleSubmission) -> "dict[str, object]":
         "income_category_id": (
             statement.income_category_id
             if answer is RuleAnswer.INCOME_CATEGORY else None
+        ),
+        "card_item_kind_id": (
+            ref_cache.card_item_kind_id(statement.card_item)
+            if answer is RuleAnswer.CARD_ITEM else None
         ),
         "never_a_purchase": answer is RuleAnswer.NEVER,
     }
@@ -265,6 +211,38 @@ def _checked_template(
             f"another.  Nothing was changed."
         )
     return named
+
+
+def _checked_item(
+    statement: RuleSubmission, merchant: str,
+    choices: "dict[CardItemKindEnum, ItemChoice]",
+) -> ItemChoice:
+    """Return the card's item an answer names, refusing one this account has none of.
+
+    step#1247, ruling#6720.  Only a credit card owns an item, and no key can
+    say which accounts are cards, so on any other account this is the only
+    refusal.
+
+    Args:
+        statement: What the owner submitted.
+        merchant: What the merchant it answers for is called, for the refusal.
+        choices: The items a line of this account's statement may go under
+            (:func:`~._item_lines.item_choices_on`), empty off a card.
+
+    Returns:
+        The item.
+
+    Raises:
+        ValidationError: When the account is no credit card.
+    """
+    choice = choices.get(statement.card_item)
+    if choice is None:
+        raise ValidationError(
+            f"Only a credit card charges interest and fees of its own, and "
+            f"this account is not one, so {merchant} cannot be recorded that "
+            f"way.  Nothing was changed for it."
+        )
+    return choice
 
 
 def _reject_incomplete_new_envelope(
@@ -499,6 +477,8 @@ class _Answering:
             where every sentence gets the name it prints.
         templates: The recurring definitions an answer on this account may
             name (:func:`offerable_templates`).
+        item_choices: The card's own items one may name
+            (:func:`~._item_lines.item_choices_on`), none off a card.
         bars: What this account's sources say of its merchants, and whether
             it is a card, which decide the answers one may take (ruling
             **R-GJ**; :class:`~._bars.CreationBars`).  **Its** ``never`` **is
@@ -512,7 +492,92 @@ class _Answering:
     stored: "dict[int, MerchantRule]"
     names: "dict[int, str]"
     templates: "dict[int, str]"
+    item_choices: "dict[CardItemKindEnum, ItemChoice]"
     bars: CreationBars
+
+
+def _checked_sentence(
+    statement: RuleSubmission, merchant: str, answering: _Answering,
+) -> str:
+    """Return the receipt's sentence for one answer, once what it names is checked.
+
+    **One arm an answer, and each checks what it names before it says it**, so
+    no sentence can describe an answer the door did not take.
+
+    Args:
+        statement: What the owner submitted, already
+            :func:`trimmed <_trimmed>`, and different from what is stored.
+        merchant: What the merchant it answers for is called.
+        answering: What this pass read (:class:`_Answering`).
+
+    Returns:
+        The sentence.
+
+    Raises:
+        ValidationError: On a template, a category or one of a card's items
+            this answer may not name.
+        ValueError: When the submitted answer is a
+            :class:`~._rules.RuleAnswer` member this function has no sentence
+            for.  **A programming error rather than a designed refusal**, so it
+            is not a ``ValidationError``: every value that reaches here was
+            built from the same enum by
+            :class:`~app.schemas.validation.merchant_rules.RuleAnswerField`, so
+            no wire value can produce it -- it fires only if a member is added
+            to the enum and not to this chain.  It replaced an unguarded
+            ``else`` meaning *ask me every time* (plan step
+            ``bank_import:X-gj-2a``), which would have RECORDED ruling
+            **R-HT(a)**'s new answer correctly and then described it to the
+            owner as the answer they did not give.
+    """
+    if statement.answer is RuleAnswer.TEMPLATE:
+        named = _checked_template(statement, merchant, answering.templates)
+        return f"{merchant} goes in {named}."
+    if statement.answer is RuleAnswer.NEW_ENVELOPE:
+        category = _checked_category(
+            statement.category_id, merchant, answering.owner_id,
+        )
+        return (
+            f"{merchant} gets a new envelope called "
+            f"{statement.envelope_name}, under {category.display_name}."
+        )
+    if statement.answer is RuleAnswer.INCOME_CATEGORY:
+        # **The fifth answer, and the only one about money coming IN**
+        # (ruling **R-HT(a)**).  It goes through the SAME check the
+        # new-envelope arm uses -- the id must name an ACTIVE category of this
+        # owner's -- because the two answers name a category for different
+        # purposes and the check is the same question either way.
+        category = _checked_category(
+            statement.income_category_id, merchant, answering.owner_id,
+        )
+        return (
+            f"Deposits from {merchant} are income under "
+            f"{category.display_name}."
+        )
+    if statement.answer is RuleAnswer.CARD_ITEM:
+        choice = _checked_item(statement, merchant, answering.item_choices)
+        return f"{merchant} goes under this card's {choice.name} item."
+    if statement.answer is RuleAnswer.NEVER:
+        return f"{merchant} is never a purchase."
+    if statement.answer is RuleAnswer.ALWAYS_ASK:
+        # **A DECISION rather than the absence of one** (ruling **R-GS**).  It
+        # replaced the withdrawal, which deleted the row: an owner who wants no
+        # standing answer for a merchant has said something, and the screen
+        # that asks them to state a rule needs to know they already answered
+        # it.
+        return f"{merchant}: ask me every time."
+    # **NAMED rather than reached by falling through**, which is the same
+    # correction plan step ``bank_import:X-gj-2a`` made to
+    # ``_statement_rules._rule_statements``: this chain ended on an
+    # unguarded ``else`` meaning *ask me every time*, so ruling
+    # **R-HT(a)**'s new answer would have been RECORDED correctly by
+    # ``_columns_of`` and then described to the owner as the answer they
+    # did not give.  A receipt that misnames a stored money rule is worse
+    # than one that fails.
+    raise ValueError(
+        f"{statement.answer} is a rule answer this receipt cannot "
+        f"describe; give it an arm rather than letting it take another "
+        f"answer's sentence.",
+    )
 
 
 def _apply_one(
@@ -529,29 +594,17 @@ def _apply_one(
         One sentence naming what changed, or ``None`` when nothing did.
 
     Raises:
-        ValidationError: On a template or category this owner may not name.
-        ValueError: When the submitted answer is a
-            :class:`~._rules.RuleAnswer` member this function has no sentence
-            for.  **A programming error rather than a designed refusal**, so it
-            is not a ``ValidationError``: every value that reaches here was
-            built from the same enum by
-            :class:`~app.schemas.validation.merchant_rules.RuleAnswerField`, so
-            no wire value can produce it -- it fires only if a member is added
-            to the enum and not to this chain.  It replaced an unguarded
-            ``else`` meaning *ask me every time* (plan step
-            ``bank_import:X-gj-2a``), which would have RECORDED ruling
-            **R-HT(a)**'s new answer correctly and then described it to the
-            owner as the answer they did not give.
+        ValidationError: On an answer stated by halves, or naming what it may
+            not (:func:`_checked_sentence`).
     """
     merchant = answering.names[statement.merchant_id]
     stored = answering.stored
-    templates = answering.templates
     statement = _trimmed(statement)
     row = stored.get(statement.merchant_id)
     # **COMPLETENESS is checked BEFORE the unchanged short-circuit, and
     # OFFERABILITY after it.**  The two are different questions and only the
     # second may be deferred.  An incomplete NEW ENVELOPE answer -- a name with
-    # no category, or a category with no name -- comes to the SAME four columns
+    # no category, or a category with no name -- comes to the SAME columns
     # as *ask me every time* through :func:`_columns_of`, which reads a field
     # only for the answer that uses it.  So against a stored *ask me every
     # time* row the short-circuit found "nothing changed" and returned before
@@ -575,53 +628,7 @@ def _apply_one(
     # the row it would write already exists.
     if row is not None and _same_answer(row, statement):
         return None
-    if statement.answer is RuleAnswer.TEMPLATE:
-        named = _checked_template(statement, merchant, templates)
-        said = f"{merchant} goes in {named}."
-    elif statement.answer is RuleAnswer.NEW_ENVELOPE:
-        category = _checked_category(
-            statement.category_id, merchant, answering.owner_id,
-        )
-        said = (
-            f"{merchant} gets a new envelope called "
-            f"{statement.envelope_name}, under {category.display_name}."
-        )
-    elif statement.answer is RuleAnswer.INCOME_CATEGORY:
-        # **The fifth answer, and the only one about money coming IN**
-        # (ruling **R-HT(a)**).  It goes through the SAME check the
-        # new-envelope arm uses -- the id must name an ACTIVE category of this
-        # owner's -- because the two answers name a category for different
-        # purposes and the check is the same question either way.
-        category = _checked_category(
-            statement.income_category_id, merchant, answering.owner_id,
-        )
-        said = (
-            f"Deposits from {merchant} are income under "
-            f"{category.display_name}."
-        )
-    elif statement.answer is RuleAnswer.NEVER:
-        said = f"{merchant} is never a purchase."
-    elif statement.answer is RuleAnswer.ALWAYS_ASK:
-        # **A DECISION rather than the absence of one** (ruling **R-GS**).  It
-        # replaced the withdrawal, which deleted the row: an owner who wants no
-        # standing answer for a merchant has said something, and the screen
-        # that asks them to state a rule needs to know they already answered
-        # it.
-        said = f"{merchant}: ask me every time."
-    else:
-        # **NAMED rather than reached by falling through**, which is the same
-        # correction plan step ``bank_import:X-gj-2a`` made to
-        # ``_statement_rules._rule_statements``: this chain ended on an
-        # unguarded ``else`` meaning *ask me every time*, so ruling
-        # **R-HT(a)**'s new answer would have been RECORDED correctly by
-        # ``_columns_of`` and then described to the owner as the answer they
-        # did not give.  A receipt that misnames a stored money rule is worse
-        # than one that fails.
-        raise ValueError(
-            f"{statement.answer} is a rule answer this receipt cannot "
-            f"describe; give it an arm rather than letting it take another "
-            f"answer's sentence.",
-        )
+    said = _checked_sentence(statement, merchant, answering)
     if row is None:
         row = MerchantRule(
             user_id=answering.owner_id, account_id=answering.account_id,
@@ -639,92 +646,6 @@ def _apply_one(
     for column, value in _columns_of(statement).items():
         setattr(row, column, value)
     return said
-
-
-def rule_naming(
-    merchant_id: int, destination: PurchaseDestination,
-) -> RuleSubmission:
-    """Return the standing rule that names *destination*, for *merchant_id*.
-
-    Plan step ``bank_import:X-gj-1b``.  **The INVERSE of**
-    :attr:`~._placement.Placement.select_value`, and the one statement of it:
-    the Reconcile card's ADD tab offers *always, for this merchant* beside the
-    destination the owner just chose, so something has to say which of ruling
-    **R-GI**'s answers that destination IS.
-
-    **Every destination a line can be filed into names a DEFINITION since the
-    one-definition cutover** (plan step ``balance:X-bi-7d-2``): a
-    :class:`~._creations.PurchaseDestination` is built from a row that
-    ``tracks_purchases``, which is the definition's flag and ``False`` for a
-    row with none, so the answer is :attr:`RuleAnswer.TEMPLATE` -- generated
-    by a recurring definition or placed by a rule-less one (a grid one-off's,
-    a bank-born envelope's) -- which
-    :func:`~._placement._template_placement` resolves to that definition's
-    row in whatever period the line falls in, PLACING one where the paycheck
-    holds none of a rule-less definition (ruling **R-BAL24**, leaf 7b-3 of
-    ``balance:X-bi-7b``): the identity across periods ruling **R-GA** says a
-    rule needs.
-
-    It carried a second arm until that cutover: a LEGACY link-less row --
-    no definition to name -- was named by :attr:`RuleAnswer.NEW_ENVELOPE`
-    with its own name and category, which
-    :func:`~._placement._new_envelope_placement` then converged on (measured
-    2026-08-30 on the developer's own account: 223 of his 256 offerable
-    destinations carried a template and 33 did not, every one of the 33
-    minted by a new-envelope answer).  The cutover minted each of those a
-    definition and the arm went with them; ``PurchaseDestination.template_id``
-    is ``int`` since, so the shape cannot be spelled.  A NEW envelope is
-    :func:`rule_creating`'s answer, from a :class:`~._creations.NewEnvelope`
-    rather than a destination row.
-
-    **It was keyed on ``recurs`` from leaf 7b-1 to leaf 7b-2**, because a
-    TEMPLATE answer naming a definition that generates nothing resolved
-    UNRESOLVED in every other paycheck until 7b-3 made such a definition a
-    rule's destination in its own right; the key went with that.
-
-    So there is no refusal arm here, and a card need not withhold the control
-    for some destinations and offer it for others -- which is the shape this
-    package refuses to render.
-
-    Args:
-        merchant_id: The merchant the rule answers for.
-        destination: The budget line the owner chose
-            (:class:`~._creations.PurchaseDestination`).
-
-    Returns:
-        The :class:`RuleSubmission`.  It is not recorded here:
-        :func:`state_rules` is the door, and it re-derives everything it
-        checks.
-    """
-    return RuleSubmission(
-        merchant_id=merchant_id,
-        answer=RuleAnswer.TEMPLATE,
-        template_id=destination.template_id,
-    )
-
-
-def rule_creating(merchant_id: int, envelope: NewEnvelope) -> RuleSubmission:
-    """Return the standing rule that creates *envelope*, for *merchant_id*.
-
-    Plan step ``bank_import:X-gj-1b``.  The other half of
-    :func:`rule_naming`, for the arm where the owner picked *a new envelope*
-    rather than one this period already holds -- the same answer, stated from
-    what they typed rather than from a row.
-
-    Args:
-        merchant_id: The merchant the rule answers for.
-        envelope: What the owner asked to create
-            (:class:`~._creations.NewEnvelope`).
-
-    Returns:
-        The :class:`RuleSubmission`.
-    """
-    return RuleSubmission(
-        merchant_id=merchant_id,
-        answer=RuleAnswer.NEW_ENVELOPE,
-        envelope_name=envelope.name,
-        category_id=envelope.category_id,
-    )
 
 
 def state_rules(
@@ -803,6 +724,7 @@ def state_rules(
         templates=offerable_templates(
             PassAccounts.of(owner_id, account_id).budget_ids,
         ),
+        item_choices=item_choices_on(account_id),
         # The answers already READ above, as the bars' ``never``, rather
         # than a second read of ``merchant_rules`` in one request.
         bars=CreationBars.build(
@@ -860,9 +782,7 @@ def state_rules(
             **{
                 column: value
                 for column, value in _columns_of(statement).items()
-                if column in (
-            "template_id", "category_id", "income_category_id",
-        )
+                if column in _LOGGED_COLUMNS
             },
         )
     return StatedRules(

@@ -185,8 +185,8 @@ class ImportFiling:
     def filed_count(self) -> int:
         """Return how many lines this pass filed: by a rule, or as cash back.
 
-        **ALL THREE counts, and the third arrived the same way the second
-        did.**  It read ``recorded_count`` alone until plan step
+        **EVERY count of a filed line, and each arrived the same way the
+        second did.**  It read ``recorded_count`` alone until plan step
         ``bank_import:X-gj-2a``, which is purchases only
         (:attr:`~._outcome.BatchOutcome.deposited_count` is deliberately not
         folded into it), so a pass that filed nothing but deposits under ruling
@@ -204,13 +204,15 @@ class ImportFiling:
         the whole outcome rather than the count alone.  The third is the
         card's cash back (step#1038), split out of ``deposited_count``: a card
         with no rule files its cash back and nothing else, which would
-        otherwise report filing nothing.
+        otherwise report filing nothing.  The fourth is the card's own charges
+        (step#1247), which a rule files and none of the first three counts.
         """
         return (
             self.outcome.recorded_count
             + self.outcome.refunded_count
             + self.outcome.deposited_count
             + self.outcome.redeemed_count
+            + self.outcome.charged_count
         )
 
     @property
@@ -398,12 +400,14 @@ def import_filed_acts(
 
 
 #: The answers whose placement is an act this door performs: a container for a
-#: merchant's spending (:meth:`~._placement.Placement.creation_for`) and a
-#: category for its deposits (:meth:`~._placement.InflowPlacement
-#: .creation_for`).  *Never a purchase* bars and *ask me every time* places
-#: nothing, so neither files or withholds anything.
+#: merchant's spending, or the card's own item its lines go under (step#1247,
+#: ruling#6720; :meth:`~._placement.Placement.creation_for`), and a category
+#: for its deposits (:meth:`~._placement.InflowPlacement.creation_for`).
+#: *Never a purchase* bars and *ask me every time* places nothing, so neither
+#: files or withholds anything.
 _FILING_ANSWERS = frozenset({
     RuleAnswer.TEMPLATE, RuleAnswer.NEW_ENVELOPE, RuleAnswer.INCOME_CATEGORY,
+    RuleAnswer.CARD_ITEM,
 })
 
 
@@ -442,8 +446,8 @@ def _has_a_filing_rule(view: RuleView) -> bool:
             once for the pass.
 
     Returns:
-        Whether at least one rule on it names a template, a new envelope or an
-        income category.
+        Whether at least one rule on it names a template, a new envelope, an
+        income category or one of the card's own items.
     """
     return any(rule.answer in _FILING_ANSWERS for rule in view.rules.values())
 

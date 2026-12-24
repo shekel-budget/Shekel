@@ -233,6 +233,34 @@ def held_item(
     return None if held is None else db.session.get(TransactionTemplate, held)
 
 
+def held_items_on(
+    card_id: int,
+) -> "dict[CardItemKindEnum, TransactionTemplate]":
+    """Return every item the card *card_id* holds, by its kind, in ONE read.
+
+    :func:`held_item` asked of the three at once, for a page that names more
+    than one of them.  It makes nothing.
+
+    Args:
+        card_id: The card, owner-checked by the caller.
+
+    Returns:
+        ``{kind: item}``, a kind absent before its first entry.
+    """
+    rows = (
+        db.session.query(CardItem.kind_id, TransactionTemplate)
+        .join(
+            TransactionTemplate,
+            TransactionTemplate.id == CardItem.transaction_template_id,
+        )
+        .filter(CardItem.card_account_id == card_id)
+        .all()
+    )
+    return {
+        ref_cache.card_item_kind_member(kind_id): item for kind_id, item in rows
+    }
+
+
 def item_category_id(card: Account, kind: CardItemKindEnum) -> "int | None":
     """Return the category *card*'s money of *kind* counts under, or ``None`` for Uncategorized.
 
@@ -401,6 +429,7 @@ __all__ = [
     "CardItemWords",
     "card_item_for",
     "held_item",
+    "held_items_on",
     "item_category_id",
     "item_kind_held_by",
     "item_kind_of",

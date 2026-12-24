@@ -26,9 +26,10 @@ from app.extensions import db
 from app.models.card_item import CardItem
 from app.services.card_item import card_item_for
 from tests._card_items import (
-    CARD_ITEMS_MIGRATION,
     cash_back_item_for,
+    down_past_the_card_items,
     run_below_the_card_items,
+    up_past_the_card_items,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -106,13 +107,13 @@ def _kinds_exist():
 
 
 def _down():
-    """Run the revision's downgrade."""
-    run_migration_callable(CARD_ITEMS_MIGRATION.downgrade, db.session)
+    """Run the revision's downgrade, after the one newer that rests on it."""
+    down_past_the_card_items(db.session)
 
 
 def _up():
-    """Run the revision's upgrade."""
-    run_migration_callable(CARD_ITEMS_MIGRATION.upgrade, db.session)
+    """Run the revision's upgrade, and the one newer after it."""
+    up_past_the_card_items(db.session)
 
 
 def _card(bundle, name="Visa"):

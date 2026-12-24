@@ -19,7 +19,8 @@ from app.services.statement_match import (
     state_rules,
 )
 from app.services.statement_match._section import merchant_summary
-from app.services.statement_match._rules import _named_templates, rules_for
+from app.services.statement_match._offerable import named_templates
+from app.services.statement_match._rules import rules_for
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -601,7 +602,7 @@ class TestAMerchantSectionOverMixedLines:
 class TestNamingAStoredTemplateIsScopedToTheOwner:
     """Finding **N-353**, closed here.
 
-    ``_named_templates`` selected by id alone and the NAME it returns is
+    ``named_templates`` selected by id alone and the NAME it returns is
     rendered on this control.  Nothing reachable leaked -- a rule's template is
     held to its owner by ``fk_merchant_rules_template_owner`` -- but that is
     safety by derivation over an open set of future callers, and the caller
@@ -624,7 +625,7 @@ class TestNamingAStoredTemplateIsScopedToTheOwner:
         )
         db.session.flush()
 
-        assert _named_templates(
+        assert named_templates(
             {theirs.template_id}, seed_user["user"].id,
         ) == {}
 
@@ -641,7 +642,7 @@ class TestNamingAStoredTemplateIsScopedToTheOwner:
         mine = a_transaction(seed_user, name="Groceries", is_envelope=True)
         db.session.flush()
 
-        assert _named_templates(
+        assert named_templates(
             {mine.template_id}, seed_user["user"].id,
         ) == {mine.template_id: "Groceries"}
 
@@ -684,8 +685,8 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
             active_categories=frozenset(),
             stale_templates={},
             stale_categories={},
-            placeable_templates={},
-            placed_periods={},
+            placeable={},
+            item_choices={},
         )
 
         # THE SHARED ROW, because an answered merchant is where a stored
@@ -725,8 +726,8 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
             active_categories=frozenset(),
             stale_templates={},
             stale_categories={},
-            placeable_templates={},
-            placed_periods={},
+            placeable={},
+            item_choices={},
         )
 
         row = merchant_summary(

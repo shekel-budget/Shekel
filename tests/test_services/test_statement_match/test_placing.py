@@ -384,7 +384,7 @@ class TestThePlaceArmAtTheCreateDoor:
     def test_a_paycheck_already_holding_a_row_of_it_refuses_a_second(
         self, app, db, seed_user,
     ):
-        """The crafted request behind the view's ``placed_periods`` read.
+        """The crafted request behind the definition's ``held_in`` read.
 
         The screen never offers PLACE where the paycheck holds a row of the
         definition; a submission naming it anyway meets the door's own
@@ -478,7 +478,7 @@ class TestThePlaceArmAtTheCreateDoor:
 
 
 class TestTheTemplatePlacement:
-    """``_template_placement``: PLACE for a rule-less definition, UNRESOLVED for a recurring one."""
+    """``_template_placement``: PLACE for a rule-less definition, UNRESOLVED if it repeats."""
 
     def test_a_rule_less_definition_with_no_row_here_is_PLACED(
         self, app, db, seed_user,
@@ -490,7 +490,7 @@ class TestTheTemplatePlacement:
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
-            assert existing.template_id in view.placeable_templates
+            assert existing.template_id in view.placeable
 
             placement = placements_for(
                 merchant_id, view, [], period_id=a_later_period(seed_user).id,
@@ -524,7 +524,7 @@ class TestTheTemplatePlacement:
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
-            assert template.id not in view.placeable_templates
+            assert template.id not in view.placeable
 
             placement = placements_for(
                 merchant_id, view, [], period_id=a_later_period(seed_user).id,
@@ -541,7 +541,7 @@ class TestTheTemplatePlacement:
 
         A cancelled row takes no purchase, so it is not offered -- but it is
         still the paycheck's one row of the definition, and a second placed
-        beside it met the occurrence index.  The view's ``placed_periods``
+        beside it met the occurrence index.  The definition's ``held_in``
         is what the arm reads.
         """
         with app.app_context():
@@ -553,7 +553,7 @@ class TestTheTemplatePlacement:
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
-            assert view.placed_periods[existing.template_id] == frozenset(
+            assert view.placeable[existing.template_id].held_in == frozenset(
                 {existing.pay_period_id},
             )
 

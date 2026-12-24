@@ -18,6 +18,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import (
+    CardItemKindEnum,
     MovementFigureSourceEnum,
     SettledDayBasisEnum,
     StatementSourceEnum,
@@ -36,6 +37,7 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     Consent,
     IncomeCreation,
+    PurchaseCreation,
     ReviewedBatch,
     RuleAnswer,
     apply_reviewed,
@@ -229,6 +231,41 @@ class TestTheImportRecordsARedemption:
         assert row.settled_on == _day(seed_user)
         assert db.session.query(CardItem).count() == 1
         assert _balance(seed_user, card) == Decimal("-760.00")
+
+    def test_the_card_s_interest_joins_its_own_row_the_same_way(
+        self, app, db, seed_user, card,
+    ):
+        """Two charges of one press (step#1247): the row keeps its first one's day.
+
+        One press is what could part them: its second line finds the row the
+        first one placed, which an envelope's row moves its day for.
+        """
+        first, second = (
+            _money_in(seed_user, card, "INTEREST CHARGE", amount, offset=day)
+            for amount, day in (("-19.94", 5), ("-0.50", 7))
+        )
+
+        scope = a_scope(seed_user, card)
+        outcome = apply_reviewed(
+            ReviewedBatch(
+                skips=(), consent=Consent.TICKED, matches=(), incomes=(),
+                transfers=(), creations=answered(scope, *(
+                    PurchaseCreation(
+                        line_id=line.id, card_item=CardItemKindEnum.INTEREST,
+                    )
+                    for line in (first, second)
+                )),
+            ),
+            scope,
+        )
+        db.session.commit()
+
+        assert (len(outcome.applied), outcome.refused) == (2, ())
+        (row,) = db.session.query(Transaction).all()
+        assert row.settled_on == _day(seed_user)
+        assert [entry.settled_on for entry in row.entries] == [
+            _day(seed_user), _day(seed_user, 7),
+        ]
 
     def test_its_undo_takes_the_row_and_the_item_with_its_last_row(
         self, app, db, seed_user, card,

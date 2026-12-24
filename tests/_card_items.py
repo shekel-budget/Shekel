@@ -31,9 +31,37 @@ CASH_BACK_ITEM_NAME = "Cash back"
 
 #: The revision that made the Cash back item's table the card items', with a
 #: kind on each row.
-CARD_ITEMS_MIGRATION = load_migration_module(
+_CARD_ITEMS_MIGRATION = load_migration_module(
     "c4d8f1a6e925_a_card_owns_its_interest_and_its_fees.py",
 )
+
+#: The revision that lets a merchant's rule name one of those kinds, whose key
+#: onto ``ref.card_item_kinds`` holds that table while it stands.
+RULE_KIND_MIGRATION = load_migration_module(
+    "f2a7c5e1d843_a_merchant_rule_can_name_a_cards_item.py",
+)
+
+
+def down_past_the_card_items(session) -> None:
+    """Take the database from head to below ``c4d8f1a6e925``, newest revision first.
+
+    Alembic's own order, by hand, for a case about an older revision.
+
+    Args:
+        session: The test ``db.session``.  Committed.
+    """
+    run_migration_callable(RULE_KIND_MIGRATION.downgrade, session)
+    run_migration_callable(_CARD_ITEMS_MIGRATION.downgrade, session)
+
+
+def up_past_the_card_items(session) -> None:
+    """Bring the database from below ``c4d8f1a6e925`` back to head.
+
+    Args:
+        session: The test ``db.session``.  Committed.
+    """
+    run_migration_callable(_CARD_ITEMS_MIGRATION.upgrade, session)
+    run_migration_callable(RULE_KIND_MIGRATION.upgrade, session)
 
 
 def held_cash_back_item(card_id: int) -> "TransactionTemplate | None":
@@ -99,12 +127,12 @@ def below_the_card_items(db_session) -> Iterator[None]:
     """
     for session in tuple(db_session.registry.registry.values()):
         session.commit()
-    run_migration_callable(CARD_ITEMS_MIGRATION.downgrade, db_session)
+    down_past_the_card_items(db_session)
     try:
         yield
     finally:
         db_session.rollback()
-        run_migration_callable(CARD_ITEMS_MIGRATION.upgrade, db_session)
+        up_past_the_card_items(db_session)
 
 
 def run_below_the_card_items(callable_: Callable[[], None], db_session) -> None:
@@ -123,11 +151,13 @@ def run_below_the_card_items(callable_: Callable[[], None], db_session) -> None:
 
 
 __all__ = [
-    "CARD_ITEMS_MIGRATION",
     "CASH_BACK_ITEM_NAME",
+    "RULE_KIND_MIGRATION",
     "below_the_card_items",
     "cash_back_item_for",
     "charged_under",
+    "down_past_the_card_items",
     "held_cash_back_item",
     "run_below_the_card_items",
+    "up_past_the_card_items",
 ]

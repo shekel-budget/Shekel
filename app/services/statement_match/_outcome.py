@@ -130,6 +130,10 @@ class AppliedItem:
             holds them -- is a filter over the items
             (:attr:`BatchOutcome.redemptions`), so the count and the figure
             are read off one set and cannot disagree.
+        charge_item: For an act that recorded a card's own charge, or that
+            charge given back, the name of the item it is under, the card's
+            Interest or its Fees (step#1247, ruling#6720); ``None`` for every
+            other act.  Carried here for :attr:`cash_back_item`'s reason.
     """
 
     line_ids: "tuple[int, ...]"
@@ -137,6 +141,7 @@ class AppliedItem:
     amount: Decimal
     merchant: "FiledMerchant | None" = None
     cash_back_item: "str | None" = None
+    charge_item: "str | None" = None
 
 
 @dataclass(frozen=True)
@@ -408,6 +413,38 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         return None if first is None else first.cash_back_item
 
     @property
+    def charged_under(self) -> "tuple[tuple[str, int], ...]":
+        """Return the card's items this pass recorded charges under, each with how many.
+
+        step#1247, ruling#6720.  **Their own count, in none of**
+        :attr:`recorded_count`, :attr:`refunded_count` **and**
+        :attr:`envelopes_created`: the create door records these beside a
+        purchase and a refund, and *recorded as a purchase your records did
+        not have* is false of interest, as *budget line(s) created to hold
+        them* is of the row an item places.  Read off the applied items
+        (:attr:`AppliedItem.charge_item`), for :attr:`redemptions`' reason.
+
+        Returns:
+            ``(the item's name, its count)``, in the order each was first
+            recorded under.  A charge given back counts with the charges: both
+            are lines under the item.
+        """
+        counts: "dict[str, int]" = {}
+        for item in self.applied:
+            if item.charge_item is not None:
+                counts[item.charge_item] = counts.get(item.charge_item, 0) + 1
+        return tuple(counts.items())
+
+    @property
+    def charged_count(self) -> int:
+        """Return how many bank lines were recorded as the card's own charges.
+
+        The sum of :attr:`charged_under`: its interest, its fees, and either
+        one given back.
+        """
+        return sum(count for _, count in self.charged_under)
+
+    @property
     def moved_nothing(self) -> bool:
         """Return whether every act that LANDED did nothing but confirm.
 
@@ -453,6 +490,9 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             # its own count beside ``deposited_count``, so this test names it
             # for that one's reason.
             or self.redeemed_count
+            # **So does recording what the card CHARGED** (step#1247): it is
+            # owed on the card, and it is counted in no other arm here.
+            or self.charged_count
             # **Making a transfer MOVES MONEY on two accounts** (step#5047),
             # for the deposit's reason above: a pass whose only act was one
             # would otherwise render *"Nothing moved."* over a transfer it

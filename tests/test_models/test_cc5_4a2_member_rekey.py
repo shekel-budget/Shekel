@@ -49,7 +49,10 @@ from app.services.transaction_service import (
 # app does (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match import accept_match
-from tests._card_items import CARD_ITEMS_MIGRATION
+from tests._card_items import (
+    down_past_the_card_items,
+    up_past_the_card_items,
+)
 from tests._test_helpers import (
     add_entry,
     create_account_of_type,
@@ -91,7 +94,7 @@ def _downgrade(session):
     they hold is a match's CREATIONS and a card's Cash back item, and every act
     here only accepts rows that were already there, none a card's cash back.
     """
-    _run(CARD_ITEMS_MIGRATION.downgrade, session)
+    down_past_the_card_items(session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M.downgrade, session)
@@ -125,6 +128,7 @@ def _installed(session):
 
 
 def _is_upgraded(session):
+    """Return whether the members stand as the revision under test leaves them."""
     state = _installed(session)
     return (
         (state["column"], state["key"], state["index"]) == (0, 0, 0)
@@ -251,6 +255,7 @@ def _members(match_id):
 
 
 def _row_members():
+    """Return each member that names a budget row, as ``(id, transaction_id)``, in order."""
     return _db.session.execute(text(
         "SELECT id, transaction_id FROM budget.statement_match_members "
         " WHERE transaction_id IS NOT NULL ORDER BY id"
@@ -365,6 +370,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
 
     @staticmethod
     def _refused(db):
+        """Run the upgrade, which must refuse, and return what it said."""
         with pytest.raises(RuntimeError) as caught:
             _run(_M.upgrade, db.session)
         db.session.rollback()
@@ -732,7 +738,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         # ``_M_CARD``'s downgrade has just put back, so the revision's own
         # callable makes the table here, and not the superkey a second time.
         _run(_M_ITEM._create_card_cash_back_items, db.session)
-        _run(CARD_ITEMS_MIGRATION.upgrade, db.session)
+        up_past_the_card_items(db.session)
         _as_the_past_recorded_it(act, row.id)
 
         template = db.session.get(TransactionTemplate, template_id)

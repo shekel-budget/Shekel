@@ -48,6 +48,7 @@ from flask import Response, flash, redirect, request
 from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.exceptions import ValidationError
 from app.routes._commit_helpers import DbErrorContext, handle_db_error
@@ -662,10 +663,11 @@ def purchase_creation(item: dict) -> PurchaseCreation:
     """Return one ticked line's creation, its destination read into ONE arm.
 
     The schema's :class:`~app.schemas.validation.statements.PurchaseDestination`
-    hands back one of three values -- an envelope's id, :data:`NEW_ENVELOPE`,
-    or a :class:`~app.services.statement_match.PlaceIn` naming a one-off
+    hands back one of four values -- an envelope's id, :data:`NEW_ENVELOPE`,
+    a :class:`~app.services.statement_match.PlaceIn` naming a one-off
     envelope's definition to place a row of (plan step ``balance:X-bi-7b``
-    leaf 7b-3) -- and each is exactly one of
+    leaf 7b-3), or which of the card's items the line is (step#1247) -- and
+    each is exactly one of
     :class:`~app.services.statement_match.PurchaseCreation`'s arms, so the
     value is built here once rather than by three conditionals per field.
 
@@ -691,6 +693,8 @@ def purchase_creation(item: dict) -> PurchaseCreation:
         )
     if isinstance(destination, PlaceIn):
         return replace(nowhere_yet, template_id=destination.template_id)
+    if isinstance(destination, CardItemKindEnum):
+        return replace(nowhere_yet, card_item=destination)
     return replace(nowhere_yet, transaction_id=destination)
 
 
@@ -710,6 +714,7 @@ def outcome_counts(outcome) -> dict:
     hand-built match carries no creation, no income, no transfer and no skip,
     so ``recorded_count``, ``refunded_count``, ``envelopes_created``,
     ``deposited_count``, ``uncategorized_count``, ``redeemed_count``,
+    ``charged_count``,
     ``transferred_count``, ``skipped_count`` and ``already_skipped_count`` are
     structurally zero there
     -- and they are still emitted, because an audit trail whose FIELDS depend
@@ -747,6 +752,7 @@ def outcome_counts(outcome) -> dict:
         # without it a pass that recorded nothing else logged every count but
         # ``applied_count`` as zero over money it had moved.
         "redeemed_count": outcome.redeemed_count,
+        "charged_count": outcome.charged_count,
         # Added at plan step ``bank_import:X-gj-4b`` with the fourth act
         # class, for this function's own stated reason.  **They are the two
         # counts here of acts that LANDED and moved no money** -- the scope

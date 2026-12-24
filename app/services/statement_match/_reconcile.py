@@ -115,6 +115,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.bank_agreement import BankAgreement
 
     from ._hero import Hero
+    from ._item_lines import ItemChoice
     from ._last_import import LastImport
     from ._opened import OpenedAsk, OpenedMatch
     from ._reads import ReviewSet
@@ -172,8 +173,9 @@ _TAB_LABELS: "dict[Tab, str]" = {
 #: :attr:`~._placement.Placement.sweep_class` over the spending a rule places.
 #: They are listed here in one sequence because the footer offers one row of
 #: controls, and the order is each partition's own: ascending by how much
-#: accepting changes, day effects before amount effects, and creating an
-#: envelope last because an undo can leave it standing.  The two classes that
+#: accepting changes, day effects before amount effects, the card's own charges
+#: ahead of the envelopes since they touch no budget of the owner's (step#1247),
+#: and creating an envelope last because an undo can leave it standing.  The two classes that
 #: move a purchase's own date come after their neighbour that does not, since
 #: an undo leaves that date where it went (finding#4861).
 #:
@@ -193,6 +195,7 @@ SWEEP_LABELS: "tuple[tuple[str, str], ...]" = (
     ("reprice", "that change an amount onto the bank's"),
     ("reprice_redate",
      "that change an amount and the date you recorded for a purchase"),
+    ("card_item", "as interest or a fee this card charged"),
     ("into_open", "into a budget line that is still open"),
     ("into_closed", "into one that has already closed, raising what it recorded"),
     ("creates", "into a NEW envelope this would create"),
@@ -278,18 +281,11 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
     card it holds, the hero, what the last import did, the holding chips, the
     tab bar, the cards, the sweeps, the footer's disclosure, what the
     account's opening already accounts for, the ONE card a scriptless
-    request asked to open, and the rows planned here whose payment is
-    recorded on another account.
+    request asked to open, and the card's own items a line can go under.
     Every one of them is read by ``_statement_reconcile_body.html``, so the
     count is re-derivable rather than asserted; folding any pair would be the
     speculative nesting ``CLAUDE.md`` rule 13 forbids, and
     :class:`~._reads.ReviewSet` carries the same disable for the same reason.
-    *It read (8/7) until plan step balance:X-f3c-2b-2b added the ninth, (9/7)
-    until ``bank_import:X-gj-4c-2`` added the tenth, and (10/7) until
-    ``bank_import:X-gi-1`` added the eleventh, and (11/7) until plan step
-    ``credit_card:CC-5-4a-5`` (leaf 5c-2a) added the twelfth* -- a count in a
-    rationale is a measurement, and the first of those went stale in the
-    same commit that made it stale.
 
     **It carried an ``account_id`` until plan step ``bank_import:X-gj-1b``,
     and NOTHING read it** -- not a template, not the route, not a test.  Every
@@ -357,6 +353,11 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
             :class:`~._panel.VerbPanel` carried a ``MatchTab`` holding every
             card's rows until plan step ``bank_import:X-gj-1b`` deleted it for
             deriving 248 cards' worth of a value nobody read.
+        item_choices: The card's own Interest and Fees items, as places ADD
+            can put a line (:class:`~._item_lines.ItemChoice`; step#1247,
+            ruling#6720), empty on an account that is no credit card, which is
+            what withholds the two choices there.  A fact about the ACCOUNT,
+            so every ADD pane on the page draws the one tuple.
     """
 
     tab: Tab
@@ -370,6 +371,7 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
     unexamined: "tuple[str, ...]"
     books_bound: "BooksBound | None"
     opened: "OpenedMatch | None"
+    item_choices: "tuple[ItemChoice, ...]"
 
     @property
     def is_done(self) -> bool:
@@ -853,6 +855,7 @@ def reconcile_page(
         # no act to sweep at all.
         sweeps=_sweeps(sections) if tab is Tab.TO_EXPLAIN else (),
         unexamined=_unexamined(review),
+        item_choices=tuple(review.answers.view.item_choices.values()),
     )
 
 

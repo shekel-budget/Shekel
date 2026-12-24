@@ -72,7 +72,7 @@ under <strong>{{ add.income_category }}</strong>.
 {%- endif %}
 {%- endmacro %}
 
-{% macro verb_pane(account, card, categories, offer, tab, opened) %}
+{% macro verb_pane(account, card, categories, item_choices, offer, tab, opened) %}
 {#- What ONE of the four verb tabs renders for this line.
 
     A SHUT verb renders its explanation and nothing else, which is R-HW's
@@ -227,6 +227,16 @@ under <strong>{{ add.income_category }}</strong>.
             hx-swap="innerHTML"
             hx-disabled-elt="unset">
       <option value=""{% if not chosen %} selected{% endif %}>-- choose where this goes --</option>
+      {# THE CARD'S OWN CHARGES (step#1247, ruling#6720), first and in a group
+         of their own: each says what the line IS, its interest or a fee, and
+         uses no envelope.  Empty on an account that is no credit card. #}
+      {% if item_choices %}
+      <optgroup label="This card's own charges">
+        {% for choice in item_choices|sort(attribute='label') %}
+        <option value="{{ choice.select_value }}"{% if chosen == choice.select_value %} selected{% endif %}>{{ choice.label }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endif %}
       {% for destination in card.panel.add.destinations|sort(attribute='label') %}
       <option value="{{ destination.transaction_id }}"{% if chosen == destination.transaction_id|string %} selected{% endif %}>
         {{ destination.label }}{% if destination.is_settled %} -- closed{% endif %}
@@ -247,7 +257,7 @@ under <strong>{{ add.income_category }}</strong>.
     <p class="small text-body-secondary mt-1 mb-0">
       No envelope in this pay period can take a purchase -- every one of them
       closed at a fixed figure, so adding to it would not record this money.
-      "A new envelope" is the only place open to it.
+      "A new envelope" is the only {% if item_choices %}envelope{% else %}place{% endif %} open to it.
     </p>
     {% endif %}
     <div class="rec-new-envelope mt-2" data-new-envelope-field>
@@ -445,7 +455,7 @@ under <strong>{{ add.income_category }}</strong>.
 </section>
 {% endmacro %}
 
-{% macro line_card(account, card, categories, tab, opened) %}
+{% macro line_card(account, card, categories, item_choices, tab, opened) %}
 {#- ONE bank line, as one card. -#}
 {# THE CARD `?open=` NAMED RENDERS OPEN, ON MATCH, AND CARRIES AN ANCHOR
    (plan step bank_import:X-gi-1, ruling R-KA).  The scriptless link says it
@@ -595,7 +605,7 @@ under <strong>{{ add.income_category }}</strong>.
          the same question -- and it keeps the include inside `verb_pane` free
          of a condition. #}
       {% for offer in card.panel.offers %}
-      {{ verb_pane(account, card, categories, offer, tab, mine) }}
+      {{ verb_pane(account, card, categories, item_choices, offer, tab, mine) }}
       {% endfor %}
     </div>
 

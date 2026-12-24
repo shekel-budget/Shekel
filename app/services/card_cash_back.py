@@ -87,13 +87,12 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.models.transaction_template import TransactionTemplate
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, CardRewards, card_rewards
-from app.services.card_item import CARD_ITEM_WORDS, card_item_for, held_item
+from app.services.card_item import CARD_ITEM_WORDS, held_item
+from app.services.card_item_row import item_row_for
 from app.services.card_statement_payment import DAY_IN_WORDS
 from app.services.cash_ledger import movement_figure_for
-from app.services.one_off import place_row_of
 from app.services.pay_calendar import DerivedPeriod, no_period_refusal
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
@@ -232,16 +231,14 @@ def place_redemption(
 
     Raises:
         ValidationError: When *card* is not a credit card
-            (:func:`~app.services.card_item.card_item_for`), before anything
-            is written; or when
-            the redemption is dated after today, which both callers refuse
-            first.
+            (:func:`~app.services.card_item_row.item_row_for`), before
+            anything is written; or when the redemption is dated after today,
+            which both callers refuse first.
     """
-    item = card_item_for(card, CardItemKindEnum.CASH_BACK)
-    row = _row_in(item, period, scenario_id)
-    row_placed = row is None
-    if row_placed:
-        row = place_row_of(item, period, scenario_id=scenario_id)
+    under = item_row_for(
+        card, CardItemKindEnum.CASH_BACK, period, scenario_id=scenario_id,
+    )
+    row = under.row
     entry = entry_service.create_entry(
         transaction_id=row.id,
         user_id=card.user_id,
@@ -259,7 +256,7 @@ def place_redemption(
         ),
         form_key=form_key,
     )
-    if row_placed:
+    if under.placed:
         transaction_service.settle_from_entries(
             row,
             settle_day=redemption.posted or SettleDay(
@@ -269,32 +266,7 @@ def place_redemption(
         # The close's own revision, which an undo of this act compares the
         # row against, reaches the instance only at a flush.
         db.session.flush()
-    return PlacedRedemption(entry=entry, row=row, row_placed=row_placed)
-
-
-def _row_in(
-    item: TransactionTemplate, period: DerivedPeriod, scenario_id: int,
-) -> "Transaction | None":
-    """Return the item's live row in *period*, or ``None`` before its first redemption there.
-
-    Args:
-        item: The card's Cash back item.
-        period: The paycheck.
-        scenario_id: The scenario.
-
-    Returns:
-        The row: a paycheck holds one (ruling **R-BAL24**).
-    """
-    return (
-        db.session.query(Transaction)
-        .filter(
-            Transaction.template_id == item.id,
-            Transaction.scenario_id == scenario_id,
-            Transaction.pay_period_id == period.period_id,
-            Transaction.is_deleted.is_(False),
-        )
-        .one_or_none()
-    )
+    return PlacedRedemption(entry=entry, row=row, row_placed=under.placed)
 
 
 @dataclass(frozen=True)

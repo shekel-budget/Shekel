@@ -7,7 +7,12 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.utils.dates import display_today
-from tests._test_helpers import create_account_of_type, create_loan_account, resolved_amount
+from tests._test_helpers import (
+    create_account_of_type,
+    create_loan_account,
+    resolved_amount,
+    leftover_answer_for,
+)
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.services import account_service
@@ -508,7 +513,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 seed_user, seed_periods_today, [("50.00", past, False, None)],
             )
             # Purchase-tracking off, entries already recorded.
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
 

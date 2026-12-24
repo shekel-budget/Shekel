@@ -20,7 +20,12 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.user import User
 from app.services.auth_service import hash_password
-from tests._test_helpers import figure_source_columns, load_migration_module, one_off_row_of
+from tests._test_helpers import (
+    figure_source_columns,
+    load_migration_module,
+    one_off_row_of,
+    leftover_answer_for,
+)
 
 _REFUND_MIGRATION = load_migration_module(
     "b8e4c1f7a903_a_refund_is_a_negative_purchase.py",
@@ -269,6 +274,7 @@ class TestTemplateFlagsDefault:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Default Template",
             )
             db.session.add(template)
@@ -292,7 +298,7 @@ class TestTemplateFlagsDefault:
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
                 name="Tracking Template",
-                is_envelope=True,
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
                 companion_visible=True,
             )
             db.session.add(template)

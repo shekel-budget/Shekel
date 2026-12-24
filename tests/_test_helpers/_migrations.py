@@ -423,6 +423,39 @@ def run_migration_callable(callable_, db_session):
     db_session.commit()
 
 
+def with_the_envelope_flag_back(step):
+    """Return an older revision's *step*, to be run below ``b7d2f4a91c58``.
+
+    That revision (step#6530) dropped ``budget.transaction_templates.
+    is_envelope``, which older revisions' statements read and write.  The
+    returned callable puts the column back by the revision's own ``downgrade``,
+    runs *step*, and comes back up by its ``upgrade``, so a case goes on reading
+    definitions through the mapped class.  All in the one transaction of
+    :func:`run_migration_callable`, so a *step* that refuses leaves the head's
+    schema.
+
+    A pooled answer comes back as "Carries over", or "Back to checking" for a
+    definition named Gas or Groceries (that revision's docstring).
+
+    Args:
+        step: The older migration module's ``upgrade`` or ``downgrade``.
+
+    Returns:
+        A callable of no arguments, for :func:`run_migration_callable`.
+    """
+    leftover = load_migration_module(
+        "b7d2f4a91c58_what_happens_to_money_left_over.py",
+    )
+
+    def run():
+        """Down one revision, *step*, and back up."""
+        leftover.downgrade()
+        step()
+        leftover.upgrade()
+
+    return run
+
+
 #: PostgreSQL's SQLSTATE for ``raise_exception``: what a PL/pgSQL ``RAISE
 #: EXCEPTION`` with no ``ERRCODE`` reports, which is how every trigger and
 #: rule function this schema installs refuses a write.

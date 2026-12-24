@@ -55,6 +55,7 @@ from flask import abort, request
 from flask_login import current_user
 from markupsafe import Markup
 
+from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
@@ -77,7 +78,7 @@ from app.services.recurring_definition import (
     resolved_submission,
 )
 from app.utils.auth_helpers import get_or_404
-from app.utils.digit_strings import integer_arg
+from app.utils.digit_strings import integer_arg, parse_row_id
 
 logger = logging.getLogger(__name__)
 
@@ -374,10 +375,10 @@ def _submitted_definition() -> UnsavedDefinition:
     its ``to_account_id`` -- every account the definition moves money in,
     whose books the walk may not write below.  A save bounds by them, so a
     preview that did not would list a date saving would not generate.  The
-    transaction form's envelope box rides for the same reason (ruling
-    **R-PC89**: an envelope's row is compared with the books on its
-    paycheck's last day); it is a flag, not an id, so no gate applies, and
-    an absent or unreadable value is the unticked box.
+    transaction form's answer for money left over rides for the same reason
+    (ruling **R-PC89**: a row that takes purchases is compared with the books
+    on its paycheck's last day); it names a ``ref`` row and no owner's, so no
+    gate applies, and an absent or unreadable value takes none.
 
     **An untrusted id becomes a row through the ownership gate and nowhere
     else.**  A missing account and another owner's account are both answered
@@ -399,7 +400,9 @@ def _submitted_definition() -> UnsavedDefinition:
         to_account_id=_submitted_account_id("to_account_id"),
         account_id=_submitted_account_id("account_id"),
         from_account_id=_submitted_account_id("from_account_id"),
-        is_envelope=request.args.get("is_envelope") == "1",
+        is_envelope=ref_cache.leftover_answer_is_pooled(
+            parse_row_id(request.args.get("leftover_answer_id")),
+        ),
     )
 
 

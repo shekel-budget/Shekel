@@ -9,6 +9,10 @@
    placeholder shows that default), so the everyday amount-Enter loop
    is unchanged -- autofocus stays on the amount.
 
+   An EXPENSE cell also asks what happens to money left over, nothing
+   picked (ruling#6635, step#6530's Decision): Enter with none picked is
+   stopped by the browser, and by the schema besides.
+
    Expected context:
      category            -- Category object
      period_id           -- int; budget.pay_periods.id of this column's paycheck
@@ -24,6 +28,7 @@
    the one value this markup uses, so a later reader cannot mistake the
    contract for "a period row" and start reading dates off it.
 #}
+{% from "_leftover_macros.html" import leftover_select with context %}
 <form class="txn-quick-edit d-flex flex-column gap-1"
       data-mode="create"
       hx-post="{{ url_for('transactions.create_inline') }}"
@@ -69,4 +74,7 @@
       <i class="bi bi-three-dots"></i>
     </button>
   </div>
+  {% if transaction_type_id == TXN_TYPE_EXPENSE %}
+  {{ leftover_select('quick-leftover-' ~ category.id ~ '-' ~ period_id, small=true, explained=false, class='') }}
+  {% endif %}
 </form>

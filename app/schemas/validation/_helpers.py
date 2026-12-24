@@ -28,7 +28,6 @@ from marshmallow import (
     EXCLUDE,
 )
 
-from app import ref_cache
 from app.services.salary_raises import RAISE_YEAR_MAX, RAISE_YEAR_MIN
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.rendered_figure import as_rendered_field
@@ -626,43 +625,6 @@ def reject_undo_without_its_version(data):
             "Reload the page, then undo the payment again.",
             field_name="version_id",
         )
-
-
-def _reject_envelope_on_income(data, message):
-    """Raise ValidationError when ``is_envelope`` is set on an income payload.
-
-    Shared cross-field rule for the template and transaction create
-    schemas (DRY -- one implementation of the check).  Envelope /
-    purchase-tracking semantics only apply to expenses: an income flow
-    has no per-period budget to track individual purchases against, and
-    the carry-forward ``settle-and-roll`` branch that envelope tracking
-    feeds is expense-only.
-
-    Runs only when both ``is_envelope`` and ``transaction_type_id`` are
-    present in the deserialized payload.  Partial updates that omit the
-    type skip the schema check and rely on a route-layer fallback
-    against the stored type.
-
-    Args:
-        data: The deserialized schema payload.
-        message: The error message to raise.  Passed in so each caller
-            can phrase it for its own entity (template vs ad-hoc
-            transaction) without forking the check logic.
-
-    Raises:
-        ValidationError: If ``is_envelope`` is True and
-            ``transaction_type_id`` resolves to the Income type.  The
-            error is attached to the ``is_envelope`` field for
-            consistency with the other cross-field validators here.
-    """
-
-    if not data.get("is_envelope"):
-        return
-    txn_type_id = data.get("transaction_type_id")
-    if txn_type_id is None:
-        return
-    if ref_cache.transaction_type_is_income(txn_type_id):
-        raise ValidationError(message, field_name="is_envelope")
 
 
 def reject_figure_without_its_rendered_companion(data, field):

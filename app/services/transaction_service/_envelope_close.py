@@ -88,9 +88,9 @@ def settle_from_entries(
         What the close BOOKS is still ``sum(e.amount for e in txn.purchases)``
         -- which is ``Decimal("0")`` when the row holds no purchase -- see the
         ruling above.
-      - ``status_id`` is set to ``DONE`` for expense transactions and
-        ``RECEIVED`` for income transactions, matching the display
-        convention used by ``app/routes/transactions.py:mark_done``.
+      - ``status_id`` is set to the settled status of the row's type
+        (:func:`~._status_rules.settled_status_id`), which is ``DONE``: only
+        an expense takes purchases (step#6530).
       - ``settled_on`` is *settle_day*'s day when the caller supplied one, else the
         status seam's own rule: the user's today on the first entry into a
         settled status, preserved on a re-settle.

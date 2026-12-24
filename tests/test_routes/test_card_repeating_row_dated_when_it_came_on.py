@@ -43,6 +43,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
     restate_account_opening,
+    leftover_answer_for,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -135,7 +136,10 @@ def _set_up(client, seed_user, account, unit, **typed):
         client, "/templates/new", "/templates",
         name="Streaming", amount="100.00", account_id=str(account.id),
         category_id=str(seed_user["categories"]["Rent"].id),
-        **{**_repeating(unit), **typed},
+        **{
+            "leftover_answer_id": str(leftover_answer_for()),
+            **_repeating(unit), **typed,
+        },
     )
     assert response.status_code == 302, response.data[:600]
     return db.session.query(TransactionTemplate).filter_by(name="Streaming").one()
@@ -276,7 +280,8 @@ class TestABillSetUpOnTheCard:
         """No card counts an envelope from its date, so it saves no day either."""
         card, _ = the_card
         bill = _set_up(
-            auth_client, seed_user, card, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
 
         assert _dates(bill)[:2] == [(_JAN_16, None), (_JAN_30, None)]
@@ -424,16 +429,17 @@ class TestABillMovedOntoTheCard:
             _edit(auth_client, bill, account_id=str(card.id))
         assert _dates(bill)[0] == (_JAN_25, _JAN_25)
 
-    def test_an_envelope_box_unticked_dates_it_that_day(
+    def test_an_envelope_made_a_bill_is_dated_that_day(
         self, the_card, auth_client, seed_user,
     ):
         """On the card all along, but counted from its date only from Jan 25 on."""
         card, _ = the_card
         bill = _set_up(
-            auth_client, seed_user, card, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
         with _later(auth_client, _JAN_25):
-            _edit(auth_client, bill, is_envelope=None)
+            _edit(auth_client, bill, leftover_answer_id=leftover_answer_for())
 
         assert _dates(bill)[:2] == [(_JAN_25, _JAN_25), (_JAN_30, _JAN_25)]
 

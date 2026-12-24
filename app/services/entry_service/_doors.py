@@ -23,6 +23,7 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.user import User
 from app import ref_cache
+from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, match_withdrawal, movement_removal
 from app.services.movement_account import re_point_movement
@@ -190,21 +191,24 @@ def create_entry(
         # add-purchase route also shows for a row that is gone.
         raise ValidationError(deleted_row_purchase_refusal(HiddenRow.of(txn)))
 
+    # Expense-only guard.  Before the one below it, whose advice an income row
+    # cannot take: income is only ever unpaid until paid
+    # (``ref.leftover_answers_by_type``, step#6530).
+    if txn.is_income:
+        raise ValidationError(
+            "Cannot add purchase entries to income transactions."
+        )
+
     # Entry-capable: purchase tracking must be enabled on the row's
-    # DEFINITION (its ``is_envelope``), which every row names.  Resolved by
-    # Transaction.tracks_purchases (ruling **R-BAL73**,
+    # DEFINITION (what happens to its leftover money), which every row names.
+    # Resolved by Transaction.tracks_purchases (ruling **R-BAL73**,
     # plan step ``balance:X-bi-7d-2``).
     if not txn.tracks_purchases:
         raise ValidationError(
             "This transaction does not support individual purchase tracking. "
-            "Enable 'Track individual purchases' on the transaction "
-            "or its template first."
-        )
-
-    # Expense-only guard.
-    if txn.is_income:
-        raise ValidationError(
-            "Cannot add purchase entries to income transactions."
+            "Set what happens to its leftover money to '"
+            f"{LeftoverAnswerEnum.BACK_TO_CHECKING.value}' or "
+            f"'{LeftoverAnswerEnum.CARRIES_OVER.value}' first."
         )
 
     # Status guard: a CANCELLED transaction cannot accept entries -- it is

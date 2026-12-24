@@ -30,7 +30,7 @@ from app.services.card_cash_back import (
     holds_a_cash_back_item,
 )
 from app.services.card_cash_back_item import is_a_cash_back_item
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, leftover_answer_for
 
 
 def _card(seed_user, name="Visa"):
@@ -136,6 +136,7 @@ class TestTheDoorsQuestions:
             other = TransactionTemplate(
                 user_id=card.user_id, account_id=card.id, category_id=None,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                leftover_answer_id=leftover_answer_for(),
                 name="Statement credit",
             )
             db.session.add(other)

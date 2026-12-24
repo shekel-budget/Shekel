@@ -35,6 +35,7 @@ requires editing exactly one list -- ``_REF_ID_GLOBALS`` below.
 
 from collections.abc import Callable
 from enum import Enum
+from typing import NamedTuple
 
 from flask import Flask
 
@@ -48,6 +49,7 @@ from app.enums import (
     FilingStatusEnum,
     GoalModeEnum,
     IncomeUnitEnum,
+    LeftoverAnswerEnum,
     PaycheckLineKindEnum,
     PeriodPlacementEnum,
     RaiseTypeEnum,
@@ -213,6 +215,41 @@ PAYDAY_NOMINAL_HELP = (
 )
 
 
+#: What each answer for money left over DOES, as the owner picked the words
+#: (step#6530, ruling#6635).  Its NAME is the answer's own
+#: (:class:`~app.enums.LeftoverAnswerEnum`'s value, the ``ref`` row's name).
+#: **None says that anything moves by itself**: only the Carry Forward button
+#: acts on an answer.
+_LEFTOVER_SAYS: dict[Enum, str] = {
+    LeftoverAnswerEnum.BACK_TO_CHECKING: (
+        "You record each purchase. Carry Forward closes it at what you spent, "
+        "and the rest stays in checking."
+    ),
+    LeftoverAnswerEnum.CARRIES_OVER: (
+        "You record each purchase. Carry Forward moves what is left into the "
+        "current paycheck. Marking it Paid carries nothing."
+    ),
+    LeftoverAnswerEnum.UNPAID_UNTIL_PAID: (
+        "A bill you pay once. If it is still unpaid, Carry Forward moves it "
+        "to the current paycheck."
+    ),
+}
+
+
+class LeftoverChoice(NamedTuple):
+    """One answer for money left over, as ``_leftover_macros.html`` offers it.
+
+    Attributes:
+        id: The ``ref.leftover_answers`` id the form posts.
+        name: What the choice is called.
+        says: What it does, in the owner's words.
+    """
+
+    id: int
+    name: str
+    says: str
+
+
 def register_ref_id_globals(app: Flask) -> None:
     """Register every ID-derived Jinja global on the given Flask app.
 
@@ -250,6 +287,12 @@ def register_ref_id_globals(app: Flask) -> None:
     )
     globals_map["SHIFT_NONE"] = ref_cache.business_day_shift_id(
         BusinessDayShiftEnum.NONE,
+    )
+    # The choices for money left over, for the controls in
+    # ``_leftover_macros.html``.
+    globals_map["LEFTOVER_CHOICES"] = tuple(
+        LeftoverChoice(ref_cache.leftover_answer_id(member), member.value, says)
+        for member, says in _LEFTOVER_SAYS.items()
     )
 
 

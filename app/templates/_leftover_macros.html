@@ -1,0 +1,75 @@
+{# What happens to money left over in an expense (step#6530): the controls the
+   owner picked (ruling#6635).
+
+   `LEFTOVER_CHOICES` holds each answer's `id`, `name` and what it `says`
+   (`app/jinja_globals.py`, the words' one home), offered A to Z.
+
+   **Each control sits in a fieldset marked `data-leftover-setting`**, and
+   `static/js/leftover_setting.js` turns it off when the form's Type becomes
+   Income: a disabled fieldset is hidden, posts nothing and is never asked for,
+   and the server gives income its one answer.  `off` renders it so from the
+   start, for a form that opens on income.
+
+   **An expense with nothing picked cannot be sent** (ruling#6635, "4B"):
+   `required` stops it in the browser, and the schema refuses it besides. #}
+
+{% set NOTHING_PICKED = 'What should happen to money you planned and did not spend?' %}
+
+{# The fieldset both controls sit in; what each holds is its `call` block. #}
+{% macro _setting(off, class) %}
+<fieldset class="{{ class }}{{ ' d-none' if off else '' }}" data-leftover-setting
+          data-expense-type-id="{{ TXN_TYPE_EXPENSE }}"{{ ' disabled' if off else '' }}>
+{{ caller() }}
+</fieldset>
+{% endmacro %}
+
+{# The recurring form's: the three answers in view, each saying what it does.
+   `selected` is the stored answer's id, or none on a new item. #}
+{% macro leftover_choices(selected=none, off=false) %}
+{% call _setting(off, 'form-section') %}
+  <h6 class="form-section__title" id="leftover-title">Money left over</h6>
+  <div role="radiogroup" aria-labelledby="leftover-title">
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    <label class="leftover-choice" for="leftover-{{ choice.id }}">
+      <input type="radio" class="form-check-input" id="leftover-{{ choice.id }}"
+             name="leftover_answer_id" value="{{ choice.id }}" required
+             {{- ' checked' if choice.id == selected else '' }}>
+      <span>
+        <span class="leftover-choice__name">{{ choice.name }}</span>
+        <span class="leftover-choice__says">{{ choice.says }}</span>
+      </span>
+    </label>
+    {% endfor %}
+  </div>
+{% endcall %}
+{% endmacro %}
+
+{# The grid's: a dropdown, and under it what the one picked does.
+   `small` is the popover's size.  `explained=false` leaves the line out, for
+   the box in an empty cell, which has no room for it. #}
+{% macro leftover_select(id, selected=none, small=false, explained=true, class='mb-3') %}
+{% call _setting(false, class) %}
+  <label class="{{ ('form-label mb-0 small' if small else 'form-label') if explained else 'visually-hidden' }}"
+         for="{{ id }}">Money left over</label>
+  <select id="{{ id }}" name="leftover_answer_id" required
+          class="form-select{{ ' form-select-sm' if small else '' }}"
+          {%- if explained %} aria-describedby="{{ id }}-says"{% endif %}>
+    {% if selected is none %}
+    <option value="" selected disabled
+            data-says="{{ NOTHING_PICKED }}">
+      {{- 'Choose one' if explained else 'Money left over...' -}}
+    </option>
+    {% endif %}
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    <option value="{{ choice.id }}" data-says="{{ choice.says }}"
+            {{- ' selected' if choice.id == selected else '' }}>{{ choice.name }}</option>
+    {% endfor %}
+  </select>
+  {% if explained %}
+  <div class="form-text" id="{{ id }}-says" data-leftover-says>
+    {%- if selected is none %}{{ NOTHING_PICKED }}{% endif %}
+    {%- for choice in LEFTOVER_CHOICES if choice.id == selected %}{{ choice.says }}{% endfor -%}
+  </div>
+  {% endif %}
+{% endcall %}
+{% endmacro %}

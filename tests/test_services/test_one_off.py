@@ -50,11 +50,11 @@ from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.amount_ownership import state_own_amount
 from app.services.recurrence_engine import unruled_row_fields
 from app.services.template_amount_service import amount_as_of, amount_versions
-from tests._test_helpers import resolved_amount
+from tests._test_helpers import resolved_amount, leftover_answer_for
 from tests._definition_price import newest_price
 
 
-def _spec(seed_user, **overrides):
+def _spec(seed_user, *, is_envelope=False, **overrides):
     """Return a Kayla's Kindle spec on the seed account, with *overrides*."""
     fields = {
         "user_id": seed_user["user"].id,
@@ -63,6 +63,7 @@ def _spec(seed_user, **overrides):
         "name": "Kayla's Kindle",
         "amount": Decimal("162.25"),
         "category_id": seed_user["categories"]["Groceries"].id,
+        "leftover_answer_id": leftover_answer_for(is_envelope=is_envelope),
     }
     fields.update(overrides)
     return OneOffToPlace(**fields)

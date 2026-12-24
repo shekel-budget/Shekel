@@ -50,6 +50,7 @@ from tests._test_helpers import (
     run_migration_callable,
     settle_cash_row,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.test_models._default_amount_drop import (
     step_down_through_the_default_amount_drop,
@@ -142,6 +143,7 @@ def _paycheck_definition(seed_user, name, *, is_active=True, stated=None):
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Salary"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            leftover_answer_id=leftover_answer_for(),
             name=name,
         )
         db.session.add(definition)
@@ -383,6 +385,7 @@ def _unrestorable(app, db, seed_user, seed_periods):
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Groceries"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            leftover_answer_id=leftover_answer_for(),
             name="Gadget",
         )
         db.session.add(gadget)

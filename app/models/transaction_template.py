@@ -62,6 +62,18 @@ class TransactionTemplate(
             "id", "account_id", name="uq_transaction_templates_id_account",
         ),
         db.Index("idx_templates_user_type", "user_id", "transaction_type_id"),
+        # The type and the answer are ONE key onto the pairs the catalogue
+        # allows, so income that carries over is a row the database refuses
+        # (step#6530's Decision).  The forms and services refuse it first.
+        db.ForeignKeyConstraint(
+            ["transaction_type_id", "leftover_answer_id"],
+            [
+                "ref.leftover_answers_by_type.transaction_type_id",
+                "ref.leftover_answers_by_type.leftover_answer_id",
+            ],
+            name="fk_transaction_templates_leftover_answer",
+            ondelete="RESTRICT",
+        ),
         db.CheckConstraint(
             "version_id > 0",
             name="ck_transaction_templates_version_id_positive",
@@ -102,33 +114,19 @@ class TransactionTemplate(
     # (``amount_versions``), or a computation for a salary profile's
     # definition.  ``default_amount`` stored a copy of the newest version
     # until plan step X-bp dropped it (rulings R-IY, R-BAL16).
-    # Whether the rows this definition generates take PURCHASE ENTRIES -- the
-    # "envelope" mode, where a row accumulates per-purchase line items rather
-    # than settling as one figure.  This is the DEFINITION's setting and the
-    # one answer for every row it generates: ``Transaction.tracks_purchases``
-    # reads it here for a template-generated row and never that row's own
-    # cell (ruling **R-JQ**).
+    # WHAT HAPPENS TO MONEY LEFT OVER when a paycheck ends
+    # (:class:`~app.enums.LeftoverAnswerEnum`; step#6530,
+    # ``docs/design/envelopes.md`` section 3).  It took the place of
+    # ``is_envelope``, "Track individual purchases": whether an expense takes
+    # purchases is read off the answer now (:attr:`is_envelope`).
     #
-    # Declared inline rather than through the mixin since plan step
-    # ``balance:X-bi-1``, because the two tables stopped treating the column
-    # alike: here it is public and settable, on ``Transaction`` it is sealed.
-    # The column declaration is identical to the mixin's it replaces, so an
-    # autogenerate diff against a migrated schema stays empty (measured); its
-    # position in ``CREATE TABLE`` moves off the tail, which is load-bearing
-    # nowhere here -- see ``UserScopedMixin`` for the standard.
-    is_envelope = db.Column(
-        db.Boolean, nullable=False, default=False, server_default="false",
-    )
+    # NO DEFAULT, in Python or in the database (step#6530's Decision): every
+    # writer of a definition states its answer, so none can be born saying
+    # something nobody chose.
+    leftover_answer_id = db.Column(db.Integer, nullable=False)
     # WHETHER A COMPANION OF THE OWNER MAY SEE the rows this definition
     # generates -- the definition's own setting, read for every one of them
     # by ``Transaction.visible_to_companion`` and never that row's own cell.
-    # Declared inline since plan step ``balance:X-bi-1b`` for the reason
-    # ``is_envelope`` is, one step earlier: the twin cell on ``Transaction``
-    # took the same seal, so the two tables stopped treating the column alike
-    # and the mixin they shared (``CompanionVisibilityMixin``, once
-    # ``TrackingVisibilityMixin``) had one consumer left and dissolved.  The
-    # declaration is identical to the mixin's; only its position in
-    # ``CREATE TABLE`` moves, load-bearing nowhere here.
     companion_visible = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
@@ -199,6 +197,17 @@ class TransactionTemplate(
         readers load and ask.
         """
         return self.recurrence_rule is not None
+
+    @DerivedFlag
+    def is_envelope(self):
+        """True when this definition's rows take purchases (step#6530).
+
+        The answer for money left over is a pooled one
+        (:func:`~app.ref_cache.leftover_answer_is_pooled`): back to checking,
+        or carries over.  It was a column of its own until then, so whether an
+        expense takes purchases and what happens to its money were two facts.
+        """
+        return ref_cache.leftover_answer_is_pooled(self.leftover_answer_id)
 
     @property
     def is_income(self):

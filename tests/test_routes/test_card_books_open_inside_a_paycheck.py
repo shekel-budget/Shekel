@@ -44,6 +44,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
     restate_account_opening,
+    leftover_answer_for,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
@@ -253,7 +254,8 @@ class TestABillOnTheCard:
     def test_an_envelope_is_unchanged(self, the_card, auth_client, seed_user):
         """Its paycheck ends Jan 29, after the books open, so it was kept all along."""
         bill = _set_up(
-            auth_client, seed_user, the_card, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, the_card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
 
         assert _dates(bill)[:2] == [(_JAN_16, None), (_JAN_30, None)]
@@ -470,11 +472,12 @@ class TestTheBooksOpenToday:
     ):
         """Unticked today it would be due today and is refused, but nothing is moving."""
         bill = _set_up(
-            auth_client, seed_user, opened_today, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, opened_today, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
         assert _dates(bill)[0] == (_JAN_16, None)
 
-        refusal = _refused(auth_client, bill, is_envelope=None)
+        refusal = _refused(auth_client, bill, leftover_answer_id=leftover_answer_for())
 
         assert "due 2026-01-22" in refusal
         assert _OR_TOMORROW not in refusal

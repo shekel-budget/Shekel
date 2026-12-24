@@ -12,7 +12,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
-from tests._test_helpers import make_every_period_rule
+from tests._test_helpers import make_every_period_rule, leftover_answer_for
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +125,7 @@ class TestHardDeleteTemplateIsNotStepUpGated:
             category_id=seed_user["categories"]["Rent"].id,
             transaction_type_id=db.session.query(TransactionType)
             .filter_by(name="Expense").one().id,
+            leftover_answer_id=leftover_answer_for(),
             name="Step-Up Test Template",
         )
         db.session.add(template)

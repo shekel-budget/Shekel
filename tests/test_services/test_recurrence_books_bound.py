@@ -65,7 +65,11 @@ from app.services.recurrence import (
 )
 from app.services import recurrence_engine
 from app.services.recurring_definition import read_definition
-from tests._test_helpers import make_cadence_rule, state_template_price
+from tests._test_helpers import (
+    make_cadence_rule,
+    state_template_price,
+    leftover_answer_for,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
 from tests.test_services.test_recurrence_resolution import build_calendar
 
@@ -852,7 +856,7 @@ def _transaction_template(seed_user, name, *, account_id=None, is_envelope=False
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     _db.session.add(template)
     _db.session.flush()

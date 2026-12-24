@@ -18,7 +18,8 @@ _DOLLAR = Decimal(1)
 _BILLS = """
 SELECT t.id, t.account_id, t.due_date, p.start_date
 FROM budget.transactions t
-JOIN budget.transaction_templates d ON d.id = t.template_id AND NOT d.is_envelope
+JOIN budget.transaction_templates d ON d.id = t.template_id
+JOIN ref.leftover_answers l ON l.id = d.leftover_answer_id AND NOT l.is_pooled
 JOIN budget.accounts a ON a.id = t.account_id
 JOIN ref.account_types k ON k.id = a.account_type_id AND k.name = 'Checking'
 JOIN ref.statuses s ON s.id = t.status_id AND s.name = 'Projected'

@@ -14,8 +14,8 @@ from app.schemas.validation._helpers import (
     BaseSchema,
     RowId,
     _normalize_empty_inputs,
-    _reject_envelope_on_income,
 )
+from app.schemas.validation._leftover import LeftoverAnswerFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
 
 
@@ -37,17 +37,14 @@ ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES = (
 )
 
 
-class TemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
+class TemplateCreateSchema(
+    LeftoverAnswerFieldsMixin, RecurrenceFormFieldsMixin, BaseSchema,
+):
     """Validates POST data for creating a transaction template.
 
-    Includes a cross-field rule (``validate_envelope_only_on_expense``)
-    that rejects ``is_envelope=True`` when ``transaction_type_id``
-    refers to an income type.  Envelope rollover semantics (period-
-    bounded amounts, leftover rolls into the next period via
-    ``Carry Fwd``) only apply to expense categories like groceries or
-    spending money.  Income flows are settled via the
-    ``Projected -> Received`` workflow and the discrete
-    carry-forward path; they have no rollover.
+    What happens to money left over is
+    :class:`~app.schemas.validation._leftover.LeftoverAnswerFieldsMixin`'s: an
+    expense says, and income has the one answer.
 
     **A transaction template REQUIRES a cadence since plan step
     ``balance:X-bi-7b``** (ruling **R-BAL23**, developer 2026-09-13 for the
@@ -81,8 +78,6 @@ class TemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     transaction_type_id = RowId(required=True)
     account_id = RowId(required=True)
 
-    # Tracking & visibility flags.
-    is_envelope = fields.Boolean(load_default=False)
     companion_visible = fields.Boolean(load_default=False)
 
     # The recurrence controls this form submits are on
@@ -134,50 +129,14 @@ class TemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
                 ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES, "recurrence_unit",
             )
 
-    @validates_schema
-    def validate_envelope_only_on_expense(self, data, **kwargs):
-        """Reject ``is_envelope=True`` on income transaction templates.
-
-        Envelope semantics (the source of truth for the carry-forward
-        ``settle-and-roll`` branch -- see
-        ``docs/carry-forward-aftermath-design.md``) only make sense for
-        expense categories.  An income flow that arrives late is handled
-        by the existing status workflow, not by rolling unspent funds
-        into the next period.
-
-        The validator runs only when both ``is_envelope`` and
-        ``transaction_type_id`` are present in the deserialized payload.
-        ``TemplateUpdateSchema`` partial updates that omit
-        ``transaction_type_id`` skip the schema-level check; the route
-        layer falls back to the existing template's stored
-        ``transaction_type_id`` (see ``_is_tracking_on_non_expense`` in
-        ``app/routes/templates.py``) so the rule is enforced end-to-end.
-
-        The error is attached to the ``is_envelope`` field for
-        consistency with other cross-field validators in this module
-        (e.g. ``validate_goal_mode_fields``); the route layer surfaces
-        the message to the user via ``flash``.
-
-        Raises:
-            ValidationError: If ``is_envelope`` is True and
-                ``transaction_type_id`` resolves to the Income type.
-        """
-        _reject_envelope_on_income(
-            data,
-            "Purchase tracking is only available for expense templates.",
-        )
-
 
 class TemplateUpdateSchema(TemplateCreateSchema):
     """Validates PUT data for updating a template.
 
     All fields optional (partial update), plus an effective date for
-    recurrence regeneration.  Inherits the
-    ``validate_envelope_only_on_expense`` cross-field rule from
-    ``TemplateCreateSchema``; on partial updates that omit one of the
-    two relevant fields, the validator returns early and the route
-    layer applies the rule against the existing template's stored
-    values.
+    recurrence regeneration.  One that leaves out what happens to money left
+    over leaves it as it is; the route refuses that where the stored answer is
+    not one the type may keep.
 
     ``version_id`` is the optimistic-locking counter; see
     :class:`TransactionUpdateSchema` for the contract.
@@ -189,6 +148,9 @@ class TemplateUpdateSchema(TemplateCreateSchema):
     # ruling and for where the one authoring branch of an update is refused
     # instead.
     recurrence_start_is_required = False
+
+    # Likewise what happens to money left over.
+    leftover_answer_is_required = False
 
     @validates_schema
     def validate_a_cadence_is_chosen(self, data, **kwargs):

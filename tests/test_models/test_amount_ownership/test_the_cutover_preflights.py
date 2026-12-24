@@ -13,7 +13,11 @@ from app.models.ref import TransactionType
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import load_migration_module, make_every_period_rule
+from tests._test_helpers import (
+    load_migration_module,
+    make_every_period_rule,
+    leftover_answer_for,
+)
 from app.models.loan_payment_settings import LoanPaymentSettings
 
 from ._helpers import _make_transaction, _make_transfer
@@ -52,6 +56,7 @@ def _plain_template(seed_user):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
+        leftover_answer_id=leftover_answer_for(),
         name="X-au-e Rent",
     )
     db.session.add(template)

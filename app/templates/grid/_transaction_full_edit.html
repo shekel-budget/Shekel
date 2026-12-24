@@ -356,6 +356,8 @@
     </div>
     {% endif %}
 
+    {% include "grid/_transaction_leftover_field.html" %}
+
     {# Deep-edit fields fold behind "More options" (rebuild decision 2:
        the full-edit surface remains for rare deep edits).  Collapsed
        inputs still submit -- Bootstrap collapse only hides them -- so

@@ -291,3 +291,29 @@ class CardPaymentModeEnum(enum.Enum):
     CARD_BALANCE = "card_balance"
     STATEMENT_BALANCE = "statement_balance"
     MINIMUM_PAYMENT = "minimum_payment"
+
+
+class LeftoverAnswerEnum(enum.Enum):
+    """What happens to money left in an expense when its paycheck ends (step#6530).
+
+    Values match ``ref.leftover_answers.name``, the words his screens show.
+    The owner sets one on each expense (``docs/design/envelopes.md`` section 3)::
+
+        BACK_TO_CHECKING  -- closed at what was spent, and nothing is carried
+        CARRIES_OVER      -- what is left goes on to the next paycheck
+        UNPAID_UNTIL_PAID -- a bill: it is owed whole until it is paid
+
+    The first two are POOLED: what is left is one figure, planned less spent,
+    so the expense takes purchases.  That is the ``ref.leftover_answers``
+    row's ``is_pooled``, read through ``ref_cache.leftover_answer_is_pooled``
+    and never worked out from the member here.  They took the place of one
+    yes or no, "Track individual purchases", which said whether an expense
+    takes purchases and left the money's fate to whichever button was pressed.
+
+    Income is always ``UNPAID_UNTIL_PAID``: ``ref.leftover_answers_by_type``
+    holds which answers each type may have, and the database refuses any other.
+    """
+
+    BACK_TO_CHECKING = "Back to checking"
+    CARRIES_OVER = "Carries over"
+    UNPAID_UNTIL_PAID = "Unpaid until paid"

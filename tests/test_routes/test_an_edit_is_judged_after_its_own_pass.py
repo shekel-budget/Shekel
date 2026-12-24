@@ -52,6 +52,7 @@ from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
@@ -104,12 +105,12 @@ def _groceries_on_books_opening_on_its_payday(seed_user):
 
 
 def _untick_and_move_to(template, account, effective_from):
-    """The one save: the envelope box unticked AND the account moved, from *effective_from*."""
+    """The one save: the envelope made a bill AND its account moved, from *effective_from*."""
     payload = _transaction_update_payload(
         template, unit=RecurrenceUnitEnum.MONTH, account_id=str(account.id),
         effective_from=effective_from.isoformat(),
     )
-    del payload["is_envelope"]
+    payload["leftover_answer_id"] = leftover_answer_for()
     return payload
 
 
@@ -240,7 +241,7 @@ class TestTheEnvelopeUntickedAndReFunded:
                 placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
                 effective_from=_FIFTH_PAYCHECK.isoformat(),
             )
-            del payload["is_envelope"]
+            payload["leftover_answer_id"] = leftover_answer_for()
 
             resp = auth_client.post(
                 f"/templates/{template.id}", data=payload, follow_redirects=True,
@@ -273,7 +274,7 @@ class TestARowThePassRetires:
             payload.update(cadence_payload(
                 unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 3, 3),
             ))
-            del payload["is_envelope"]
+            payload["leftover_answer_id"] = leftover_answer_for()
 
             resp = auth_client.post(
                 f"/templates/{template.id}", data=payload, follow_redirects=True,

@@ -50,6 +50,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     one_off_row_of,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -556,7 +557,7 @@ def _account_with_projected_rows(seed_user, seed_periods, *, is_envelope=False):
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name="Groceries" if is_envelope else "Recurring rent",
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     _db.session.add(template)
     _db.session.flush()

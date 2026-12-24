@@ -21,7 +21,7 @@ from app.extensions import db
 from app.services import entry_service, transaction_service
 from app.services.row_valuation import settled_figure
 from tests._events import Kind, event_of, payment_of, purchases_of
-from tests._test_helpers import one_off_row_of, typed
+from tests._test_helpers import one_off_row_of, typed, leftover_answer_for
 
 
 def _groceries(seed_user, period):
@@ -73,13 +73,13 @@ def test_a_figure_typed_over_purchases_is_refused_with_tracking_off(
         db.session.commit()
 
         together = _save(
-            auth_client, row, is_envelope="false", settled_amount="75.00",
+            auth_client, row, leftover_answer_id=leftover_answer_for(), settled_amount="75.00",
         )
         assert together.status_code == 400
         db.session.expire_all()
         assert row.tracks_purchases, "a refused save writes none of itself"
 
-        unticked = _save(auth_client, row, is_envelope="false")
+        unticked = _save(auth_client, row, leftover_answer_id=leftover_answer_for())
         assert unticked.status_code == 200, unticked.data.decode()
         db.session.expire_all()
         assert not row.tracks_purchases, "precondition: tracking is off"

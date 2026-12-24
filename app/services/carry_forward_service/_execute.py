@@ -356,8 +356,8 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     **R-BAL44** (an envelope of a definition takes the rollover), and
     its definition holds ONE row in almost every case -- the grid's
     one-off, ``mint_uncategorized``'s row -- but not every: an owner
-    who unticks *Track individual purchases* on a bank-born envelope
-    (the definition's flag, R-BAL36) leaves its rows plain, one per
+    who sets a bank-born envelope to "Unpaid until paid"
+    (the definition's setting, R-BAL36) leaves its rows plain, one per
     paycheck (finding **BAL-496**'s last case), so a re-placing can be
     REFUSED.  A row always carries a due date (``Transaction.due_date``
     is NOT NULL), so the rule above always has one to read; the 6

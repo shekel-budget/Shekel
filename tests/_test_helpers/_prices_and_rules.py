@@ -145,6 +145,34 @@ def state_template_price(template, amount, *, effective_on=None):
     )
 
 
+def leftover_answer_for(*, is_envelope=False):
+    """Return the answer for money left over a fixture's definition is given.
+
+    ``budget.transaction_templates.leftover_answer_id`` has no default
+    (step#6530), so every fixture states one.  The tests keep saying
+    ``is_envelope``, which is what nearly all of them are about: does a row
+    take purchases.  The answers are what the column's migration gave the
+    owner's own rows (ruling#6448): an envelope carries over, anything else is
+    unpaid until paid.  A test about the answer itself names its member.
+
+    Args:
+        is_envelope: Whether the definition's rows take purchases.
+
+    Returns:
+        The ``ref.leftover_answers`` id.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app import ref_cache
+    from app.enums import LeftoverAnswerEnum
+
+    return ref_cache.leftover_answer_id(
+        LeftoverAnswerEnum.CARRIES_OVER if is_envelope
+        else LeftoverAnswerEnum.UNPAID_UNTIL_PAID
+    )
+
+
 def bare_expense_template(
     db_session, seed_user, name="Cadence Under Test", *, account=None,
     is_envelope=False,
@@ -208,7 +236,7 @@ def bare_expense_template(
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     db_session.add(template)
     db_session.flush()

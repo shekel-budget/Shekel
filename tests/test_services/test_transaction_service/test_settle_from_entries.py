@@ -146,42 +146,30 @@ class TestSettleFromEntriesExpense:
 
 
 class TestSettleFromEntriesIncome:
-    """Settling income transactions produces RECEIVED status.
+    """Income is never settled from purchases, because it never takes any.
 
-    Phase 2 of the carry-forward aftermath plan (committed in
-    ``feat(template): rename ... reject envelope semantics on income``)
-    rejects ``is_envelope=True`` on income templates at the schema
-    layer, so this branch is not reachable via the normal template
-    create/update flow.  The branch must remain correct because
-    direct DB writes can still produce the combination, and the
-    helper is the lowest-level mutation point -- its behavior
-    documents the contract regardless of how the row got into this
-    state.
+    An income definition set to take them cannot be stored
+    (``ref.leftover_answers_by_type``, step#6530), so the branch that marked
+    such a row Received at its purchases' sum had no row left to reach it.
     """
 
-    def test_income_with_entries_sets_received(
+    def test_income_holding_purchases_by_a_direct_write_is_refused(
         self, app, db, seed_user, seed_periods,
     ):
-        """Income + entries: status=RECEIVED, actual=sum, day recorded."""
+        """No door records a purchase on income; one written past them settles nothing."""
         with app.app_context():
             template = _make_template(
                 seed_user, income=True, amount="2500.00",
             )
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
-
-            _make_entry(txn.id, user_id, "1000.00", "Direct deposit 1")
-            _make_entry(txn.id, user_id, "1500.00", "Direct deposit 2")
+            _make_entry(txn.id, seed_user["user"].id, "1000.00", "Direct deposit 1")
             db.session.flush()
 
-            transaction_service.settle_from_entries(txn)
-            db.session.commit()
+            with pytest.raises(ValidationError, match="not envelope-tracked"):
+                transaction_service.settle_from_entries(txn)
 
-            db.session.refresh(txn)
-            # 1000 + 1500 = 2500
-            assert settled_figure(txn) == Decimal("2500.00")
-            assert txn.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-            assert txn.settled_on is not None
+            assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+            assert txn.settled_on is None
 
 
 # ── Settle-day handling ──────────────────────────────────────────────

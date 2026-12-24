@@ -40,7 +40,7 @@ from app.services.statement_match._offers import (  # pylint: disable=protected-
 )
 from app.services.one_off import OneOffToPlace, place_one_off
 from app.services.pay_calendar import calendar_for
-from tests._test_helpers import last_covered_day
+from tests._test_helpers import last_covered_day, leftover_answer_for
 
 from ._ledger_rows import a_transaction
 from ._statement_rows import an_import, a_bank_line
@@ -76,7 +76,7 @@ def a_one_off_envelope(seed_user, name="Home Improvement", category=None):
             name=name,
             amount=Decimal("0.00"),
             category_id=category.id,
-            is_envelope=True,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
         period,
         scenario_id=seed_user["scenario"].id,

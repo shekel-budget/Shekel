@@ -61,6 +61,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     read_pass_over_paydays,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import (
     EVERY_PERIOD,
@@ -216,6 +217,7 @@ def _create_expense(seed_user, cadence, amount, *, name="Expense",
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
         is_active=True,
     )

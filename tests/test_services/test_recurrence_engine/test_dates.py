@@ -30,6 +30,7 @@ from tests._test_helpers import (
     rows_by_paycheck,
     state_template_price,
     WEEKLY_FIRST_ON_SEED_PERIODS,
+    leftover_answer_for,
 )
 
 from ._helpers import build_rule, _calendar, _matched_periods, _paycheck_covering
@@ -174,6 +175,7 @@ class TestEndDateIntegration:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring End Date',
         )
         db.session.add(template)
@@ -284,6 +286,7 @@ class TestDueDateGeneration:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Rent'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Template',
         )
         db.session.add(template)
@@ -503,6 +506,7 @@ class TestDueDateGeneration:
                 name="No Rule Template",
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 account_id=seed_user["account"].id,
             )
             db.session.add(template)

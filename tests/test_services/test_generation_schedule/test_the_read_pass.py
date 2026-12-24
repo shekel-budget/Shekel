@@ -17,6 +17,7 @@ from tests._test_helpers import (
     counting_read_passes,
     create_account_of_type,
     make_transfer_template,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -270,7 +271,7 @@ class TestOneScheduleReadServesTheWholeRequest:
                     seed_user, EVERY_PERIOD,
                 )
                 template.name = f"Envelope {index}"
-                template.is_envelope = True
+                template.leftover_answer_id = leftover_answer_for(is_envelope=True)
                 db.session.flush()
                 recurrence_engine.generate_for_template(
                     template,

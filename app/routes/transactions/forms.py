@@ -404,7 +404,7 @@ def _item_controls(txn: Transaction) -> _ItemControls:
     definition's (edited on the template form) or, until the family's
     cutover, a legacy row's own, which the popover has never offered.
 
-    *Track individual purchases* and *Make this repeat* are offered for a
+    What happens to money left over and *Make this repeat* are offered for a
     placed row, but not for a row of a card's Cash back item, which is its
     entries and never repeats (step#1038): the PATCH door and the item's edit
     form refuse each.

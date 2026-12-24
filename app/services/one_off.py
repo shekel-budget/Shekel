@@ -157,9 +157,10 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
             (**R-FN**), which is why ``transaction_templates.category_id``
             is nullable since migration ``9c1e4b7a2d3f``.  Every grid door
             requires one at its schema.
-        is_envelope: Whether the definition's rows take purchase entries --
-            the DEFINITION's setting, read for every row by
-            ``Transaction.tracks_purchases``.
+        leftover_answer_id: What happens to money left over in it
+            (``ref.leftover_answers``, step#6530).  Stated by every door, with
+            no default: an expense made at a form carries what the owner
+            picked, and income its one answer.
         companion_visible: Whether a companion of the owner may see its rows
             -- likewise the definition's.
     """
@@ -170,7 +171,7 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
     name: str
     amount: Decimal
     category_id: "int | None"
-    is_envelope: bool = False
+    leftover_answer_id: int
     companion_visible: bool = False
 
 
@@ -578,7 +579,7 @@ def place_one_off(
         category_id=spec.category_id,
         transaction_type_id=spec.transaction_type_id,
         name=spec.name,
-        is_envelope=spec.is_envelope,
+        leftover_answer_id=spec.leftover_answer_id,
         companion_visible=spec.companion_visible,
     )
     db.session.add(definition)

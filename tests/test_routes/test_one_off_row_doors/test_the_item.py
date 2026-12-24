@@ -12,7 +12,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
 from werkzeug.datastructures import MultiDict
-from tests._test_helpers import derived_span, resolved_amount
+from tests._test_helpers import derived_span, resolved_amount, leftover_answer_for
 from tests.test_routes._statement_forms import form_fields
 
 from ._helpers import _placed, _card, _submit, _recurring
@@ -39,7 +39,7 @@ class TestTheItemIsEditedOnTheDefinition:
             html = _card(auth_client, row)
             assert re.search(r'<input type="text" name="name"', html)
             assert re.search(r'<select name="category_id"', html)
-            assert 'name="is_envelope"' in html
+            assert 'name="leftover_answer_id"' in html
             assert 'name="companion_visible"' in html
             assert "Make this repeat" in html
             assert f"/templates/{row.template_id}/edit" in html
@@ -48,7 +48,7 @@ class TestTheItemIsEditedOnTheDefinition:
             html = _card(auth_client, recurring)
             assert not re.search(r'<input type="text" name="name"', html)
             assert not re.search(r'<select name="category_id"', html)
-            assert 'name="is_envelope"' not in html
+            assert 'name="leftover_answer_id"' not in html
             assert 'name="companion_visible"' not in html
             assert "Make this repeat" not in html
 
@@ -103,6 +103,7 @@ class TestTheItemIsEditedOnTheDefinition:
                     user_id=seed_user["user"].id,
                     account_id=seed_user["account"].id,
                     transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                    leftover_answer_id=leftover_answer_for(),
                     name="Uncategorised", amount=Decimal("9.99"),
                     category_id=None,
                 ),
@@ -178,7 +179,8 @@ class TestTheItemIsEditedOnTheDefinition:
             row = _placed(seed_user, seed_periods_today[0])
             assert row.tracks_purchases is False
             resp = _submit(
-                auth_client, row, is_envelope="true", companion_visible="true",
+                auth_client, row, companion_visible="true",
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
@@ -188,7 +190,8 @@ class TestTheItemIsEditedOnTheDefinition:
             assert row.visible_to_companion is True
 
             resp = _submit(
-                auth_client, row, is_envelope="false", companion_visible="false",
+                auth_client, row, companion_visible="false",
+                leftover_answer_id=leftover_answer_for(),
             )
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
@@ -213,7 +216,7 @@ class TestTheItemIsEditedOnTheDefinition:
             recurring = _recurring(seed_user, seed_periods_today)
             resp = auth_client.patch(f"/transactions/{recurring.id}", data={
                 "companion_visible": "true",
-                "is_envelope": "true",
+                "leftover_answer_id": leftover_answer_for(is_envelope=True),
                 "version_id": recurring.version_id,
             })
             assert resp.status_code == 200, resp.data

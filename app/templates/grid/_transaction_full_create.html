@@ -19,6 +19,7 @@
    It took the whole `period` object until plan step C2-f3e -- see
    `_transaction_quick_create.html`, its sibling, for the whole argument.
 #}
+{% from "_leftover_macros.html" import leftover_select with context %}
 <div class="txn-full-edit-content">
   <div class="d-flex justify-content-between align-items-center mb-2">
     <small class="fw-semibold text-truncate mw-px-200"
@@ -85,19 +86,10 @@
              placeholder="Notes">
     </div>
 
-    {# Tracking / visibility flags for the new ad-hoc transaction.  Plain
-       checkboxes are correct here: this form posts to create_inline,
-       whose InlineTransactionCreateSchema defaults both flags to False,
-       so an unchecked (absent) box yields False.  Purchase tracking is
-       expense-only, so is_envelope renders only for the expense type. #}
+    {# What happens to money left over (step#6530): an expense's alone, and
+       nothing picked, so the owner chooses each time (ruling#6635). #}
     {% if transaction_type_id == TXN_TYPE_EXPENSE %}
-    <div class="form-check mb-2">
-      <input type="checkbox" class="form-check-input" id="is_envelope"
-             name="is_envelope" value="true">
-      <label class="form-check-label small" for="is_envelope">
-        Track individual purchases
-      </label>
-    </div>
+    {{ leftover_select('create_leftover', small=true, class='mb-2') }}
     {% endif %}
     <div class="form-check mb-2">
       <input type="checkbox" class="form-check-input" id="companion_visible"

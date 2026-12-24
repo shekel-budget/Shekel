@@ -34,6 +34,7 @@ from tests._test_helpers import (
     make_transfer_template,
     one_off_row_of,
     typed,
+    leftover_answer_for,
 )
 
 
@@ -208,6 +209,7 @@ class TestArchiveHelpers:
                 account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Category Usage Template",
             )
             db.session.add(template)
@@ -251,6 +253,7 @@ class TestArchiveHelpers:
                 account_id=seed_second_user["account"].id,
                 category_id=user_b_cat.id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="User B Rent Template",
             )
             db.session.add(template_b)

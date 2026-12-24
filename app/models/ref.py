@@ -250,6 +250,74 @@ class TransactionType(db.Model):
         return f"<TransactionType {self.name}>"
 
 
+class LeftoverAnswer(db.Model):
+    """What happens to money left in an expense when its paycheck ends (step#6530).
+
+    :class:`app.enums.LeftoverAnswerEnum` says what each of the three means,
+    and which one ``is_pooled``: what is left is one figure, planned less
+    spent, so the expense takes purchases.  **That is a column here rather than
+    a list in code**, so the database reads the same fact the application does
+    (:class:`LeftoverAnswerByType`'s rows are chosen by it).
+
+    Application code resolves these via ``ref_cache.leftover_answer_id`` and
+    ``ref_cache.leftover_answer_is_pooled``, never by the string ``name``,
+    which is the wording the screens show.
+    """
+
+    __tablename__ = "leftover_answers"
+    __table_args__ = {"schema": "ref"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(20), unique=True, nullable=False)
+    is_pooled = db.Column(db.Boolean, nullable=False)
+
+    def __repr__(self):
+        return f"<LeftoverAnswer {self.name}>"
+
+
+class LeftoverAnswerByType(db.Model):
+    """Which answers a transaction type may have for money left over (step#6530).
+
+    Four rows: an expense may have any of the three, income only "Unpaid until
+    paid".  A definition's type and answer are ONE key onto this table, so
+    income that carries over cannot be stored by a form, a script or a
+    migration (step#6530's Decision), where a rule in the forms alone held
+    until then.
+    """
+
+    __tablename__ = "leftover_answers_by_type"
+    __table_args__ = (
+        db.PrimaryKeyConstraint(
+            "transaction_type_id", "leftover_answer_id",
+            name="pk_leftover_answers_by_type",
+        ),
+        {"schema": "ref"},
+    )
+
+    transaction_type_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "ref.transaction_types.id", ondelete="RESTRICT",
+            name="fk_leftover_answers_by_type_type",
+        ),
+        nullable=False,
+    )
+    leftover_answer_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "ref.leftover_answers.id", ondelete="RESTRICT",
+            name="fk_leftover_answers_by_type_answer",
+        ),
+        nullable=False,
+    )
+
+    def __repr__(self):
+        return (
+            f"<LeftoverAnswerByType type={self.transaction_type_id} "
+            f"answer={self.leftover_answer_id}>"
+        )
+
+
 class Status(db.Model):
     """Transaction status reference.
 

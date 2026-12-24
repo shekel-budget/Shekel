@@ -37,22 +37,37 @@ var POPOVER_ESTIMATED_WIDTH = 280;
 var POPOVER_VIEWPORT_MARGIN = 8;
 
 /**
+ * The highest the popover may start: under the top bar, which is stuck to the
+ * window's top and drawn over the popover, so a card placed any higher hides
+ * its title and its close button.
+ */
+function popoverTopLimit() {
+    var bar = document.querySelector('.shekel-navbar');
+    var barBottom = bar ? Math.max(bar.getBoundingClientRect().bottom, 0) : 0;
+    return barBottom + POPOVER_VIEWPORT_MARGIN;
+}
+
+/**
  * Compute and apply a desktop position for the popover relative to its
  * anchor cell, measuring the popover's actual rendered size when available.
  *
  * Placement strategy (in order):
  *   1. If the popover fits below the cell, open below.
  *   2. Else if it fits above the cell, flip and open above.
- *   3. Else pick the side with more room and clamp the top edge to the
- *      viewport.  The .txn-full-edit-popover CSS max-height + overflow
- *      keeps the popover fully visible and internally scrollable in this
- *      worst case.
+ *   3. Else pick the side with more room and clamp the top edge under the
+ *      top bar (popoverTopLimit).  The .txn-full-edit-popover CSS
+ *      max-height, measured from that same edge, + overflow keeps the
+ *      popover fully visible and internally scrollable in this worst case.
  *
  * Horizontal placement starts at the cell's left edge and clamps to keep
  * the popover inside the viewport on both sides.
  */
 function applyDesktopPlacement(popover, cell) {
     if (!popover || !cell) return;
+
+    // Before the popover is measured: its CSS max-height reads the limit.
+    var topLimit = popoverTopLimit();
+    popover.style.setProperty('--popover-top-limit', topLimit + 'px');
 
     var cellRect = cell.getBoundingClientRect();
     // offsetHeight/offsetWidth are zero before the popover has content or
@@ -63,7 +78,7 @@ function applyDesktopPlacement(popover, cell) {
     var viewportH = window.innerHeight;
     var viewportW = window.innerWidth;
     var spaceBelow = viewportH - cellRect.bottom;
-    var spaceAbove = cellRect.top;
+    var spaceAbove = cellRect.top - topLimit;
 
     var topPos;
     if (popoverHeight <= spaceBelow) {
@@ -89,7 +104,7 @@ function applyDesktopPlacement(popover, cell) {
     // card invisibly off-screen.
     var maxTop = viewportH - popoverHeight - POPOVER_VIEWPORT_MARGIN;
     if (topPos > maxTop) topPos = maxTop;
-    if (topPos < POPOVER_VIEWPORT_MARGIN) topPos = POPOVER_VIEWPORT_MARGIN;
+    if (topPos < topLimit) topPos = topLimit;
 
     var leftPos = cellRect.left;
     if (leftPos + popoverWidth > viewportW - POPOVER_VIEWPORT_MARGIN) {

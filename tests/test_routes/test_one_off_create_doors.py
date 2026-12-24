@@ -32,7 +32,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.template_amount_service import amount_versions
-from tests._test_helpers import resolved_amount
+from tests._test_helpers import resolved_amount, leftover_answer_for
 
 
 def _inline_payload(seed_user, seed_periods_today, **overrides):
@@ -43,6 +43,7 @@ def _inline_payload(seed_user, seed_periods_today, **overrides):
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": seed_periods_today[4].id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(),
         "scenario_id": seed_user["scenario"].id,
     }
     data.update(overrides)
@@ -58,6 +59,7 @@ def _modal_payload(seed_user, seed_periods_today, **overrides):
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": seed_periods_today[4].id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(),
         "scenario_id": seed_user["scenario"].id,
     }
     data.update(overrides)
@@ -84,7 +86,7 @@ class TestTheInlineDoor:
         with app.app_context():
             resp = auth_client.post("/transactions/inline", data=_inline_payload(
                 seed_user, seed_periods_today,
-                name="Kayla's Kindle", is_envelope="true",
+                name="Kayla's Kindle", leftover_answer_id=leftover_answer_for(is_envelope=True),
                 companion_visible="true",
             ))
             assert resp.status_code == 201, resp.data[:400]

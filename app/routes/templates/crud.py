@@ -152,7 +152,7 @@ def create_template():
         return payload
     data = payload
 
-    # Validate account/category ownership + expense-only tracking.
+    # Validate account/category ownership + the definition's own rules.
     invalid = validate_template_form(
         data, on_invalid=RedirectTarget("templates.new_template"),
     )

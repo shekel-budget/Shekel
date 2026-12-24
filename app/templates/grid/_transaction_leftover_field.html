@@ -1,0 +1,10 @@
+{# What happens to money left over in a ONE-TIME expense (step#6530).
+
+   The item has the one paycheck, so its setting is edited here, on its card.
+   A repeating item's is set on the Recurring page.  A card's Cash back item
+   offers none: its rows hold what the card redeemed and nothing is planned in
+   them (step#1038). #}
+{% from "_leftover_macros.html" import leftover_select with context %}
+{% if txn.is_placed and txn.is_expense and not is_cash_back %}
+{{ leftover_select('leftover-' ~ txn.id, txn.template.leftover_answer_id, small=true, class='mb-2') }}
+{% endif %}

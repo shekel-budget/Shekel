@@ -48,6 +48,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     priced_alone,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._statement_forms import form_fields
@@ -108,6 +109,7 @@ def _bill(seed_user, account, starts_on, price="100.00"):
         account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Streaming",
     )
     db.session.add(template)
@@ -490,7 +492,7 @@ class TestUnchanged:
         """No card counts from an envelope's date: moved, it stays Jan 30."""
         card = _card(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
-        bill.is_envelope = True
+        bill.leftover_answer_id = leftover_answer_for(is_envelope=True)
         db.session.commit()
         row = _row_of(bill, _JAN_30)
 

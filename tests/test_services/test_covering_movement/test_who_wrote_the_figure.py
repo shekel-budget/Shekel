@@ -30,6 +30,7 @@ from tests._test_helpers import (
     priced_alone,
     settle_day_columns,
     typed,
+    leftover_answer_for,
 )
 
 from ._helpers import (
@@ -511,7 +512,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             _settle(envelope)
             db.session.flush()
             assert envelope.covering_movements == []
-            envelope.template.is_envelope = False
+            envelope.template.leftover_answer_id = leftover_answer_for()
             db.session.flush()
             assert envelope.tracks_purchases is False
             # The DOOR refuses first: a row holding purchases takes its figure

@@ -653,7 +653,7 @@ def _choose_accounts(page, kind: str) -> None:
 
 
 def _fill_definition(page, kind: str, name: str) -> None:
-    """Fill the round trip's non-cadence controls: a name, an amount, its accounts.
+    """Fill the round trip's non-cadence controls: a name, an amount, its accounts, its answer.
 
     Args:
         page: The Playwright page, on the create form.
@@ -668,6 +668,9 @@ def _fill_definition(page, kind: str, name: str) -> None:
             """() => Array.from(document.getElementById('category_id').options)
                      .map(o => o.value).find(v => v)""")
         page.select_option("#category_id", category)
+        # A new expense opens with nothing picked and cannot be sent so
+        # (ruling#6635); a bill, since this drive's subject is the cadence.
+        page.get_by_label("Unpaid until paid").check()
 
 
 def _check_stored(kind: str, definition_id: str, rows_table: str) -> None:

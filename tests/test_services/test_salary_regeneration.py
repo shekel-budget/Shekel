@@ -36,7 +36,7 @@ from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.services import salary_regeneration, template_amount_service
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import make_salary_profile
+from tests._test_helpers import make_salary_profile, leftover_answer_for
 
 
 def _linked_profile(seed_user, db_session):
@@ -53,6 +53,7 @@ def _linked_profile(seed_user, db_session):
         account_id=seed_user["account"].id,
         category_id=next(iter(seed_user["categories"].values())).id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+        leftover_answer_id=leftover_answer_for(),
         name="Paycheck",
     )
     db_session.add(template)

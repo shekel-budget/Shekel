@@ -20,6 +20,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_transfer,
     one_off_row_of,
+    leftover_answer_for,
 )
 
 from ._helpers import _row_figures
@@ -551,6 +552,7 @@ class TestTheCreateFormsOfferTheSet:
                 "pay_period_id": seed_periods_today[6].id,
                 "scenario_id": seed_user["scenario"].id,
                 "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                "leftover_answer_id": leftover_answer_for(),
                 "estimated_amount": "45.00", "notes": "",
             })
         html = response.get_data(as_text=True)
@@ -626,18 +628,21 @@ class TestTheCreateFormsOfferTheSet:
                 "account_id": card, "category_id": category,
                 "pay_period_id": paycheck, "scenario_id": scenario,
                 "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                "leftover_answer_id": leftover_answer_for(),
                 "estimated_amount": "45.00", "notes": "",
             })
             modal = auth_client.post("/transactions", data={
                 "scenario_id": scenario, "account_id": card, "name": "Phone",
                 "estimated_amount": "45.00",
                 "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                "leftover_answer_id": leftover_answer_for(),
                 "category_id": category, "pay_period_id": paycheck,
             })
             on_checking = auth_client.post("/transactions/inline", data={
                 "account_id": checking, "category_id": category,
                 "pay_period_id": paycheck, "scenario_id": scenario,
                 "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                "leftover_answer_id": leftover_answer_for(),
                 "estimated_amount": "500.00", "notes": "",
             })
             assert inline.status_code == 201, inline.get_data(as_text=True)

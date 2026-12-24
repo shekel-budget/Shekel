@@ -19,6 +19,7 @@ from tests._test_helpers import (
     create_savings_account,
     make_every_period_rule,
     make_salary_profile,
+    leftover_answer_for,
 )
 
 
@@ -38,6 +39,7 @@ def _bare_template(seed_user, txn_type, name):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(txn_type),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db.session.add(template)

@@ -845,7 +845,9 @@ def _offerable_template_rows(
         db.session.query(TransactionTemplate)
         .filter(
             TransactionTemplate.account_id.in_(account_ids),
-            TransactionTemplate.is_envelope.is_(True),
+            TransactionTemplate.leftover_answer_id.in_(
+                ref_cache.pooled_leftover_answer_ids(),
+            ),
             TransactionTemplate.is_active.is_(True),
             # The reference rule: IDs for logic, strings for display.
             TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(

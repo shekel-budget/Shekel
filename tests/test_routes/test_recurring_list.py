@@ -33,6 +33,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     make_loan_payment_template,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import (
     EVERY_PERIOD,
@@ -69,6 +70,7 @@ def _txn(user, account, category, cadence, amount, *, type_enum, name,
         account_id=account.id,
         category_id=category.id,
         transaction_type_id=ref_cache.txn_type_id(type_enum),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db.session.add(tmpl)

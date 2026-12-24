@@ -12,7 +12,13 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services.recurrence import recurrence_spec
-from tests._test_helpers import cadence_payload, end_bound_payload, state_template_price
+from app.utils.leftover import ONLY_AN_EXPENSE_HAS_LEFTOVERS
+from tests._test_helpers import (
+    cadence_payload,
+    end_bound_payload,
+    state_template_price,
+    leftover_answer_for,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._repo_root import REPO_ROOT
 
@@ -82,6 +88,7 @@ class TestTemplateNegativePaths:
                 "amount": "100.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
             }, follow_redirects=True)
 
@@ -102,6 +109,7 @@ class TestTemplateNegativePaths:
                 "name": "No Category Template",
                 "amount": "100.00",
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
             }, follow_redirects=True)
 
@@ -124,6 +132,7 @@ class TestTemplateNegativePaths:
                 "amount": "-100.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
             }, follow_redirects=True)
 
@@ -165,6 +174,7 @@ class TestTemplateNegativePaths:
                 "amount": "100.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 # A cadence, because a transaction template REQUIRES one since plan step
                 # balance:X-bi-7b (R-BAL23); what this case grades is unchanged.
@@ -197,6 +207,7 @@ class TestTemplateNegativePaths:
                 "amount": "100.00",
                 "category_id": other_cat.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 # A cadence, because a transaction template REQUIRES one since plan step
                 # balance:X-bi-7b (R-BAL23); what this case grades is unchanged.
@@ -225,6 +236,7 @@ class TestTemplateNegativePaths:
                 "amount": "100.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": second_user["account"].id,
                 # A cadence, because a transaction template REQUIRES one since plan step
                 # balance:X-bi-7b (R-BAL23); what this case grades is unchanged.
@@ -245,14 +257,15 @@ class TestTemplateNegativePaths:
 
 
 class TestEnvelopeIncomeRejection:
-    """Phase 2 of the carry-forward aftermath plan: reject is_envelope=True
-    on income templates at the Marshmallow input boundary.
+    """Phase 2 of the carry-forward aftermath plan: reject an envelope on
+    income templates at the Marshmallow input boundary.
 
     Mirrors the spec in
-    ``docs/carry-forward-aftermath-implementation-plan.md`` Phase 2.
-    Schema-layer coverage and exhaustive partial-update edge cases
-    live in ``tests/test_routes/test_template_flags.py``
-    (``TestEnvelopeOnlyOnExpenseSchema`` and
+    ``docs/carry-forward-aftermath-implementation-plan.md`` Phase 2, whose
+    checkbox is the answer for money left over since step#6530.  Schema-layer
+    coverage and exhaustive partial-update edge cases live in
+    ``tests/test_routes/test_template_flags.py``
+    (``TestTheAnswerBelongsToItsType`` and
     ``TestTrackingExpenseOnlyValidation``).  These three tests serve
     as the canonical end-to-end checkpoints for Phase 2.
     """
@@ -260,7 +273,7 @@ class TestEnvelopeIncomeRejection:
     def test_post_income_template_with_envelope_rejected(
         self, app, auth_client, seed_user,
     ):
-        """POST /templates with income type + is_envelope=on rejects.
+        """POST /templates with income type + an expense's answer rejects.
 
         After Phase 2, the cross-field schema validator catches this
         combination at the input boundary; the route surfaces the
@@ -281,14 +294,11 @@ class TestEnvelopeIncomeRejection:
                 "category_id": category.id,
                 "transaction_type_id": income_type.id,
                 "account_id": seed_user["account"].id,
-                "is_envelope": "on",
+                "leftover_answer_id": leftover_answer_for(is_envelope=True),
             }, follow_redirects=True)
 
             assert resp.status_code == 200
-            assert (
-                b"Purchase tracking is only available for expense templates"
-                in resp.data
-            )
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
 
             count = db.session.query(TransactionTemplate).filter_by(
                 user_id=seed_user["user"].id,
@@ -299,11 +309,11 @@ class TestEnvelopeIncomeRejection:
     def test_post_expense_template_with_envelope_succeeds(
         self, app, auth_client, seed_user,
     ):
-        """POST /templates with expense type + is_envelope=on succeeds.
+        """POST /templates with expense type + the same answer succeeds.
 
-        Positive control for the cross-field rule: the same checkbox
-        on the supported transaction type creates the template and
-        sets ``is_envelope = True``.
+        Positive control for the cross-field rule: the same answer
+        on the supported transaction type creates the template, an
+        envelope.
         """
         with app.app_context():
             expense_type = (
@@ -318,7 +328,7 @@ class TestEnvelopeIncomeRejection:
                 "category_id": category.id,
                 "transaction_type_id": expense_type.id,
                 "account_id": seed_user["account"].id,
-                "is_envelope": "on",
+                "leftover_answer_id": leftover_answer_for(is_envelope=True),
                 # A cadence, because a transaction template REQUIRES one since plan step
                 # balance:X-bi-7b (R-BAL23); what this case grades is unchanged.
                 **cadence_payload(),
@@ -326,10 +336,7 @@ class TestEnvelopeIncomeRejection:
 
             assert resp.status_code == 200
             assert b"created" in resp.data
-            assert (
-                b"Purchase tracking is only available"
-                not in resp.data
-            )
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() not in resp.data
 
             template = db.session.query(TransactionTemplate).filter_by(
                 user_id=seed_user["user"].id,
@@ -341,11 +348,11 @@ class TestEnvelopeIncomeRejection:
     def test_patch_envelope_to_true_on_income_template_rejected(
         self, app, auth_client, seed_user,
     ):
-        """POST /templates/<id> flipping is_envelope=on for an income template rejects.
+        """POST /templates/<id> stating an expense's answer for income rejects.
 
         Reproduces the plan's PATCH scenario: an existing income
-        template (envelope=False) gets a form submission that ticks
-        the envelope checkbox without changing the type.  The schema
+        template gets a form submission that says its leftover money
+        carries over, without changing the type.  The schema
         validator catches the resulting state and the template is
         unchanged.
         """
@@ -362,7 +369,7 @@ class TestEnvelopeIncomeRejection:
                 category_id=category.id,
                 transaction_type_id=income_type.id,
                 name="Phase2 Income Template",
-                is_envelope=False,
+                leftover_answer_id=leftover_answer_for(),
             )
             db.session.add(template)
             db.session.commit()
@@ -375,14 +382,11 @@ class TestEnvelopeIncomeRejection:
                 "category_id": category.id,
                 "transaction_type_id": income_type.id,
                 "account_id": seed_user["account"].id,
-                "is_envelope": "on",
+                "leftover_answer_id": leftover_answer_for(is_envelope=True),
             }, follow_redirects=True)
 
             assert resp.status_code == 200
-            assert (
-                b"Purchase tracking is only available for expense templates"
-                in resp.data
-            )
+            assert ONLY_AN_EXPENSE_HAS_LEFTOVERS.encode() in resp.data
 
             db.session.refresh(template)
             assert template.is_envelope is False
@@ -532,6 +536,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             "amount": "24.99",
             "category_id": seed_user["categories"]["Rent"].id,
             "transaction_type_id": txn_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": seed_user["account"].id,
             **cadence_payload(**cadence),
             **end_bound_payload(),
@@ -569,6 +574,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
                 "amount": "24.99",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(),
                 "max_per_month": "",
@@ -601,6 +607,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
                 "amount": "24.99",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(
                     unit=RecurrenceUnitEnum.MONTH, max_per_month=2,

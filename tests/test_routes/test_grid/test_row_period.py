@@ -12,6 +12,7 @@ from tests._test_helpers import (
     make_expense_template,
     make_income_template,
     one_off_row_of,
+    leftover_answer_for,
 )
 
 from ._helpers import _grid_route_source
@@ -382,6 +383,7 @@ class TestTheGridGroupsAOneOffsRowsByName:
             "name": name,
             "amount": Decimal("4.50"),
             "category_id": seed_user["categories"]["Groceries"].id,
+            "leftover_answer_id": leftover_answer_for(),
         }
         fields.update(spec)
         return place_one_off(

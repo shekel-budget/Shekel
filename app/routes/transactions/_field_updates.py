@@ -31,6 +31,7 @@ lazy loads the row's accessors make and the definition edit's own, and it
 does not commit.
 """
 
+from app import ref_cache
 from app.models.transaction import Transaction
 from app.services import (
     definition_delete,
@@ -323,10 +324,10 @@ def _apply_field_updates(
        a paid row filed before the item was re-filed shows its own old
        category, and a save of its notes posts that back, which would have
        put the whole item under it.  **Here, BEFORE the
-       status arm, because the flags govern the settle**: a save that unticks
-       *Track individual purchases* beside Status = Paid settles the row on
+       status arm, because the settings govern the settle**: a save that picks
+       "Unpaid until paid" beside Status = Paid settles the row on
        its own figure (act 6's own sentence), which needs the definition's
-       flag written first.  A PATCH that REVERTS a finalised placed row and
+       answer written first.  A PATCH that REVERTS a finalised placed row and
        re-categorises it in one request -- the "revert and correct" edit
        ``state_machine.edit_is_locked`` admits; the card disabled
        the select on a locked row, any HTTP client posts the pair -- met the
@@ -378,7 +379,7 @@ def _apply_field_updates(
        touched; ``period_changed`` is computed by the caller BEFORE the loop
        rewrites ``pay_period_id``.
     7. the derived-amount refusal, asked AFTER the loop so ``tracks_purchases``
-       reads the RESULTING row: unchecking "Track individual purchases" in the
+       reads the RESULTING row: picking "Unpaid until paid" in the
        same save legitimately gives the row its own amount back.  **It reads
        a LAZY relationship and therefore autoflushes**, which is why this
        whole helper is called from inside the caller's exception net rather
@@ -446,7 +447,9 @@ def _apply_field_updates(
             source_start=txn.pay_period.start_date,
             card_today=today_on_a_card(
                 txn.account,
-                is_envelope=item.get("is_envelope", txn.tracks_purchases),
+                is_envelope=ref_cache.leftover_answer_is_pooled(item.get(
+                    "leftover_answer_id", txn.template.leftover_answer_id,
+                )),
             ),
         )
         if placed and period_changed else None

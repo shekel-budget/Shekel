@@ -7,11 +7,14 @@ replaces. It answers P-4 of `docs/audits/bank_import_redesign/README.md`, and no
 built.
 
 It rests on the owner's rulings of 2026-12-23 (ruling#6446, ruling#6448, ruling#6458, ruling#6503,
-ruling#6516) and on Decisions 1 to 12, which are comments on step#1101 and hold the options turned
+ruling#6516) and on Decisions 1 to 13, which are comments on step#1101 and hold the options turned
 down and why. Where a later Decision corrects an earlier one, this document states the result. It
 stands on `docs/design/event_model.md`: money that moved is an event with sides and shares, recorded
-apart from the plan. Section 11 lists what it changes there. A step that changes this design edits
-this file in the same pull request.
+apart from the plan. Section 11 lists what it changes there.
+
+**The steps that build it are the tracker's**, under step#6529, and Decision 13 says why they come
+in that order. The question in section 8 is step#6528. A step that changes this design edits this
+file in the same pull request.
 
 Every amount and day in an example here is made up. The paychecks in the examples start on Dec 3,
 Dec 17, Dec 31 and Jan 14.
@@ -270,7 +273,9 @@ design settles.
   category, compared without case or outer spaces, and a unique index holds it. The same names are
   merged first, never across accounts. A definition with no category stays outside the index. Today
   a repeating item is one row by its definition and a one-off is another by its name
-  (`app/services/grid_view_service.py`, `build_row_keys`).
+  (`app/services/grid_view_service.py`, `build_row_keys`). Some of the sets to merge hold a bill and
+  an envelope: the merged item takes one setting, and the other's paycheck keeps its own answer as a
+  choice (section 2). So the setting is built before the merge.
 - **An item is drawn in a paycheck** when it has a plan there that is not cancelled, money waiting
   there, or money counted there.
 - **A plan can be drawn in two paychecks**: what was paid in one, what waits in the next. So a cell
@@ -296,13 +301,15 @@ design settles.
 **It ends:**
 
 - `app/services/carry_forward_service/`, its route and its window, and `app/services/carry_link.py`;
-- `transactions.rolled_into_id`, with its key, its checks and its index. `unspent_budget`
+- `transactions.rolled_into_id`, with its key, its checks and its index, and the refusal to take
+  back a leftover already spent (`reject_revert_of_a_spent_carry`). `unspent_budget`
   (`app/services/cash_ledger/_carry.py`) stays: it is section 4's `left`;
-- `transaction_templates.is_envelope` and `Transaction.tracks_purchases`, which the setting
-  replaces. step#6376 takes the checkbox off the forms;
+- `transaction_templates.is_envelope`, `Transaction.tracks_purchases` and the "Track individual
+  purchases" checkbox, which the setting replaces (step#6530). step#6376 then lets an expense that
+  is unpaid until paid take purchases;
 - the `$0.00` rows made to hold leftover money;
 - re-dating a row because it waited. The owner's own move still re-dates one as today. Which helpers
-  only Carry Forward used is for the step that removes it to measure.
+  only Carry Forward used is for step#6538 to measure.
 
 **Starting values**, which the owner changes whenever they like (ruling#6448): Gas and Groceries go
 back to checking, every other envelope carries over, which is what Carry Forward does with it today,
@@ -311,7 +318,8 @@ and a bill is unpaid until paid. What the form for a new expense opens on comes 
 **What is recorded does not move.** The migration writes `counts_in` on every recorded share of an
 envelope, because 3 of 579 recorded amounts would otherwise count a paycheck later (2026-12-23).
 
-**The carries already made become the facts section 4 reads:**
+**The carries already made become the facts section 4 reads**, once the double names are merged,
+since what is left is pooled by definition:
 
 | today | becomes |
 |---|---|
@@ -336,7 +344,7 @@ to come would change, the owner sees it first.
 | 4.1, and rule 4 of 6.2 | the day a payment happened is the earliest of the day the owner gave and the days its line states or posted, and the owner's day is never cleared; a transfer's is its paying side's | step#6237 |
 | 5 | a refund does not raise what an unpaid item still owes | step#6239 |
 | 8 | a match closes the bill it pays, unless it is part of it, and undoing the match reopens it | step#6239 |
-| 8 | "close or reopen an envelope" is Finish, stored for the item in its paycheck, not the plan's state | the step that builds Finish |
+| 8 | "close or reopen an envelope" is Finish, stored for the item in its paycheck, not the plan's state | step#6534 |
 
 ## 12. What was measured, and what is not proved
 
@@ -350,7 +358,10 @@ to come would change, the owner sees it first.
 - **the changeover was replayed on all 353 envelope rows, and section 4's rule gives today's plan
   and today's money left in 336 of 337 paycheck cells.** The one that differs is the old cell of an
   item moved two paychecks on, whose plan is now drawn only where it was moved to. With the carries
-  left out 22 cells differ, and with Finish left out 32.
+  left out 22 cells differ, and with Finish left out 32. With the double names merged first it gives
+  the same 336 of 337;
+- of 132 definitions with a category, 41 are in 16 sets of one name, and 4 of those sets hold a bill
+  and an envelope.
 
 That replay is a script outside the app, with today's rule written again in it. The example in
 section 4 is arithmetic.
@@ -366,7 +377,6 @@ section 4 is arithmetic.
 
 - **what Paid does on an envelope with nothing recorded.** Today it records the whole plan as spent,
   which is right for cash handed over and wrong for money not needed. Finish is the second of the
-  two. How the screen offers both is the owner's to say, with the mockups of the step that builds
-  Finish;
+  two. How the screen offers both is the owner's to say, with step#6534's mockups;
 - **whether a standing rule may pay a bill.** Today a rule names only an envelope. step#2245 and
   step#6376 meet that question.

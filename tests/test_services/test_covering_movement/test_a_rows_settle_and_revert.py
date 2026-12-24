@@ -13,7 +13,7 @@ from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, row_valuation, status_seam, transaction_service
-from app.services.money_moved import moved_on
+from app.services.money_moved import DayKnown, HappenedDay, moved_on, share_of
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay
@@ -66,6 +66,26 @@ class TestASettleWritesTheMovementItRecords:
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 Decimal("148.32"), MovementFigureSourceEnum.RESOLVED,
             )
+
+    def test_where_its_two_days_part_it_happened_on_the_banks(
+        self, app, seed_user, seed_periods,
+    ):
+        """A bill the bank took on day 5 whose own column says day 2 happened on day 5.
+
+        The database takes the pair and no door writes it, so nothing the app makes tells
+        the two columns apart: a card's interest and cash back read the bank's day of a
+        payment (the Decision on step#6231) until step#6238 gives it a day of its own.
+        """
+        with app.app_context():
+            opened = seed_periods[0].start_date
+            bank_day = opened + timedelta(days=5)
+            txn = _bill(seed_user, seed_periods[0])
+            _settle(txn, settle_day=SettleDay(bank_day, SettledDayBasisEnum.ENTERED))
+            movement = _only_movement(txn)
+            movement.purchased_on = opened + timedelta(days=2)
+            db.session.commit()
+
+            assert share_of(movement).happened == HappenedDay(bank_day, DayKnown.BY_THE_BANK)
 
     def test_a_typed_correction_is_a_typed_movement(
         self, app, seed_user, seed_periods,

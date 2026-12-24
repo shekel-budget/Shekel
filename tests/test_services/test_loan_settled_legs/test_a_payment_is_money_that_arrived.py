@@ -108,7 +108,24 @@ class TestAMonthClosedAtNothing:
 
 
 class TestTwoPaymentsDueOnOneDay:
-    """The one recorded first in the plan is walked first, whatever the bank did."""
+    """The earlier paycheck's is walked first, then the one recorded first, whatever the bank did."""
+
+    def test_in_two_paychecks(self, app, seed_user, seed_periods):
+        """$600.00 recorded first, in the later paycheck: the earlier one's $400.00 goes first.
+
+        It leaves $100.00 of the month's $500.00 owing, so $100,100.00, and the $600.00 is all
+        principal.  By the order recorded, $600.00 would split $500.00 and $100.00.
+        """
+        del app
+        loan = _loan(seed_user)
+        for period, amount in ((_PERIOD + 1, "600.00"), (_PERIOD, "400.00")):
+            transferred(_planned(seed_user, loan, seed_periods[period], amount), on=_CLOSED_ON)
+        db.session.commit()
+
+        assert _splits(loan, seed_user) == _figures(
+            ("400.00", "500.00", "-100.00", "100100.00"),
+            ("600.00", "0.00", "600.00", "99500.00"),
+        )
 
     def test_both_paid(self, app, seed_user, seed_periods):
         """$600.00 then $400.00, both due 03-01: the first pays the month's $500.00.

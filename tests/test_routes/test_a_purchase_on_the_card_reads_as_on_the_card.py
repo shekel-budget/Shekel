@@ -7,7 +7,8 @@ so a $120.00 purchase ticked onto the Visa in an $800.00 Groceries envelope
 titled the cell "$120.00 / $800.00 -- $680.00 remaining -- 1 entry", with no
 "includes $120.00 on CC", and beside an old $100.00 flagged line and a $50.00
 tick it said "includes $100.00 on CC", $50.00 short.  The purchase list drew no
-CC badge on the ticked purchase.
+CC badge on the ticked purchase; the badge is the account's own mark since
+ruling#6691, in the credit colour with a card icon.
 
 **One predicate now** (``movement_account.on_a_card``): a purchase on a card
 other than the account its row lives on, which is what the edit form's tick
@@ -39,17 +40,17 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service
 from tests._cards import add_card, add_savings
+from tests._events import bought
 from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
     make_expense_template,
-    typed,
 )
 
-#: The CC badge the purchase list draws on a purchase on a card.
-_CC_BADGE = 'title="Credit card">CC</span>'
+#: The mark the purchase list draws on a purchase on a card, up to the card's
+#: name (ruling#6691: one mark, where a CC badge stood beside the account's).
+_CARD_MARK = '<span class="badge-credit" title="On '
 
 #: The indicator's words for a purchase whose posting day is not recorded.
 _UNPOSTED = "Still outstanding"
@@ -88,22 +89,16 @@ def _tick(client, row, amount, description, bought_on):
     return _the(row.id, description)
 
 
-def _recorded(seed_user, row, amount, description, *, account_id=None, card=None):
-    """Record a purchase bought in the bootstrap paycheck, through the add door.
+def _recorded(seed_user, row, amount, description, account=None):
+    """Record a purchase bought in the bootstrap paycheck, paid from *account*.
 
-    "Paid from" *account_id*, or its row's account; or, given *card*, ticked
-    CC with *card* picked.
+    Its row's account by default; a card is ticked CC with that card picked.
     """
-    entry = entry_service.create_entry(
-        row.id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal(amount)), description=description,
-            purchased_on=_bought_on(seed_user["bootstrap_period"]),
-            account_id=account_id, on_card=card is not None,
-            card_account_id=None if card is None else card.id,
-        ),
+    bought(
+        row, Decimal(amount), _bought_on(seed_user["bootstrap_period"]),
+        account=account, description=description,
     )
     db.session.commit()
-    return entry
 
 
 def _the(row_id, description):
@@ -134,17 +129,14 @@ def _list(client, row):
 
 
 def _display_row(page, description, *, after=0):
-    """The purchase list's display row for *description*: its badge, chip and indicator.
+    """The purchase list's display row for *description*: its two lines.
 
     Each display row opens with the same ``<div>``; the row is the text from
     its opening to the next one (or the Remaining line after the last), so
     what it holds is that purchase's alone.  *after* starts the search there,
     for a page holding more than one list.
     """
-    opener = (
-        '<div class="d-flex justify-content-between align-items-center '
-        'py-1 border-bottom small">'
-    )
+    opener = '<div class="py-1 border-bottom small">'
     at = page.index(f"{description}\n", page.index(opener, after))
     start = page.rindex(opener, after, at)
     ends = [
@@ -223,12 +215,12 @@ class TestTheCellCountsAPurchaseOnTheCardOnCC:
 
 
 class TestThePurchaseListMarksAPurchaseOnTheCard:
-    """The CC badge on every purchase on a card; the posted indicator on every purchase."""
+    """The card's mark on every purchase on a card; the posted indicator on every purchase."""
 
-    def test_a_ticked_purchase_has_the_badge_and_its_indicator(
+    def test_a_ticked_purchase_has_the_mark_and_its_indicator(
         self, app, auth_client, seed_user,
     ):
-        """The tick's purchase: badged CC, its card's chip beside, and its posted indicator.
+        """The tick's purchase: marked as on the Visa, and its posted indicator.
 
         Before task#3143 it drew no badge.  The indicator stays: the purchase
         is a movement on the Visa, in flight there until its posting day is
@@ -241,14 +233,13 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             _tick(auth_client, row, "120.00", "Kroger", _bought_on(period))
 
             kroger = _display_row(_list(auth_client, row), "Kroger")
-            assert _CC_BADGE in kroger
-            assert 'title="On Visa">Visa</span>' in kroger
+            assert f'{_CARD_MARK}Visa">' in kroger
             assert _UNPOSTED in kroger
 
-    def test_a_checking_purchase_has_the_indicator_and_no_badge(
+    def test_a_checking_purchase_has_the_indicator_and_no_mark(
         self, app, auth_client, seed_user,
     ):
-        """A purchase on its row's checking: no badge, and the indicator drawn."""
+        """A purchase on its row's checking: no mark, and the indicator drawn."""
         with app.app_context():
             add_card(seed_user, "Visa")
             period = seed_user["bootstrap_period"]
@@ -256,10 +247,10 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             _recorded(seed_user, row, "30.00", "Aldi")
 
             aldi = _display_row(_list(auth_client, row), "Aldi")
-            assert _CC_BADGE not in aldi
+            assert _CARD_MARK not in aldi
             assert _UNPOSTED in aldi
 
-    def test_a_purchase_on_an_archived_card_is_still_badged_and_ticked(
+    def test_a_purchase_on_an_archived_card_is_still_marked_and_ticked(
         self, app, auth_client, seed_user,
     ):
         """The Visa archived after the tick: no card is offered, and the purchase is still on it.
@@ -267,7 +258,7 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
         With the owner's only card archived, ``tick_cards`` is empty, so the
         edit form draws its tick for this purchase only because it IS on a
         card (``on_a_card``), drawn ticked so an untouched Save leaves it
-        there; the display row keeps its badge.
+        there; the display row keeps its mark.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -277,7 +268,7 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             visa_id, kroger_id = visa.id, kroger.id
             assert auth_client.post(f"/accounts/{visa_id}/archive").status_code == 302
 
-            assert _CC_BADGE in _display_row(_list(auth_client, row), "Kroger")
+            assert _CARD_MARK in _display_row(_list(auth_client, row), "Kroger")
             response = auth_client.get(
                 f"/transactions/{row.id}/entries",
                 query_string={"editing": kroger_id},
@@ -291,10 +282,10 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             assert "checked" in tick
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_grids_first_render_badges_the_tick_on_the_phone_card(
+    def test_the_grids_first_render_marks_the_tick_on_the_phone_card(
         self, app, auth_client, seed_user,
     ):
-        """The phone card's inline list, from the grid macro's unpacked context, badges it too."""
+        """The phone card's inline list, from the grid macro's unpacked context, marks it too."""
         with app.app_context():
             add_card(seed_user, "Visa")
             period = current_pay_period(seed_user["user"].id)
@@ -309,7 +300,7 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             kroger = _display_row(
                 page, "Kroger", after=page.index(f'id="entry-list-tp-{row.id}"'),
             )
-            assert _CC_BADGE in kroger
+            assert _CARD_MARK in kroger
             assert _UNPOSTED in kroger
 
 
@@ -323,7 +314,7 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
 
         ``_moves_elsewhere`` is true of it (checking is not the row's account)
         and it is on no card, so the cell says nothing on CC, the list draws
-        no badge, and the indicator stands: the purchase's money left
+        no card's mark, and the indicator stands: the purchase's money left
         checking, so whether it has posted is checking's question.
         Arithmetic: 800.00 - 45.00 = 755.00 remaining.
         """
@@ -333,14 +324,14 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
             row = _groceries(seed_user, period, account=visa)
             _recorded(
                 seed_user, row, "45.00", "Target",
-                account_id=seed_user["account"].id,
+                account=seed_user["account"],
             )
 
             cell = _cell(auth_client, row)
             assert "$45.00 / $800.00 -- $755.00 remaining -- 1 entry" in cell
             assert "on CC" not in cell
             target = _display_row(_list(auth_client, row), "Target")
-            assert _CC_BADGE not in target
+            assert _CARD_MARK not in target
             assert _UNPOSTED in target
 
     def test_a_purchase_on_the_cards_own_row_is_not_on_cc(
@@ -349,8 +340,8 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
         """Groceries on the Visa, a purchase on the Visa: no CC anywhere.
 
         The edit form draws no tick on a row that lives on a card
-        (``movement_account.tick_cards``), so a badge here would mark a
-        purchase CC that its own edit form cannot un-tick.
+        (``movement_account.tick_cards``), so a mark here would put a
+        purchase on a card that its own edit form cannot un-tick.
         Arithmetic: 800.00 - 60.00 = 740.00.
         """
         with app.app_context():
@@ -362,7 +353,7 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
             cell = _cell(auth_client, row)
             assert "$60.00 / $800.00 -- $740.00 remaining -- 1 entry" in cell
             assert "on CC" not in cell
-            assert _CC_BADGE not in _display_row(_list(auth_client, row), "Shell")
+            assert _CARD_MARK not in _display_row(_list(auth_client, row), "Shell")
 
     def test_checking_under_a_row_on_savings_is_not_on_cc(
         self, app, auth_client, seed_user,
@@ -380,13 +371,13 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
             row = _groceries(seed_user, period, account=savings)
             _recorded(
                 seed_user, row, "45.00", "Target",
-                account_id=seed_user["account"].id,
+                account=seed_user["account"],
             )
 
             cell = _cell(auth_client, row)
             assert "$45.00 / $800.00 -- $755.00 remaining -- 1 entry" in cell
             assert "on CC" not in cell
-            assert _CC_BADGE not in _display_row(_list(auth_client, row), "Target")
+            assert _CARD_MARK not in _display_row(_list(auth_client, row), "Target")
 
     def test_another_card_under_a_row_on_the_card_is_on_cc(
         self, app, auth_client, seed_user,
@@ -394,9 +385,9 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
         """Groceries on the Visa, $50.00 on the Visa and $30.00 on the Amex: $30.00 on CC.
 
         The Amex purchase is on a card other than its row's account, so the
-        list badges it and the cell counts it; the Visa purchase is on its
+        list marks it and the cell counts it; the Visa purchase is on its
         row's account, so neither does.
-        The cell's figure is the sum of what the list badges, one predicate
+        The cell's figure is the sum of what the list marks, one predicate
         for both (``movement_account.on_a_card``).  Arithmetic: 50.00 + 30.00
         = 80.00 spent, 800.00 - 80.00 = 720.00 remaining, 30.00 on CC.
         """
@@ -406,12 +397,12 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
             period = seed_user["bootstrap_period"]
             row = _groceries(seed_user, period, account=visa)
             _recorded(seed_user, row, "50.00", "Shell")
-            _recorded(seed_user, row, "30.00", "Kroger", card=amex)
+            _recorded(seed_user, row, "30.00", "Kroger", account=amex)
 
             assert (
                 "$80.00 / $800.00 -- $720.00 remaining -- 2 entries -- "
                 "includes $30.00 on CC"
             ) in _cell(auth_client, row)
             page = _list(auth_client, row)
-            assert _CC_BADGE in _display_row(page, "Kroger")
-            assert _CC_BADGE not in _display_row(page, "Shell")
+            assert _CARD_MARK in _display_row(page, "Kroger")
+            assert _CARD_MARK not in _display_row(page, "Shell")

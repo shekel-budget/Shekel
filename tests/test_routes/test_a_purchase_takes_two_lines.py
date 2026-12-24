@@ -1,0 +1,167 @@
+"""step#4992: in the purchase list, a purchase's store has its line to itself but for the amount.
+
+A purchase was one line that never wrapped, holding up to nine things, and the store was the only
+one allowed to shrink: with a card's badge and name beside it, "Trader Joe's" read "Tra...", and
+with every flag a purchase can carry the store had no width at all.  A fixed width cut a long
+store besides, on any account and at any screen size.
+
+**Two lines since ruling#6691**: the store and the amount, then everything else.  What is graded is
+the structure that keeps the store whole (what stands on its line, and that no class cuts or caps
+it), since a route test sees no widths.  The widths were measured in a browser (task#6694).
+"""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.extensions import db
+from tests._cards import add_card, add_savings
+from tests._events import bought, matched
+from tests._test_helpers import generate_row_of, make_expense_template
+from tests.figures.page import parsed
+
+# Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a test
+# stages a bank line, as ``test_cc5_4a5b_purchase_and_credit_doors`` says.
+# pylint: disable=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import a_bank_line, an_import
+
+#: A store as long as the longest on record, 33 letters.
+_LONG_STORE = "Farmers market stand by the river"
+
+#: The classes that would cut a store's name short, or hold it to a width.
+_CUTS = ("text-truncate", "text-nowrap", "overflow-hidden", "mw-", "w-")
+
+
+@pytest.fixture(name="groceries")
+def _groceries(app, seed_user):  # pylint: disable=unused-argument
+    """A Projected $300.00 Groceries envelope on checking, which the companion sees too.
+
+    Pylint: ``unused-argument`` -- *app* is asked for its database, not read.
+    """
+    row = generate_row_of(
+        make_expense_template(
+            db.session, seed_user, amount="300.00", name="Groceries",
+            category_key="Groceries", is_envelope=True, companion_visible=True,
+        ),
+        seed_user["bootstrap_period"],
+    )
+    db.session.commit()
+    return row
+
+
+@pytest.fixture(name="payday")
+def _payday(seed_user):
+    """The first day of the paycheck the envelope is in."""
+    return seed_user["bootstrap_period"].start_date
+
+
+def _page(client, row, **query):
+    """The purchase list of *row*, as a tree of elements."""
+    db.session.commit()
+    response = client.get(f"/transactions/{row.id}/entries", query_string=query)
+    assert response.status_code == 200
+    return parsed(response.get_data(as_text=True))
+
+
+def _purchases(page):
+    """Each purchase's element in the list, by its store: the ``.text-break`` it opens with."""
+    rows = [row for row in page.inside("border-bottom") if "small" in row.classes]
+    return {next(row.inside("text-break")).text(): row for row in rows}
+
+
+def _marks(purchase):
+    """What names the account a purchase was paid from: each mark's kind, title and words."""
+    return [
+        (kind, mark.attributes["title"], mark.text())
+        for kind in ("badge-credit", "flag-chip")
+        for mark in purchase.inside(kind)
+    ]
+
+
+class TestTheStoreHasTheFirstLine:
+    """The store and the amount stand alone on the first line, whatever the purchase carries."""
+
+    def test_every_flag_at_once_leaves_the_store_and_the_amount_their_line(
+        self, auth_client, seed_user, payday, groceries,
+    ):
+        """A long store, on a card, bought before the paycheck: line one says it whole."""
+        bought(
+            groceries, Decimal("1204.50"), payday - timedelta(days=1),
+            account=add_card(seed_user), description=_LONG_STORE,
+        )
+
+        purchase = _purchases(_page(auth_client, groceries))[_LONG_STORE]
+
+        first, second = purchase.children
+        assert [part.text() for part in first.children] == [_LONG_STORE, "$1,204.50"]
+        assert list(second.inside("bi-exclamation-circle")), "bought outside the paycheck"
+        assert _marks(second) == [("badge-credit", "On Visa", "Visa")]
+
+    def test_nothing_cuts_a_store_or_holds_it_to_a_width(
+        self, auth_client, payday, groceries,
+    ):
+        """On checking too, where the fixed width cut every store past about 14 letters."""
+        bought(
+            groceries, Decimal("8.00"), payday, description=_LONG_STORE,
+        )
+
+        purchase = _purchases(_page(auth_client, groceries))[_LONG_STORE]
+
+        store = next(purchase.inside("text-break"))
+        assert not [name for name in store.classes if name.startswith(_CUTS)]
+
+
+class TestOneMarkNamesTheAccount:
+    """A purchase names the account it was paid from once, and only when it is not the row's."""
+
+    def test_a_card_a_savings_account_and_the_rows_own(
+        self, auth_client, seed_user, payday, groceries,
+    ):
+        """The card's mark is the credit one with a card's icon; savings' is the plain one."""
+        for store, account in (
+            ("Kroger", add_card(seed_user)), ("Publix", add_savings(seed_user)), ("Aldi", None),
+        ):
+            bought(
+                groceries, Decimal("8.00"), payday,
+                account=account, description=store,
+            )
+
+        purchases = _purchases(_page(auth_client, groceries))
+
+        assert {store: _marks(row) for store, row in purchases.items()} == {
+            "Kroger": [("badge-credit", "On Visa", "Visa")],
+            "Publix": [("flag-chip", "On Savings", "Savings")],
+            "Aldi": [],
+        }
+        assert {
+            store: [icon.attributes["aria-label"] for icon in row.inside("bi-credit-card")]
+            for store, row in purchases.items()
+        } == {"Kroger": ["Credit card"], "Publix": [], "Aldi": []}
+
+
+class TestTheCompanionsNoteIsItsPurchases:
+    """The note that only the owner can delete a purchase is inside that purchase's own lines."""
+
+    def test_the_note_is_inside_the_matched_purchase(
+        self, companion_client, seed_user, payday, groceries,
+    ):
+        """Kroger, matched to the bank, says why it has no X; Publix, under it, says nothing."""
+        kroger = bought(
+            groceries, Decimal("12.34"), payday, description="Kroger",
+        )
+        bought(groceries, Decimal("8.00"), payday, description="Publix")
+        matched(
+            a_bank_line(
+                seed_user, an_import(seed_user), amount="-12.34",
+                posted_on=payday, description="KROGER #4471",
+            ),
+            kroger,
+        )
+
+        purchases = _purchases(_page(companion_client, groceries))
+
+        note = "Matched to the bank statement: only the account owner can delete it."
+        assert {store: note in row.text() for store, row in purchases.items()} == {
+            "Kroger": True, "Publix": False,
+        }

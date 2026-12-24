@@ -1,3 +1,4 @@
+{% from "_cancelled_item_macros.html" import cancelled_card %}
 {% from "_money_macros.html" import carried_in_lines, money %}
 {% from "_withdrawal_macros.html" import page_refusal_banner %}
 {# Anchored action card -- renders inside the #txn-popover container
@@ -22,18 +23,16 @@
    labelled two ways inside one card.  That accessor is deleted with this
    step; nothing here can reach the stored column any more.
 
-   **A PAID row's body is another file** (step#6229, ruling#6495):
-   ``grid/_transaction_full_edit_paid.html``, drawn when the route found
-   something to undo (``undo``).  This one is the body of a row still planned,
-   and of a Cancelled one: that one locks the BUDGET DECISIONS -- the estimate,
-   the period, the due date, a one-off's category -- by disabling those inputs,
-   so they neither accept nor submit a value (matching the route guard #26 -- a
-   disabled input is omitted from the POST, so a notes-only save still
-   succeeds).  The Status dropdown and Notes stay editable; set Status to
-   Projected to unlock them.  Because that unlock lives in the Status dropdown,
-   the More section renders pre-expanded on a Cancelled row.
+   **Three bodies, one for each state a row is in.**  A PAID row's is
+   ``grid/_transaction_full_edit_paid.html`` (step#6229, ruling#6495), drawn
+   when the route found something to undo (``undo``).  A CANCELLED row's is
+   ``cancelled_card`` (step#6583, ruling#6686), which offers one way back and
+   no box of the plan.  The one written out here is a row's still planned, the
+   one state its amount, paycheck, due date and category may be changed in.
 #}
-{% set locked = txn.status and txn.status.is_immutable %}
+{% set cancelled = txn.status_id == STATUS_CANCELLED %}
+{#- What the card calls the row where it speaks of cancelling it (ruling#6685). -#}
+{% set noun = 'deposit' if txn.is_income else ('envelope' if txn.tracks_purchases else 'bill') %}
 {#- **What this card DRAWS of the status** (task#3054): a row put on the card
     is stored Paid and drawn Credit (`drawn_status`, the one answer the grid's
     cell and cards draw too), so its context line says Credit. -#}
@@ -61,16 +60,14 @@
    archived, finding#3105), so the preselected option always exists and an untouched Save is
    the echo the door drops (`tender_accounts`, the route's `_tender_picker`).
    Drawn only when there is a choice (ruling R-CC34: a one-account owner's card
-   is byte-identical), only where the row can settle or has settled (a
-   Cancelled row books no payment), and only where the settle verb would HONOUR it
+   is byte-identical), and only where the settle verb would HONOUR it
    (`correctable`: a row whose record is its purchases has no ONE payment to
    book anywhere).  Stated once here because both bodies draw it, and Paid /
    Received are submits of the form the picker is in, so a settle from this card
    names the account shown.  The default keeps legacy render sites without the
    context picker-less. #}
 {% set tender_picker = tender_accounts is defined and tender_accounts|length > 1
-   and correctable
-   and (txn.status_id == STATUS_PROJECTED or (txn.status and txn.status.is_settled)) %}
+   and correctable %}
 {#- **What Credit says before the press** (task#3056).  Credit is
     offered on a Projected expense whose purchases are not tracked (each
     purchase names its own account, so Credit is per purchase there):
@@ -108,12 +105,18 @@
   <div class="txn-card-meta mb-2">
     {% if txn.category %}{{ txn.category.display_name }} &middot; {% endif
     %}{{ period.label }}{% if drawn %} &middot;
-    {{ drawn.name }}{% endif %} &middot;
-    Due {{ txn.due_date.strftime('%-m/%-d') }}
+    {{ drawn.name }}{% endif %}{% if not cancelled %} &middot;
+    Due {{ txn.due_date.strftime('%-m/%-d') }}{% endif %}
   </div>
 
   {% if undo %}
   {% include "grid/_transaction_full_edit_paid.html" %}
+  {% elif cancelled %}
+  {{ cancelled_card(
+       txn, noun, set_back_refusal,
+       url_for('transactions.update_transaction', txn_id=txn.id),
+       "txn-cell-" ~ txn.id, form_id, own_budgets[txn.id], period.label,
+       carried=carried_in_lines(carried_in[txn.id])) }}
   {% else %}
   {#- **Enter in a box means Save.**  A browser answers Enter by pressing the
       first submit of the form in the page, which would be Paid below, so this
@@ -125,17 +128,16 @@
 
   {# Frequent status actions first -- these target the cell by ID #}
   <div class="d-flex gap-1 flex-wrap mb-2">
-    {# Paid renders ONLY from Projected -- the exact precondition of the
-       projected -> done transition (grid audit D2, ruled 2026-07-11).
-       The previous not-is_settled check left Paid showing on Cancelled
-       rows, where mark_done is an invalid transition (route 400).  Mirrors
-       _mobile_card_actions.html and the cell's paybtn.
+    {# Paid renders ONLY from Projected, the one state this body is drawn
+       in -- the exact precondition of the projected -> done transition
+       (grid audit D2, ruled 2026-07-11).  Mirrors _mobile_card_actions.html
+       and the cell's paybtn.
 
        **It saves the boxes, then settles the row**, in one press: a submit of
        the form below, whose act outranks the Status box
        (`routes/_popup_act.py`).  It posted a hand-picked list to Mark Paid's
        own door until step#5160, which dropped a typed amount. #}
-    {% if txn.is_expense and txn.status_id == STATUS_PROJECTED %}
+    {% if txn.is_expense %}
     <button type="submit" form="{{ form_id }}" name="act" value="paid"
             class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as paid">
@@ -160,17 +162,17 @@
     </button>
     {% endif %}
 
-    {% if txn.status_id == STATUS_PROJECTED %}
+    {#- It says what it cancels, so it is not read as closing the card, whose
+        own button says Close; it asks nothing first, since Undo cancel takes
+        it back (ruling#6685). -#}
     <button type="button" class="btn btn-xs btn-outline-danger flex-grow-1"
             hx-post="{{ url_for('transactions.cancel_transaction', txn_id=txn.id) }}"
             hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            aria-label="Cancel transaction">
-      <i class="bi bi-x-octagon"></i> Cancel
+            hx-disabled-elt="this">
+      <i class="bi bi-x-octagon"></i> Cancel this {{ noun }}
     </button>
-    {% endif %}
 
-    {% if txn.is_income and txn.status_id == STATUS_PROJECTED %}
+    {% if txn.is_income %}
     <button type="submit" form="{{ form_id }}" name="act" value="paid"
             class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as received">
@@ -275,16 +277,6 @@
     <input type="hidden" name="template_version_id" value="{{ txn.template.version_id }}">
     {% endif %}
 
-    {# Cancelled-row notice (#26): the plan below is locked until the row is
-       set back to Projected via the Status dropdown. #}
-    {% if locked %}
-    <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
-      <i class="bi bi-lock-fill"></i> This is cancelled. Set
-      <strong>Status</strong> to Projected to change its estimate, paycheck,
-      due date or category.
-    </div>
-    {% endif %}
-
     {# The amount and the account side by side -- the everyday edit stays one
        glance tall. #}
     <div class="row g-1 mb-2">
@@ -299,8 +291,7 @@
                value="{{ own_budgets[txn.id] }}"
                class="form-control form-control-sm"
                placeholder="Estimated amount"
-               {% if carried %}aria-describedby="carried-in-{{ txn.id }}"{% endif %}
-               {{ 'disabled' if locked else '' }}>
+               {% if carried %}aria-describedby="carried-in-{{ txn.id }}"{% endif %}>
         {% if carried %}
         <div class="form-text" id="carried-in-{{ txn.id }}">{{ carried_in_lines(carried) }}</div>
         {% endif %}
@@ -315,17 +306,8 @@
            visible input, and that is the whole of its correctness: a companion
            computed a second way is a second spelling of the figure, and the
            door would then read a difference nobody typed.  The two must move
-           together or not at all.
-
-           NOT disabled when the row is locked, unlike the input above, and the
-           asymmetry is deliberate.  A disabled control is omitted from the
-           POST, so a locked row posts the companion and NOT the figure -- which
-           is harmless, because a payload stating no figure states no
-           authorship and the schema rule only fires when a figure is present.
-           The reverse pairing is the one that must not happen: a figure
-           arriving without its companion is now a 400, so if this input ever
-           carried the ``disabled`` and the amount box stopped carrying it,
-           every locked-row save would be refused. #}
+           together or not at all: a figure arriving without its companion is
+           a 400. #}
         <input type="hidden" name="estimated_amount_as_rendered"
                value="{{ own_budgets[txn.id] }}">
       </div>
@@ -359,18 +341,16 @@
     {# Deep-edit fields fold behind "More options" (rebuild decision 2:
        the full-edit surface remains for rare deep edits).  Collapsed
        inputs still submit -- Bootstrap collapse only hides them -- so
-       Save always sends the complete form.  A Cancelled row renders the
-       section pre-expanded because the Status dropdown inside it is
-       the documented unlock path. #}
+       Save always sends the complete form. #}
     <button class="btn btn-sm btn-link p-0 mb-2 txn-card-more-toggle"
             type="button" data-bs-toggle="collapse"
             data-bs-target="#txn-card-more-{{ txn.id }}"
-            aria-expanded="{{ 'true' if locked else 'false' }}"
+            aria-expanded="false"
             aria-controls="txn-card-more-{{ txn.id }}">
       More options <i class="bi bi-chevron-down"></i>
     </button>
 
-    <div class="collapse{{ ' show' if locked else '' }}" id="txn-card-more-{{ txn.id }}">
+    <div class="collapse" id="txn-card-more-{{ txn.id }}">
       {# Status selector.  Pre-hint (grid audit D2, ruled 2026-07-11):
          options the state machine would reject from the CURRENT status
          render disabled, so an illegal transition cannot be picked
@@ -411,8 +391,7 @@
       {% if periods %}
       <div class="mb-2">
         <label class="form-label mb-0 small">Pay Period</label>
-        <select name="pay_period_id" class="form-select form-select-sm"
-                {{ 'disabled' if locked else '' }}>
+        <select name="pay_period_id" class="form-select form-select-sm">
           {% for p in periods %}
           <option value="{{ p.period_id }}" {{ 'selected' if txn.pay_period_id == p.period_id else '' }}>
             {{ p.label }}
@@ -474,8 +453,7 @@
         <input type="date" name="due_date"
                value="{{ txn.due_date.isoformat() }}"
                class="form-control form-control-sm"
-               required
-               {{ 'disabled' if locked else '' }}>
+               required>
         {% else %}
         <div class="form-control form-control-sm bg-body-secondary">
           {{ txn.due_date.strftime('%b %d, %Y') }}
@@ -490,7 +468,7 @@
       {% include "grid/_transaction_item_fields.html" %}
     </div>
 
-    {# Save / Cancel buttons -- wrapped in .popover-action-footer so the
+    {# Save / Close buttons -- wrapped in .popover-action-footer so the
        primary form-submit actions stay pinned above the iOS on-screen
        keyboard on mobile.  The sticky rule lives inside the < 768 px
        @media block in grid.css; desktop is unaffected. #}
@@ -501,7 +479,7 @@
         </button>
         <button type="button" class="btn btn-sm btn-outline-secondary"
                 data-action="close-popover">
-          <i class="bi bi-x"></i> Cancel
+          <i class="bi bi-x"></i> Close
         </button>
       </div>
     </div>
@@ -518,7 +496,12 @@
      until the first CRUD swap collapsed them -- invalid HTML, and any
      other #entry-list-<id> resolution (CRUD targets, future OOB) would
      bind ambiguously in the interim. #}
-  {% if txn.tracks_purchases %}
+  {#- A cancelled envelope takes no new purchase, so one that holds none has
+      nothing to list.  One that holds some was cancelled before the cancel of
+      an envelope holding any was refused (step#6230): it lists them, since
+      they count, and the list says why it takes no more
+      (`entry_service.hand_purchase_refusal`). -#}
+  {% if txn.tracks_purchases and (txn.purchases or not cancelled) %}
   <hr class="my-2">
   <div class="small fw-semibold mb-1">{{ "Redemptions" if is_cash_back else "Purchases" }}</div>
   {#- An envelope closed from its purchases records what they add up to, so one

@@ -121,6 +121,17 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   merging the lock still run its link. CI's install action builds each job's own set, so the wrapper
   leaves CI's venv alone, reading `CI` through `scripts/private_cluster.py`.
 
+- **A passed test's `tmp_path` folder goes as the test ends; a failed test's stays** (step#6327).
+  The root `conftest.py` sets it, for this suite and for the tools' own, which read no `pytest.ini`.
+  Where: `/tmp/pytest-of-<user>/pytest-<N>/`, under `popen-gw<worker>/` in a run with workers. It
+  goes when any worktree's run ends while a folder numbered `N+3` or higher stands, so copy one you
+  mean to keep. A test that errors in its setup or teardown loses its folder, because pytest reads
+  only the test's own result; run it again with `-o tmp_path_retention_policy=all`, which keeps
+  everything. Why: `/tmp` may hold 1,048,576 files and every worktree shares it. Measured
+  2026-12-24, full runs live at the same time: one keeping every folder, pytest's default, held
+  81,434 files after 23 minutes; one keeping only failed tests', 694 after 53. A file a test makes
+  outside `tmp_path`, by `mktemp` or `tempfile`, is the test's or the script's own to remove.
+
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper
   re-verifies that image on EVERY invocation rather than trusting the tag -- so a stale or damaged

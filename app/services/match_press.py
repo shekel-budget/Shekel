@@ -8,10 +8,14 @@ splits it).  **The seam is a SUBJECT**: :mod:`app.services.match_withdrawal`
 answers *what withdrawing a match means* -- which acts a removal empties,
 what that frees, what is deleted -- and this answers *what a door told the
 owner, and whether its save did that and no more*: the declarations a page
-makes (:class:`Shown`, :class:`Silent`, :class:`OwnerOnly`) and the
-:class:`Press` every door opens around its unit of work.  Nothing changed on
-the way across except the press itself, which replaced the per-call
-comparison (``_refuse_unshown``).
+makes (:class:`Shown`, :class:`OwnerOnly`) and the :class:`Press` every door
+opens around its unit of work.  Nothing changed on the way across except the
+press itself, which replaced the per-call comparison (``_refuse_unshown``).
+
+**No door is silent** (step#6229).  The grid's one-click Mark Paid could undo a
+match with no caption until then (ruling **R-CC56**), over the payment an
+undone bill had kept; an undo takes the payment away, so a bill that is not
+paid holds none and Mark Paid frees nothing.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain values, no
 Flask import, no query.  It runs the withdrawal events a save owes at the
@@ -29,7 +33,7 @@ from app.exceptions import PageOutOfDate, ValidationError
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Callable
 
-    from app.services.match_withdrawal import FreedLine, MatchWithdrawal
+    from app.services.match_withdrawal import MatchWithdrawal, NamedLine
 
 
 @dataclass(frozen=True)
@@ -47,35 +51,12 @@ class Shown:
         line_ids: The ``bank_statement_lines.id`` values the caption named.
             Owner input, so never trusted as a scope: :class:`Press` only
             compares it, whole, with the lines a GRADED save frees (one that
-            reached a match step, or whose page promised), so an id the save
-            does not free -- another owner's, or one another tab has already
-            freed -- refuses a graded save and never reaches a query.
+            reached a match step), so an id the save does not free -- another
+            owner's, or one another tab has already freed -- refuses a graded
+            save and never reaches a query.
     """
 
     line_ids: "frozenset[int]"
-
-
-@dataclass(frozen=True)
-class Silent:
-    """A door that withdraws with NO caption, and what lets it.
-
-    Ruling **R-CC81**: a button may undo a match unannounced only by naming
-    the ruling that lets it stay silent, in its own code where a reviewer
-    sees it -- the grid's one-click Mark Paid (:data:`MARK_PAID`, ruling
-    **R-CC56**), the ONE silent door left (ruling **R-CC76**: *"Only the
-    grid's one-click Mark Paid stays silent"*).  Until plan step
-    ``credit_card:CC-5-4a-5`` captioned them, other doors named the OPEN
-    FINDING that owned their caption instead -- their behaviour then, stated
-    at the call site: the purchase X and the three Credit doors until leaf
-    5b (finding **CC-367**), the reconcile panel until leaf 5c-1 (findings
-    **CC-364**, **CC-378**), and carry-forward until leaf 5c-2c-2 (finding
-    **CC-364**).
-
-    Attributes:
-        because: The ruling or finding id, written to the withdrawal event.
-    """
-
-    because: str
 
 
 #: What a page that names no bank line shows, and what every settle verb
@@ -83,6 +64,7 @@ class Silent:
 #: nothing"* (ruling **R-CC127**).  It refuses any press that would free a
 #: line, so a door added later cannot undo a match without declaring.
 NOTHING_SHOWN = Shown(frozenset())
+
 
 @dataclass(frozen=True)
 class OwnerOnly(Shown):
@@ -108,11 +90,6 @@ class OwnerOnly(Shown):
     refusal: str = field(kw_only=True)
 
 
-#: The owner's one-click Mark Paid -- the grid's cell and its phone card --
-#: silent by ruling **R-CC56**.
-MARK_PAID = Silent("R-CC56")
-
-
 @dataclass
 class _PressState:
     """What one save has done so far: the lines it freed and the events it owes.
@@ -132,7 +109,7 @@ class _PressState:
     closed: bool = False
     abandoned: bool = False
     engaged: bool = False
-    freed: "dict[int, FreedLine]" = field(default_factory=dict)
+    freed: "dict[int, NamedLine]" = field(default_factory=dict)
     events: "list[Callable[[], None]]" = field(default_factory=list)
 
 
@@ -157,29 +134,25 @@ class Press:
       named that nothing freed is a page out of date, whether another tab
       freed it first or the page named it under a row whose save went another
       way.  So the door's rollback undoes the save, and its commit comes
-      AFTER the ``with`` block.  **A save that reached NO match step is
-      compared only when its page PROMISED what it named** (*promised*): a
-      card's captions each name what one kind of submission would free -- a
-      ``$0.00`` estimate, Paid, a "Paid from" change -- and the card posts
-      them as one set, so a notes-only Save on it frees nothing and is not
-      graded (ruling **R-CC135**: *"One-row buttons behave as now"*), while
-      the reconcile panel names only what the rows TICKED will free, so a
-      ticked row whose save went another way refuses it (ledger row
-      **BAL-597**), and carry-forward's confirmation names exactly what its
-      batch frees, so an envelope another tab closed since the modal was
-      drawn refuses it (leaf 5c-2c-2).
+      AFTER the ``with`` block.  **A save that reached NO match step is not
+      compared**: a card's captions each name what one kind of submission
+      would free -- a ``$0.00`` amount, Undo, a "Paid from" change -- and the
+      card posts them as one set, so a notes-only Save on it frees nothing and
+      is not graded (ruling **R-CC135**: *"One-row buttons behave as now"*).
+      Two pages PROMISED instead that their save would free exactly what they
+      named, and were compared either way until step#6229: the reconcile
+      panel's ticks and carry-forward's Confirm, which free no line now that
+      an unpaid row holds no payment.
     * **The withdrawal EVENTS are logged at the close**, not per call: a save
       refused after one call withdrew would otherwise have logged a
       withdrawal its rollback undid.
-    * A :class:`Silent` press compares nothing and logs at its close.
 
     It was a comparison PER CALL (``_refuse_unshown``) until this step, scoped
     to the accounts each call's movements were on so that a transfer's two
-    sides graded against one posted set; a save making several calls --
-    the reconcile panel's ticks, a transfer's two sides, carry-forward's
-    envelopes -- then compared each call with a part of what its page said,
-    and two rows matched to one bank line, ticked together, were refused as
-    out of date on every try (finding **CC-384**).
+    sides graded against one posted set; a save making several calls then
+    compared each call with a part of what its page said, and two rows matched
+    to one bank line, ticked together, were refused as out of date on every
+    try (finding **CC-384**).
 
     **A door's unit of work is one press**: a door making several calls opens
     one and threads it; a door making one opens one around it; a settle verb
@@ -194,20 +167,12 @@ class Press:
 
     Args:
         shown: What the door's page named (:class:`Shown`, or
-            :class:`OwnerOnly` for a companion's), or what lets it stay
-            silent (:class:`Silent`).
-        promised: Whether the page named exactly what this save will free
-            -- the reconcile panel's captions under the rows ticked, and
-            carry-forward's confirmation for its whole batch -- so the close
-            compares a save that reached no match step too.
+            :class:`OwnerOnly` for a companion's).
     """
 
-    def __init__(
-        self, shown: "Shown | Silent", *, promised: bool = False,
-    ) -> None:
+    def __init__(self, shown: Shown) -> None:
         """Hold the declaration, over a save that has done nothing yet."""
         self.shown = shown
-        self._promised = promised
         self._state = _PressState()
 
     def __enter__(self) -> "Press":
@@ -263,13 +228,12 @@ class Press:
                 "around its whole save."
             )
         self._state.engaged = True
-        if not isinstance(self.shown, Silent):
-            if planned.line_ids - self.shown.line_ids:
-                if isinstance(self.shown, OwnerOnly):
-                    raise ValidationError(self.shown.refusal)
-                # No count: the calls after this one are unknown here
-                # (leaf 5c-2c-2's review, L1).
-                raise PageOutOfDate.over_an_unnamed_line()
+        if planned.line_ids - self.shown.line_ids:
+            if isinstance(self.shown, OwnerOnly):
+                raise ValidationError(self.shown.refusal)
+            # No count: the calls after this one are unknown here
+            # (leaf 5c-2c-2's review, L1).
+            raise PageOutOfDate.over_an_unnamed_line()
         self._state.freed.update(
             (line.line_id, line) for line in planned.lines
         )
@@ -290,8 +254,7 @@ class Press:
         Raises:
             PageOutOfDate: When the two sets differ.
         """
-        graded = self._state.engaged or self._promised
-        if graded and not isinstance(self.shown, Silent):
+        if self._state.engaged:
             freed = frozenset(self._state.freed)
             if freed != self.shown.line_ids:
                 raise PageOutOfDate.over_lines(

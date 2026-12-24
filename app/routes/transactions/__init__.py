@@ -34,8 +34,8 @@ Module map:
   the grid draws a transfer's leg off its parent and the leg's cell calls
   the transfer's own routes, and a shadow row is a 404 at
   :func:`~app.routes.transactions._helpers._get_owned_transaction`.
-* :mod:`app.routes.transactions.credit` -- the two Credit doors, Credit and
-  Undo CC (moved out of ``mutations`` at task#3056).
+* :mod:`app.routes.transactions.credit` -- Credit's own door, the C key's and
+  the palette's (moved out of ``mutations`` at task#3056).
 * :mod:`app.routes.transactions.carry_forward` -- carry-forward routes.
 """
 

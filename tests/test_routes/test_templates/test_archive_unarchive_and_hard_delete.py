@@ -21,7 +21,6 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
     all_periods,
-    constraint_name_from,
     create_account_of_type,
     generate_row_of,
     make_income_template,
@@ -657,7 +656,7 @@ class TestTemplateHardDelete:
             monkeypatch.setattr(
                 "app.routes.templates.crud.archive_helpers.template_holding_movements",
                 lambda _template_id: HeldMovements(
-                    payment=False, purchase=False, live_rows=0,
+                    purchase=False, live_rows=0,
                 ),
             )
 

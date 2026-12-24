@@ -340,10 +340,10 @@ class TestAChangedFigureBesideARevert:
             db.session.expire_all()
             after = db.session.get(Transaction, txn_id)
             assert after.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            # The ASSERTION is withdrawn and WHAT MOVED is kept, so the
-            # revert / edit / re-settle round trip stays lossless.
+            # The echoed figure asserted nothing: the payment went (step#6229).
             assert after.settled_on is None
-            assert status_seam.recorded_settlement(after).amount == Decimal("245.32")
+            assert after.entries == []
+            assert status_seam.recorded_settlement(after) is None
 
 
 class TestAReSubmittedDayDoesNotRestateItsBASIS:

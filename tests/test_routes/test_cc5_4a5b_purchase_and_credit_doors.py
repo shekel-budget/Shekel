@@ -449,8 +449,8 @@ class TestALineAnotherTabFreedRedrawsTheDoor:
     refuses it, and these were the cases that grade the close at those five
     doors.  Two were an old Credit row's (Undo CC, and Status leaving Credit,
     naming its CC Payback's line) and went at step#1034, which left no row in
-    Credit (ruling#5552); a row on the card's Undo CC is graded the same way
-    in ``tests/test_routes/test_undo_cc_on_the_card.py``.
+    Credit (ruling#5552); a row on the card's Undo is graded the same way
+    in ``tests/test_routes/test_undo_payment_on_the_card.py``.
     """
 
     def test_the_x_is_refused_and_the_redrawn_x_goes_ahead(

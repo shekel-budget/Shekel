@@ -619,20 +619,14 @@ class Transaction(
         ``X-bi-3a`` a settle writes one of them itself -- the covering
         movement, the payment row that records a bill's, a paycheck's, a
         transfer leg's or an empty envelope's money the way a purchase
-        records an envelope's (``status_seam._covering``).  Since ``X-bi-3e-2``
-        a revert KEEPS that movement, un-dated, so it sits in ``entries``
-        under a Projected row; every reader that means the purchases -- the
-        fold's reservation, the reconcile panel's offer, carry-forward's
-        leftover, the grid's sums and the settle's own booking -- reads THIS
-        and never the family.  Worked on a `$100.00` envelope reverted after
-        a typed `$120.00` close: over the family the projection would hold
-        `$120.00` where a reverted row is worth its PLAN, the panel would
-        offer a phantom `$120.00` purchase, carry-forward would roll
-        `$0.00` of the `$100.00`, and a re-settle after one real `$30.00`
-        purchase would offer `$150.00`; over the purchases each reads
-        `$100.00` / nothing / `$100.00` / `$30.00`.  Live before that step on
-        8 settled production envelopes (`$794.79`) whose purchase list showed
-        the movement as a purchase.
+        records an envelope's (``status_seam._covering``).  A settled row's
+        ``entries`` hold that movement, so every reader that means the
+        purchases -- the fold's reservation, the reconcile panel's offer,
+        carry-forward's leftover, the grid's sums and the settle's own
+        booking -- reads THIS and never the family.  Live before ``X-bi-3e-2``
+        on 8 settled production envelopes whose purchase list showed the
+        movement as a purchase.  (Until step#6229 a row set back to Projected
+        held one too, un-dated; an undo removes it now.)
 
         A derivation over the loaded collection, never a second relationship
         on the same foreign key (a second write-capable path to one table was

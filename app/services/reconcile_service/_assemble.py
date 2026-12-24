@@ -50,7 +50,6 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
-from app.services.match_press import Press, Shown
 from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.transfer_legs import key_order
 from app.services.transfer_service import BalanceAnswer
@@ -63,6 +62,8 @@ from ._offers import (
     OutstandingSet,
     OutstandingTransaction,
     Section,
+    SettleNoun,
+    Tally,
 )
 
 
@@ -209,7 +210,7 @@ def _block_order(
 
 
 def _sectioned(
-    groups: "list[OutstandingGroup]",
+    groups: "list[OutstandingGroup]", *, on_a_card: bool,
 ) -> "tuple[OutstandingGroup, ...]":
     """Return *groups* with a section label on the first block of each kind.
 
@@ -221,6 +222,8 @@ def _sectioned(
 
     Args:
         groups: The blocks, already ordered by :func:`_block_order`.
+        on_a_card: Whether the list is a credit card's, which one heading asks
+            (:meth:`~._offers.OfferKind.section_label`).
 
     Returns:
         The same blocks, each carrying a :class:`Section` where its kind
@@ -233,7 +236,7 @@ def _sectioned(
         labelled.append(replace(
             group,
             section=Section(
-                label=group.kind.section_label,
+                label=group.kind.section_label(on_a_card=on_a_card),
                 note=group.kind.section_note,
             ) if starts_a_section else None,
         ))
@@ -243,18 +246,18 @@ def _sectioned(
 
 def _tally(
     offers: "list[OutstandingPurchase | OutstandingTransaction]",
-) -> "tuple[int, Decimal]":
-    """Return ``(count, total)`` for one kind of offer.
+) -> Tally:
+    """Return the count and the total of one kind of offer.
 
-    Stated once because the set publishes the same pair THREE times -- purchases,
-    payments and deposits (rulings **R-FA** / **R-FD**) -- and a hand-written
+    Stated once because the set publishes the same pair for its purchases and for
+    each noun its settles go under (rulings **R-FA** / **R-FD**) -- and a hand-written
     second sum is where one of them ends up counting another's rows.  It takes
     anything carrying an ``amount``, which is both offer types, because the
     reduction is about a list of money and not about which arm produced it.
 
     **The sum is SIGNED and it nets** (ruling **bank_import:R-II**, plan step
     ``bank_import:X-gj-2b-3``).  A refund is a negative purchase, so the
-    purchase tally over `$120.00` and `-$45.00` is ``(2, 75.00)`` -- two rows to
+    purchase tally over `$120.00` and `-$45.00` is 2 and `$75.00` -- two rows to
     tick, and `$75.00` of net movement the envelope is still holding back.  The
     alternative -- summing magnitudes, or splitting the tally by direction --
     would make the figure disagree with the reservation the panel's own
@@ -268,22 +271,28 @@ def _tally(
         How many, and what they are worth -- the count of ROWS and the SIGNED
         sum of their amounts.
     """
-    return (
-        len(offers),
-        sum((offer.amount for offer in offers), Decimal("0.00")),
+    return Tally(
+        count=len(offers),
+        total=sum((offer.amount for offer in offers), Decimal("0.00")),
     )
 
 
-def _summarise(groups: "tuple[OutstandingGroup, ...]") -> OutstandingSet:
+def _summarise(
+    groups: "tuple[OutstandingGroup, ...]", *, on_a_card: bool,
+) -> OutstandingSet:
     """Reduce the assembled blocks into the set the boundary publishes.
 
-    **Every tally is read off the BLOCKS, so the three pairs describe exactly
-    what the panel renders.**  The two settle tallies were reduced over the
+    **Every tally is read off the BLOCKS, so they describe exactly
+    what the panel renders.**  The settle tallies were reduced over the
     arms' own map until pay-calendar plan step C4-a-2 moved them here; a block
     carries the settle the map held, so the answer is the same and it now has
     one source instead of two.  Each pair goes through :func:`_tally` for that
-    function's own reason: three sums of one set written three ways is where one
+    function's own reason: sums of one set written several ways is where one
     of them ends up counting another's rows.
+
+    **A settle goes under what it IS to this account**
+    (:meth:`~._offers.SettleNoun.of`), the one place its noun is decided, and a
+    noun nothing goes under is left out rather than published as a zero.
 
     Split from :func:`outstanding_set` because assembling the blocks and
     reducing them are two jobs, and holding both put sixteen names in one
@@ -292,30 +301,29 @@ def _summarise(groups: "tuple[OutstandingGroup, ...]") -> OutstandingSet:
     Args:
         groups: The blocks, ordered and sectioned -- the value the set will
             publish, so nothing here can tally a set the caller does not ship.
+        on_a_card: Whether the list is a credit card's.
 
     Returns:
         The :class:`~app.services.reconcile_service.OutstandingSet`.
     """
-    settles = [
-        group.settle for group in groups if group.settle is not None
-    ]
-    purchase_count, purchase_total = _tally(
+    purchases = _tally(
         [purchase for group in groups for purchase in group.purchases],
     )
-    payment_count, payment_total = _tally(
-        [offer for offer in settles if not offer.is_income],
-    )
-    deposit_count, deposit_total = _tally(
-        [offer for offer in settles if offer.is_income],
-    )
+    named: "dict[SettleNoun, list[OutstandingTransaction]]" = {
+        noun: [] for noun in SettleNoun
+    }
+    for group in groups:
+        if group.settle is not None:
+            named[SettleNoun.of(group.settle, on_a_card=on_a_card)].append(
+                group.settle,
+            )
     return OutstandingSet(
         groups=groups,
-        purchase_count=purchase_count,
-        purchase_total=purchase_total,
-        payment_count=payment_count,
-        payment_total=payment_total,
-        deposit_count=deposit_count,
-        deposit_total=deposit_total,
+        purchase_count=purchases.count,
+        purchase_total=purchases.total,
+        settles={
+            noun: _tally(offers) for noun, offers in named.items() if offers
+        },
     )
 
 
@@ -329,10 +337,7 @@ def outstanding_set(
     into the :class:`~app.services.reconcile_service.OutstandingSet` the
     boundary publishes.  THREE arms answer: purchases, the source rows
     themselves (plan step X-f2-c2) and transfer legs (plan step X-f2-c3,
-    offered as LEGS since leaf ``balance:X-bi-6-4c-2``).  The source-row arm
-    answers for TWO scopes since plan step ``credit_card:CC-5-4b``: the rows
-    on this account, and the rows planned on another whose kept payment is on
-    this one (the "Paid from this account" section, ruling **R-CC44**).
+    offered as LEGS since leaf ``balance:X-bi-6-4c-2``).
 
     **The two ROW arms are unioned on the PARENT's id**, which is why each
     keys its offers on it: an envelope with outstanding purchases AND an
@@ -463,14 +468,11 @@ def outstanding_set(
     # The transfer arm's blocks are whole already -- childless, headed by
     # their own leg -- and keyed by a pair no row id can equal.
     groups.extend(_transfers.outstanding_transfers(statement, basis))
-    # The "Paid from this account" blocks are whole too -- childless, headed
-    # by their own label (plan step credit_card:CC-5-4b).  Their keys are row
-    # ids, and none can equal a parent above: this scope takes rows planned
-    # on ANOTHER account and holding no purchase, and every parent above is a
-    # row ON this account or holds a purchase on it.
-    groups.extend(_transactions.outstanding_settlements(statement, basis))
     groups.sort(key=_block_order)
-    return _summarise(_sectioned(groups))
+    on_a_card = statement.card_books_open_on is not None
+    return _summarise(
+        _sectioned(groups, on_a_card=on_a_card), on_a_card=on_a_card,
+    )
 
 
 def record_reconciliation(
@@ -512,15 +514,10 @@ def record_reconciliation(
 
     **The transfer arm's position is FREE and is fixed anyway.**  Its items
     are transfers' legs, which no other arm's scope admits -- the transaction
-    arm's clause excludes every shadow row, and a leg holds no purchase: its
-    one possible entry (the seam's covering movement, plan step
-    ``balance:X-bi-3c``; un-dated under a reverted leg since
-    ``balance:X-bi-3e-2``) is kept out of the purchase arm's scope by
-    ``status_seam.covering_clause()`` whatever its day says -- so no ordering
-    between it and either of them can change an outcome.  It runs last because
-    a sequence with one hard rule in it should not also have an unstated
-    arbitrary part: the order is written down here so a reader learns which
-    half is which.
+    and purchase arms read rows, never a transfer -- so no ordering between it
+    and either of them can change an outcome.  It runs last because a sequence
+    with one hard rule in it should not also have an unstated arbitrary part:
+    the order is written down here so a reader learns which half is which.
 
     **Each settle arm is handed its OWN TABLE's form field** (ruling
     **R-BAL145**, leaf ``balance:X-bi-6-4c-2``): the rows' ``transaction_ids``
@@ -529,13 +526,7 @@ def record_reconciliation(
     that leaf, when a transfer's tick carried its shadow's row id and the two
     scopes partitioned ``budget.transactions``; a transfer's tick carries the
     TRANSFER's id now, which can equal a row's, so one field could not say
-    which a posted number meant.  **The rows' two scopes both read
-    ``transaction_ids``** (ruling **R-CC116**, plan step
-    ``credit_card:CC-5-4b``): the number names a row in both, and they
-    partition on the row's account, so each posted id loads in at most one
-    of them -- and the one that settles it first leaves it Projected in
-    neither.  The second runs directly after the first because they read one
-    field; nothing else about its position matters.
+    which a posted number meant.
 
     **All three run in the caller's transaction and NONE commits.**  A
     statement is one act: four purchases, their envelope's close and the
@@ -577,16 +568,7 @@ def record_reconciliation(
     Raises:
         ValidationError: A ticked ``$0.00`` box (ruling **R-CC125**), or
             propagated from a settle verb -- an illegal transition a stale
-            panel can still submit, or a save freeing other bank lines than
-            the panel named for the rows ticked (``NamedLines.for_ticks``:
-            a shared match's lines only when all its rows are;
-            ``PageOutOfDate``, ruling
-            **R-CC127**: *"on the reconcile panel, one out-of-date row means
-            nothing on it saves"*, and ruling **R-CC135**: compared ONCE, for
-            the whole save, at its close -- so a tick whose settle reaches no
-            match step, its purchase deleted in another tab, still refuses
-            the save when its row's caption named a line, ledger row
-            **BAL-597**), or an amount typed over a payoff with nobody saying
+            panel can still submit, or an amount typed over a payoff with nobody saying
             whether the card's typed balance includes it (``PageOutOfDate``,
             **ruling#5127**), or a payment unticked that the card's list no
             longer shows (``PageOutOfDate``, **ruling#5128**).
@@ -596,42 +578,19 @@ def record_reconciliation(
             :func:`~._rows.attributed_on`'s share of the offer bound).
     """
     statement = submission.statement
-    # ONE press for the panel's save (ruling R-CC135, "One check per save"):
-    # what the page named is every line captioned under a row the owner
-    # TICKED, and every line of a shared match whose rows were ALL ticked
-    # (``NamedLines.for_ticks``), and what the whole save frees must equal it
-    # at the close.  A
-    # transfer's tick names no bank line -- a leg holds no purchase, so once
-    # a typed ``$0.00`` box is refused (ruling R-CC125) the panel has no
-    # transfer tick to caption -- so a leg's settle freeing a line no row
-    # named is refused (``_transfers._settle_one``).
-    # PROMISED: a row's caption names what ITS tick frees, so a ticked row
-    # whose save went another way refuses the save (ledger row BAL-597).
-    with Press(
-        Shown(submission.named.for_ticks(submission.transaction_ids)),
-        promised=True,
-    ) as press:
-        purchases = _purchases.record_settled_days(
-            statement, submission.entry_ids,
+    purchases = _purchases.record_settled_days(statement, submission.entry_ids)
+    source_rows = sum(
+        _rows.record_settled(arm, statement, tick_ids, corrections)
+        for arm, tick_ids, corrections in (
+            (
+                _transactions.ARM,
+                submission.transaction_ids, submission.corrections,
+            ),
+            (
+                _transfers.arm_hearing(balance_answers),
+                submission.transfer_ids, submission.transfer_corrections,
+            ),
         )
-        source_rows = sum(
-            _rows.record_settled(
-                arm, statement, tick_ids, corrections, press=press,
-            )
-            for arm, tick_ids, corrections in (
-                (
-                    _transactions.ARM,
-                    submission.transaction_ids, submission.corrections,
-                ),
-                (
-                    _transactions.SETTLEMENT_ARM,
-                    submission.transaction_ids, submission.corrections,
-                ),
-                (
-                    _transfers.arm_hearing(balance_answers),
-                    submission.transfer_ids, submission.transfer_corrections,
-                ),
-            )
-        )
-        _marked.leave_out(statement, balance_answers or {}, press=press)
+    )
+    _marked.leave_out(statement, balance_answers or {})
     return purchases + source_rows

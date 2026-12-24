@@ -284,8 +284,9 @@ def _existing_envelope(
     15 the sentence about the envelope being gone rather than a refusal from
     a tier deeper.  **A match that merely NAMES the envelope refuses nothing
     since plan step ``credit_card:CC-5-4a-5``** (leaf 5c-2b, finding
-    **CC-385**, ruling **R-CC141**): a Projected envelope's payment a match
-    names is one its revert kept un-dated, which counts nothing.
+    **CC-385**, ruling **R-CC141**), and none can name a Projected envelope's
+    payment since step#6229: undoing the payment removes it, and with it the
+    match.
 
     **The PERIOD is part of that set and a first version left it out**, so the
     screen offered the line's own period and the door accepted any of them --

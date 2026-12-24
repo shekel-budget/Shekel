@@ -151,6 +151,7 @@ def sync_loan_payment_start_or_refuse(
             had_recurrence_rule=True,
             # A transfer names two accounts; no account question is asked.
             account_id=None,
+            category_id=moved.category_id,
             # A loan's payment: no card, and no save of the definition.
             comes_on=None,
         ),

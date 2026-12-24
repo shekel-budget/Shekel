@@ -1,7 +1,16 @@
-"""Shared definitions for the side-record band rule: a transfer's records follow its status.
+"""Shared definitions for the band rule: a payment record exists only under a paid item.
 
-**A transfer's two side records are dated exactly while the transfer is
-settled** (plan step ``balance:X-bi-6-4d-2``, design D8; the drift the
+**A payment record sits only under a settled transfer or a settled row, and
+always has a day** (step#6229's first Decision, ruling#2030: undoing a payment
+removes it, so nothing un-paid holds one).  Three pieces hold it:
+
+* ``ck_transaction_entries_payment_record_is_dated``, a CHECK on the record
+  itself: a payment record states a day.  A purchase may still have none;
+* the transfer arms below, :data:`BAND_ARM` and :data:`FIGURE_ARM`;
+* the row arm, :data:`ROW_ARM`.
+
+**The transfer arms: a transfer's two side records are dated exactly while the
+transfer is settled** (plan step ``balance:X-bi-6-4d-2``, design D8; the drift the
 balance arc's specification says is "made unrepresentable here").  A
 transfer's status is ONE column on ``budget.transfers``, and each side's
 payment record (``transaction_entries.expense_transfer_id`` /
@@ -13,8 +22,7 @@ every state a door writes is one of three:
 * **settled, neither side recorded** -- a ``$0.00`` close (rulings
   **R-BAL82**, **R-BAL90**, **R-BAL141**: a close of nothing stores no record,
   no day and no link);
-* **not settled** -- no side's record is dated; a revert keeps each record
-  UN-dated (ruling **R-BAL61**).
+* **not settled** -- neither side recorded, and no settled figure.
 
 Two states no door writes are what this rule refuses: a DATED record under a
 transfer that is not settled (ruling **R-BAL79**'s "counted once" case, and
@@ -28,10 +36,18 @@ third leaf.  The rule grades a transaction only at COMMIT, and one act
 stages each state before it commits: the transfer writer
 (``transfer_service._status.apply_status_to_all_three``) writes both
 records, then the status, so a settle holds dated records under a transfer
-not yet settled and a revert holds un-dated records under one still settled,
+not yet settled, and an undo takes the records off under one still settled,
 for the span between.  No reader those branches sat in runs in that span --
 it reads each record's books and, for a close at zero, reverses what the
 records posted, and walks no plan, no loan settled half and no loan.
+
+**No arm was added for a transfer that is not settled when the CHECK came**
+(migration ``a3e58c0d7b16``), because the two arms already refuse every such
+state once a record cannot be un-dated.  A record under one is dated, which the
+band refuses, and a figure above zero with no records is refused by the figure
+arm, as ``0.00`` is.  Both arms still count un-dated records: their text is what
+older revisions installed, over data that held them (a revert kept a transfer's
+records un-dated until step#6229), and the count is always zero at head.
 
 **The figure arm** (:data:`FIGURE_ARM`; plan step ``balance:X-bi-6-4d-2``'s
 4d-4 half, rulings **R-BAL365**, **R-BAL366**) ties the transfer's ONE settled
@@ -43,6 +59,26 @@ always states its figure, and a transfer that is not settled never holds
 record holds no figure of its own (``transaction_entries``'
 ``ck_transaction_entries_side_record_states_no_figure``), so this is the
 rule that says WHICH transfers' records may exist at all.
+
+**The row arm** (:data:`ROW_ARM`, step#6229) is the same rule for a bill, a
+paycheck or an envelope: a row that is not settled holds no payment record.  It
+is ONE WAY.  A settled row may hold none: an envelope closed from its purchases
+and a ``$0.00`` close are both paid with no payment record.  Purchases are not
+its subject, and a row that is not settled holds them freely.  Either side can
+move without the other, so it is attached to both: a payment arriving under a
+row, and a row's status changing.  A payment's delete cannot break it.
+
+**The row arm reads the row's status under a lock** (:data:`ROW_WRITE_LOCK`,
+the reasoning and the strength :mod:`app.deleted_row_infrastructure` measured
+for ruling **R-CC96**).  Each check reads committed data only, so a payment and
+an undo committing together would each miss the other and leave the state this
+refuses.  A payment INSERTED already waits, on that module's own lock at the
+insert; a purchase turned into its row's payment by an ``UPDATE`` takes no lock
+there, and this one is what makes it wait.  No door of the app does that, and
+each holds its owner's write lock besides (plan step ``balance:X-bn``): it is
+the raw writer's guarantee.  The lock and the status are read in ONE statement
+over the row alone: a join to ``ref.statuses`` under the lock answers no row at
+all when the wait ends on a changed status.
 
 **A deferred constraint trigger, because the rule is about two tables at
 COMMIT.**  A settle writes the transfer's status, its figure and both
@@ -84,7 +120,8 @@ censused; the two scripts that materialise a HEAD database pass
 
 **Three callers must produce identical infrastructure**, the contract
 :mod:`app.append_only_infrastructure` states: the Alembic revisions that
-install it (``e616adf7fe22`` the band, ``b7d2e4f19a63`` the figure arm),
+install it (``e616adf7fe22`` the band, ``b7d2e4f19a63`` the figure arm,
+``a3e58c0d7b16`` the row arm),
 ``scripts/init_database.py`` and ``scripts/build_test_template.py``.  The
 test image's check counts :data:`SIDE_BAND_TRIGGERS` on the baked template,
 so a template missing an attachment is rebuilt rather than trusted.
@@ -95,6 +132,8 @@ so a template missing an attachment is rebuilt rather than trusted.
 from __future__ import annotations
 
 from typing import Callable
+
+from app.deleted_row_infrastructure import ROW_WRITE_LOCK
 
 #: The first arm: a side's record is dated exactly while its transfer is
 #: settled.  A later revision that changes the rule adds an arm rather than
@@ -107,15 +146,23 @@ BAND_ARM = "band"
 #: extends the band arm and means nothing without it.
 FIGURE_ARM = "figure"
 
+#: The third arm (``a3e58c0d7b16``, step#6229): a row that is not settled
+#: holds no payment record.  Its own function and attachments, so it changes
+#: neither of the transfer arms' text.
+ROW_ARM = "row"
+
 #: Every arm this module builds, in the order they were added: the tuple a
 #: HEAD database is made of.
-ALL_ARMS: tuple[str, ...] = (BAND_ARM, FIGURE_ARM)
+ALL_ARMS: tuple[str, ...] = (BAND_ARM, FIGURE_ARM, ROW_ARM)
 
 #: The check, asked of one transfer.
 _CHECK_FUNCTION = "budget.refuse_a_side_record_off_its_band_for"
 
-#: The trigger function each attachment runs.
+#: The trigger function each transfer arm's attachment runs.
 _TRIGGER_FUNCTION = "budget.refuse_a_side_record_off_its_band"
+
+#: The trigger function the row arm's two attachments run.
+_ROW_FUNCTION = "budget.refuse_a_payment_under_an_unpaid_row"
 
 #: ``(trigger name, schema-qualified table)`` for every attachment, the band
 #: arm's first.  Exported so the image check can count them and a lift can
@@ -127,6 +174,8 @@ SIDE_BAND_TRIGGERS: tuple[tuple[str, str], ...] = (
     ("ck_side_record_band_on_status", "budget.transfers"),
     ("ck_side_record_figure_on_insert", "budget.transfers"),
     ("ck_side_record_figure_on_change", "budget.transfers"),
+    ("ck_row_payment_needs_paid_on_arrival", "budget.transaction_entries"),
+    ("ck_row_payment_needs_paid_on_status", "budget.transactions"),
 )
 
 #: The rule's opening, over one transfer as it stands at COMMIT.  A transfer
@@ -242,6 +291,40 @@ END;
 $$ LANGUAGE plpgsql
 """
 
+#: The row arm's one function, asked of the row as it stands at COMMIT.  A row
+#: that no longer exists answers no status, and no refusal.
+_CREATE_ROW_FUNCTION_SQL = f"""
+CREATE OR REPLACE FUNCTION {_ROW_FUNCTION}()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_row_id integer;
+    v_status_id integer;
+BEGIN
+    IF TG_TABLE_NAME = 'transactions' THEN
+        v_row_id := NEW.id;
+    ELSE
+        v_row_id := NEW.transaction_id;
+    END IF;
+    SELECT status_id INTO v_status_id FROM budget.transactions
+    WHERE id = v_row_id {ROW_WRITE_LOCK};
+    IF EXISTS (
+        SELECT 1 FROM ref.statuses s
+        WHERE s.id = v_status_id AND NOT s.is_settled
+    ) AND EXISTS (
+        SELECT 1 FROM budget.transaction_entries e
+        WHERE e.transaction_id = v_row_id AND e.covers_settlement
+    ) THEN
+        RAISE EXCEPTION
+            'transaction % is not settled but holds a payment record: undoing '
+            'a payment removes it, and only a settled row records one (rule '
+            '{_ROW_FUNCTION})',
+            v_row_id;
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql
+"""
+
 #: The arm each attachment belongs to, by trigger name.  An attachment is
 #: made only when a revision's arms name its arm, so an arm a later revision
 #: adds -- with attachments on columns that revision creates -- is never
@@ -255,6 +338,8 @@ _ARM_OF = {
     "ck_side_record_band_on_status": BAND_ARM,
     "ck_side_record_figure_on_insert": FIGURE_ARM,
     "ck_side_record_figure_on_change": FIGURE_ARM,
+    "ck_row_payment_needs_paid_on_arrival": ROW_ARM,
+    "ck_row_payment_needs_paid_on_status": ROW_ARM,
 }
 
 #: Each attachment's firing clause, by trigger name: everything ``CREATE
@@ -294,6 +379,18 @@ _FIRING = {
         "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
         "WHEN (OLD.settled_figure IS DISTINCT FROM NEW.settled_figure)"
     ),
+    # A payment arrives by its INSERT, or by an UPDATE that names another row
+    # or turns a purchase into a payment.
+    "ck_row_payment_needs_paid_on_arrival": (
+        "AFTER INSERT OR UPDATE OF transaction_id, covers_settlement "
+        "ON {table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
+        "WHEN (NEW.covers_settlement AND NEW.transaction_id IS NOT NULL)"
+    ),
+    "ck_row_payment_needs_paid_on_status": (
+        "AFTER UPDATE OF status_id ON {table} "
+        "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
+        "WHEN (OLD.status_id IS DISTINCT FROM NEW.status_id)"
+    ),
 }
 
 
@@ -321,7 +418,8 @@ def _reject_unknown_arms(arms: tuple[str, ...]) -> None:
         ValueError: When *arms* names an arm this module does not build, or
             omits :data:`BAND_ARM` -- which every arm set needs: the figure
             arm reads the band's record counts and attaches nothing that
-            grades a record on its own.
+            grades a record on its own, and no revision holds the row arm
+            without the band.
     """
     unknown = tuple(arm for arm in arms if arm not in ALL_ARMS)
     if unknown:
@@ -340,15 +438,18 @@ def _reject_unknown_arms(arms: tuple[str, ...]) -> None:
 def apply_side_band_infrastructure(
     executor: Callable[[str], object], *, arms: tuple[str, ...],
 ) -> None:
-    """Make the side-record band rule equal exactly *arms*.
+    """Make the band rule equal exactly *arms*.
 
     The functions are created or replaced, then every attachment is dropped
     and the named arms' made again -- PostgreSQL has no ``CREATE TRIGGER IF
-    NOT EXISTS`` -- so a second run leaves exactly what the first did.
+    NOT EXISTS`` -- so a second run leaves exactly what the first did.  The row
+    arm's function is dropped where *arms* does not name it, so a downgrade is
+    the same call naming one fewer.
 
     **Nothing is legalised here**: the rule grades what a transaction leaves,
-    never a row already stored.  The revision that installs it refuses to run
-    while a stored transfer breaks it (``e616adf7fe22``'s census).
+    never a row already stored.  A revision that installs an arm refuses to run
+    while a stored transfer or row breaks it (``e616adf7fe22``'s census,
+    ``a3e58c0d7b16``'s).
 
     Args:
         executor: Single-argument callable that runs a SQL string -- ``op.execute``
@@ -363,18 +464,24 @@ def apply_side_band_infrastructure(
     _reject_unknown_arms(arms)
     executor(_check_function_sql(arms))
     executor(_CREATE_TRIGGER_FUNCTION_SQL)
+    if ROW_ARM in arms:
+        executor(_CREATE_ROW_FUNCTION_SQL)
     for name, table in SIDE_BAND_TRIGGERS:
         executor(f"DROP TRIGGER IF EXISTS {name} ON {table}")
-        if _ARM_OF[name] in arms:
+        arm = _ARM_OF[name]
+        if arm in arms:
+            function = _ROW_FUNCTION if arm == ROW_ARM else _TRIGGER_FUNCTION
             executor(
                 f"CREATE CONSTRAINT TRIGGER {name} "
                 f"{_FIRING[name].format(table=table)} "
-                f"EXECUTE FUNCTION {_TRIGGER_FUNCTION}()"
+                f"EXECUTE FUNCTION {function}()"
             )
+    if ROW_ARM not in arms:
+        executor(f"DROP FUNCTION IF EXISTS {_ROW_FUNCTION}()")
 
 
 def remove_side_band_infrastructure(executor: Callable[[str], object]) -> None:
-    """Drop every attachment, then both functions -- the downgrade's half.
+    """Drop every attachment, then every function -- the downgrade's half.
 
     Args:
         executor: As :func:`apply_side_band_infrastructure`.
@@ -383,3 +490,4 @@ def remove_side_band_infrastructure(executor: Callable[[str], object]) -> None:
         executor(f"DROP TRIGGER IF EXISTS {name} ON {table}")
     executor(f"DROP FUNCTION IF EXISTS {_TRIGGER_FUNCTION}()")
     executor(f"DROP FUNCTION IF EXISTS {_CHECK_FUNCTION}(integer)")
+    executor(f"DROP FUNCTION IF EXISTS {_ROW_FUNCTION}()")

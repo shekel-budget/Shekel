@@ -49,10 +49,7 @@ over THREE row kinds whose settle verbs are genuinely different:
   until task#3097), at the verb the grid's Mark Paid shares (ruling
   **R-FA**), and a BILL's tick may
   correct its amount while an envelope's close may not (ruling **R-FB**) --
-  plan step X-f2-c2.  Two scopes share that verb since plan step
-  ``credit_card:CC-5-4b`` (ruling **R-CC44**): the rows on this account, and
-  the rows planned on ANOTHER whose kept payment is on this one, listed as
-  "Paid from this account" -- one module, because the cut here is by verb;
+  plan step X-f2-c2;
 * a TRANSFER settles through ``transfer_service.settle_transfer`` so both
   legs and the parent move together, carrying the loan-payment freeze
   (:mod:`._transfers`) -- plan step X-f2-c3.  It is offered as its LEG on this
@@ -130,13 +127,9 @@ from app.services.reconcile_service._offers import (
     OutstandingTransaction,
     ReconcileSubmission,
     Section,
+    SettleNoun,
+    Tally,
     TickForm,
-)
-from app.services.reconcile_service._named import (
-    NamedLines,
-    SharedMatch,
-    SharedPartner,
-    SharedShown,
 )
 from app.services.reconcile_service._purchases import record_settled_days
 from app.services.reconcile_service._rows import Statement
@@ -145,7 +138,6 @@ __all__ = [
     "BALANCE_ANSWER_PREFIX",
     "MarkedPayment",
     "MarkedPayments",
-    "NamedLines",
     "OfferKind",
     "OutstandingGroup",
     "OutstandingPurchase",
@@ -153,10 +145,9 @@ __all__ = [
     "OutstandingTransaction",
     "ReconcileSubmission",
     "Section",
-    "SharedMatch",
-    "SharedPartner",
-    "SharedShown",
+    "SettleNoun",
     "Statement",
+    "Tally",
     "TickForm",
     "marked_payments",
     "outstanding_set",

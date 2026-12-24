@@ -173,7 +173,7 @@ def payment_visible_on(
     refused rather than dated by a fallback (ruling **R-BAL147**) until plan
     step ``balance:X-bi-6-5``'s third leaf deleted the refusal: the
     status-band rule refuses that state at commit, and the transfer writer
-    dates or un-dates both records before it writes the status and walks no
+    writes or removes both records before it writes the status and walks no
     loan between (``transfer_service._status.apply_status_to_all_three``).
 
     **The split MATH is untouched by the zone, and that is what bounds this

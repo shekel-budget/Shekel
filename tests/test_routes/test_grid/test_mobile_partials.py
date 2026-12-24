@@ -667,25 +667,24 @@ class TestMobileCardActionBar:
             # both maps and this render supplies both from the same door.
             amounts = fragment_amounts(txn)
             budgets, settled = amounts.budgets, amounts.settled
-            retained = amounts.retained
             tmpl = app.jinja_env.from_string(
                 "{% from 'grid/_grid_row_macros.html'"
                 " import render_row_card %}"
                 "{{ render_row_card(rk, period, matched, {}, budgets, settled,"
-                " retained, {}, can_edit, prefix) }}",
+                " {}, can_edit, prefix) }}",
             )
             with app.test_request_context("/"):
                 no_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    settled=settled, retained=retained, can_edit=True, prefix="",
+                    settled=settled, can_edit=True, prefix="",
                 )
                 tp_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    settled=settled, retained=retained, can_edit=True, prefix="tp",
+                    settled=settled, can_edit=True, prefix="tp",
                 )
                 plan_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    settled=settled, retained=retained, can_edit=True, prefix="plan",
+                    settled=settled, can_edit=True, prefix="plan",
                 )
 
             assert f'id="card-expansion-{txn.id}"' in no_prefix

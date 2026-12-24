@@ -70,10 +70,14 @@ def _period(periods, day):
 
 
 def _posted(seed_user, periods, card, amount, day):
-    """A purchase of *amount* on *card*, made and posted on *day*, committed."""
+    """A purchase of *amount* on *card*, made and posted on *day*, committed.
+
+    It is filed under Groceries, so it never shares a report's Uncategorized
+    line with a redemption, which has no category until the owner picks one.
+    """
     row = add_txn(
         db.session, seed_user, _period(periods, day), "Groceries",
-        Decimal(amount), due_date=day, account=card,
+        Decimal(amount), due_date=day, category_key="Groceries", account=card,
     )
     add_entry(db.session, seed_user, row, Decimal(amount), day, settled_on=day)
     db.session.commit()

@@ -18,13 +18,14 @@ the routes, posting what the forms emit.
 **What C22 changed is the refusal's words** (ruling **R-PC116**, developer
 2026-10-08, replacing ruling **R-CC66**'s period-only sentence, which
 collided with **R-PC112**'s): each locked paycheck is named with every
-payment and purchase it holds, its amount and its row --
-"The 2026-11-16 paycheck holds 2 payments or purchases you entered (Kroger,
-$87.43, in Groceries; Rent's payment, $1,200.00). Remove or move them
-first." -- read through ``pay_period_locks.movements_held_in``, the named
-reading of the queries the lock classified by.  Sentences are read off the
-session's flashes or the exception, so no HTML escaping stands between a
-test and the text.
+purchase it holds, its amount and its row -- "The 2026-11-16 paycheck holds
+2 purchases you entered (Kroger, $87.43, in Groceries; Shell, $40.00, in
+Gas). Remove or move them first."  It named payments too until step#6229: a
+payment sits only under a paid row now, whose paycheck the lock calls settled
+first.  The sentence is read through ``pay_period_locks.movements_held_in``,
+the named reading of the queries the lock classified by.  Sentences are read
+off the session's flashes or the exception, so no HTML escaping stands
+between a test and the text.
 """
 
 from __future__ import annotations
@@ -35,20 +36,19 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import PayPeriodLocked
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import pay_period_admin, transaction_service, transfer_service
+from app.services import pay_period_admin, transfer_service
 from app.services.pay_calendar import calendar_for
 from app.services.pay_period_locks import (
     PeriodLockReason,
     classify_schedule_locks,
     movements_held_in,
 )
-from app.services.settle_day import SettleDay
 from app.utils.dates import display_today
 from tests._test_helpers import (
     add_txn,
@@ -257,26 +257,6 @@ class TestPC524AllSevenAreRefused:
         assert purchases == [("Kroger", Decimal("87.43"))]
 
 
-def _settle_and_revert(row):
-    """Mark *row* Paid today, then set it back: its payment is KEPT (R-BAL61)."""
-    transaction_service.settle_transaction(row, settle_day=SettleDay(
-        day=display_today(), basis=SettledDayBasisEnum.ENTERED,
-    ))
-    _db.session.commit()
-    transaction_service.apply_requested_status(
-        row, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    _db.session.commit()
-
-
-def _rent_holding_its_payment(seed_user, period):
-    """R-PC115's case: a $1,200.00 Rent paid and set back, keeping its payment."""
-    rent = generate_row_of(make_expense_template(_db.session, seed_user), period)
-    _db.session.commit()
-    _settle_and_revert(rent)
-    return rent
-
-
 def _savings(seed_user):
     """A $0.00 Savings account for the transfers, through the shared helper."""
     savings = create_account_of_type(
@@ -299,34 +279,6 @@ def _truncate_after(seed_user, period):
 
 class TestTheRefusalNamesWhatEachPaycheckHolds:
     """Ruling R-PC116's sentence in each of its shapes."""
-
-    def test_the_ruled_example_a_purchase_and_a_kept_payment(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
-        """The ruling's own words: Kroger in Groceries, and Rent's payment.
-
-        Two movements of two kinds in one paycheck, so the noun is "payments
-        or purchases" and the remedy is plural.  Rent was paid $1,200.00 and
-        set back to Projected, and kept the payment it recorded.
-        """
-        with app.app_context():
-            periods = seed_periods_today
-            groceries = _groceries(seed_user, periods[_FUTURE])
-            db.session.commit()
-            _purchase(auth_client, groceries.id)
-            _rent_holding_its_payment(seed_user, periods[_FUTURE])
-
-            refusal = _truncate_after(seed_user, periods[_FUTURE - 1])
-
-            assert str(refusal) == (
-                f"The {periods[_FUTURE].start_date.isoformat()} paycheck holds "
-                "2 payments or purchases you entered (Kroger, $87.43, in "
-                "Groceries; Rent's payment, $1,200.00). Remove or move them "
-                "first."
-            )
-            assert refusal.blocking == {
-                periods[_FUTURE].id: PeriodLockReason.HOLDS_MOVEMENT,
-            }
 
     def test_two_purchases_in_one_row_are_each_named(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -372,42 +324,6 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
                 f"The {periods[_FUTURE + 1].start_date.isoformat()} paycheck "
                 "holds 1 purchase you entered (Kroger, -$12.00, in Groceries). "
                 "Remove or move them first."
-            )
-
-    def test_a_transfer_holding_its_payment_is_named_once(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """Both legs keep the payment; the owner sees one transfer, one payment.
-
-        The $500.00 one is named "Savings".  The $250.00 one has its name
-        cleared: every door names a transfer (its own name, or "Checking to
-        Savings"), but ``budget.transfers.name`` admits none, and every
-        pay-period refusal calls such a transfer "a transfer".
-        """
-        with app.app_context():
-            periods = seed_periods_today
-            savings = _savings(seed_user)
-            for amount, name in (("500.00", "Savings"), ("250.00", None)):
-                xfer = create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], savings,
-                    periods[_FUTURE], amount=Decimal(amount),
-                    settled_on=display_today(), name=name,
-                )
-                db.session.commit()
-                transfer_service.update_transfer(
-                    xfer.id, seed_user["user"].id,
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                )
-                db.session.commit()
-            xfer.name = None
-            db.session.commit()
-
-            refusal = _truncate_after(seed_user, periods[_FUTURE - 1])
-
-            assert str(refusal) == (
-                f"The {periods[_FUTURE].start_date.isoformat()} paycheck holds "
-                "2 payments you entered (Savings's payment, $500.00; a "
-                "transfer's payment, $250.00). Remove or move them first."
             )
 
     def test_a_paycheck_locked_for_another_reason_is_counted_beside_it(
@@ -472,30 +388,34 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
 
 
 class TestTheNamedReaderIsTheLocksReading:
-    """``movements_held_in`` names exactly the paychecks the lock calls holding."""
+    """``movements_held_in`` names each paycheck the lock calls holding, and what it holds."""
 
-    def test_every_holding_paycheck_and_no_other_is_named(
+    def test_a_rows_movements_are_named_and_a_transfers_never(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """A purchase, a kept row payment and a live transfer's; a HIDDEN transfer holds none.
+        """An unpaid row's purchase and a paid row's payment; no transfer, paid or HIDDEN.
 
-        The hidden one was finding ``balance:BAL-532``'s state: a settled
-        transfer soft-deleted, whose legs kept their payments, so the lock
-        held its paycheck and the sentence named it.  Since plan step
+        The paid row and the paid transfer lock their paychecks
+        ``SETTLED_TXN``, which outranks what a paycheck holds, so the refusal
+        asks this for the purchase's paycheck alone.  Until step#6229 both
+        were set back to Projected here, keeping their payments, and the
+        refusal named each.  The hidden one was finding ``balance:BAL-532``'s state: a settled transfer
+        soft-deleted, whose legs kept their payments.  Since plan step
         ``balance:X-bi-6-4d-2`` the delete takes them off the books (ruling
         **R-CC75**, "Same as a one-off"), so that paycheck holds nothing and
-        is named by neither, like the fifth future paycheck.  (Re-expressed
-        with the developer's approval, 2026-10-08: it expected four holding
-        paychecks; the other three and their figures are unchanged.)
+        is named by neither, like the fifth future paycheck.
         """
         with app.app_context():
             periods = seed_periods_today
             groceries = _groceries(seed_user, periods[5])
             db.session.commit()
             _purchase(auth_client, groceries.id)
-            rent = _rent_holding_its_payment(seed_user, periods[6])
+            rent = add_txn(
+                db.session, seed_user, periods[6], "Rent", "1200.00",
+                status_enum=StatusEnum.DONE,
+            )
             savings = _savings(seed_user)
-            live = create_settled_transfer(
+            create_settled_transfer(
                 seed_user, db.session, seed_user["account"], savings,
                 periods[7], amount=Decimal("60.00"),
                 settled_on=display_today(), name="Savings",
@@ -506,10 +426,6 @@ class TestTheNamedReaderIsTheLocksReading:
                 settled_on=display_today(), name="Emergency",
             )
             db.session.commit()
-            transfer_service.update_transfer(
-                live.id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
             transfer_service.delete_transfer(
                 hidden.id, seed_user["user"].id, soft=True,
             )
@@ -522,22 +438,24 @@ class TestTheNamedReaderIsTheLocksReading:
                 calendar_for(seed_user["user"].id), as_of=display_today(),
             )
 
-            assert {movement.period_id for movement in held} == {
+            assert {
                 period_id for period_id in future
                 if locks[period_id] is PeriodLockReason.HOLDS_MOVEMENT
-            } == {periods[n].id for n in (5, 6, 7)}
+            } == {periods[5].id}
+            assert {
+                period_id for period_id in future
+                if locks[period_id] is PeriodLockReason.SETTLED_TXN
+            } == {periods[6].id, periods[7].id}
             assert _db.session.query(TransactionEntry).filter(
                 (TransactionEntry.expense_transfer_id == hidden.id)
                 | (TransactionEntry.income_transfer_id == hidden.id),
             ).count() == 0, "the deleted transfer still holds a payment"
             assert [
-                (m.period_id, m.item, m.item_name, m.is_payment, m.amount)
+                (m.period_id, m.item, m.item_name, m.description, m.amount)
                 for m in held
             ] == [
-                (periods[5].id, ("row", groceries.id), "Groceries", False,
+                (periods[5].id, ("row", groceries.id), "Groceries", "Kroger",
                  Decimal("87.43")),
-                (periods[6].id, ("row", rent.id), "Rent", True,
+                (periods[6].id, ("row", rent.id), "Rent", "Rent",
                  Decimal("1200.00")),
-                (periods[7].id, ("transfer", live.id), "Savings", True,
-                 Decimal("60.00")),
             ]

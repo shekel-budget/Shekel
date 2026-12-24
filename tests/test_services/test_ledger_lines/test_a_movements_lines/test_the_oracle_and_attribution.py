@@ -233,7 +233,7 @@ class TestPeriodAttribution:
 
         Settle a $100 Checking -> Savings transfer in period P, then revert AND
         move it to F in one call through the transfer door: the revert
-        un-dates both records (ruling **R-BAL61**), so neither P nor F holds a
+        takes both records away (step#6229), so neither P nor F holds a
         line -- the transfer twin of the transaction case above.
         """
         with app.app_context():

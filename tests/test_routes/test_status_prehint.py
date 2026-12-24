@@ -16,8 +16,8 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import AccountType, TransactionType
 from app.services import account_service, status_seam, transfer_service
-from tests._test_helpers import settlement_if_settling, one_off_row_of
 from app.models.amount_ownership import AmountOwnership
+from tests._test_helpers import one_off_row_of
 
 
 def _create_expense(seed_user, seed_periods_today, *, is_envelope=False):
@@ -57,10 +57,10 @@ def _option_tag(html, status_id):
 class TestTransactionCardPreHint:
     """The transaction card's dropdown disables illegal transitions."""
 
-    def test_paid_disables_cancelled_enables_projected(
+    def test_cancelled_disables_paid_enables_projected(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """From Paid: Cancelled is disabled, Projected stays selectable.
+        """From Cancelled: Paid is disabled, Projected stays selectable.
 
         The pre-hint's two halves on one card -- a move the state machine
         refuses renders ``disabled`` with the reason in its ``title``, and the
@@ -69,15 +69,14 @@ class TestTransactionCardPreHint:
         It was written from PROJECTED, where ``Settled`` was the one disabled
         option.  Plan step **balance:X-am** deleted that status, which left a
         from-Projected card no refused move to assert (Credit is one again
-        since task#3057), and the case moved to the row state that
-        had one.  ``test_projected_offers_every_status_but_credit`` below is the other half.
+        since task#3057), and the case moved to a Paid row, which had one, until
+        ruling#6495 took the Status box off a paid row's page.
+        ``test_projected_offers_every_status_but_credit`` below is the other half.
         """
         with app.app_context():
             txn = _create_expense(seed_user, seed_periods_today)
-            paid_id = ref_cache.status_id(StatusEnum.DONE)
             status_seam.apply_status_change(
-                txn, paid_id,
-                settlement=settlement_if_settling(txn, paid_id),
+                txn, ref_cache.status_id(StatusEnum.CANCELLED),
             )
             db.session.commit()
 
@@ -85,11 +84,9 @@ class TestTransactionCardPreHint:
             assert resp.status_code == 200
             html = resp.data.decode()
 
-            cancelled_tag = _option_tag(
-                html, ref_cache.status_id(StatusEnum.CANCELLED),
-            )
-            assert "disabled" in cancelled_tag
-            assert "Not reachable from Paid" in cancelled_tag
+            paid_tag = _option_tag(html, ref_cache.status_id(StatusEnum.DONE))
+            assert "disabled" in paid_tag
+            assert "Not reachable from Cancelled" in paid_tag
 
             projected_tag = _option_tag(
                 html, ref_cache.status_id(StatusEnum.PROJECTED),

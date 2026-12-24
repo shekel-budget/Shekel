@@ -93,9 +93,8 @@ def settles_from_entries(parent: PlanParent) -> bool:
     door would refuse a typed figure as one the verb ignores, and a re-settle
     would sum the mirror instead of re-pricing the plan.  So the entries this
     predicate counts are the row's PURCHASES -- its entries less the seam's
-    covering movements, which since plan step ``balance:X-bi-3e-2`` a revert
-    KEEPS un-dated under the Projected row this predicate is most often asked
-    of (:attr:`~app.models.transaction.Transaction.purchases`, ruling
+    covering movements
+    (:attr:`~app.models.transaction.Transaction.purchases`, ruling
     **R-BAL68**: the one reading, shared with every other purchase-meaning
     reader rather than hand-rolled here).  ``tracks_purchases`` is the ONE
     accessor for a ROW's kind (rulings **R-JQ**, **R-BAL85**).

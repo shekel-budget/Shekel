@@ -8,6 +8,7 @@ from tests.figures import (
     balances,
     bank,
     cards,
+    cash,
     grid_cells,
     lines,
     loan_payments,
@@ -29,6 +30,7 @@ Family = Callable[[Owner], Iterable[tuple[tuple, object]]]
 #: Every family, by the word its figures' names begin with.
 FAMILIES: "Mapping[str, Family]" = {
     "balance": balances.read,
+    "cash": cash.read,
     "paycheck": paychecks.read,
     "cell": grid_cells.read,
     "line": lines.read,

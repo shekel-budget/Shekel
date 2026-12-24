@@ -5,13 +5,14 @@ worked by hand from :class:`tests.test_figures._world.World` or
 :class:`tests.test_figures._records.Records`.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.services import balance_at
 from app.utils.dates import days_in_range, display_today
 from tests._test_helpers import create_settled_cash_transaction
 from tests.figures.families import FAMILIES, read_figures
@@ -34,6 +35,72 @@ def _under(figures, *parts):
         name.removeprefix(start): value
         for name, value in figures.items() if name.startswith(start)
     }
+
+
+def _paycheck_called(payday):
+    """What a report calls the fourteen days from *payday*: ``Feb 21 - Mar 06, 2026``, or
+    ``Dec 26, 2026 - Jan 08, 2027`` where they are in two years."""
+    last = payday + 13 * _DAY
+    opens = f"{payday:%b %d}" if payday.year == last.year else f"{payday:%b %d, %Y}"
+    return f"{opens} - {last:%b %d, %Y}"
+
+
+class TestRecordedMoney:
+    """``cash/<account>/<grain>/<day>``."""
+
+    def test_the_accounts_and_days_that_are_read(self, read, world, earner):
+        """The three the grid can show, no archived account and no loan: every day ``balance`` is
+        read on, the last of each of the ten paychecks, and that of each month and paycheck."""
+        days = days_in_range(world.loan_opened - _DAY, world.last_day + 366 * _DAY)
+        ends = [payday + 13 * _DAY for payday in world.paydays]
+        assert set(read("cash")) == {
+            f"{account}/{grain}"
+            for account in (world.checking, world.savings, earner.account)
+            for grain in (
+                *(f"each-day/{day}" for day in days),
+                *(f"paycheck-end/{day}" for day in ends),
+                *(f"one-day/{day}" for day in days if day in ends or (day + _DAY).day == 1),
+            )
+        }
+
+    def test_an_account_that_earns_is_read_without_what_it_earns(self, read, world, earner):
+        """600.00; less the 40.00 paid out; and the 25.00 planned in: 560.00, then 585.00.
+
+        At each grain, on each day it has from the one the 600.00 was typed.  With its interest it
+        holds more by the last day.
+        """
+        held = _under(read("cash"), earner.account)
+        typed_on, last = world.paydays[2], world.last_day + 366 * _DAY
+        for name, amount in held.items():
+            day = date.fromisoformat(name.partition("/")[2])
+            if day >= typed_on:
+                assert (name, amount) == (name, (
+                    "600.00" if day < earner.paid_on
+                    else "560.00" if day < earner.moves_on else "585.00"))
+        assert Decimal(read("balance")[f"{earner.account}/{last}"]) > Decimal("585.00")
+
+    @pytest.mark.parametrize(("function", "grain"), [
+        ("cash_daily_balance_series", "each-day"), ("cash_balance_map", "paycheck-end"),
+        ("cash_balance_at", "one-day"),
+    ])
+    def test_each_grain_is_its_own_function_s_answer(
+        self, read, monkeypatch, world, function, grain,
+    ):
+        """One of the three says checking holds a cent more, and that grain alone moves."""
+        before, answer = read("cash"), getattr(balance_at, function)
+
+        def a_cent_more(account, *asked):
+            """Its own answer, a cent more on checking."""
+            held, more = answer(account, *asked), Decimal("0.01") * (account.id == world.checking)
+            if isinstance(held, Decimal):
+                return held + more
+            return {key: amount + more for key, amount in held.items()}
+        monkeypatch.setattr(balance_at, function, a_cent_more)
+        after = read("cash")
+
+        assert before.keys() == after.keys()
+        assert {name for name in after if after[name] != before[name]} == {
+            name for name in after if name.startswith(f"{world.checking}/{grain}/")}
 
 
 class TestLedgerLines:
@@ -73,16 +140,21 @@ class TestIncomeStatements:
     """``income/<window>/<section>/<chart account>``."""
 
     def test_the_40_00_is_in_its_paycheck_its_month_and_its_year(self, read, world, seed_user):
-        """Nothing else is earned or spent, so each window that holds it reads the same."""
+        """Nothing else is earned or spent, so each window that holds it reads the same but for
+        what it is called."""
         income = read("income")
         spent_on = world.paydays[1] + 2 * _DAY
         category = seed_user["categories"]["Groceries"].id
-        for window in (
-            f"paycheck-{world.paydays[1]}", f"month-{spent_on:%Y-%m}", f"year-{spent_on:%Y}",
-        ):
+        for window, called in {
+            f"paycheck-{world.paydays[1]}": _paycheck_called(world.paydays[1]),
+            f"month-{spent_on:%Y-%m}": f"{spent_on:%B %Y}",
+            f"year-{spent_on:%Y}": f"{spent_on:%Y}",
+        }.items():
             assert _under(income, window) == {
+                "called": called,
                 "income/total": "0.00",
                 f"expense/category-Expense-{category}": "40.00", "expense/total": "40.00",
+                f"expense/category-Expense-{category}/called": "Family: Groceries",
                 "unrealized/total": "0.00",
                 "net_income": "-40.00", "comprehensive_income": "-40.00",
             }
@@ -111,17 +183,42 @@ class TestBalanceSheets:
             f"assets/linked-Asset-{world.checking}": "960.00",
             f"assets/linked-Asset-{world.savings}": "500.00",
             f"assets/linked-Asset-{world.archived}": "25.00",
+            f"assets/linked-Asset-{world.checking}/called": "Checking",
+            f"assets/linked-Asset-{world.savings}/called": "Savings",
+            f"assets/linked-Asset-{world.archived}/called": "Old Savings",
             "assets/total": "1485.00",
             f"liabilities/linked-Liability-{world.loan}": "12000.00",
+            f"liabilities/linked-Liability-{world.loan}/called": "Test Loan",
             "liabilities/total": "12000.00",
             f"equity/anchor_equity-Equity-{world.checking}": "1000.00",
             f"equity/anchor_equity-Equity-{world.savings}": "500.00",
             f"equity/anchor_equity-Equity-{world.archived}": "25.00",
             f"equity/equity_opening-Equity-{world.loan}": "-12000.00",
+            f"equity/anchor_equity-Equity-{world.checking}/called": "Checking -- Opening",
+            f"equity/anchor_equity-Equity-{world.savings}/called": "Savings -- Opening",
+            f"equity/anchor_equity-Equity-{world.archived}/called": "Old Savings -- Opening",
+            f"equity/equity_opening-Equity-{world.loan}/called": "Test Loan -- Opening",
             "equity/Retained Earnings": "-40.00",
             "equity/total": "-10515.00",
             "tie_out/assets": "1485.00", "tie_out/liabilities_plus_equity": "1485.00",
             "tie_out/ledger_net": "0.00", "tie_out/in_balance": "True",
+        }
+
+    def test_a_renamed_account_moves_its_names_alone(self, read, world, db):
+        """Its own line and its opening's, on every day it is on the books; no amount and no line
+        of another account."""
+        before = read("sheet")
+        db.session.get(Account, world.savings).name = "Rainy day"
+        db.session.commit()
+        after = read("sheet")
+        on = [day for day in dict.fromkeys(name.partition("/")[0] for name in before)
+              if f"{day}/assets/linked-Asset-{world.savings}" in before]
+        assert before.keys() == after.keys() and on
+        assert {name: after[name] for name in before if before[name] != after[name]} == {
+            f"{day}/{line}/called": called for day in on for line, called in (
+                (f"assets/linked-Asset-{world.savings}", "Rainy day"),
+                (f"equity/anchor_equity-Equity-{world.savings}", "Rainy day -- Opening"),
+            )
         }
 
     def test_the_days_that_are_read(self, read, world):
@@ -250,7 +347,7 @@ class TestSpending:
         db.session.commit()
         return _under(read("spending"), f"paycheck-{world.paydays[1]}"), repair.id
 
-    def test_the_hero_and_the_windows_before_it(self, spent):
+    def test_the_hero_and_the_windows_before_it(self, spent, world):
         """100.00, against a first paycheck that spent nothing, so no percent can be said.
 
         One bill on time and one two days late: an average of a day late.
@@ -266,8 +363,24 @@ class TestSpending:
         }
         assert _under(report, "series") == {
             "0-back": "100.00", "1-back": "0.00",
-            **{f"{back}-back": "None" for back in range(2, 12)},
+            "0-back/window": f"paycheck-{world.paydays[1]}",
+            "1-back/window": f"paycheck-{world.paydays[0]}",
+            **{f"{back}-back{of}": "None" for back in range(2, 12) for of in ("", "/window")},
         }
+
+    @pytest.mark.usefixtures("world")
+    def test_the_month_and_the_year_under_each_bar(self, read):
+        """A chart ends with the month or the year it is of, and goes back one of them a bar:
+        this month's begins with the month after this one, a year ago."""
+        figures, year, month = read("spending"), display_today().year, display_today().month
+        for bars in (
+            [f"month-{year}-{of:02d}" for of in range(month, 0, -1)]
+            + [f"month-{year - 1}-{of:02d}" for of in range(12, month, -1)],
+            [f"year-{year - back}" for back in range(12)],
+        ):
+            assert [
+                figures[f"{bars[0]}/series/{back}-back/window"] for back in range(12)
+            ] == bars
 
     def test_where_it_went(self, spent, seed_user):
         """60.00 and 40.00 of 100.00, each new since the paycheck before."""
@@ -282,17 +395,31 @@ class TestSpending:
             for figure, value in (
                 ("amount", amount), ("share", share), ("delta", amount), ("is_new", "True"),
             )
+        } | {
+            f"category-{rent}/item_name": "Rent", f"category-{groceries}/item_name": "Groceries",
         }
         assert _under(report, "changes") == {
             f"category-{category}/{figure}": value
-            for category, amount in ((rent, "60.00"), (groceries, "40.00"))
+            for category, amount, group, item in (
+                (rent, "60.00", "Home/Car", "Rent"), (groceries, "40.00", "Family", "Groceries"),
+            )
             for figure, value in (
                 ("current", amount), ("prior", "0.00"), ("delta", amount), ("is_new", "True"),
+                ("group_name", group), ("item_name", item),
             )
         }
         assert _under(report, "surprises") == {
             f"row-{repair}/estimated": "50.00", f"row-{repair}/actual": "60.00",
-            f"row-{repair}/delta": "10.00", "net": "10.00",
+            f"row-{repair}/delta": "10.00", "net": "10.00", f"row-{repair}/name": "Repair",
+            f"row-{repair}/group_name": "Home/Car", f"row-{repair}/item_name": "Rent",
+        }
+
+    def test_what_the_report_says_it_is_of(self, spent, world):
+        """The account the grid opens on and the paycheck's days, of what is paid alone."""
+        report, _ = spent
+        assert _under(report, "scope") == {
+            "account_id": str(world.checking), "account_name": "Checking",
+            "settled_only": "True", "window_label": _paycheck_called(world.paydays[1]),
         }
 
     def test_an_owner_with_no_account_for_it_has_no_report(self, read, world, db):

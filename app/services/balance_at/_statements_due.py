@@ -207,7 +207,9 @@ class PaidWith:
         payments: The transfers into the card dated after its balance was
             taken and by its due date; once that has passed, those that
             arrived then (:attr:`~._card_credits._Credit.arrived_on`), as
-            :attr:`next_payment` reads them too.
+            :attr:`next_payment` reads them too, and a worked-out one nobody
+            has marked for what is known to have gone by then
+            (:mod:`._card_rows_known`).
         credits: The other money into the card in that window, a refund or a
             redemption, which lowers what is owed, and so the statement
             balance's and the card's figures, but is no payment toward the
@@ -286,7 +288,10 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
             :attr:`due_on` counts, and a refund made by then, and a payment that
             had reached the card by then, whatever day its row is dated
             (finding#6106, :attr:`~._card_credits._Credit.arrived_on`); one that
-            arrived later never does.  :attr:`balance` still goes by the row's day, so a
+            arrived later never does.  A worked-out payment nobody has marked
+            counts for what is known to have gone by then, a true-up after
+            :attr:`due_on` read for that alone (finding#6531,
+            :mod:`._card_rows_known`).  :attr:`balance` still goes by the row's day, so a
             payment dated by the close that arrived after :attr:`due_on` is off
             the balance and leaves the statement unpaid here.
             :attr:`minimum_met`, :attr:`grace_kept` and :attr:`shortfall` read
@@ -317,8 +322,9 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
         """Whether its minimum was paid by the end of :attr:`due_on` (ruling#5785).
 
         None of the minimum's figure left then (:attr:`left_by_due_date`):
-        payments by then are its X (ruling#4258), and what the card owed then
-        caps it, so a true-up that cleared the card by then meets it, and a
+        payments by then are its X (ruling#4258), and what was left of the
+        statement then caps it, so true-ups that lowered the card by all of it
+        meet it, whatever was bought since its close (step#6524), and a
         payment made after the due date never does.  Before the due date, the
         plan's answer.
         """
@@ -332,9 +338,10 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
         statement balance's figure left then (:attr:`left_by_due_date`).
         Payments in by then and refunds and true-ups dated by then count, as
         each lowers what is owed, and a payment that arrived late never does,
-        though its row was dated in time (finding#6106).  A true-up that
-        cleared the card keeps it: owing nothing, no interest is charged,
-        whether the drop was a payment or a statement entered too high.
+        though its row was dated in time (finding#6106).  True-ups
+        that lowered the card by all that was left of it keep it, with purchases
+        made since still owed (step#6524): no interest is charged, whether the
+        drop was a payment or a statement entered too high.
         Before the due date, the plan's answer.  The card's page states it of
         its latest statement (ruling#5543, step#1035).
         """

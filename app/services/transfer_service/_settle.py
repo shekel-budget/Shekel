@@ -68,10 +68,9 @@ Architecture (``CLAUDE.md``):
 
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
-from app.services.match_press import Press
 from app.services.stated_figure import StatedFigure
 from app.services import status_seam, transaction_service
-from app.services.status_seam import Settlement, recorded_settlement
+from app.services.status_seam import Settlement
 from app.services.transfer_legs import TransferLeg, cell_key, item_of
 from app.services.transfer_service._side_days import PairDays
 from app.services.transfer_service._status import apply_status_to_all_three
@@ -81,8 +80,9 @@ from app.services.transfer_service._status import apply_status_to_all_three
 # **ruling#1983**'s settle fold.  They were the transfer twins of
 # ``transaction_service.reject_unsettleable`` and the settle composition
 # (``settle_amounts_by_key``, one-parent ``settle_amount`` then): the same
-# three rules -- refuse a deleted parent, honour a retained correction, else
-# what the parent is worth -- spelled over a transfer and over a leg, with a
+# three rules -- refuse a deleted parent, honour a correction a revert had
+# kept (until step#6229), else what the parent is worth -- spelled over a
+# transfer and over a leg, with a
 # refusal sentence of their own that showed the owner a transfer's id (ruling
 # **R-CC98** forbids one), and spelled a third time inside :func:`settle`.  A
 # transfer is a parent like a row, so both settle verbs and every offer ask
@@ -120,7 +120,6 @@ def settle(
     *,
     submitted: StatedFigure | None,
     stated: PairDays,
-    press: Press | None = None,
 ) -> bool:
     """Settle a transfer -- both legs and the parent -- and say whose figure it booked.
 
@@ -136,10 +135,8 @@ def settle(
        composition both settle verbs and every offer ask of a parent,
        **ruling#1983**; the transfer a set of one, its from-side leg) is asked
        ONCE, before anything moves -- after the status flip it would answer
-       from the settled figure this act is about to write.  Inside it a
-       RETAINED correction (the transfer's one settled figure, read off the
-       transfer) outranks the derivation, and a figure a
-       HUMAN supplied NOW outranks both: it is compared against what the
+       from the settled figure this act is about to write.  A figure a
+       HUMAN supplied outranks it: it is compared against what the
        transfer would book anyway (``transaction_service.is_correction``, the
        echo rule both verbs ask) and is a CORRECTION only if it differs.  A
        figure somebody read off a statement is a fact; a derivation is an
@@ -180,9 +177,9 @@ def settle(
     settles nothing is REFUSED unless it echoes what the pair records
     (``_update._grade_submitted_figure``), because a figure states what MOVED
     and an unsettled pair has moved nothing; one on a pair that stays settled
-    is a CORRECTION, applied in place.  A revert KEEPS what moved (a ``$0.00``
-    close's revert clears its ``0.00``, ruling **R-BAL365**) and the re-settle
-    honours a stated figure (act 1 above), so the round trip is lossless.
+    is a CORRECTION, applied in place.  Setting the pair back to Projected
+    undoes the payment (step#6229, ruling#2030): its figure and both sides'
+    records go, and the next settle prices from the plan.
     ``settle_transaction`` follows the same rule one table over, so the two
     settles cannot come to disagree.
 
@@ -196,16 +193,18 @@ def settle(
     row's ``settled_basis_id`` through ``X-bi-4a``) leaves the freeze nothing to
     overwrite, and the column it was hiding in is gone.
 
+    **It takes no press** (step#6229): a transfer it can move is unpaid and
+    holds no payment, so a settle takes nothing out of a match.
+
     Mutates in place.  Does NOT flush or commit: ``update_transfer`` flushes
     and its caller commits, so a settle and an ordinary edit land through one
     statement.  (That tail reconciled the posted ledger too, until
     task#3075 deleted the reconcile.)
 
     Args:
-        transfer: The transfer, at its pre-settle status.  The figure and
-            the retained record are read off it, the parent both legs are
-            priced as (**ruling#1983**), so no leg is chosen to answer
-            for the pair.
+        transfer: The transfer, at its pre-settle status.  The figure is read
+            off it, the parent both legs are priced as (**ruling#1983**), so no
+            leg is chosen to answer for the pair.
         new_status_id: The settled status the transfer moves to, as the DOOR
             asked for it.  Verified by
             :func:`~app.services.transfer_service._status.apply_status_to_all_three`.
@@ -221,19 +220,13 @@ def settle(
             stated day.  Empty derives both: each side borrows the writer's
             fallback day (``_status._fallback_day``: the owner's today, or a
             due date), as a Paid press does.
-        press: The save's press, or ``None`` when its door named nothing:
-            a ``$0.00`` figure takes each leg's kept payment off
-            the books, and the act asks (ruling **R-CC127**;
-            :func:`~._status.apply_status_to_all_three`).
 
     Returns:
         Whether this settle booked a figure the caller supplied NOW -- what the
         reconcile writer counts (finding **N-231**).  Answered by the act itself
         rather than by a predicate the caller asks separately, so the count and
         the write cannot disagree and the figure is resolved once per settle
-        instead of once per asker.  ``False`` for a settle that honoured a
-        RETAINED correction: nobody typed anything at this tick, and the count
-        is of what this tick's user did.
+        instead of once per asker.
 
     Raises:
         ValidationError: On a transfer no door may settle
@@ -265,8 +258,7 @@ def settle(
     # empty entries, ``$0.00``, and a ``$0.00`` settle takes the sides'
     # records off the books.  The ONE composition the reconcile panel and the
     # statement matcher offer each leg at, so the pair's offer and its booking
-    # are one expression (plan step X-au-c3): a retained correction outranks
-    # the derivation inside it.  Asked of the transfer as a set of one, its
+    # are one expression (plan step X-au-c3).  Asked of the transfer as a set of one, its
     # item (``transfer_legs.item_of``, the from-side leg the door values as
     # the transfer), since pricing one parent is private to the amount model
     # (step#4093, ruling#4123); the door loads what the settle
@@ -280,11 +272,6 @@ def settle(
         if transaction_service.is_correction(transfer, submitted, booked)
         else None
     )
-    # The transfer's one settled figure, read off the transfer
-    # (``status_seam.recorded_settlement``, the retained-record fact's one
-    # branch on a parent's table) and carried into the settlement below, as
-    # ``transaction_service.settle_transaction`` carries a row's.
-    retained = recorded_settlement(transfer)
 
     # ONE act: the status, each side's day, and what the transfer RECORDS as
     # having moved.  ``Settlement.from_settle`` states the "a human's figure
@@ -302,15 +289,11 @@ def settle(
     # ``settled_figure_source_id``, plan step balance:X-bi-6-4d-2) rather than
     # being inferred from a column being populated.
     #
-    # The pair's RETAINED record is read off the transfer, the parent the
-    # figure above is priced as: both legs read its one settled figure, so no
-    # leg is chosen to answer for the pair.  A
-    # revert releases the pair's assertion and keeps a figure above ``$0.00``,
-    # so re-settling a transfer the user reverted in order to edit honours the
-    # figure they read off their statement instead of re-deriving over it.
+    # Nothing an earlier settle recorded is read: setting the pair back to
+    # Projected undid that payment, so there is none (step#6229).
     apply_status_to_all_three(
-        transfer, new_status_id, stated=stated, press=press,
-        settlement=Settlement.from_settle(booked, correction, retained),
+        transfer, new_status_id, stated=stated,
+        settlement=Settlement.from_settle(booked, correction),
     )
 
     # **``EVT_TRANSFER_AMOUNT_FROZEN`` WAS EMITTED HERE, AND IT IS DELETED

@@ -308,8 +308,8 @@ was the hardcoded `26` this table used to name.
 ### 1.8 `services/credit_workflow.py` -- deleted
 
 step#1034 deleted this module, the CC Payback rows it wrote and the tests planned here for them.
-The Credit press and its undo are `transaction_service._credit`, graded in
-`test_credit_puts_the_row_on_the_card.py`, `test_undo_cc_takes_the_row_off_the_card.py` and
+The Credit press is `transaction_service._credit` and its undo `transaction_service._undo`, graded in
+`test_credit_puts_the_row_on_the_card.py`, `test_undo_payment_takes_the_row_off_the_card.py` and
 `test_credit_workflow.py` (the press's refusals).
 
 ---

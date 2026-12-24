@@ -7,9 +7,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
-from app.services import balance_at, status_seam, transaction_service
+from app.services import balance_at, status_seam
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 
@@ -21,7 +19,6 @@ from tests._ledger_reads import (
 )
 from tests._test_helpers import (
     an_entered_day,
-    current_pay_period,
     field_is_disabled,
     one_off_row_of,
     settlement_if_settling,
@@ -736,126 +733,3 @@ class TestSettleDayLifecycle:
             db.session.refresh(txn)
             assert txn.status_id == done_id
             assert txn.settled_on is not None
-
-
-class TestARevertedRowShowsWhatARePayWillBook:
-    """The developer's 2026-08-17 rule: one figure, shown everywhere.
-
-    A row reverted out of the settled band KEEPS what it recorded and a
-    re-settle honours it, so its PLAN is what the balance counts and its
-    RETAINED figure is what marking it paid will book.  Those are two different
-    numbers about one row, and until this the second was visible on no surface
-    but the reconcile panel: the grid and the full-edit popover both showed a
-    ``$500.00`` plan for a row that would book ``$245.32``.
-
-    Both surfaces are driven through their real routes, because the map has to
-    reach each of them and they build their context differently -- the page
-    assembles it and the popover fragment takes it from
-    :class:`app.routes._render_helpers.RenderAmounts`.
-    """
-
-    @staticmethod
-    def _reverted_corrected_row(seed_user, period):
-        """Settle a bill at a human's figure, then revert it -- through the doors."""
-        txn = one_off_row_of(
-            period,
-            name="Reverted Bill",
-            amount=Decimal("500.00"),
-            user_id=period.user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            category_id=seed_user["categories"]["Rent"].id,
-        )
-        db.session.flush()
-        transaction_service.settle_transaction(
-            txn, submitted=typed_figure(Decimal("245.32")),
-        )
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.commit()
-        return txn
-
-    def test_the_grid_cell_shows_the_retained_figure(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The plan is still the row's value; the retained figure is beside it.
-
-        The plan is what the balance column counts, so it stays in the money
-        slot -- replacing it with a figure no balance uses would make the cell
-        disagree with the column it sits in.  The retained figure rides as its
-        own badge, captioned with what a tick will do.
-        """
-        with app.app_context():
-            period = current_pay_period(
-                seed_user["user"].id,
-            )
-            self._reverted_corrected_row(seed_user, period)
-
-        html = auth_client.get("/grid").data.decode()
-
-        assert "245.32" in html, (
-            "the grid never showed the figure a re-pay will book"
-        )
-        assert "Marking this paid will record" in html
-        # **And the PLAN is still the row's value in the money slot.**  Without
-        # this half a build that swapped one figure for the other passes -- and
-        # that build is wrong: the balance column counts the plan, so a cell
-        # showing the retained figure as the row's amount would disagree with
-        # the column it sits in.  (Rendered by ``money(..., cents=false)``, so
-        # the desktop cell reads ``500`` rather than ``500.00``.)
-        assert "500" in html, (
-            "the plan left the money slot: the cell now disagrees with the "
-            "balance column beside it"
-        )
-
-    def test_the_full_edit_popover_shows_the_retained_figure(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The surface that TELLS the user to revert must say what that costs.
-
-        This card's own hint reads "Set Status to Projected to edit the
-        amounts", so the row a user is most likely looking at here is exactly
-        the one carrying a retained figure.
-        """
-        with app.app_context():
-            period = current_pay_period(
-                seed_user["user"].id,
-            )
-            txn_id = self._reverted_corrected_row(seed_user, period).id
-
-        resp = auth_client.get(f"/transactions/{txn_id}/full-edit")
-        assert resp.status_code == 200
-        html = resp.data.decode()
-
-        assert "245.32" in html
-        assert "Marking this paid will record" in html
-
-    def test_an_ordinary_projected_row_shows_no_such_marker(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The negative control: the marker is drawn for a REAL gap only.
-
-        Without this, a build that rendered the badge unconditionally -- or one
-        that put the plan in it -- would pass the two cases above while adding
-        noise to every row on the grid.
-        """
-        with app.app_context():
-            period = current_pay_period(
-                seed_user["user"].id,
-            )
-            one_off_row_of(
-                period,
-                name="Ordinary Bill",
-                amount=Decimal("500.00"),
-                user_id=period.user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                category_id=seed_user["categories"]["Rent"].id,
-            )
-            db.session.commit()
-
-        html = auth_client.get("/grid").data.decode()
-        assert "Marking this paid will record" not in html

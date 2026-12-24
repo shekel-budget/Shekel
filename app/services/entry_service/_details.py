@@ -23,7 +23,7 @@ from app.services.entry_service._refusals import (
     _reject_tick_beside_another_account,
 )
 from app.services.movement_account import (
-    admitted_movement_account_id,
+    admitted_purchase_account_id,
     purchase_card,
     the_card,
 )
@@ -135,13 +135,13 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
     picker renders only when there is a choice).
 
     **The gate itself is**
-    :func:`app.services.movement_account.admitted_movement_account_id`
+    :func:`app.services.movement_account.admitted_purchase_account_id`
     **since plan step ``CC-5-3``**: the ONE spelling of which accounts a
-    movement under a row may name (ruling#3227, which replaced rulings
+    purchase may name (ruling#3227, which replaced rulings
     **R-CC37** and **R-CC39** -- the row's own, then every account of the ROW
     OWNER's that holds cash, never a card other than the row's own, the
-    tuple every picker renders from), shared with the settle verb's tender
-    so the two doors cannot part.  Its argument -- the owner gate over
+    tuple the add-purchase form renders from), beside the settle verb's in
+    one module.  Its argument -- the owner gate over
     ``txn.user_id`` (ruling **R-CC11**), the 404, the refusals and why the
     books boundary is not asked there -- is that module's docstring; this door's own half is
     the ``None`` arm and the tick's.  The review of this leaf's first cut found the door
@@ -194,9 +194,7 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
         ).id
     if details.account_id is None:
         return txn.account_id
-    return admitted_movement_account_id(
-        txn, details.account_id, movement="purchase",
-    )
+    return admitted_purchase_account_id(txn, details.account_id)
 
 
 def _reject_pick_without_tick(

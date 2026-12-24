@@ -12,11 +12,10 @@ endpoint name is preserved verbatim, so no ``url_for`` site or template
 changed.
 
 The three are one concern: which of the template's ``budget.transfers`` rows
-still stand for it.  Archiving soft-deletes its projected rows that hold
-nothing (through the transfer service), unarchiving restores them and fills
-forward, and hard-delete either destroys the unsettled rows with the
-template or -- where settled history stands, or a leg holds a payment (plan
-step ``credit_card:CC-5-4a-4``) -- falls back to the archive.  The archive
+still stand for it.  Archiving soft-deletes its projected rows (through the
+transfer service), unarchiving restores them and fills forward, and
+hard-delete either destroys the unsettled rows with the template or, where
+settled history stands, falls back to the archive.  The archive
 and the unarchive are each ONE act, in :mod:`app.routes._transfer_lifecycle`
 since task#3697, because an account's archive and unarchive perform them
 too, for a card's one payment; the archive's two arms here have shared it
@@ -132,8 +131,7 @@ def _stale_context(log_label, template_id):
 def archive_transfer_template(template_id):
     """Archive a transfer template (stops future generation, keeps history).
 
-    Soft-deletes the template's projected transfers that hold nothing,
-    via the transfer service
+    Soft-deletes the template's projected transfers via the transfer service
     (:func:`~app.routes._transfer_lifecycle.archive_transfer_definition`).  Where the template
     was a loan's standing payment, the next-oldest transfer into that loan is
     promoted and its start re-derived (the same act, ruling **R-R85**).
@@ -155,16 +153,13 @@ def archive_transfer_template(template_id):
         return refused
 
     ctx = _stale_context("archive_transfer_template", template_id)
-    archived = archive_transfer_definition(template, ctx)
-    if not isinstance(archived, tuple):
-        return archived
-    removed, kept = archived
+    removed = archive_transfer_definition(template, ctx)
+    if isinstance(removed, Response):
+        return removed
 
-    stays = kept.stays("transfer", named=True)
     flash(
         f"Recurring transfer '{template.name}' archived. "
-        f"{removed} projected transfer(s) removed"
-        + (f"; {stays}." if stays else "."),
+        f"{removed} projected transfer(s) removed.",
         "info",
     )
     return redirect(url_for("transfers.list_transfer_templates"))
@@ -228,11 +223,9 @@ def hard_delete_transfer_template(template_id):
     card, which takes it through the same act's writes (task#3754).
 
     Two-path logic:
-      - History exists (Paid transfers, or a transfer whose leg holds a
-        payment -- plan step ``credit_card:CC-5-4a-4``, ruling
-        **R-CC65**): permanent deletion is blocked.  Template is archived
-        instead (if not already) and the user is warned, the sentence naming
-        which (:func:`_archive_instead_of_delete`).
+      - History exists (Paid transfers, the only ones that hold a payment):
+        permanent deletion is blocked.  Template is archived instead (if not
+        already) and the user is warned (:func:`_archive_instead_of_delete`).
       - No history: linked transfers are hard-deleted through the
         transfer service, then the template itself is permanently
         removed (:func:`_destroy`).
@@ -261,44 +254,22 @@ def hard_delete_transfer_template(template_id):
         return refused
 
     if archive_helpers.transfer_template_has_paid_history(template.id):
-        return _archive_instead_of_delete(
-            template, template_id,
-            f"'{template.name}' has payment history and cannot be permanently "
-            "deleted. It has been archived instead.",
-        )
-    # **A transfer whose leg holds a payment is history too** (plan step
-    # ``credit_card:CC-5-4a-4``, rulings **R-CC65**, **R-CC66**): a reverted
-    # settle KEEPS its payment on each leg (ruling **R-BAL61**), perhaps
-    # still matched to the bank's line, and :func:`_destroy` took it off the
-    # books through the transfer service's removal act -- withdrawing the
-    # match and freeing the line -- as a side effect of deleting the
-    # template.
-    held = archive_helpers.transfer_template_holding_movements(template.id)
-    if held:
-        stays = held.stays("transfer", named=False)
-        return _archive_instead_of_delete(
-            template, template_id,
-            f"'{template.name}' holds {held.noun} and cannot be permanently "
-            "deleted. It has been archived instead"
-            + (f"; {stays}." if stays else "."),
-        )
+        return _archive_instead_of_delete(template, template_id)
     return _destroy(template, template_id)
 
 
-def _archive_instead_of_delete(template, template_id, refusal):
+def _archive_instead_of_delete(template, template_id):
     """The history arm of :func:`hard_delete_transfer_template`: archive, warn.
 
-    A template with settled history, or a transfer holding a payment, is
-    never destroyed; it is archived in place of the deletion the owner asked
-    for -- if it was still active -- and the flash says why, once the
-    archive has committed.  The archive is
+    A template with settled history is never destroyed; it is archived in
+    place of the deletion the owner asked for -- if it was still active -- and
+    the flash says why, once the archive has committed.  The archive is
     :func:`~app.routes._transfer_lifecycle.archive_transfer_definition`, promotion
-    included, so a transfer holding a payment stays live.
+    included.
 
     Args:
         template: The owner-checked :class:`TransferTemplate`.
         template_id: Its id, for the stale-race log.
-        refusal: The sentence naming the reason, flashed on success.
 
     Returns:
         The redirect to the template list, or a refusal :class:`Response`.
@@ -308,12 +279,16 @@ def _archive_instead_of_delete(template, template_id, refusal):
             "hard_delete_transfer_template archive-fallback", template_id,
         )
         archived = archive_transfer_definition(template, ctx)
-        if not isinstance(archived, tuple):
+        if isinstance(archived, Response):
             return archived
     # Flashed AFTER the archive, and only once it committed: a refusal above
     # (the promotion's, or the stale race) sends its own sentence, and this
     # one beside it would report an archive that did not happen.
-    flash(refusal, "warning")
+    flash(
+        f"'{template.name}' has payment history and cannot be permanently "
+        "deleted. It has been archived instead.",
+        "warning",
+    )
     return redirect(url_for("transfers.list_transfer_templates"))
 
 

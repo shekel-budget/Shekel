@@ -495,7 +495,7 @@ class PayPeriodResetBlocked(ShekelError):
     rebuilds only the unlocked future tail) so settled money is never
     rewritten under a new schedule.  The operation changes nothing.
 
-    **Or when a row or transfer holds a payment or a purchase**, whatever its
+    **Or when a row holds a payment or a purchase**, whatever its
     status (plan step ``credit_card:CC-5-4a-4``, ruling **R-CC65**): the
     reset deletes every row and transfer, and a movement is money that moved.
     Its sentence names what is held (ruling **R-CC66**).  Asked only once no
@@ -505,8 +505,8 @@ class PayPeriodResetBlocked(ShekelError):
     Attributes:
         settled_count: The settled rows and transfers blocking the reset,
             a transfer once (**R-BAL126**); 0 when a held movement blocks.
-        holding_count: The rows and transfers holding a payment or purchase
-            blocking the reset, a transfer once; 0 when a settled one blocks.
+        holding_count: The rows holding a payment or purchase blocking the
+            reset; 0 when a settled item blocks.
     """
 
     def __init__(self, settled_count=0, holding_count=0):

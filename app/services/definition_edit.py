@@ -27,7 +27,9 @@ delete, and this module is its twin for the edit.
    write is the engine's
    (``recurrence_engine.propagate_to_unruled_definition``), the split the
    transfer twin drew after an adversarial review of plan step R10-b
-   measured a route applying a definition unconditionally.  The FLAGS need
+   measured a route applying a definition unconditionally.  **A changed
+   CATEGORY goes to every row besides, as a changed name does**
+   (:func:`_file_every_row`, step#6229).  The FLAGS need
    no propagation at all: ``Transaction.tracks_purchases`` and
    ``visible_to_companion`` read the definition for every row it names.
 
@@ -40,7 +42,6 @@ ids stays in the route (``routes/templates/_instances``).
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import recurrence_engine
-from app.services.card_cash_back_item import is_a_cash_back_item
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -117,20 +118,13 @@ def unruled_live_rows(template) -> list[Transaction]:
     ``_recurrence_maintain.classify_maintain_work`` uses to decide which rows a
     recurring definition's regeneration may rewrite.  A settled row is
     immutable history and an overridden one is a deliberate per-instance
-    change; neither follows the definition, here or there.  A one-off's
+    change; neither follows the definition, here or there, but in its name and
+    its category (:func:`apply_fields`, :func:`_file_every_row`).  A one-off's
     ONLY row carries no flag once the popover restates its price in place
     (**R-BAL29**; a row the interim between leaves 7b-1 and 7b-2 detached
     is re-attached by its next typed figure, **R-BAL37**), so it is always
     selected; a row of a MANY-row definition the owner re-priced is the
-    owner's (**R-BAL43**) and is skipped like any overridden row, so a
-    later category edit on the definition does not reach it.
-
-    **A card's Cash back item is the one whose SETTLED rows follow it**
-    (step#1038, ruling#5812: "all cash back counts under one category he picks
-    for the item").  Its rows are Paid from birth, so the Projected test would
-    select none of them and a category picked for the item would file nothing.
-    What follows is where the money is filed and never how much moved: a
-    settled row is worth its entries, and its $0.00 price is the item's.
+    owner's (**R-BAL43**) and is skipped like any overridden row.
 
     Args:
         template: The rule-less
@@ -143,17 +137,41 @@ def unruled_live_rows(template) -> list[Transaction]:
         definition whose recurrence was CLEARED keeps whatever survived that
         sweep, and this must be correct for all three.
     """
-    rows = db.session.query(Transaction).filter(
+    return db.session.query(Transaction).filter(
         Transaction.template_id == template.id,
+        is_projected_clause(Transaction),
         Transaction.is_override.is_(False),
         Transaction.is_deleted.is_(False),
-    )
-    if not is_a_cash_back_item(template.id):
-        rows = rows.filter(is_projected_clause(Transaction))
-    return rows.order_by(Transaction.id).all()
+    ).order_by(Transaction.id).all()
 
 
-def propagate_to_unruled_rows(template) -> list[int]:
+def _file_every_row(template) -> None:
+    """File every row of rule-less *template* under its category, whatever its state.
+
+    **As a rename reaches them** (step#6229): the grid groups a rule-less
+    definition's rows by category and name together (ruling **R-BAL34**), so a
+    paid, cancelled, overridden or hidden row left behind would split one item
+    into two lines, and a paid one was the row the owner had open.  No balance,
+    loan or card reads a category, so no figure of money moves.  A card's Cash
+    back item, whose rows are paid from birth, is filed by it like any other
+    (step#1038, ruling#5812: "all cash back counts under one category he picks
+    for the item").
+
+    Through the ORM and not one bulk UPDATE, so each row's version counter
+    moves and another tab's page of it, still showing the old category, is
+    told it is stale rather than putting it back.
+
+    Args:
+        template: The definition, its new category already applied.
+    """
+    for row in db.session.query(Transaction).filter(
+        Transaction.template_id == template.id,
+        Transaction.category_id.is_distinct_from(template.category_id),
+    ).order_by(Transaction.id):
+        row.category_id = template.category_id
+
+
+def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
     """Push a RULE-LESS definition's edited fields onto the rows it holds.
 
     The counterpart of regeneration for the one shape that does not
@@ -172,13 +190,21 @@ def propagate_to_unruled_rows(template) -> list[int]:
         template: The updated rule-less
             :class:`~app.models.transaction_template.TransactionTemplate`,
             its new field values already applied.
+        refiled: Whether this edit changed the category, which then reaches
+            every row (:func:`_file_every_row`).  The DOOR says, because only
+            it holds what the owner was shown: a row filed before its item was
+            re-filed keeps its category through an edit that says nothing
+            about one.
 
     Returns:
         The ids the pass RETAINED, for the door to report.
     """
-    return recurrence_engine.propagate_to_unruled_definition(
+    retained = recurrence_engine.propagate_to_unruled_definition(
         template, unruled_live_rows(template),
     )
+    if refiled:
+        _file_every_row(template)
+    return retained
 
 
 __all__ = [

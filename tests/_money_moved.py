@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from tests._cards import add_card_with_its_payoff
+from tests._form_controls import press
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
@@ -75,27 +76,33 @@ class World:
         })
 
     def paid(self, row, account=None) -> None:
-        """Press Paid (or Received) on *row*, from *account* when one is named."""
-        tender = {} if account is None else {"tender_account_id": str(account.id)}
-        self.post(f"/transactions/{row.id}/mark-done", **tender)
+        """Mark *row* paid: the cell's one click, or its popup's Paid (Received) from *account*.
+
+        Only the popup names an account, in its "Paid from" ("Received into") box.
+        """
+        if account is None:
+            self.post(f"/transactions/{row.id}/mark-done")
+            return
+        page = self.client.get(f"/transactions/{row.id}/full-edit").get_data(as_text=True)
+        response = press(
+            page, "Received" if row.is_income else "Paid", tender_account_id=str(account.id),
+        ).send(self.client)
+        assert response.status_code == 200, response.get_data(as_text=True)[:500]
 
     def undo(self, row) -> None:
         """Set a paid *row* back to Projected through the edit door.
 
-        Its payment is kept as a record with no day, still naming the account
-        it left (ruling R-BAL61), which is held here: it moves nothing.
+        Its payment goes with the undo (step#6229), which is held here.
         """
         db.session.refresh(row)
-        [account_id] = [entry.account_id for entry in row.entries]
+        assert len(row.entries) == 1
         response = self.client.patch(f"/transactions/{row.id}", data={
             "status_id": str(ref_cache.status_id(StatusEnum.PROJECTED)),
             "version_id": str(row.version_id),
         })
         assert response.status_code == 200, response.get_data(as_text=True)[:500]
         db.session.refresh(row)
-        assert [(entry.account_id, entry.settled_on) for entry in row.entries] == [
-            (account_id, None),
-        ]
+        assert row.entries == []
 
     def post(self, url, **data) -> None:
         """POST *data* to *url* and require the door to take it."""

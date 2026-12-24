@@ -13,6 +13,7 @@ from app.services import (
     status_seam,
     transfer_service,
 )
+from app.services.reconcile_service import SettleNoun, Tally
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
 from tests._ledger_reads import (
     linked_key_of,
@@ -270,15 +271,15 @@ class TestTheTransferArm:
             db.session.commit()
 
             outgoing = outstanding_set_of(_reconciled(seed_user))
-            assert outgoing.payment_total >= Decimal("75.00")
-            assert outgoing.deposit_count == 0
+            assert outgoing.settles[SettleNoun.PAYMENT].total >= Decimal("75.00")
+            assert SettleNoun.DEPOSIT not in outgoing.settles
 
             incoming = outstanding_set_of(
                 _reconciled(seed_user, account_id=savings.id),
             )
-            assert incoming.deposit_count == 1
-            assert incoming.deposit_total == Decimal("75.00")
-            assert incoming.payment_count == 0
+            assert incoming.settles == {
+                SettleNoun.DEPOSIT: Tally(count=1, total=Decimal("75.00")),
+            }
             assert transfer.id  # the same transfer, offered on both panels
 
     def test_a_row_that_is_not_yet_overdue_is_neither_offered_nor_settled(
@@ -684,9 +685,9 @@ class TestWhatATickBooks:
             db.session.commit()
 
             result = outstanding_set_of(_reconciled(seed_user))
-            assert result.deposit_count == 1
-            assert result.deposit_total == Decimal("1958.87")
-            assert result.payment_count == 0
+            assert result.settles == {
+                SettleNoun.DEPOSIT: Tally(count=1, total=Decimal("1958.87")),
+            }
             assert self._offered(seed_user)[deposit.id].is_income is True
 
             assert self._settle(seed_user, [deposit.id]) == 1
@@ -714,8 +715,9 @@ class TestWhatATickBooks:
             result = outstanding_set_of(_reconciled(seed_user))
             assert result.purchase_count == 2
             assert result.purchase_total == Decimal("100.00")
-            assert result.payment_count == 1
-            assert result.payment_total == Decimal("100.00")
+            assert result.settles == {
+                SettleNoun.PAYMENT: Tally(count=1, total=Decimal("100.00")),
+            }
             # Asserted by NAMING the fields, not by ``hasattr``: a probe on a
             # dataclass passes for any typo (``status_seam``'s own X-aa
             # lesson), so it would report "there is no combined total" about a
@@ -723,6 +725,5 @@ class TestWhatATickBooks:
             assert {field.name for field in fields(result)} == {
                 "groups",
                 "purchase_count", "purchase_total",
-                "payment_count", "payment_total",
-                "deposit_count", "deposit_total",
+                "settles",
             }

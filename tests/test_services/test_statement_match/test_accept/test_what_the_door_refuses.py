@@ -8,16 +8,15 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.statement_match import StatementMatch, StatementMatchMember
-from app.services import entry_service, statement_match, status_seam, transaction_service
+from app.services import entry_service, statement_match, transaction_service
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import ReviewedLine
 
 from tests._cards import add_card
-from tests._test_helpers import an_entered_day, typed
+from tests._test_helpers import an_entered_day, undo_payment, typed
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -472,24 +471,17 @@ class TestEveryOtherRefusalFires:
         assert purchase.settled_on == bank_day
         assert envelope.settled_on is None
 
-    def test_a_purchase_under_a_REVERTED_matched_envelope_matches(
+    def test_a_purchase_under_an_UNDONE_matched_envelope_matches(
         self, app, db, seed_user,
     ):
-        """The cross-match guard's last shape was a false refusal, and it matches.
+        """An envelope matched WHOLE, undone, then given a purchase: the purchase matches.
 
-        An EMPTY envelope is worth its plan and is matched WHOLE.  The owner
-        then reverts it: the match still names its covering movement (nothing
-        in the status seam touches ``statement_match_members``), the movement
-        is kept UN-DATED and counts nothing, and the row is Projected again,
-        so a purchase may be recorded against it.  This case pinned that
-        purchase's match as refused, "would count the same money twice"
-        (adversarial review 2026-09-18), until finding **CC-385** (plan step
-        ``credit_card:CC-5-4a-5``, leaf 5c-2b) measured the sentence false:
-        the purchase's line is the only line explaining the purchase's money.
-        Rewritten under the developer's rule-5 answer of 2026-10-05, "Allow
-        it, change test": *"The match saves: the $30 purchase is dated 9/26
-        and Checking goes down $30.00. The old $120 match stays flagged with
-        its Undo."* -- here a `$25.00` purchase under a `$100.00` envelope.
+        An EMPTY envelope is worth its plan and is matched whole.  The undo
+        takes its payment and the match away, so the `-$100.00` line is
+        unexplained again and the `$25.00` purchase is matched to its own.
+        A purchase beside the match a revert left standing was refused, "would
+        count the same money twice", until finding **CC-385** (plan step
+        ``credit_card:CC-5-4a-5``, leaf 5c-2b) measured that false.
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -501,12 +493,10 @@ class TestEveryOtherRefusalFires:
         )
         _submit(seed_user, lines=[whole_line], transactions=[envelope])
         assert envelope.status.is_settled
+        db.session.commit()
 
-        status_seam.apply_status_change(
-            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
-        assert envelope.status.is_settled is False
+        undo_payment(envelope)
+        assert db.session.query(StatementMatchMember).count() == 0
         purchase = a_purchase(
             seed_user, envelope, amount="25.00", purchased_on=bank_day,
         )
@@ -515,14 +505,10 @@ class TestEveryOtherRefusalFires:
             sequence_in_group=1,
         )
 
-        kept = envelope.covering_movements[0]
         _submit(seed_user, lines=[purchase_line], entries=[purchase])
 
         assert purchase.settled_on == bank_day
-        assert kept.settled_on is None
-        assert db.session.query(StatementMatchMember).filter_by(
-            transaction_entry_id=kept.id,
-        ).count() == 1, "the old match still names the kept payment"
+        assert envelope.covering_movements == []
 
     def test_a_purchase_matched_SEPARATELY_from_its_envelope_is_refused(
         self, app, db, seed_user,

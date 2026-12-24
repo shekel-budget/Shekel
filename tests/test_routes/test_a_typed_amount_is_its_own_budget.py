@@ -19,18 +19,18 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.amount_ownership import owns_its_amount
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import (
+    generate_row_of,
+    make_expense_template,
+)
 from tests.test_routes._statement_forms import ReconcileFormReader
+from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import (
-    _claimed,
     _form_fields,
-    _matched,
     _popover,
-    _settle,
 )
 from tests.test_routes.test_the_carried_into_cells import (
     _carry,
@@ -134,16 +134,15 @@ class TestTheBoxStatesTheOwnBudget:
         ]
         assert "Spending Money: $257.60 -- Projected" in _cell(auth_client, target)
 
-    @pytest.mark.parametrize("form", _FORMS)
-    def test_a_paid_row_shows_the_same_two_figures_locked(
-        self, auth_client, holding_a_carry, seed_periods, form,
+    def test_a_paid_rows_quick_edit_shows_the_same_two_figures_locked(
+        self, auth_client, holding_a_carry, seed_periods,
     ):
         """Marked Paid the box is disabled, still the own `$100.00`, the carry still under it."""
         _source, target = holding_a_carry
         transaction_service.settle_transaction(target)
         db.session.commit()
 
-        html = _form(auth_client, target, form)
+        html = _form(auth_client, target, "quick-edit")
 
         box = re.search(
             r'<input[^>]*name="estimated_amount"[^>]*>', html, re.S,
@@ -153,6 +152,21 @@ class TestTheBoxStatesTheOwnBudget:
         assert _carried_lines(html, target) == [
             f"+ $157.60 carried from {_day_of(seed_periods[1])}",
         ]
+
+    def test_a_paid_rows_page_says_the_same_two_figures_as_text(
+        self, auth_client, holding_a_carry, seed_periods,
+    ):
+        """Marked Paid its page draws no estimate box (ruling#6495): both figures, one line."""
+        _source, target = holding_a_carry
+        transaction_service.settle_transaction(target)
+        db.session.commit()
+
+        html = _form(auth_client, target, "full-edit")
+
+        assert 'name="estimated_amount"' not in html
+        assert (
+            f"Planned $100.00 + $157.60 carried from {_day_of(seed_periods[1])} Due"
+        ) in said(html)
 
     @pytest.mark.parametrize("form", _FORMS)
     def test_two_envelopes_carried_in_are_two_lines(
@@ -272,35 +286,23 @@ class TestWhatIsTypedStaysWhatWasTyped:
 
 
 class TestAZeroOfItsOwnIsNotAZeroTotal:
-    """Ruling R-CC129's caption on a row whose `$0.00` would still record the carry."""
+    """A row whose own `$0.00` still records the money carried into it."""
 
-    def test_no_caption_and_the_save_records_the_carried_money(
+    def test_the_save_records_the_carried_money(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Own `$0.00` beside Paid books the `$100.00` carried in, and the match stands.
+        """Own `$0.00` beside Paid books the `$100.00` carried in: `120 - 20 = $100.00`.
 
-        A `$120.00` envelope paid, matched to its bank line and set back to Projected
-        keeps its payment, and the card warns that `$0.00` saved as Paid would free that
-        line.  Once `120 - 20 = $100.00` is carried in, the same save records `$100.00`,
-        which frees nothing, so a card still warning would name an act it does not do.
+        Until step#6229 the card also warned, under ruling R-CC129, where `$0.00`
+        saved as Paid would free a kept payment's bank line, and this case held the
+        warning away from a row whose total was the carry.
         """
         with app.app_context():
-            # ``seed_periods`` replaced the bootstrap paycheck the caption helpers
-            # date the payment and its bank line from; here that is the target's.
-            seed_user = {**seed_user, "bootstrap_period": seed_periods[1]}
             template = _envelope(seed_user, "120.00")
             source, target = (
                 generate_row_of(template, period) for period in seed_periods[:2]
             )
             db.session.commit()
-            _settle(seed_user, target)
-            line = _matched(seed_user, target)
-            transaction_service.apply_requested_status(
-                target, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
-            db.session.commit()
-            caption = f'id="estimate-withdraws-{target.id}"'
-            assert caption in _popover(auth_client, target.id), "control: no carry"
             _spend(source, seed_user, "20.00")
             _carry(seed_user, seed_periods[0], seed_periods[1])
 
@@ -309,7 +311,6 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
             assert _carried_lines(html, target) == [
                 f"+ $100.00 carried from {_day_of(seed_periods[0])}",
             ]
-            assert caption not in html
             fields = _form_fields(html)
             fields["estimated_amount"] = "0.00"
             fields["status_id"] = str(ref_cache.status_id(StatusEnum.DONE))
@@ -319,5 +320,3 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
             row = db.session.get(Transaction, target.id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert sum(entry.amount for entry in row.entries) == Decimal("100.00")
-            assert db.session.query(StatementMatch).count() == 1
-            assert _claimed(seed_user, line)

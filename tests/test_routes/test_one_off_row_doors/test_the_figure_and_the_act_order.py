@@ -220,10 +220,14 @@ class TestAFigureAndACategoryOnASiblingsCard:
             assert row.category_id == other.id
             assert resolved_amount(row) == Decimal("0.00")
 
-    def test_a_sibling_already_its_own_is_skipped_by_a_later_category_edit(
+    def test_a_sibling_already_its_own_follows_a_later_category_edit_and_keeps_its_figure(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Reported at the leaf: an OWN sibling keeps its category until its own next edit."""
+        """An OWN sibling's $100.00 is its own; its category is the item's (step#6229).
+
+        It kept the old category until its own next edit, which the leaf
+        reported, and the grid drew one item as two lines until then.
+        """
         with app.app_context():
             row = _placed(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
@@ -239,7 +243,6 @@ class TestAFigureAndACategoryOnASiblingsCard:
                 cat for key, cat in seed_user["categories"].items()
                 if key != "Groceries"
             )
-            groceries = seed_user["categories"]["Groceries"].id
             resp = _submit(auth_client, row, category_id=str(other.id))
             assert resp.status_code == 200, resp.data
             db.session.expire_all()
@@ -247,7 +250,9 @@ class TestAFigureAndACategoryOnASiblingsCard:
             sibling = db.session.get(Transaction, sibling.id)
             assert row.category_id == other.id
             assert row.template.category_id == other.id
-            assert sibling.category_id == groceries
+            assert sibling.category_id == other.id
+            assert sibling.is_override is True
+            assert resolved_amount(sibling) == Decimal("100.00")
 
 
 class TestUnlockEditLock:

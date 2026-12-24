@@ -17,8 +17,6 @@ from tests._test_helpers import (
     cadence_payload,
     override_anchor,
     transfer_side_figure,
-    transfer_side_record,
-    typed,
 )
 from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import transfer_amount
@@ -507,7 +505,7 @@ class TestOneTimeTransfer:
             assert xfer.to_account_id == other.id
             assert xfer.from_account_id == seed_user["account"].id
 
-    def test_a_non_repeating_transfer_holding_a_record_is_retained_too(
+    def test_a_non_repeating_transfer_holding_a_note_is_retained_too(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The rule-less path asks the same question the recurring one does.
@@ -515,24 +513,14 @@ class TestOneTimeTransfer:
         **Found by an adversarial review of plan step R10-b.**  Removing the
         "cannot be moved between accounts" refusal made the two account columns
         propagate here -- and this door applied the definition unconditionally,
-        so a non-repeating transfer carrying a settlement record retained
-        through a revert had its pair moved in SILENCE, while the identical edit
-        on a RECURRING template was retained and reported.  That is the very
-        inconsistency the step removed, re-created in the opposite direction.
+        so a non-repeating transfer carrying the owner's own records had its
+        pair moved in SILENCE, while the identical edit on a RECURRING template
+        was retained and reported.  That is the very inconsistency the step
+        removed, re-created in the opposite direction.
 
-        The record is the one ``status_seam`` keeps when the owner reverts in
-        order to edit, beside the figure the TRANSFER keeps (its one home since
-        plan step ``balance:X-bi-6-4d-2``'s 4d-4 half, ruling **R-BAL366**;
-        each record carried a copy until then): a figure read off the OLD
-        destination's statement, which re-pointing the pair would re-file
-        against an account nobody asserted it on.  Each side's kept record
-        hangs off the transfer since plan step ``balance:X-bi-6-4d-2`` and is
-        read there, not off the twins (ruling R-BAL167 class 1, plan step
-        balance:X-bi-6-4d-2).  It also counted
-        the twins on the old destination until plan step
-        ``balance:X-bi-6-4d-2``, which births none; the transfer's own
-        destination column, re-read, says where the side is (ruling R-BAL167
-        class 1, plan step balance:X-bi-6-4d-2).
+        The record was the payment a revert kept until step#6229, whose undo
+        removes it; the owner's note is the one record an unpaid transfer
+        holds now (``transfer_recurrence._rows_holding_owner_records``).
         """
         with app.app_context():
             savings = _create_savings_account(seed_user)
@@ -546,23 +534,19 @@ class TestOneTimeTransfer:
                 p for p in seed_periods_today if p.start_date > display_today()
             ]
             tmpl = self._create_non_repeating(
-                auth_client, seed_user, savings, future[0], name="Has A Record",
+                auth_client, seed_user, savings, future[0], name="Has A Note",
             )
             xfer = db.session.query(Transfer).filter_by(
                 transfer_template_id=tmpl.id).one()
-            transfer_service.settle_transfer(
-                xfer.id, seed_user["user"].id, submitted=typed(Decimal("412.90")),
-            )
             transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+                xfer.id, seed_user["user"].id, notes="ask before moving this",
             )
             db.session.commit()
             tmpl_id, xfer_id, other_id = tmpl.id, xfer.id, other.id
             savings_id = savings.id
 
             resp = auth_client.post(f"/transfers/{tmpl_id}", data={
-                "name": "Has A Record",
+                "name": "Has A Note",
                 "amount": "500.00",
                 "from_account_id": str(seed_user["account"].id),
                 "to_account_id": str(other_id),
@@ -579,15 +563,9 @@ class TestOneTimeTransfer:
             ).to_account_id == other_id, "the definition itself still moves"
             held = db.session.get(Transfer, xfer_id)
             assert held.to_account_id == savings_id, (
-                "the row carrying a recorded figure was re-filed anyway"
+                "the row carrying the owner's note was moved anyway"
             )
-            assert all(
-                transfer_side_record(db.session, xfer_id, account_id) is not None
-                for account_id in (held.from_account_id, held.to_account_id)
-            ), "the retained record on the reverted pair"
-            assert held.settled_figure == Decimal("412.90"), (
-                "the retained figure on the reverted pair"
-            )
+            assert held.notes == "ask before moving this"
 
     def test_changing_accounts_is_allowed_with_no_live_transfer(
         self, app, auth_client, seed_user, seed_periods_today,

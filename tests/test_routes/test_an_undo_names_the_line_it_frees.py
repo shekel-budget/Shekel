@@ -22,10 +22,9 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from tests._test_helpers import side_records_by_key
+from tests._events import event_of, events_of, matches, payment_of
 from tests.test_routes._undo_button import undo_button
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
@@ -75,9 +74,8 @@ class TestABill:
             assert response.headers["HX-Trigger"] == "gridRefresh"
             _committed()
             row = db.session.get(Transaction, hotel.id)
-            assert (row.status_id, row.settled_on) == (_projected(), None)
-            assert row.entries == []
-            assert db.session.query(StatementMatch).count() == 0
+            assert row.status_id == _projected()
+            assert (events_of(row), matches()) == ((), ())
             assert not _claimed(seed_user, line)
 
     def test_an_unmatched_payment_names_nothing_and_the_press_undoes_it(
@@ -97,7 +95,7 @@ class TestABill:
             _committed()
             row = db.session.get(Transaction, hotel.id)
             assert row.status_id == _projected()
-            assert row.entries == []
+            assert not events_of(row)
 
     def test_a_press_naming_no_line_is_redrawn_and_the_second_goes_ahead(
         self, app, auth_client, seed_user,
@@ -113,7 +111,7 @@ class TestABill:
             _committed()
             row = db.session.get(Transaction, hotel.id)
             assert row.status.is_settled
-            assert len(row.covering_movements) == 1
+            assert payment_of(row) is not None
             assert _claimed(seed_user, line)
             button = undo_button(redrawn)
             assert button.values["shown_lines"] == str(line.id)
@@ -121,7 +119,7 @@ class TestABill:
             assert button.press(auth_client).status_code == 200
 
             _committed()
-            assert db.session.get(Transaction, hotel.id).entries == []
+            assert not events_of(db.session.get(Transaction, hotel.id))
             assert not _claimed(seed_user, line)
 
 
@@ -147,9 +145,7 @@ class TestATransfer:
             _committed()
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.status_id == _projected()
-            assert (xfer.settled_figure, xfer.settled_figure_source_id) == (None, None)
-            assert side_records_by_key(xfer) == {}
-            assert db.session.query(StatementMatch).count() == 0
+            assert (events_of(xfer), matches()) == ((), ())
 
     def test_a_press_naming_no_line_is_refused_and_writes_nothing(
         self, app, auth_client, seed_user,
@@ -165,9 +161,9 @@ class TestATransfer:
             _committed()
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.status.is_settled
-            assert len(side_records_by_key(xfer)) == 2
+            assert len(event_of(xfer).sides) == 2
             assert _claimed(seed_user, line)
 
             assert undo_button(redrawn).press(auth_client).status_code == 200
             _committed()
-            assert side_records_by_key(db.session.get(Transfer, xfer.id)) == {}
+            assert not events_of(db.session.get(Transfer, xfer.id))

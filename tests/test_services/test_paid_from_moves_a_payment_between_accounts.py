@@ -22,7 +22,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AcctTypeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import AcctTypeEnum, StatusEnum
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -30,12 +30,13 @@ from app.services import status_seam, transaction_service
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.grid_view_service import drawn_status
 from app.services.match_press import NOTHING_SHOWN, Press, Shown
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
+from tests._events import BankDay, HowKnown, events_of, payment_of
 from tests._test_helpers import (
     add_txn,
+    an_entered_day,
     create_account_of_type,
     generate_row_of,
     make_expense_template,
@@ -87,7 +88,7 @@ def _paid(row, account):
     else:
         transaction_service.settle_transaction(
             row, tender_account_id=account.id,
-            settle_day=SettleDay(day=_JAN_3, basis=SettledDayBasisEnum.ENTERED),
+            settle_day=an_entered_day(_JAN_3),
         )
     db.session.commit()
     return row
@@ -97,9 +98,7 @@ def _correct(row, account, *, status=StatusEnum.DONE, press=None, day=None):
     """Save *row*'s page with "Paid from" *account*, and commit."""
     transaction_service.apply_requested_status(
         row, _status(status), press=press,
-        settle_day=None if day is None else SettleDay(
-            day=day, basis=SettledDayBasisEnum.ENTERED,
-        ),
+        settle_day=None if day is None else an_entered_day(day),
         stated=transaction_service.StatedRecord(tender_account_id=account.id),
     )
     db.session.commit()
@@ -112,8 +111,8 @@ def _fresh(row_id):
 
 
 def _payment(row_id):
-    """The row's one payment, read again from the database."""
-    return status_seam.covering_movement_of(_fresh(row_id))
+    """The row's one payment, read again from the database, or ``None``."""
+    return payment_of(_fresh(row_id))
 
 
 def _assert_unmoved(row_id, account, *, status=StatusEnum.DONE):
@@ -122,15 +121,15 @@ def _assert_unmoved(row_id, account, *, status=StatusEnum.DONE):
     payment = _payment(row_id)
     row = db.session.get(Transaction, row_id)
     assert row.status_id == _status(status)
-    assert (payment.account_id, payment.amount, payment.settled_on, row.settled_on) == (
-        account.id, _EIGHTY, _JAN_3, _JAN_3,
+    assert (payment.side.account_id, payment.amount, payment.happened_on) == (
+        account.id, _EIGHTY, _JAN_3,
     )
 
 
 def _facts(row_id):
     """Every stored fact of a row and its payment, but which row and when it was written."""
-    payment = _payment(row_id)
-    row = db.session.get(Transaction, row_id)
+    row = _fresh(row_id)
+    payment = status_seam.covering_movement_of(row)
     apart = {"id", "transaction_id", "created_at", "updated_at", "version_id",
              "template_id", "name"}
     return [
@@ -151,13 +150,13 @@ class TestThePaymentMoves:
         card = _card(seed_user)
         checking = seed_user["account"]
         row = _paid(_bill(seed_user, seed_periods[0]), checking)
-        before = _payment(row.id).id
+        before = _payment(row.id).ref
         assert _balances(seed_user, card, _JAN_10, _JAN_3) == (Decimal("920.00"), _ZERO)
 
         _correct(row, card)
 
         payment = _payment(row.id)
-        assert (payment.id, payment.account_id, payment.amount, payment.settled_on) == (
+        assert (payment.ref, payment.side.account_id, payment.amount, payment.happened_on) == (
             before, card.id, _EIGHTY, _JAN_3,
         ), "the same payment, moved"
         assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
@@ -169,7 +168,7 @@ class TestThePaymentMoves:
         """$1,000.00 and -$80.00 before; $920.00 and $0.00 after: the card owes nothing."""
         card = _card(seed_user)
         row = _paid(_bill(seed_user, seed_periods[0]), card)
-        before = _payment(row.id).id
+        before = _payment(row.id).ref
         assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-80.00"),
         )
@@ -177,7 +176,7 @@ class TestThePaymentMoves:
         _correct(row, seed_user["account"])
 
         payment = _payment(row.id)
-        assert (payment.id, payment.account_id, payment.amount, payment.settled_on) == (
+        assert (payment.ref, payment.side.account_id, payment.amount, payment.happened_on) == (
             before, seed_user["account"].id, _EIGHTY, _JAN_3,
         )
         assert _balances(seed_user, card, _JAN_10, _JAN_3) == (Decimal("920.00"), _ZERO)
@@ -192,7 +191,7 @@ class TestThePaymentMoves:
         _correct(row, amex)
 
         payment = _payment(row.id)
-        assert (payment.account_id, payment.amount, payment.settled_on) == (
+        assert (payment.side.account_id, payment.amount, payment.happened_on) == (
             amex.id, _EIGHTY, _JAN_3,
         )
         assert _balances(seed_user, visa, _JAN_10, _JAN_3) == (Decimal("1000.00"), _ZERO)
@@ -208,7 +207,7 @@ class TestThePaymentMoves:
         _correct(row, savings)
 
         payment = _payment(row.id)
-        assert (payment.account_id, payment.amount) == (savings.id, _EIGHTY)
+        assert (payment.side.account_id, payment.amount) == (savings.id, _EIGHTY)
 
     def test_a_bill_moved_to_a_card_is_the_bill_credit_puts_there(
         self, seed_user, seed_periods,
@@ -237,7 +236,7 @@ class TestThePaymentMoves:
         _correct(refund, savings, status=StatusEnum.RECEIVED)
 
         payment = _payment(refund.id)
-        assert (payment.account_id, payment.amount) == (savings.id, Decimal("25.00"))
+        assert (payment.side.account_id, payment.amount) == (savings.id, Decimal("25.00"))
 
     def test_a_bill_that_lives_on_a_card_moves_to_checking(self, seed_user, seed_periods):
         """An $80.00 bill planned on the Visa and Paid there, corrected to Checking."""
@@ -245,11 +244,11 @@ class TestThePaymentMoves:
         row = _bill(seed_user, seed_periods[0], account=card)
         transaction_service.settle_transaction(row)
         db.session.commit()
-        assert _payment(row.id).account_id == card.id, "CONTROL: paid on its own card"
+        assert _payment(row.id).side.account_id == card.id, "CONTROL: paid on its own card"
 
         _correct(row, seed_user["account"])
 
-        assert _payment(row.id).account_id == seed_user["account"].id
+        assert _payment(row.id).side.account_id == seed_user["account"].id
 
     def test_the_account_it_is_on_is_the_echo(self, seed_user, seed_periods):
         """The Visa named on a payment already there: nothing changes, nothing is refused."""
@@ -282,7 +281,11 @@ class TestAMatchedPayment:
         ("Checking", "Visa"), ("Visa", "Checking"), ("Visa", "Amex"),
     ])
     def test_it_moves_and_its_line_is_free(self, seed_user, seed_periods, was, now):
-        """The $80.00 is on the new account, dated Jan 3; the old account's line is unmatched."""
+        """The $80.00 is on the new account; the old account's line is unmatched.
+
+        It keeps Jan 3, the day that line showed, as undoing a match by hand leaves a payment
+        its day (``statement_match/_release.py``; step#6237 settles whether both should).
+        """
         accounts = {
             "Checking": seed_user["account"], "Visa": _card(seed_user),
             "Amex": add_card(seed_user, "Amex"),
@@ -294,9 +297,8 @@ class TestAMatchedPayment:
             _correct(row, accounts[now], press=press)
 
         payment = _payment(row.id)
-        assert (payment.account_id, payment.amount, payment.settled_on) == (
-            accounts[now].id, _EIGHTY, _JAN_3,
-        )
+        assert (payment.side.account_id, payment.amount) == (accounts[now].id, _EIGHTY)
+        assert payment.side.bank_day == BankDay(_JAN_3, HowKnown.BANK)
         assert matched_subjects(accounts[was].id).lines == set()
 
     def test_a_page_that_did_not_name_the_line_moves_nothing(
@@ -306,11 +308,13 @@ class TestAMatchedPayment:
         card = _card(seed_user)
         row = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
         line = _matched(seed_user, row, seed_user["account"])
+        before = _payment(row.id)
 
         with pytest.raises(PageOutOfDate), Press(NOTHING_SHOWN) as press:
             _correct(row, card, press=press)
 
-        _assert_unmoved(row.id, seed_user["account"])
+        db.session.rollback()
+        assert _payment(row.id) == before
         assert matched_subjects(seed_user["account"].id).lines == {line.id}
 
 
@@ -435,7 +439,7 @@ class TestWhatIsRefused:
 
         assert "'Visa' is a credit card" in str(refused.value)
         db.session.rollback()
-        assert [entry.account_id for entry in _fresh(row.id).entries] == [
+        assert [one.side.account_id for one in events_of(_fresh(row.id))] == [
             seed_user["account"].id,
         ]
 
@@ -465,7 +469,7 @@ class TestADayTheCardsOpeningHolds:
         _correct(row, card, day=_JAN_10)
 
         payment = _payment(row.id)
-        assert (payment.account_id, payment.amount, payment.settled_on) == (
+        assert (payment.side.account_id, payment.amount, payment.happened_on) == (
             card.id, _EIGHTY, _JAN_10,
         )
 

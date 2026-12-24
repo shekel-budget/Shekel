@@ -21,9 +21,10 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.category import Category
 from app.models.transaction import Transaction
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.one_off import place_row_of
 from tests._cards import add_card
+from tests._events import event_of
 from tests._every_balance import every_balance
 from tests._form_controls import enabled_form_controls
 from tests._test_helpers import derived_span, field_is_disabled
@@ -113,8 +114,7 @@ class TestAPaidOneOff:
         db.session.commit()
         paid = every_balance(seed_user, seed_periods_today)
         assert paid != without, "CONTROL: the balances read the payment"
-        payment = status_seam.covering_movement_of(row)
-        before = (payment.id, payment.account_id, payment.amount, payment.settled_on)
+        before = event_of(row)
 
         assert not field_is_disabled(_card(auth_client, row), "category_id")
         response = _submit(auth_client, row, category_id=str(_rent(seed_user)))
@@ -124,10 +124,7 @@ class TestAPaidOneOff:
         assert _filed(row) == ([_rent(seed_user)], _rent(seed_user))
         row = _fresh(row)
         assert row.status_id == _status(StatusEnum.DONE)
-        payment = status_seam.covering_movement_of(row)
-        assert (
-            payment.id, payment.account_id, payment.amount, payment.settled_on,
-        ) == before
+        assert event_of(row) == before
         assert every_balance(seed_user, seed_periods_today) == paid
 
     def test_every_row_of_the_item_follows(

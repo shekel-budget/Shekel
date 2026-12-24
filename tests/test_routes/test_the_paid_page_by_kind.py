@@ -24,24 +24,24 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import SettleDay
 from tests._cards import add_card, add_savings
+from tests._events import events_of, payment_of
 from tests._every_balance import every_balance
 from tests._test_helpers import (
     add_entry,
     add_txn,
+    an_entered_day,
     create_transfer,
     derived_span,
     field_is_disabled,
     generate_row_of,
     make_expense_template,
     resolved_amount,
-    side_records_by_key,
     typed,
 )
 from tests.test_routes._statement_forms import form_fields
@@ -65,11 +65,6 @@ def _status(member):
 def _payday(periods):
     """The first day of the paycheck holding today."""
     return derived_span(periods[_NOW]).start_date
-
-
-def _entered(day):
-    """*day* as a day the owner typed."""
-    return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
 
 
 def _row(seed_user, periods, name, amount, **facts):
@@ -100,7 +95,7 @@ def _envelope(seed_user, periods, bought=_BOUGHT):
 def _paid(row, day, *, figure=None, card=None):
     """Mark *row* paid on *day*, at *figure* and on *card* where named; commit and return it."""
     transaction_service.settle_transaction(
-        row, settle_day=_entered(day),
+        row, settle_day=an_entered_day(day),
         submitted=None if figure is None else typed(Decimal(figure)),
         tender_account_id=None if card is None else card.id,
     )
@@ -118,8 +113,8 @@ def _paid_transfer(seed_user, periods, *, left_on=None):
     db.session.commit()
     payday = _payday(periods)
     transfer_service.settle_transfer(xfer.id, xfer.user_id, side_days=(
-        transfer_service.SideDay(xfer.from_account_id, _entered(left_on or payday)),
-        transfer_service.SideDay(xfer.to_account_id, _entered(payday)),
+        transfer_service.SideDay(xfer.from_account_id, an_entered_day(left_on or payday)),
+        transfer_service.SideDay(xfer.to_account_id, an_entered_day(payday)),
     ))
     db.session.commit()
     return xfer
@@ -140,7 +135,7 @@ def _one_paid(kind, seed_user, periods):
             stated=transaction_service.StatedRecord(figure=typed(Decimal("120.00"))),
         )
         db.session.commit()
-        assert [m.account_id for m in row.covering_movements] == [card.id]
+        assert payment_of(row).side.account_id == card.id
         return row
     if kind == "deposit":
         return _paid(
@@ -184,8 +179,8 @@ def _fresh(item):
 def _holds_a_payment(item):
     """Whether *item* holds a payment of its own."""
     if isinstance(item, Transfer):
-        return side_records_by_key(item) != {}
-    return item.covering_movements != []
+        return bool(events_of(item))
+    return payment_of(item) is not None
 
 
 def _asked(kind, day):
@@ -344,8 +339,7 @@ class TestEachKindsPage:
         if kind == "transfer":
             again = auth_client.post(f"/transfers/instance/{item.id}/mark-done")
         else:
-            assert after.settled_on is None
-            assert len(after.entries) == (3 if kind == "envelope" else 0)
+            assert len(events_of(after)) == (3 if kind == "envelope" else 0)
             again = auth_client.post(f"/transactions/{item.id}/mark-done")
         assert again.status_code == 200
         assert settled_figure(_fresh(item)) == Decimal({
@@ -405,7 +399,7 @@ class TestWhatAnEnvelopeSays:
         source = _envelope(seed_user, seed_periods_today)
         target = generate_row_of(source.template, seed_periods_today[_NOW + 1])
         transaction_service.settle_from_entries(
-            source, settle_day=_entered(_payday(seed_periods_today)), rolled_into=target,
+            source, settle_day=an_entered_day(_payday(seed_periods_today)), rolled_into=target,
         )
         db.session.commit()
         assert resolved_amount(_fresh(target)) == Decimal("448.80")
@@ -430,7 +424,7 @@ class TestACloseAtNothing:
         """$0.00 typed over $120.00: its day is the day it was closed, and Undo opens it."""
         row = _one_paid("bill", seed_user, seed_periods_today)
         assert _save(auth_client, row, settled_amount="0.00").status_code == 200
-        assert _fresh(row).entries == [], "CONTROL: no payment is left"
+        assert not events_of(_fresh(row)), "CONTROL: no payment is left"
 
         page = _page(auth_client, row)
         button = undo_button(page)
@@ -566,7 +560,7 @@ class TestAnUndoThatWouldBeRefused:
         source = _envelope(seed_user, seed_periods_today)
         target = generate_row_of(source.template, seed_periods_today[_NOW + 1])
         transaction_service.settle_from_entries(
-            source, settle_day=_entered(_payday(seed_periods_today)), rolled_into=target,
+            source, settle_day=an_entered_day(_payday(seed_periods_today)), rolled_into=target,
         )
         _paid(target, _payday(seed_periods_today))
 
@@ -702,7 +696,7 @@ class TestTheDoorsGrade:
 
     @pytest.mark.parametrize("kind", ["bill", "transfer"])
     def test_another_owner_is_told_it_is_not_there(
-        self, app, auth_client, second_auth_client, seed_user, seed_periods_today, kind,
+        self, auth_client, second_auth_client, seed_user, seed_periods_today, kind,
     ):
         """404 with the door's own words, the payment standing; the owner's press then works."""
         item = _one_paid(kind, seed_user, seed_periods_today)
@@ -717,5 +711,5 @@ class TestTheDoorsGrade:
 
 def _payment_of(row):
     """*row*'s one payment as ``(amount, account, day)``, read fresh."""
-    (movement,) = _fresh(row).covering_movements
-    return movement.amount, movement.account_id, movement.settled_on
+    paid = payment_of(_fresh(row))
+    return paid.amount, paid.side.account_id, paid.happened_on

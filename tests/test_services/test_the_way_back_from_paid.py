@@ -24,6 +24,7 @@ from app.services import status_seam, transaction_service
 from app.services.state_machine import PlanFact
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._events import payment_of
 from tests._test_helpers import (
     add_entry,
     add_txn,
@@ -96,7 +97,7 @@ class TestTheActsName:
         db.session.commit()
         row = _paid(row)
 
-        assert bool(row.covering_movements) is (not bought), "CONTROL: what it holds"
+        assert (payment_of(row) is None) is bool(bought), "CONTROL: what it holds"
         assert status_seam.undo_act(row) == act
 
 

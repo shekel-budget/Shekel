@@ -555,28 +555,29 @@ def transfer_side_settle_day(db_session, transfer_id, account_id):
     )
 
 
-def undo_payment(item):
-    """Set a paid row or transfer back to Projected as its popover's Undo does, and commit.
+def press_undo(item):
+    """Take a paid row or transfer back to Projected as its page's Undo does; does not commit.
 
     The undo removes the payment and withdraws a match naming nothing else
     (step#6229), so the press names each bank line that frees, as the page's
-    caption does (ruling **R-CC127**).
+    question does (ruling **R-CC127**).
 
     Args:
         item: A settled :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer`.
+
+    Raises:
+        ValidationError: The door refuses it, an *item* that is not paid
+            among them.
     """
     # pylint: disable=import-outside-toplevel -- same lazy-app-import
     # convention every helper in this module follows.
-    from app import ref_cache
-    from app.enums import StatusEnum
     from app.extensions import db
     from app.models.transfer import Transfer
     from app.services import (
         match_press, match_withdrawal, transaction_service, transfer_service,
     )
 
-    projected = ref_cache.status_id(StatusEnum.PROJECTED)
     is_transfer = isinstance(item, Transfer)
     records = item.covering_movements if not is_transfer else [
         record for record in (
@@ -589,13 +590,21 @@ def undo_payment(item):
     )
     with match_press.Press(named) as press:
         if is_transfer:
-            transfer_service.update_transfer(
-                item.id, item.user_id, status_id=projected, press=press,
-            )
+            transfer_service.undo_transfer(item.id, item.user_id, press=press)
         else:
-            transaction_service.apply_requested_status(
-                item, projected, press=press,
-            )
+            transaction_service.undo_payment(item, press=press)
+
+
+def undo_payment(item):
+    """:func:`press_undo`, committed.
+
+    Args:
+        item: As :func:`press_undo`'s.
+    """
+    # pylint: disable=import-outside-toplevel -- as :func:`press_undo`'s.
+    from app.extensions import db
+
+    press_undo(item)
     db.session.commit()
 
 

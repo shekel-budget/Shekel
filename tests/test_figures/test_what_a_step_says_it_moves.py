@@ -12,17 +12,17 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.services import carry_forward_service, transaction_service, transfer_service
 from app.services.balance_at import BalanceContext
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
 from tests._cards import add_card, add_savings
+from tests._events import paid
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     add_entry,
     add_txn,
+    an_entered_day,
     create_transfer,
     generate_row_of,
     make_expense_template,
@@ -180,8 +180,14 @@ def _opens(db, tmp_path, pages, kept):
     return said
 
 
-def _matched_line(db, seed_user, account, day, amount, words, **parents):
-    """Commit a line of *amount* the bank words as *words*, matched to the parent named."""
+def _matched_line(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    db, seed_user, account, day, amount, words, **parents,
+):
+    """Commit a line of *amount* the bank words as *words*, matched to the parent named.
+
+    Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) -- the
+    session, the owner, and the four facts of a bank line.
+    """
     line = a_bank_line(
         seed_user, an_import(seed_user, account), amount=amount, posted_on=day, description=words,
     )
@@ -199,9 +205,9 @@ def _matched_line(db, seed_user, account, day, amount, words, **parents):
      "-120.00, 115.00, 115.00, 120.00, 120.00, -120.00",
      "120.00, 115.00, 120.00, 120.00, 120.00, 115.00, 120.00, -120.00"),
 ], ids=["from checking", "put on a card"])
-def test_a_paid_bills_page_opens_on_its_payment(
+def test_a_paid_bills_page_opens_on_its_payment(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     db, seed_user, seed_periods_today, tmp_path, on_a_card, before, after,
-):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+):
     """Electric, planned 115.00 and paid 120.00, matched to the bank's -120.00.
 
     Pylint: ``too-many-arguments`` (7/5), ``too-many-positional-arguments`` (7/5) -- four
@@ -213,7 +219,6 @@ def test_a_paid_bills_page_opens_on_its_payment(
     """
     period = seed_periods_today[4]
     account = add_card(seed_user) if on_a_card else seed_user["account"]
-    figure = typed(Decimal("120.00"))
     row = add_txn(
         db.session, seed_user, period, "Electric", Decimal("115.00"), due_date=period.start_date,
     )
@@ -222,12 +227,11 @@ def test_a_paid_bills_page_opens_on_its_payment(
         transaction_service.mark_as_credit(row, day=period.start_date)
         db.session.commit()
         transaction_service.apply_requested_status(
-            row, row.status_id, stated=transaction_service.StatedRecord(figure=figure),
+            row, row.status_id,
+            stated=transaction_service.StatedRecord(figure=typed(Decimal("120.00"))),
         )
     else:
-        transaction_service.settle_transaction(row, submitted=figure, settle_day=SettleDay(
-            day=period.start_date, basis=SettledDayBasisEnum.ENTERED,
-        ))
+        paid(row, on=period.start_date, amount=Decimal("120.00"))
     db.session.commit()
     _matched_line(
         db, seed_user, account, period.start_date, "-120.00", "POWER CO", transactions=[row],
@@ -302,7 +306,7 @@ def test_a_paid_transfers_page_opens_on_its_payment(db, seed_user, seed_periods_
         due_date=period.start_date,
     )
     db.session.commit()
-    day = SettleDay(day=period.start_date, basis=SettledDayBasisEnum.ENTERED)
+    day = an_entered_day(period.start_date)
     transfer_service.settle_transfer(xfer.id, xfer.user_id, side_days=tuple(
         transfer_service.SideDay(account, day)
         for account in (xfer.from_account_id, xfer.to_account_id)
@@ -332,7 +336,7 @@ class _BeforeTheStep:
     def execute(self, query):
         """Answer the query for payments with those two, and every other with nothing."""
         kept = [(70, 7, None, Decimal("43.06"), 1), (80, 8, None, Decimal("25.00"), 1)]
-        return kept if "covers_settlement" in query else []
+        return kept if "settled_figure" in query else []
 
 
 def test_a_cancelled_item_no_longer_says_the_amount_it_kept():

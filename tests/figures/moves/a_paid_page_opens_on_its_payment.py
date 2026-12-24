@@ -95,7 +95,7 @@ def expected(figures, records):
 
 
 def _payments(records):
-    """Return each row's payments, then each transfer's: amount, account and lines freed with it."""
+    """Return each row's payments, then each transfer's: amount, account and lines it frees."""
     freed = {
         entry: [amount for amount in lines if amount is not None]
         for entry, lines in records.execute(_FREED)

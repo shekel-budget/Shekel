@@ -20,6 +20,7 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services import entry_service, transaction_service
 from app.services.row_valuation import settled_figure
+from tests._events import Kind, event_of, payment_of, purchases_of
 from tests._test_helpers import one_off_row_of, typed
 
 
@@ -92,8 +93,8 @@ def test_a_figure_typed_over_purchases_is_refused_with_tracking_off(
             ) in _said(refused)
         db.session.expire_all()
         assert settled_figure(row) == Decimal("40.00")
-        assert not row.covering_movements
-        assert [entry.amount for entry in row.purchases] == [Decimal("40.00")]
+        assert payment_of(row) is None
+        assert [bought.amount for bought in purchases_of(row)] == [Decimal("40.00")]
 
 
 def test_a_purchase_beside_a_payment_is_refused(
@@ -104,8 +105,8 @@ def test_a_purchase_beside_a_payment_is_refused(
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
         db.session.commit()
-        (payment,) = row.covering_movements
-        assert payment.amount == Decimal("100.00"), "precondition: paid as one payment"
+        assert event_of(row).kind is Kind.PAYMENT, "precondition: paid as one payment"
+        assert event_of(row).amount == Decimal("100.00")
 
         refused = auth_client.post(f"/transactions/{row.id}/entries", data={
             "amount": "40.00", "direction": entry_service.CHARGE,
@@ -120,5 +121,5 @@ def test_a_purchase_beside_a_payment_is_refused(
         ) in _said(refused)
         db.session.expire_all()
         assert settled_figure(row) == Decimal("100.00")
-        assert not row.purchases
-        assert [entry.amount for entry in row.covering_movements] == [Decimal("100.00")]
+        assert not purchases_of(row)
+        assert payment_of(row).amount == Decimal("100.00")

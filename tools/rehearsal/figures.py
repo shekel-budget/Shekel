@@ -101,14 +101,19 @@ _AT_ONCE = len(_SIDES) * sum(len(day.shares) for day in DAYS.values())
 
 NOT_MEASURED = (
     "not measured: anything an owner does after the deploy (every figure is read on a copy "
-    "nobody has used since); balances on the later day; what a past day said of any day after it "
-    "but four (tests/figures/past_days.py); on a page, its dates, its numbers with neither a "
-    "point nor a dollar sign, and short forms such as $9.9M; the pages of a companion with no "
-    "second factor; a page at any setting but those tests/figures/addresses.py asks for; and the "
-    "pages that file leaves out, each with its reason")
+    "nobody has used since); the family balance on the later day; what a past day said of any "
+    "day after it but four (tests/figures/past_days.py); what a purchase the bank has not taken, "
+    "or a charge on a card's page, is called; on a page, its words and dates but a grid cell's, "
+    "its numbers with neither a point nor a dollar sign, and short forms such as $9.9M; which "
+    "window a page opened on, but by its amounts, where tests/figures/addresses.py does not ask "
+    "for that one, as of the grid; the pages of a companion with no second factor; a page at any "
+    "setting but those that file asks for; and the pages it leaves out, each with its reason")
 #: How the reader writes an address that answered something other than a page
 #: (``tests/figures/pages.py``).
 _NO_PAGE = "answered "
+#: How it ends the name of the window a page opened on (there too), a figure no address was
+#: asked for.
+_OPENS_ON = "/opens-on"
 
 
 def refuse_in_git(out: Path) -> None:
@@ -228,7 +233,7 @@ def unanswered(reading: readings.Reading) -> str:
     """How many of the addresses in ``reading`` answered no page: two versions that both refuse
     one read alike, so the run says how many there are."""
     answers = [value for name, value in reading.figures.items()
-               if readings.family_of(name) == "page"]
+               if readings.family_of(name) == "page" and not name.endswith(_OPENS_ON)]
     refused = sum(value.startswith(_NO_PAGE) for value in answers)
     return f"base's addresses that answered no page: {refused} of {len(answers)}"
 

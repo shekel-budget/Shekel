@@ -14,6 +14,7 @@ from app.extensions import db
 from app.services import entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
+from tests._events import event, shown
 from tests._test_helpers import an_entered_day, observed, typed
 
 from tests.test_services.test_statement_match._builders import (
@@ -346,7 +347,9 @@ class TestASettledPurchaseTakesTheBanksFigure:
         The last case is the one that matters: a person's figure beside the
         BANK's day is still a person's, so the figure's source is read off the
         figure and never off the day (ruling **R-BAL69**).  Each was refused
-        until **ruling#4901**.
+        until **ruling#4901**.  That case's purchase was matched to the bank's
+        own `-$121.12` first, and the save hands its day back as the edit form
+        does.
         """
         day = seed_user["bootstrap_period"].start_date
         envelope, purchase = self._settled_envelope_with_a_purchase(
@@ -356,6 +359,8 @@ class TestASettledPurchaseTakesTheBanksFigure:
             {} if basis is None
             else {"settle_day": SettleDay(day=day, basis=basis)}
         )
+        if basis is SettledDayBasisEnum.OBSERVED:
+            shown(event(purchase.id), Decimal("-121.12"), day)
 
         entry_service.update_entry(
             purchase.id, seed_user["user"].id,

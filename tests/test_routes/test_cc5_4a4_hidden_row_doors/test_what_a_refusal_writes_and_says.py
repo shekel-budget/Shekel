@@ -170,6 +170,10 @@ class TestARefusedRemovalIsTheListsBanner:
         The close records a fixed figure, so removing the purchase is refused
         (``entry_service.closed_purchases_refusal``).  Before: that ``ValidationError``
         had no arm in the route, a 500.
+
+        **No door puts a purchase beside a payment**: the add door refuses it with
+        this same sentence.  So the builders write the pair, to see that the delete
+        door asks the same rule.
         """
         with app.app_context():
             start = seed_user["bootstrap_period"].start_date

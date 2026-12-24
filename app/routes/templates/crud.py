@@ -295,16 +295,14 @@ def edit_template(template_id):
     categories = category_service.list_categories_for_edit(
         current_user.id, template.category,
     )
-    accounts = account_service.list_active_accounts(current_user.id)
-    # **The bill's own account when it has since been ARCHIVED**
-    # (task#2931): a ``<select>`` whose stored value is missing submits its
-    # FIRST option, so an untouched Save would move the bill and its unpaid
-    # rows onto whichever account sorts first, a move nobody chose.  Offered
-    # only to keep, the shape ``render_full_edit`` gives a row's archived
-    # category; the update door admits it because it re-checks ownership and
-    # the loan refusal, never ``is_active`` (``_validation._account_refusal``).
-    if template.account not in accounts:
-        accounts.append(template.account)
+    # **The bill's own account when it has since been ARCHIVED** (task#2931),
+    # offered only to keep, for the same reason: an untouched Save would move
+    # the bill and its unpaid rows onto whichever account sorts first.  The
+    # update door admits it because it re-checks ownership and the loan
+    # refusal, never ``is_active`` (``_validation._account_refusal``).
+    accounts = account_service.with_its_own(
+        account_service.list_active_accounts(current_user.id), template.account,
+    )
     txn_types = db.session.query(TransactionType).all()
     # The form's ONE read pass (plan step R7d-f): the recurrence controls'
     # starting state and a salary profile's paycheck both read it.

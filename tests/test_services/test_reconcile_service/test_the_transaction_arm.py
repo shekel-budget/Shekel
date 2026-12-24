@@ -10,6 +10,7 @@ from app.models.transaction import Transaction
 from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import SettleNoun
+from app.utils.dates import display_today
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
 
@@ -508,7 +509,7 @@ class TestTheTransactionArm:
             db.session.commit()
 
             assert outstanding_set_of(
-                _reconciled(seed_user, account_id=other.id),
+                _reconciled(seed_user, account_id=other.id, observed_on=display_today()),
             ).groups == ()
             assert reconcile_service.record_reconciliation(
                 reconcile_service.ReconcileSubmission(

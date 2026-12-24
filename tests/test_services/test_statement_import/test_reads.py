@@ -21,7 +21,6 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
 
 from app.enums import (
     StatementBalanceEvidenceEnum,
@@ -53,11 +52,13 @@ from app.services.statement_import._reads import (
     orphan_merchants_by_import,
 )
 
+from tests._events import matched
 from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
     a_sighting,
+    a_transaction,
     an_import,
 )
 
@@ -551,16 +552,7 @@ class TestTheLineListIsOrderedAndBounded:
         line = db.session.query(BankStatementLine).order_by(
             BankStatementLine.posted_on,
         ).first()
-        db.session.execute(text(
-            "WITH act AS ("
-            "  INSERT INTO budget.statement_matches "
-            "  (account_id, user_id, filed_at_import) "
-            "  VALUES (:a, :u, false) RETURNING id) "
-            "INSERT INTO budget.statement_match_members "
-            "  (match_id, account_id, bank_statement_line_id) "
-            "SELECT id, :a, :l FROM act"
-        ), {"a": account.id, "u": seed_user["user"].id, "l": line.id})
-        db.session.flush()
+        matched(line, a_transaction(seed_user, name="Coffee", amount="25.00"))
 
         assert matches_by_import(account.id) == {}
         assert {

@@ -5,8 +5,6 @@ delete, a reconcile that lands (and none when it stamps nothing), and the settle
 from datetime import date
 from decimal import Decimal
 
-from dataclasses import replace
-
 import pytest
 
 from app import ref_cache
@@ -14,7 +12,6 @@ from app.enums import StatusEnum
 from app.utils.dates import display_today
 from app.models.transaction import Transaction
 from app.services import (
-    cash_ledger,
     entry_service,
     reconcile_service,
     transaction_service,
@@ -31,6 +28,7 @@ from app.utils.log_events import (
     EVT_TRANSACTION_SETTLED_FROM_ENTRIES,
 )
 from tests._test_helpers import add_txn, typed
+from tests.test_services.test_reconcile_service._helpers import _statement
 
 from ._helpers import _LogCapture
 from tests._cards import add_card
@@ -230,14 +228,7 @@ class TestReconcileServiceLogging:
             )
             db.session.commit()
             observed_on = date(2026, 1, 5)
-            # The account's REAL governing assertion, presented for the test's
-            # statement day: the writer stamps its id, and the composite key
-            # ``fk_transaction_entries_reconciled_by`` refuses a fabricated one
-            # (plan step X-f3a-1, ruling **R-FL**).
-            statement = replace(
-                cash_ledger.governing_anchor(seed_user["account"].id),
-                observed_on=observed_on,
-            )
+            statement = _statement(seed_user["account"].id, observed_on)
             with _LogCapture("app.services.reconcile_service") as cap:
                 count = reconcile_service.record_settled_days(
                     reconcile_service.Statement(
@@ -278,10 +269,7 @@ class TestReconcileServiceLogging:
                 ),
             )
             db.session.commit()
-            statement = replace(
-                cash_ledger.governing_anchor(seed_user["account"].id),
-                observed_on=date(2026, 1, 5),
-            )
+            statement = _statement(seed_user["account"].id, date(2026, 1, 5))
             with _LogCapture("app.services.reconcile_service") as cap:
                 count = reconcile_service.record_settled_days(
                     reconcile_service.Statement(

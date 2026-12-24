@@ -30,8 +30,6 @@ deleted them (ruling **R-BAL258**), and what each deleted case still read
 on a plain transfer is read by another passing case.
 """
 
-from dataclasses import replace
-from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import text
@@ -45,13 +43,12 @@ from app.models.transfer import Transfer
 from app.services import (
     account_service,
     carry_forward_service,
-    cash_ledger,
     reconcile_service,
     transfer_legs,
 )
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay, recorded_settle_day
+from app.utils.dates import display_today
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_transfer,
@@ -62,26 +59,7 @@ from tests._test_helpers import (
     settle_day_columns,
     transfer_side_record,
 )
-
-#: The civil day the panel's statement is presented for; every period-0 row
-#: here lands on or before it.
-_OBSERVED_ON = date(2026, 1, 10)
-
-
-def _reconciled(seed_user, account_id=None):
-    """Return the Statement for *account_id* (the seed account by default).
-
-    The account's REAL governing assertion presented for :data:`_OBSERVED_ON`:
-    the id must exist (the clearing link's key refuses one that does not); the
-    day is the test's.
-    """
-    account = seed_user["account"].id if account_id is None else account_id
-    return reconcile_service.Statement(
-        calendar_for(seed_user["user"].id), account,
-        replace(
-            cash_ledger.governing_anchor(account), observed_on=_OBSERVED_ON,
-        ),
-    )
+from tests.test_services.test_reconcile_service._helpers import _OBSERVED_ON, _reconciled
 
 
 def _savings(seed_user, name="Savings"):
@@ -486,7 +464,7 @@ class TestTheBlockReadsTheLeg:
             db.session.commit()
 
             groups = outstanding_set_of(
-                _reconciled(seed_user, savings.id),
+                _reconciled(seed_user, savings.id, display_today()),
             ).groups
             by_key = {group.key: group for group in groups}
 

@@ -32,13 +32,13 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
+from tests._events import event, shown
 from tests._test_helpers import (
-    an_observed_day,
     figure_source_columns,
     generate_row_of,
     make_expense_template,
-    observed,
     resolved_amount,
+    typed,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes._undo_button import undo_button
@@ -169,12 +169,17 @@ class TestASaveThatLeavesTheAmountAlone:
         return purchase.figure_source_id == ref_cache.movement_figure_source_id(source)
 
     def _stated_by_the_bank(self, seed_user, periods):
-        """Return ``(source, purchase)``: `$57.96` as the bank's line stated it."""
+        """Return ``(source, purchase)``: `$57.96` as the bank's line stated it.
+
+        The owner had typed `$57.90`, and took the bank's 6 cents more with the match.
+        """
         source, _target, purchase = _carried(seed_user, periods)
         entry_service.update_entry(
-            purchase.id, seed_user["user"].id,
-            figure=observed(Decimal("57.96")),
-            settle_day=an_observed_day(date(2026, 1, 6)),
+            purchase.id, seed_user["user"].id, figure=typed(Decimal("57.90")),
+        )
+        shown(
+            event(purchase.id), Decimal("-57.96"), date(2026, 1, 6),
+            difference=Decimal("-0.06"),
         )
         db.session.commit()
         assert self._stated_by(purchase, MovementFigureSourceEnum.OBSERVED)

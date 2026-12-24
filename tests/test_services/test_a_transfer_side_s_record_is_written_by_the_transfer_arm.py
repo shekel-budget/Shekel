@@ -34,7 +34,7 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
+from app.models.account import Account, AccountAnchorHistory
 from app.models.statement_match import StatementMatch
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -47,9 +47,10 @@ from app.services import (
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.statement_match import accept_match
 from app.utils.dates import display_today
+from tests._events import in_balance, shown
 from tests._test_helpers import (
+    an_asserted_day,
     an_entered_day,
-    an_observed_day,
     create_account_of_type,
     create_account_via_service,
     create_transfer,
@@ -63,6 +64,7 @@ from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
     a_submission,
+    an_assertion,
     an_import,
 )
 
@@ -213,23 +215,11 @@ class TestAnUndoRemovesTheRecords:
         with app.app_context():
             xfer = _transfer(seed_user)
             owner = _owner(seed_user)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(_day(seed_user)),
-                ),),
-            )
+            balance = an_assertion(seed_user, observed_on=_day(seed_user))
+            anchor_id = balance.id
+            in_balance(balance, xfer)
             db.session.commit()
             first_ids = {record.id for record in _records(xfer.id)}
-            anchor_id = db.session.query(AccountAnchorHistory.id).filter_by(
-                account_id=xfer.from_account_id,
-            ).order_by(AccountAnchorHistory.id).first()[0]
-            transfer_service.record_leg_clearing(
-                transfer_legs.leg_of(db.session.get(Transfer, xfer.id),
-                                     xfer.from_account_id),
-                anchor_id,
-            )
-            db.session.commit()
             assert _records(xfer.id)[0].reconciled_by_id == anchor_id
 
             transfer_service.update_transfer(
@@ -390,16 +380,14 @@ class TestAStatementLinksOneSidesRecord:
         with app.app_context():
             xfer = _transfer(seed_user)
             owner = _owner(seed_user)
+            anchor_id = an_assertion(seed_user, observed_on=_day(seed_user)).id
             transfer_service.settle_transfer(
                 xfer.id, owner,
                 side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(_day(seed_user)),
+                    xfer.from_account_id, an_asserted_day(_day(seed_user)),
                 ),),
             )
             db.session.commit()
-            anchor_id = db.session.query(AccountAnchorHistory.id).filter_by(
-                account_id=xfer.from_account_id,
-            ).order_by(AccountAnchorHistory.id).first()[0]
 
             transfer_service.record_leg_clearing(
                 transfer_legs.leg_of(
@@ -540,25 +528,13 @@ class TestAnEndpointMoveCarriesTheSidesRecord:
             elsewhere = _savings(seed_user, "Arm Elsewhere")
             db.session.commit()
             day = _day(seed_user)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.to_account_id, an_observed_day(day),
-                ),),
-            )
-            db.session.commit()
-            anchor_id = db.session.query(AccountAnchorHistory.id).filter_by(
-                account_id=xfer.to_account_id,
-            ).order_by(AccountAnchorHistory.id).first()[0]
-            transfer_service.record_leg_clearing(
-                transfer_legs.leg_of(
-                    db.session.get(Transfer, xfer.id), xfer.to_account_id,
-                ),
-                anchor_id,
-            )
+            savings = db.session.get(Account, xfer.to_account_id)
+            balance = an_assertion(seed_user, observed_on=day, account=savings)
+            anchor_id = balance.id
+            in_balance(balance, xfer)
             db.session.commit()
             (_expense, income) = _records(xfer.id)
-            assert recorded_settle_day(income) == an_observed_day(day)
+            assert recorded_settle_day(income) == an_asserted_day(day)
             assert income.reconciled_by_id == anchor_id
             income_id = income.id
 
@@ -616,12 +592,7 @@ class TestAnEndpointMoveCarriesTheSidesRecord:
                 anchor_balance=Decimal("0.00"), observed_on=day,
             )
             db.session.commit()
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, -_AMOUNT, day, account=seed_user["account"])
             db.session.commit()
             (_expense, income) = _records(xfer.id)
             savings_id = income.account_id

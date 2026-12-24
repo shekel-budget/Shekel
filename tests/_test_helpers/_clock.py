@@ -14,6 +14,8 @@ from datetime import (
     timezone as _real_timezone,
 )
 
+import pytest
+
 
 def freeze_today(monkeypatch, target_date, modules=None, at_time=None):
     """Patch ``date.today()`` and ``datetime.now()`` to ``target_date``.
@@ -200,6 +202,27 @@ def freeze_today(monkeypatch, target_date, modules=None, at_time=None):
     _freeze_db_clock(
         monkeypatch, target_datetime.replace(tzinfo=_real_timezone.utc),
     )
+
+
+@contextmanager
+def today_is(day):
+    """Make *day* today for the length of the block, then put the clock back.
+
+    For a test that names the day it reads for.  Its rows need a today they can
+    be written on, and its read needs any OTHER today, so that code which looks
+    at the clock instead of the day it is handed answers wrong and fails it::
+
+        with today_is(date(2026, 4, 2)):
+            create_settled_cash_transaction(..., settled_on=date(2026, 4, 2))
+        folded = _fold(..., as_of=date(2026, 4, 2))
+
+    Args:
+        day: The civil day both halves of the clock stand at, as
+            :func:`freeze_today` sets them.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        freeze_today(patch, day)
+        yield
 
 
 # ── the DATABASE half of the frozen clock (finding N-65) ──────────────

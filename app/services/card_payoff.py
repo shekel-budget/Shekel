@@ -60,6 +60,7 @@ owner typed over is asked about first.
 Boundary discipline: no Flask import; the caller owns the transaction.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app import ref_cache
@@ -222,7 +223,7 @@ def card_payment_on(card_id: int) -> CardPaymentSettings | None:
     )
 
 
-def card_ids_with_a_payment(accounts: list[Account]) -> frozenset[int]:
+def card_ids_with_a_payment(accounts: Iterable[Account]) -> frozenset[int]:
     """Return the ids of *accounts* that are cards with a payment of their own.
 
     What the transfer forms say beside a destination (task#4046): a

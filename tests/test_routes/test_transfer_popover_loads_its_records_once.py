@@ -24,11 +24,11 @@ from decimal import Decimal
 from unittest import mock
 
 from app.extensions import db
-from app.services import transfer_legs, transfer_service
+from app.services import transfer_legs
 from app.services.transfer_legs import _records
 from app.utils.dates import display_today
+from tests._events import shown
 from tests._test_helpers import (
-    an_observed_day,
     create_savings_account,
     create_transfer,
     open_books_before_the_first_assertion,
@@ -49,12 +49,9 @@ def test_the_popover_loads_the_legs_records_once(
             seed_periods_today[3], amount=Decimal("300.00"),
         )
         db.session.commit()
-        transfer_service.settle_transfer(
-            xfer.id, seed_user["user"].id,
-            side_days=(transfer_service.SideDay(
-                xfer.from_account_id,
-                an_observed_day(display_today() - timedelta(days=3)),
-            ),),
+        shown(
+            xfer, Decimal("-300.00"), display_today() - timedelta(days=3),
+            account=seed_user["account"],
         )
         db.session.commit()
 

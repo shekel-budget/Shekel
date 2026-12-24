@@ -401,6 +401,15 @@ class TestPages:
         page = read_only("analytics/balance-sheet")
         assert page["analytics/balance-sheet/opens-on"] == f"{yesterday}, {today}"
 
+    def test_a_warning_waiting_for_the_next_page_is_not_on_it(self, read_only, world):
+        """Checking has no page of a property: it is answered with a warning, drawn on the next
+        whole page the browser asks for, which is here the one of its bank files."""
+        account = f"accounts/{world.checking}"
+        page = read_only(f"{account}/property", f"{account}/statements")
+        assert list(page)[:2] == [f"{account}/property", f"{account}/statements"]
+        assert page[f"{account}/property"] == "answered 302"
+        assert page[f"{account}/statements/opens-on"] == "page-1"
+
     @pytest.fixture(name="read_opening_as")
     def _read_opening_as(self, app, read, read_only, monkeypatch):
         """Read one page as it is, then with the app opening it on another window."""
@@ -418,11 +427,10 @@ class TestPages:
             return before, read("page")
         return opening_as
 
-    def test_a_balance_sheet_that_opens_on_yesterday(self, read_opening_as, world):
+    def test_a_balance_sheet_that_opens_on_yesterday(self, read_opening_as):
         """Nothing is entered for today, as is usual, so its amounts are yesterday's: the window
         it opened on is all that moves."""
         today, path = display_today(), "analytics/balance-sheet"
-        assert today not in world.paydays
 
         before, after = read_opening_as(path, {"as_of": str(today - _DAY)})
 
@@ -524,15 +532,16 @@ class TestWhichPages:
     def test_a_page_of_one_day_is_read_on_a_payday_that_is_today(self, asked, monkeypatch, world):
         """The fifth payday is today, so five have come, and today is asked for once.
 
-        The balance sheet is asked for on the day before too.
+        The balance sheet is asked for on the day before too, and its days in their order, which
+        is that of the windows it is said to open on.
         """
         freeze_today(monkeypatch, world.paydays[4])
         come, lines = [str(payday) for payday in world.paydays[:5]], (
             f"accounts/{world.checking}/statements/lines")
         asks = [name.rpartition("/")[::2] for name in asked()]
         assert [day for path, day in asks if path == lines] == come
-        assert sorted(day for path, day in asks if path == "analytics/balance-sheet") == sorted(
-            [*come, str(world.paydays[4] - _DAY)])
+        assert [day for path, day in asks if path == "analytics/balance-sheet"] == [
+            *come[:4], str(world.paydays[4] - _DAY), come[4]]
 
     def test_every_page_of_the_bank_files_is_read(self, asked, world):
         """Files are imported until the newest page holds no more, and one is on a second."""

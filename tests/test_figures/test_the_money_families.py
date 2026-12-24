@@ -12,6 +12,7 @@ import pytest
 
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.services import balance_at
 from app.utils.dates import days_in_range, display_today
 from tests._test_helpers import create_settled_cash_transaction
 from tests.figures.families import FAMILIES, read_figures
@@ -49,15 +50,16 @@ class TestRecordedMoney:
 
     def test_the_accounts_and_days_that_are_read(self, read, world, earner):
         """The three the grid can show, no archived account and no loan: every day ``balance`` is
-        read on, the last of each of the ten paychecks, and the last of each month."""
+        read on, the last of each of the ten paychecks, and that of each month and paycheck."""
         days = days_in_range(world.loan_opened - _DAY, world.last_day + 366 * _DAY)
+        ends = [payday + 13 * _DAY for payday in world.paydays]
         assert set(read("cash")) == {
             f"{account}/{grain}"
             for account in (world.checking, world.savings, earner.account)
             for grain in (
                 *(f"each-day/{day}" for day in days),
-                *(f"paycheck-end/{payday + 13 * _DAY}" for payday in world.paydays),
-                *(f"month-end/{day}" for day in days if (day + _DAY).day == 1),
+                *(f"paycheck-end/{day}" for day in ends),
+                *(f"one-day/{day}" for day in days if day in ends or (day + _DAY).day == 1),
             )
         }
 
@@ -76,6 +78,29 @@ class TestRecordedMoney:
                     "600.00" if day < earner.paid_on
                     else "560.00" if day < earner.moves_on else "585.00"))
         assert Decimal(read("balance")[f"{earner.account}/{last}"]) > Decimal("585.00")
+
+    @pytest.mark.parametrize(("function", "grain"), [
+        ("cash_daily_balance_series", "each-day"), ("cash_balance_map", "paycheck-end"),
+        ("cash_balance_at", "one-day"),
+    ])
+    def test_each_grain_is_its_own_function_s_answer(
+        self, read, monkeypatch, world, function, grain,
+    ):
+        """One of the three says checking holds a cent more, and that grain alone moves."""
+        before, answer = read("cash"), getattr(balance_at, function)
+
+        def a_cent_more(account, *asked):
+            """Its own answer, a cent more on checking."""
+            held, more = answer(account, *asked), Decimal("0.01") * (account.id == world.checking)
+            if isinstance(held, Decimal):
+                return held + more
+            return {key: amount + more for key, amount in held.items()}
+        monkeypatch.setattr(balance_at, function, a_cent_more)
+        after = read("cash")
+
+        assert before.keys() == after.keys()
+        assert {name for name in after if after[name] != before[name]} == {
+            name for name in after if name.startswith(f"{world.checking}/{grain}/")}
 
 
 class TestLedgerLines:
@@ -322,7 +347,7 @@ class TestSpending:
         db.session.commit()
         return _under(read("spending"), f"paycheck-{world.paydays[1]}"), repair.id
 
-    def test_the_hero_and_the_windows_before_it(self, spent):
+    def test_the_hero_and_the_windows_before_it(self, spent, world):
         """100.00, against a first paycheck that spent nothing, so no percent can be said.
 
         One bill on time and one two days late: an average of a day late.
@@ -338,8 +363,24 @@ class TestSpending:
         }
         assert _under(report, "series") == {
             "0-back": "100.00", "1-back": "0.00",
-            **{f"{back}-back": "None" for back in range(2, 12)},
+            "0-back/window": f"paycheck-{world.paydays[1]}",
+            "1-back/window": f"paycheck-{world.paydays[0]}",
+            **{f"{back}-back{of}": "None" for back in range(2, 12) for of in ("", "/window")},
         }
+
+    @pytest.mark.usefixtures("world")
+    def test_the_month_and_the_year_under_each_bar(self, read):
+        """A chart ends with the month or the year it is of, and goes back one of them a bar:
+        this month's begins with the month after this one, a year ago."""
+        figures, year, month = read("spending"), display_today().year, display_today().month
+        for bars in (
+            [f"month-{year}-{of:02d}" for of in range(month, 0, -1)]
+            + [f"month-{year - 1}-{of:02d}" for of in range(12, month, -1)],
+            [f"year-{year - back}" for back in range(12)],
+        ):
+            assert [
+                figures[f"{bars[0]}/series/{back}-back/window"] for back in range(12)
+            ] == bars
 
     def test_where_it_went(self, spent, seed_user):
         """60.00 and 40.00 of 100.00, each new since the paycheck before."""

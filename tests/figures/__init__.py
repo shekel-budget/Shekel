@@ -27,8 +27,8 @@ otherwise read as equal.  Nothing here catches an error to record it as a value.
 **The families**, one module each, listed once in :data:`.families.FAMILIES`:
 
 * ``balance``: every account's balance on every civil day (:mod:`.balances`);
-* ``cash``: that of each account the grid can show without interest or growth, at each grain a
-  screen shows it (:mod:`.cash`);
+* ``cash``: that of each account the grid can show without interest or growth, on the days a
+  screen asks each function that gives it (:mod:`.cash`);
 * ``paycheck``: every figure of the grid's totals, by account and payday (:mod:`.paychecks`);
 * ``cell``: what every cell of the grid says, by plan (:mod:`.grid_cells`);
 * ``line``: every line of the worked-out ledger (:mod:`.lines`);

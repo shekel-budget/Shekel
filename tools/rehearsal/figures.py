@@ -105,13 +105,14 @@ NOT_MEASURED = (
     "day after it but four (tests/figures/past_days.py); what a purchase the bank has not taken, "
     "or a charge on a card's page, is called; on a page, its words and dates but a grid cell's, "
     "its numbers with neither a point nor a dollar sign, and short forms such as $9.9M; which "
-    "window the grid opened on, or a page tests/figures/addresses.py gives none, but by its "
-    "amounts; the pages of a companion with no second factor; a page at any setting but those "
-    "that file asks for; and the pages it leaves out, each with its reason")
+    "window a page opened on, but by its amounts, where tests/figures/addresses.py does not ask "
+    "for that one, as of the grid; the pages of a companion with no second factor; a page at any "
+    "setting but those that file asks for; and the pages it leaves out, each with its reason")
 #: How the reader writes an address that answered something other than a page
 #: (``tests/figures/pages.py``).
 _NO_PAGE = "answered "
-#: How it ends the name of the window a page opened on, a figure no address was asked for.
+#: How it ends the name of the window a page opened on (there too), a figure no address was
+#: asked for.
 _OPENS_ON = "/opens-on"
 
 

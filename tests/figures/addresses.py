@@ -284,7 +284,7 @@ def _paydays_so_far(field: str) -> "Callable[[BalanceContext, dict[str, int]], l
 
 
 def _sheet_days(ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":
-    """Each payday so far of the balance sheet, then the day before today and today.
+    """Each payday so far of the balance sheet, the day before today and today, first to last.
 
     It opens on today, seldom a payday.  The page takes no later day than its own today, so a
     version whose own is a day early answers today with the day before: only the two side by side
@@ -294,7 +294,7 @@ def _sheet_days(ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Wind
     windows = dict(_paydays_so_far("as_of")(ctx, ids_given))
     for day in (today - timedelta(days=1), today):
         windows[day.isoformat()] = {"as_of": day.isoformat()}
-    return list(windows.items())
+    return sorted(windows.items())
 
 
 def _import_pages(_ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":

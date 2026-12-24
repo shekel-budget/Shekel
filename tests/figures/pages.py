@@ -7,8 +7,8 @@ read, and what each is called, is :mod:`.addresses`.
 **Which window a page opens on** is a figure of its own, ``page/<path>/opens-on``, since two
 windows can say the same amounts: every window of it that is the same page as it is with nothing
 chosen, or ``none of its windows``.  The whole of each page is compared, and one version draws
-both, so no wording and no style is a difference.  The grid is asked for by its whole schedule
-alone, which is never what it opens on, so its amounts have to show it.
+both, so no wording and no style is a difference.  Where a page is not asked for in what it
+opens on, as the grid is by its whole schedule alone, its amounts have to show it.
 
 **An amount** is a number with a dollar sign or a decimal point, and with no percent sign or
 letter after it.  It is looked for in the page's text, in what a control holds, in the words read
@@ -41,8 +41,10 @@ _SERVER_ERROR = 500
 
 #: What names the figure of the window a page opened on, and what one that matches none reads.
 _OPENS_ON, _ON_NONE = "opens-on", "none of its windows"
+#: Where a browser's session keeps what an answer that drew no page left to say on the next.
+_WAITING = "_flashes"
 #: What the token that guards a page's forms is called, in its head and in each form, and the
-#: attribute that holds it.  It is a new one on every request.
+#: attribute that holds it.  It says the second it was made in, so two requests can hold two.
 _TOKENS = {"csrf-token": "content", "csrf_token": "value"}
 
 #: The attributes, beside every ``data-`` one, whose words can hold an amount.
@@ -81,7 +83,11 @@ def read(owner: Owner) -> "Iterator[tuple[tuple, str]]":
 
 
 def _answer_at(browser: FlaskClient, url: str) -> "Element | str":
-    """Return the page at *url* without its token, or the words for an answer that is no page."""
+    """Return the page at *url* without its token, or the words for an answer that is no page.
+
+    What an earlier address left to say is dropped first, so no page rests on the one before it.
+    """
+    on_its_own(_drop_what_waits, browser)
     answer = on_its_own(browser.get, url, headers=_AS_HTMX)
     if answer.status_code >= _SERVER_ERROR:
         raise NothingMeasured(f"{url} answered {answer.status_code}")
@@ -90,6 +96,12 @@ def _answer_at(browser: FlaskClient, url: str) -> "Element | str":
     page = parsed(answer.get_data(as_text=True))
     _drop_tokens(page)
     return page
+
+
+def _drop_what_waits(browser: FlaskClient) -> None:
+    """Take every message that waits for the next page out of *browser*'s session."""
+    with browser.session_transaction() as session:
+        session.pop(_WAITING, None)
 
 
 def _drop_tokens(element: Element) -> None:

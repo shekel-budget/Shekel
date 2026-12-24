@@ -20,7 +20,7 @@ from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import transaction_service
+from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
@@ -251,6 +251,19 @@ def test_a_planned_bill_a_dollar_more(plant_and_read, world):
     assert planted.after == planted.must
 
 
+def test_a_purchase_on_an_account_the_grid_cannot_show_is_passed_over(
+    plant_and_read, read_near, shop, db,
+):
+    """Archived, the shop's money is in no figure of ``cash``, and no other purchase has a bank
+    file to be held to."""
+    db.session.get(Account, shop.account).is_active = False
+    db.session.commit()
+    read_near(shop.day)
+    planted = plant_and_read("purchase_bank_day", *_BY_ITS_DAY)
+    assert f"balance/{shop.account}/{shop.day}" in planted.before
+    assert planted.must is None
+
+
 def _read_today():
     """The figure a reading says its own day by, for a case that reads no balance sheet."""
     return {f"sheet/{display_today()}/assets/total": "0.00"}
@@ -265,7 +278,7 @@ def _an_envelope(db, seed_user, period, category, account=None):
 
 
 class TestABalanceTyped:
-    """A dollar above what is recorded today, for an account whose growth is worked out."""
+    """A dollar above what is recorded today, for an account that earns interest."""
 
     def test_its_recorded_money_is_a_dollar_higher_from_today(self, plant_and_read, world, earner):
         """560.00 becomes 561.00, and the 585.00 it holds from the transfer's day 586.00.
@@ -273,23 +286,42 @@ class TestABalanceTyped:
         Every day's close moves so, and what is held at the end of each paycheck and month.
         Checking and savings, read first, earn nothing and are left.
         """
-        planted = plant_and_read("typed_balance", "balance", "cash", beside=_read_today())
+        planted = plant_and_read("typed_balance", "cash", beside=_read_today())
         moves = {}
         for day in days_in_range(display_today(), world.last_day + 366 * _DAY):
             moved = ("585.00", "586.00") if day >= earner.moves_on else ("560.00", "561.00")
             moves[f"cash/{earner.account}/each-day/{day}"] = moved
-            if day + _DAY in {*world.paydays, world.last_day + _DAY}:
+            ends_a_paycheck = day + _DAY in {*world.paydays, world.last_day + _DAY}
+            if ends_a_paycheck:
                 moves[f"cash/{earner.account}/paycheck-end/{day}"] = moved
-            if (day + _DAY).day == 1:
-                moves[f"cash/{earner.account}/month-end/{day}"] = moved
+            if ends_a_paycheck or (day + _DAY).day == 1:
+                moves[f"cash/{earner.account}/one-day/{day}"] = moved
         assert planted.moves == moves
         assert planted.after == planted.must
 
-    @pytest.mark.usefixtures("world")
-    def test_where_no_account_earns_none_is_typed(self, plant_and_read):
-        """Each balance is the recorded money alone, so a change could not show which was read."""
-        planted = plant_and_read("typed_balance", "balance", "cash", beside=_read_today())
-        assert planted.must is None
+    def test_a_reader_that_takes_the_balance_with_growth_is_shown(
+        self, plant_and_read, monkeypatch, world, earner,
+    ):
+        """The dollar earns too there, so by the last day it is more than a dollar."""
+        def grown(account, ctx, first, last):
+            """Each day's balance, the interest in it."""
+            return {day: balance_at.balance_at(account, ctx, day)
+                    for day in days_in_range(first, last)}
+        monkeypatch.setattr(balance_at, "cash_daily_balance_series", grown)
+        planted = plant_and_read("typed_balance", "cash", beside=_read_today())
+        by_the_last = f"cash/{earner.account}/each-day/{world.last_day + 366 * _DAY}"
+        assert Decimal(planted.after[by_the_last]) > Decimal(planted.must[by_the_last])
+
+    @pytest.mark.parametrize("left", ["no rate", "archived"])
+    def test_an_account_that_cannot_show_it_is_left(self, plant_and_read, db, earner, left):
+        """Nothing is typed where the one account that earns has a rate of 0, or is archived."""
+        account = db.session.get(Account, earner.account)
+        if left == "archived":
+            account.is_active = False
+        else:
+            account.interest_params.apy = Decimal("0")
+        db.session.commit()
+        assert plant_and_read("typed_balance", "cash", beside=_read_today()).must is None
 
 
 class TestACard:

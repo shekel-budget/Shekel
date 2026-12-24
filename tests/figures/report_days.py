@@ -4,7 +4,7 @@ They come from the calendar and never from the ledger's own days, so a line that
 versions reading the same reports.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import date, timedelta
 
 from app.services.balance_at import BalanceContext
@@ -29,18 +29,28 @@ def windows_over(
     Each is a name and the fields that select it, which are those of both
     ``ledger_report_service.StatementWindow`` and ``spending_report_service.SpendingWindow``.
     """
-    for period in saved:
-        yield (
-            f"paycheck-{period.start_date}",
-            {"window_type": "pay_period", "period_id": period.period_id},
-        )
-    for year, month in sorted({(day.year, day.month) for day in days}):
-        yield (
-            f"month-{year}-{month:02d}",
-            {"window_type": "month", "year": year, "month": month},
-        )
-    for year in sorted({day.year for day in days}):
-        yield f"year-{year}", {"window_type": "year", "year": year}
+    payday_of = {period.period_id: period.start_date for period in saved}
+    for selected in (
+        *({"window_type": "pay_period", "period_id": period_id} for period_id in payday_of),
+        *({"window_type": "month", "year": year, "month": month}
+          for year, month in sorted({(day.year, day.month) for day in days})),
+        *({"window_type": "year", "year": year} for year in sorted({day.year for day in days})),
+    ):
+        yield window_name(selected, payday_of), selected
+
+
+def window_name(
+    selected: "Mapping[str, int | str | None]", payday_of: "dict[int, date]",
+) -> str:
+    """Return the name of the window *selected* selects, by the fields :func:`windows_over` gives.
+
+    A paycheck is named by its payday, which *payday_of* holds by its id.
+    """
+    if selected["window_type"] == "pay_period":
+        return f"paycheck-{payday_of[selected['period_id']]}"
+    if selected["window_type"] == "month":
+        return f"month-{selected['year']}-{selected['month']:02d}"
+    return f"year-{selected['year']}"
 
 
 def balance_sheet_days(ctx: BalanceContext) -> "list[date]":

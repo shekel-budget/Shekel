@@ -1,13 +1,13 @@
 """Dump every period figure the GRID and the COMPANION decide, for a HEAD-vs-post diff.
 
 The regression harness for pay-calendar plan step **C2-f2b**, and it exists
-because none of the six in ``docs/plans/verification.md`` can see this change.
-``verify_balance_baseline`` walks the ``balance_at`` seam, whose inputs this
-leaf does not touch; ``verify_period_window_cutover`` covers the four producers
+because none of the six then in ``docs/plans/verification.md`` could see this
+change.  ``verify_balance_baseline`` (deleted at task#6487) walked the
+``balance_at`` seam, whose inputs this leaf does not touch; ``verify_period_window_cutover`` covers the four producers
 ``C2-f1`` moved and none of them is a grid surface; ``verify_projection_axis``
 reads forward projections and every figure here is a saved period;
-``verify_render_surfaces`` reads status codes and body sizes, so it can tell
-that ``/grid`` still renders and nothing about WHICH paychecks it rendered.
+``verify_render_surfaces`` (deleted with it) read status codes and body sizes,
+so it could tell that ``/grid`` still rendered and nothing about WHICH paychecks.
 Running any of them over this leaf would report "nothing moved" while saying
 nothing about the six readers it changes -- the free-pass shape ``standard 3``
 asks about.

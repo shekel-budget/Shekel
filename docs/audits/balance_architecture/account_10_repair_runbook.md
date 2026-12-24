@@ -12,7 +12,8 @@ every copy the repair touched, which every copy of production now is.
 `tests/manual/rehearse_account_10_repair.py` is deleted, and its last version is at commit
 `01ebee2b8` (`git show 01ebee2b8:tests/manual/rehearse_account_10_repair.py`). Its door-driving
 half, the owner's session and the page's own forms, lives on as `tests/manual/door_rehearsal.py`.
-The scorer and the two `verify_*` instruments the blocks also run are kept.
+The scorer the blocks also run is kept. The two `verify_*` instruments are not: the figures kit
+(`python -m tools.rehearsal.figures`) replaced them at step#6262. Commit `5df452562` holds both.
 
 ## What this is
 

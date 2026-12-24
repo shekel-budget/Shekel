@@ -1,8 +1,9 @@
 """Dump every figure the PROJECTION AXIS decides, for a HEAD-vs-post diff.
 
 The regression harness for pay-calendar plan step **C2-e**, and it exists
-because none of the three in ``docs/plans/verification.md`` can see this
-change.  ``verify_balance_baseline`` walks the ``balance_at`` seam, and the
+because none of the three then in ``docs/plans/verification.md`` could see this
+change.  ``verify_balance_baseline`` (deleted at task#6487) walked the
+``balance_at`` seam, and the
 forward projections are all ABOVE it; ``verify_savings_producers`` reads the
 savings package but not the ``Horizon`` band's engine reuse, /retirement, the
 levers or the /investment growth chart; ``verify_anchor_surfaces`` reads the

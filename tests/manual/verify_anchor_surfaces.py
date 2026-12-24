@@ -1,7 +1,7 @@
 """Dump every ANCHOR-derived figure the balance seam's harness cannot see.
 
-``verify_balance_baseline.py`` walks :mod:`app.services.balance_at` exhaustively,
-and that is its limit: a figure read from a balance ASSERTION without going
+``verify_balance_baseline.py`` (deleted at task#6487) walked
+:mod:`app.services.balance_at` exhaustively, and that was its limit: a figure read from a balance ASSERTION without going
 through the seam is structurally invisible to it.  Finding **N-181** is what that
 costs -- a backfill moved a payment-timeliness metric onto a day nothing had
 observed, the seam harness reported byte-identical, and the step called itself
@@ -57,8 +57,7 @@ from decimal import Decimal
 
 # Python puts the SCRIPT's own directory on ``sys.path``, not the working
 # directory, so ``app`` is not importable when this is run as
-# ``.venv/bin/python tests/manual/verify_anchor_surfaces.py`` -- the same
-# bootstrap, for the same reason, as ``verify_balance_baseline.py`` beside it.
+# ``.venv/bin/python tests/manual/verify_anchor_surfaces.py``.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 # Pylint: ``wrong-import-position`` -- these must follow the path bootstrap

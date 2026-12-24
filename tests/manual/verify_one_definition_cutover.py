@@ -17,8 +17,7 @@ in its own cell -- a branch-code before-dump misread 4 envelopes and 3
 companion-visible rows on the 2026-09-18 restore and reported them as the
 cutover's doing.  The money halves (rule 1 prices a bare row off its column
 under either code) agree on both; the flags do not.  The balance seam itself
-is ``verify_balance_baseline.py``'s dump; run that alongside, both sides the
-same way.
+was ``verify_balance_baseline.py``'s dump, run alongside (deleted at task#6487).
 
 What it captures:
 

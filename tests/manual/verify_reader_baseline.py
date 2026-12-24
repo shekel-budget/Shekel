@@ -2,7 +2,7 @@
 
 The byte-identity gate for the reader leaf, and it exists because the arc's
 existing regression harness cannot see this change.
-:mod:`tests.manual.verify_balance_baseline` walks the
+``verify_balance_baseline`` (deleted at task#6487) walked the
 :mod:`app.services.balance_at` seam exhaustively -- but X-au-c2 re-routes
 readers that are almost all OUTSIDE the seam: the analytics calendar, the
 dashboard pulse, the spending report, the savings emergency-fund metric, the
@@ -80,8 +80,7 @@ from app.services.transfer_legs import leg_of
 from app.utils.balance_predicates import is_projected_clause
 from tests._test_helpers import all_periods
 
-# Six fixed valuation dates, the same discipline
-# ``verify_balance_baseline`` applies: a producer read at one date is blind
+# Six fixed valuation dates: a producer read at one date is blind
 # between dates, and two of these sit outside any seeded horizon.
 _DATES = [
     date(2025, 6, 30), date(2026, 1, 15), date(2026, 3, 31),

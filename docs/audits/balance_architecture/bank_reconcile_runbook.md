@@ -4,7 +4,8 @@
 task#2371 of plan step **balance:X-bk-2** (step#1192); its task#2373 rehearsed it on a
 same-day copy, had the developer perform it on production, and re-measured. Its blocks were first
 run end to end on 2026-10-31 against copies of production's dump of 2026-10-30 15:24 (How this was
-rehearsed, below).
+rehearsed, below). `verify_balance_baseline.py`, which two of its blocks run, was deleted at
+step#6262. Commit `5df452562` holds it.
 
 ## What this is
 

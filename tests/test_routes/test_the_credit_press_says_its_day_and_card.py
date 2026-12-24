@@ -3,10 +3,12 @@ Shekel Budget App -- the Credit press says its day and asks which card (task#305
 
 The popover's Credit press shows the day it puts the row on the card and lets
 the owner type the real one, using a "Money moved on" box; with no card in the
-app it asks him to add one, and with two or more it asks which.  The door reads
-what the press posts (``CreditPressSchema``): the day, the card, and the bank
-lines its caption named.  A press posting none of them -- the C key and the
-palette's -- reads the row's own day and its one card.
+app it asks him to add one, and with two or more it asks which.  It is a submit
+of the popover's form (step#5160), so each press here is built from the rendered
+popover (:func:`tests._form_controls.press`), and what the form's other boxes do
+under it is ``test_a_popups_buttons_save_what_it_holds``'s.  Credit's own door
+takes the C key's press and the palette's, which post nothing: it reads the
+row's own day and its one card.
 
 **The example**: $800 of groceries dated Jan 3 in the Jan 2 paycheck, on a Visa
 closing on the 5th and due on the 27th.  Each figure is the row's own.
@@ -22,6 +24,7 @@ from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.statement_match import matched_subjects
 from tests._cards import add_card
+from tests._form_controls import press
 from tests._matched_payment import matched_and_reverted
 from tests._test_helpers import add_txn
 from tests.test_services.test_card_payment_price import _card
@@ -83,10 +86,9 @@ class TestWhatThePressPosts:
         visa = _card(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
-        response = auth_client.post(
-            f"/transactions/{row.id}/mark-credit",
-            data={"settled_on": "2026-01-05", "shown_lines": ""},
-        )
+        response = press(
+            _popover(auth_client, row.id), "Credit", credit_on="2026-01-05",
+        ).send(auth_client)
 
         assert response.status_code == 200
         row, movement = _read(row.id)
@@ -100,10 +102,9 @@ class TestWhatThePressPosts:
         _card(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
-        response = auth_client.post(
-            f"/transactions/{row.id}/mark-credit",
-            data={"settled_on": "", "shown_lines": ""},
-        )
+        response = press(
+            _popover(auth_client, row.id), "Credit", credit_on="",
+        ).send(auth_client)
 
         assert response.status_code == 200
         assert _read(row.id)[0].settled_on == _JAN_3
@@ -115,10 +116,9 @@ class TestWhatThePressPosts:
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
 
-        response = auth_client.post(
-            f"/transactions/{row.id}/mark-credit",
-            data={"card_account_id": str(amex.id), "shown_lines": ""},
-        )
+        response = press(
+            _popover(auth_client, row.id), "Credit", credit_card_account_id=str(amex.id),
+        ).send(auth_client)
 
         assert response.status_code == 200
         assert _read(row.id)[1].account_id == amex.id
@@ -126,13 +126,16 @@ class TestWhatThePressPosts:
     def test_a_malformed_day_is_refused_before_anything_moves(
         self, auth_client, seed_user, seed_periods,
     ):
-        """A day that is not a date: 422 with the field's message, the row still Projected."""
+        """A day that is not a date, which no browser sends: 422 with the field's message.
+
+        The row is still Projected.
+        """
         _card(seed_user)
         row = _groceries(seed_user, seed_periods[0])
+        asked = press(_popover(auth_client, row.id), "Credit")
+        asked.posted["credit_on"] = ["Jan 5th"]
 
-        response = auth_client.post(
-            f"/transactions/{row.id}/mark-credit", data={"settled_on": "Jan 5th"},
-        )
+        response = asked.send(auth_client)
 
         assert response.status_code == 422
         assert "Not a valid date" in response.get_data(as_text=True)
@@ -143,19 +146,26 @@ class TestWhatThePressPosts:
     def test_another_owner_s_card_is_not_found(
         self, auth_client, seed_user, seed_second_user, seed_periods,
     ):
-        """Another owner's card named: 404, one answer for "not found" and "not yours"."""
-        _card(seed_user)
+        """Another owner's card named: 404, one answer for "not found" and "not yours".
+
+        The picker does not offer it, so it is posted by hand, beside ``$64.12`` typed: the
+        row is as it was.  The same press naming his own Visa goes on the Visa.
+        """
+        visa = _card(seed_user)
         theirs = add_card(seed_second_user, name="Theirs")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
+        asked = press(_popover(auth_client, row.id), "Credit", estimated_amount="64.12")
+        asked.posted["credit_card_account_id"] = [str(theirs.id)]
 
-        response = auth_client.post(
-            f"/transactions/{row.id}/mark-credit",
-            data={"card_account_id": str(theirs.id)},
-        )
+        response = asked.send(auth_client)
 
         assert response.status_code == 404
         assert _read(row.id)[1] is None
+        asked.posted["credit_card_account_id"] = [str(visa.id)]
+        assert asked.send(auth_client).status_code == 200
+        movement = _read(row.id)[1]
+        assert (movement.account_id, movement.amount) == (visa.id, Decimal("64.12"))
 
 
 class TestThePopoverSaysItsDayAndCard:
@@ -170,12 +180,11 @@ class TestThePopoverSaysItsDayAndCard:
 
         block = _block(html, row.id)
         assert f'id="credit-on-{row.id}"' in block
-        assert 'name="settled_on"' in block and 'value="2026-01-03"' in block
         assert f'id="credit-card-{row.id}"' not in block
         assert _says(html, row.id) == "Credit puts this on Visa on the day shown."
-        button = _credit_button(html)
-        assert f'hx-include="#credit-press-{row.id}"' in button
-        assert " disabled " not in button
+        posted = press(html, "Credit").posted
+        assert posted["credit_on"] == ["2026-01-03"]
+        assert "credit_card_account_id" not in posted
 
     def test_two_cards_ask_which(self, auth_client, seed_user, seed_periods):
         """The Visa and the Amex: a picker with neither chosen, "the card you pick"."""
@@ -188,7 +197,7 @@ class TestThePopoverSaysItsDayAndCard:
 
         block = _block(html, row.id)
         picker = block[block.index(f'id="credit-card-{row.id}"'):block.index("</select>")]
-        assert 'name="card_account_id"' in block
+        assert press(html, "Credit").posted["credit_card_account_id"] == [""]
         assert '<option value="" selected>Pick one</option>' in picker
         assert f'<option value="{visa.id}">Visa</option>' in picker
         assert f'<option value="{amex.id}">Amex</option>' in picker
@@ -201,12 +210,10 @@ class TestThePopoverSaysItsDayAndCard:
         html = _popover(auth_client, row.id)
 
         block = _block(html, row.id)
-        assert 'name="settled_on"' not in block
         assert "there is no card in the app to put it on" in block
         assert 'href="/accounts/new"' in block
-        button = _credit_button(html)
-        assert f'disabled aria-describedby="credit-press-{row.id}"' in button
-        assert "hx-include" not in button
+        assert f'disabled aria-describedby="credit-press-{row.id}"' in _credit_button(html)
+        assert "credit_on" not in press(html, "Save").posted
 
     def test_a_zero_row_says_there_is_nothing_to_put_on(
         self, auth_client, seed_user, seed_periods,
@@ -227,7 +234,7 @@ class TestThePopoverSaysItsDayAndCard:
 
         block = _block(html, row.id)
         assert "Groceries is $0.00, so there is nothing to put on the card" in block
-        assert 'name="settled_on"' not in block
+        assert "credit_on" not in press(html, "Save").posted
         assert f'disabled aria-describedby="credit-press-{row.id}"' in _credit_button(html)
 
         response = auth_client.post(f"/transactions/{row.id}/mark-credit")
@@ -258,9 +265,9 @@ class TestAMatchedLineIsNamed:
     ):
         """The caption names HOTEL -$120.00; the press posting what it drew moves it.
 
-        Posted exactly as the template emits it: Credit's ``shown_lines`` and
-        the day in its box.  200, the $120.00 on the Visa from that day, and
-        the line no longer matched on checking.
+        Untouched: the form's ``shown_lines`` and the day in Credit's box.  200,
+        the $120.00 on the Visa from that day, and the line no longer matched on
+        checking.
         """
         txn, line, visa = matched_and_reverted(seed_user)
 
@@ -271,15 +278,11 @@ class TestAMatchedLineIsNamed:
             "Credit puts this on Visa on the day shown and withdraws 1 accepted match",
         )
         assert "HOTEL -$120.00" in says
-        assert f'"shown_lines": "{line.id}"' in _credit_button(html)
-        block = _block(html, txn.id)
-        day = block[block.index('value="', block.index('name="settled_on"')) + len('value="'):]
-        day = day[:day.index('"')]
+        asked = press(html, "Credit")
+        assert asked.posted["shown_lines"] == [str(line.id)]
+        (day,) = asked.posted["credit_on"]
 
-        response = auth_client.post(
-            f"/transactions/{txn.id}/mark-credit",
-            data={"shown_lines": str(line.id), "settled_on": day},
-        )
+        response = asked.send(auth_client)
 
         assert response.status_code == 200
         row, movement = _read(txn.id)
@@ -290,33 +293,33 @@ class TestAMatchedLineIsNamed:
     def test_with_no_card_nothing_is_named_for_credit(self, auth_client, seed_user):
         """The same matched row and no card: Credit cannot press, so it names no line.
 
-        Its block says no line, and its disabled button posts nothing.  The
-        lines the card's other captions name (a $0.00 estimate saved as Paid
-        frees this one) are theirs, unchanged.
+        Its block says no line, and its button is drawn disabled.  The lines the
+        card's other captions name (a $0.00 estimate saved as Paid frees this
+        one) are theirs, unchanged.
         """
         txn, _line, _visa = matched_and_reverted(seed_user, card=False)
 
         html = _popover(auth_client, txn.id)
 
         assert "accepted match" not in _block(html, txn.id)
-        assert "hx-vals" not in _credit_button(html)
+        assert " disabled " in _credit_button(html)
 
 
 class TestAPressOnARowAlreadyOnACard:
     """The same press again changes nothing; one naming another card or day is refused."""
 
     def _on_the_visa(self, auth_client, seed_user, period):
-        """The Visa and the Amex, and Groceries put on the Visa from Jan 3 by the popover's press."""
+        """The Visa and the Amex, and Groceries put on the Visa from Jan 3."""
         visa = _card(seed_user)
         amex = add_card(seed_user, name="Amex")
         db.session.commit()
         row = _groceries(seed_user, period)
-        press = {
+        posted = {
             "card_account_id": str(visa.id), "settled_on": "2026-01-03", "shown_lines": "",
         }
         url = f"/transactions/{row.id}/mark-credit"
-        assert auth_client.post(url, data=press).status_code == 200
-        return visa, amex, row, url, press
+        assert auth_client.post(url, data=posted).status_code == 200
+        return visa, amex, row, url, posted
 
     def _still_on_the_visa(self, row_id, visa):
         """Assert the row is on *visa* from Jan 3, for $800.00."""
@@ -326,11 +329,11 @@ class TestAPressOnARowAlreadyOnACard:
 
     def test_the_same_press_twice_changes_nothing(self, auth_client, seed_user, seed_periods):
         """A double click, and the C key's press naming neither: 200, the row as it was."""
-        visa, _amex, row, url, press = self._on_the_visa(
+        visa, _amex, row, url, posted = self._on_the_visa(
             auth_client, seed_user, seed_periods[0],
         )
 
-        assert auth_client.post(url, data=press).status_code == 200
+        assert auth_client.post(url, data=posted).status_code == 200
         assert auth_client.post(url).status_code == 200
 
         self._still_on_the_visa(row.id, visa)
@@ -340,11 +343,11 @@ class TestAPressOnARowAlreadyOnACard:
 
         It answered 200 with the row on the Visa and nothing said.
         """
-        visa, amex, row, url, press = self._on_the_visa(
+        visa, amex, row, url, posted = self._on_the_visa(
             auth_client, seed_user, seed_periods[0],
         )
 
-        response = auth_client.post(url, data={**press, "card_account_id": str(amex.id)})
+        response = auth_client.post(url, data={**posted, "card_account_id": str(amex.id)})
 
         assert response.status_code == 400
         assert (
@@ -355,11 +358,11 @@ class TestAPressOnARowAlreadyOnACard:
 
     def test_another_day_is_refused(self, auth_client, seed_user, seed_periods):
         """Jan 5 typed: 400 naming Undo CC, the row still on the Visa from Jan 3."""
-        visa, _amex, row, url, press = self._on_the_visa(
+        visa, _amex, row, url, posted = self._on_the_visa(
             auth_client, seed_user, seed_periods[0],
         )
 
-        response = auth_client.post(url, data={**press, "settled_on": "2026-01-05"})
+        response = auth_client.post(url, data={**posted, "settled_on": "2026-01-05"})
 
         assert response.status_code == 400
         assert "is already on Visa, dated 2026-01-03" in response.get_data(as_text=True)

@@ -8,9 +8,9 @@ task#2929) and Undo CC takes it off again
 own day and card would take that module (997 lines) past this project's
 1,000-line bound (ruling **balance:R-IR**: the session that breaks a module
 splits it).  The two doors
-are one concern -- the press and its undo, each posting what its caption
-named about the bank lines it frees -- and share nothing with the PATCH save
-or Mark Paid beyond the package helpers they already import.
+are one concern -- the press and its undo -- and share nothing with the PATCH
+save or Mark Paid beyond the package helpers they already import.  The popover's
+Credit is the PATCH save's since step#5160, because it saves what is typed in it.
 """
 
 import logging
@@ -54,10 +54,11 @@ def mark_credit(txn_id):
     is the owner's, so a companion's press is a 404.
     Optimistic locking (commit C-18 / F-010): ``StaleDataError`` -> 409.
 
-    **The popover's press posts its day and its card** (task#3056):
-    the day under its "Money moved on" box, as shown or as typed, and the
-    card picked when the owner has two or more; the C key and the palette
-    post neither, and the verb then reads the row's own day and its one card.
+    **The C key's and the palette's press**: the popover's Credit is a submit of
+    its form, the PATCH door's (step#5160,
+    :func:`~app.routes.transactions.mutations.update_transaction`).  They post
+    no day and no card, and the verb then reads the row's own day and its one
+    card.
     """
     txn = _get_owned_transaction(txn_id)
     if txn is None:

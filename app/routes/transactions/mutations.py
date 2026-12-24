@@ -53,9 +53,11 @@ from app.routes.transactions._gates import (
     _stale_form_conflict,
 )
 from app.routes.transactions._press import (
+    CreditPress,
     _mark_paid_posted,
     _popup_press_on_a_gone_row,
     _refused,
+    take_credit,
 )
 from app.routes._authored_figure import figure_was_authored
 from app.routes._popup_act import take_act
@@ -84,7 +86,9 @@ from app.utils.error_fragments import flatten_schema_errors
 logger = logging.getLogger(__name__)
 
 
-def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
+def _apply_regular_update(
+    txn, data, *, target_period, posted, credit: CreditPress | None,
+):
     """Apply a PATCH update to a transaction (the inline edit save).
 
     Runs the five pre-mutation gates, writes the submitted fields
@@ -100,6 +104,13 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     re-category since plan step ``balance:X-bi-7b``, which moves it to
     another grid row (ruling **R-BAL34**).
 
+    **The popup's Credit lands here too** (step#5160): its boxes are saved as a
+    Save's are and ``transaction_service.mark_as_credit`` then puts the row on
+    the card, where a Save applies the Status box.  One press and one commit, so
+    a refusal of either saves nothing.  The boxes go first, so the figure is the
+    one typed: ``$64.12`` over ``$50.00`` puts ``$64.12`` on the card.  It
+    answers ``gridRefresh``, as Credit's own door does.
+
     **This handler does not know what a status change means, and that is plan
     step X-ap.**  It used to call the status SEAM -- the mechanics primitive --
     so picking Paid in the popover's Status dropdown flipped an envelope-tracked
@@ -110,7 +121,6 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
 
     Args:
         txn: The Transaction being edited.
-        txn_id: The transaction's id, used for stale-conflict logging.
         data: The schema-loaded PATCH payload (``version_id`` already
             popped by the caller).
         target_period: The submitted paycheck as the owner's calendar
@@ -121,15 +131,19 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         posted: What the card said about the bank lines this save frees
             (``routes._shown_lines.read_posted``), for the status verb's
             removal act and for answering its refusal (ruling **R-CC128**).
+        credit: What the popup's Credit asks for, or ``None`` for any other
+            press (:func:`~app.routes.transactions._press.take_credit`).
 
     Returns:
         A Flask response tuple: the updated cell + ``gridRefresh`` (on a
-        period move or a re-filed row) or ``balanceChanged`` on success, a 409 conflict
+        period move, a re-filed row or a Credit) or ``balanceChanged`` on success, a 409 conflict
         cell on a concurrent commit, or a 400 on a rejected status
         change, a locked-field edit of a finalised row (#26), the income
         purchase-tracking guard, an amount the settle would discard, or a bad
-        FK.
+        FK, or a Credit the row or its card cannot take.
     """
+    # Read before the save: a refusal's rollback expires the row.
+    txn_id = txn.id
     # The five pre-mutation gates share ONE error exit, the shape
     # ``transfers.update_transfer`` already uses, so each refusal this arc adds
     # does not push the handler past pylint's too-many-returns threshold.
@@ -301,12 +315,18 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
             if refusal is not None:
                 one_save.abandon()
                 return refusal
-            if not unlocks:
+            if credit is not None:
+                transaction_service.mark_as_credit(
+                    txn, card_account_id=credit.card_account_id,
+                    day=credit.day, press=one_save,
+                )
+            elif not unlocks:
                 _apply_status(txn, data, new_status_id, one_save)
         db.session.commit()
     except (NotFoundError, ValidationError) as exc:
         # A "Paid from" account that is not the ROW's owner's (plan step
-        # ``credit_card:CC-5-3``) is the security response rule's 404, as the
+        # ``credit_card:CC-5-3``), or a Credit's card that is not, is the
+        # security response rule's 404, as the
         # designed fragment -- see ``_mark_done_regular``'s arm; a domain
         # refusal is the 400 it always was, and a card out of date is
         # redrawn (ruling **R-CC128**).  One arm, because this handler is at
@@ -323,7 +343,8 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
 
     # A period move needs a full grid refresh so the row appears under
     # its new period, and so does a placed row renamed or re-categorised
-    # (it moves to another grid row); an in-place edit only needs the
+    # (it moves to another grid row), and a Credit, whose card's payoff row
+    # is another cell; an in-place edit only needs the
     # balance rows recomputed.  ``gridRefresh`` reloads the page (app.js);
     # the returned cell still swaps first, which is harmless before reload.
     # The Actual box restates what a carried envelope cost and the Status box
@@ -334,7 +355,8 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         200,
         {
             "HX-Trigger": (
-                "gridRefresh" if period_changed or re_filed
+                "gridRefresh"
+                if period_changed or re_filed or credit is not None
                 else "balanceChanged"
             ),
         },
@@ -421,6 +443,9 @@ def update_transaction(txn, _target):
     the popup's one form, so what is typed in it is saved and the row settles in
     one commit, as a Save with Status set to Paid does.  The button names its
     act and this picks the status (:func:`~app.routes._popup_act.take_act`).
+    **So is its Credit**, which saves the boxes and then puts the row on the
+    card, on the day and the card of two boxes only it reads
+    (:func:`~app.routes.transactions._press.take_credit`).
 
     Optimistic locking (commit C-18 / F-010) operates in two layers:
 
@@ -463,8 +488,8 @@ def update_transaction(txn, _target):
     deleted: this change cannot be saved.  Reload the page." (rulings
     **R-CC101**, **R-CC102**, **R-CC104**, **R-CC105**) -- "Archived" and
     "was archived" for a row whose recurring item is archived (rulings
-    **R-CC107**, **R-CC108**), and a Paid or Received says a payment cannot be
-    recorded under it.  **It LOGS where the door it replaced was
+    **R-CC107**, **R-CC108**), and a Paid, Received or Credit says a payment
+    cannot be recorded under it.  **It LOGS where the door it replaced was
     silent** (review 6, L7): ``_get_owned_transaction`` refused another
     user's id and a missing id without a record, where this door, through
     ``auth_helpers.get_accessible_transaction_or_deleted``, emits
@@ -491,9 +516,9 @@ def update_transaction(txn, _target):
     # Taken out here: it names no column, and the field loop below
     # ``setattr``s every key it does not recognise.
     posted = read_posted(data, absent=NOTHING_SHOWN)
-    take_act(
+    credit = take_credit(data, take_act(
         data, settled_status_id=transaction_service.settled_status_id(txn),
-    )
+    ))
 
     # Route-boundary FK ownership (commit C-29 / F-029).  Reject
     # cross-user ``pay_period_id`` / ``category_id`` before the
@@ -518,7 +543,7 @@ def update_transaction(txn, _target):
         return conflict
 
     return _apply_regular_update(
-        txn, txn.id, data, target_period=target_period, posted=posted,
+        txn, data, target_period=target_period, posted=posted, credit=credit,
     )
 
 

@@ -1,21 +1,22 @@
 """
-Shekel Budget App -- Paid and Received save the popup's boxes, then settle the row
+Shekel Budget App -- a popup's buttons save its boxes, then do what they say
 
-step#5160.  A full-edit popup is one form, and Paid, or Received, is a submit of it:
-what is typed in any box is saved and the row settles, in one press.  The button was
-outside the form and posted a hand-picked list to Mark Paid's own door, so an amount
-typed over the drawn one was dropped with no word.
+step#5160.  A full-edit popup is one form, and Paid, Received and Credit are submits of
+it: what is typed in any box is saved, and the row settles or goes on the card, in one
+press.  Each button was outside the form and posted a hand-picked list to a door of its
+own, so an amount typed over the drawn one was dropped with no word.
 
-**The failing control**, measured at 13b5437f9: ``$64.12`` typed over a ``$50.00`` bill,
-then Paid, recorded ``$50.00``.
+**The failing controls**, measured at 13b5437f9: ``$64.12`` typed over a ``$50.00`` bill,
+then Paid, recorded ``$50.00``; then Credit, put ``$50.00`` on the card.
 
 Every press here is built from the rendered popup by its button's words
 (:func:`tests._form_controls.press`), never from a hand-written payload.  The payment
 that asks whether a typed balance already holds it is
-``test_a_typed_payoff_asks_about_the_balance``'s.
+``test_a_typed_payoff_asks_about_the_balance``'s, and what Credit's own day and card say
+is ``test_the_credit_press_says_its_day_and_card``'s.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -25,12 +26,22 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import status_seam
+# Pylint: ``shekel-private-module-import`` -- what each act leaves for the rest of the save
+# to read has no other surface: the door answers the same either way.
+# pylint: disable-next=shekel-private-module-import
+from app.routes.transactions._press import CreditPress, take_credit
+from app.schemas.validation import PopupAct
+from app.services import pay_period_service, status_seam
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
-from tests._cards import add_savings
-from tests._form_controls import press
-from tests._test_helpers import add_txn, create_envelope_txn, create_transfer
+from tests._cards import add_card, add_savings
+from tests._form_controls import BrowserHoldsThePress, press
+from tests._test_helpers import (
+    add_txn,
+    create_envelope_txn,
+    create_transfer,
+    open_books_before_the_first_assertion,
+)
 
 
 #: This paycheck in ``seed_periods_today``.  The popups offer it and later ones to move to.
@@ -242,6 +253,283 @@ class TestPaidOnABill:
         assert refused in response.get_data(as_text=True)
 
 
+class TestCreditOnABill:
+    """The bill popup's Credit: every box is saved, then the row goes on the card."""
+
+    @pytest.fixture(name="visa")
+    def _visa(self, seed_user):
+        """The owner's one card."""
+        return add_card(seed_user)
+
+    @pytest.fixture(name="bought")
+    def _bought(self, seed_user, seed_periods_today, savings, visa):  # pylint: disable=unused-argument
+        """A ``$50.00`` one-time bill on checking, dated three days ago.
+
+        Pylint: ``unused-argument`` -- *savings* and *visa* are there so the popup draws
+        "Paid from" and Credit.
+        """
+        row = add_txn(
+            db.session, seed_user, seed_periods_today[_NOW], "Water", "50.00",
+            due_date=display_today() - timedelta(days=3),
+        )
+        db.session.commit()
+        return row
+
+    def _is_untouched(self, client, row):
+        """Assert *row* is as :meth:`_bought` made it: ``$50.00``, Projected, no note."""
+        assert _recorded(row.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert _amount_drawn(client, row) == ["50.00"]
+        assert _stored(Transaction, row.id).notes is None
+
+    def test_a_typed_amount_is_what_goes_on_the_card(self, auth_client, bought, visa):
+        """``$64.12`` typed over ``$50.00``, Credit: ``$64.12`` on the Visa from its own day."""
+        response = press(
+            _bills_popup(auth_client, bought), "Credit", estimated_amount="64.12",
+        ).send(auth_client)
+
+        assert response.status_code == 200
+        assert response.headers["HX-Trigger"] == "gridRefresh"
+        assert _recorded(bought.id) == (
+            _id(StatusEnum.DONE), Decimal("64.12"), visa.id,
+            display_today() - timedelta(days=3),
+        )
+
+    def test_every_other_box_is_saved_too(self, auth_client, seed_user, bought, visa):
+        """The note, due date, name, category and companion tick; the card's day is as shown.
+
+        The due date is moved to yesterday and Credit's day left at three days ago, the day
+        its box shows.
+        """
+        due = display_today() - timedelta(days=1)
+        rent = seed_user["categories"]["Rent"]
+        assert bought.category_id != rent.id and not bought.visible_to_companion
+
+        response = press(
+            _bills_popup(auth_client, bought), "Credit", notes="by phone",
+            due_date=due.isoformat(), name="Water and sewer", category_id=str(rent.id),
+            companion_visible=["true", "false"],
+        ).send(auth_client)
+
+        assert response.status_code == 200
+        assert _recorded(bought.id) == (
+            _id(StatusEnum.DONE), Decimal("50.00"), visa.id,
+            display_today() - timedelta(days=3),
+        )
+        row = _stored(Transaction, bought.id)
+        assert (row.notes, row.due_date, row.name, row.category_id) == (
+            "by phone", due, "Water and sewer", rent.id,
+        )
+        assert row.visible_to_companion
+
+    def test_another_paycheck_picked_is_saved_too(
+        self, auth_client, bought, visa, seed_periods_today,
+    ):
+        """Moved to the next paycheck and put on the card: there, on the day shown."""
+        after = seed_periods_today[_NOW + 1]
+
+        response = press(
+            _bills_popup(auth_client, bought), "Credit", pay_period_id=str(after.id),
+        ).send(auth_client)
+
+        assert response.status_code == 200
+        assert _recorded(bought.id)[2:] == (visa.id, display_today() - timedelta(days=3))
+        assert _stored(Transaction, bought.id).pay_period_id == after.id
+
+    def test_nothing_typed_records_what_the_c_key_does(
+        self, auth_client, seed_user, seed_periods_today, bought, visa,
+    ):
+        """Untouched, Credit is the C key's press: ``$50.00`` on the Visa, at its item's price."""
+        twin = add_txn(
+            db.session, seed_user, seed_periods_today[_NOW], "Sewer", "50.00",
+            due_date=bought.due_date,
+        )
+        db.session.commit()
+        auth_client.post(f"/transactions/{twin.id}/mark-credit")
+
+        press(_bills_popup(auth_client, bought), "Credit").send(auth_client)
+
+        assert _recorded(bought.id) == _recorded(twin.id) == (
+            _id(StatusEnum.DONE), Decimal("50.00"), visa.id,
+            display_today() - timedelta(days=3),
+        )
+        assert not _stored(Transaction, bought.id).is_override
+
+    def test_paid_from_is_not_read(self, auth_client, bought, visa, savings):
+        """Savings picked in "Paid from", then Credit: Credit names its own account."""
+        press(
+            _bills_popup(auth_client, bought), "Credit", tender_account_id=str(savings.id),
+        ).send(auth_client)
+
+        assert _recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("50.00"), visa.id)
+
+    def test_credit_outranks_the_status_box(self, auth_client, bought, visa):
+        """Status picked as Cancelled, then Credit pressed: Credit is what was pressed."""
+        press(
+            _bills_popup(auth_client, bought), "Credit",
+            status_id=str(_id(StatusEnum.CANCELLED)),
+        ).send(auth_client)
+
+        assert _recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("50.00"), visa.id)
+
+    @pytest.mark.parametrize("says, typed", [
+        ("Paid", {}), ("Save", {"status_id": StatusEnum.DONE}),
+    ])
+    def test_a_payment_from_checking_does_not_take_credits_day(
+        self, auth_client, seed_user, bought, says, typed,
+    ):
+        """Paid, and Save as Paid: from checking today, not the day Credit's box shows.
+
+        The failing control: the box posting ``settled_on``, as it was named while it stood
+        outside the form, dated both three days ago.
+        """
+        html = _bills_popup(auth_client, bought)
+        shown = press(html, "Credit").posted["credit_on"]
+        assert shown == [(display_today() - timedelta(days=3)).isoformat()]
+
+        press(
+            html, says, **{name: str(_id(member)) for name, member in typed.items()},
+        ).send(auth_client)
+
+        assert _recorded(bought.id) == (
+            _id(StatusEnum.DONE), Decimal("50.00"), seed_user["account"].id, display_today(),
+        )
+
+    def test_a_figure_kept_from_before_a_revert_still_stands(self, auth_client, bought, visa):
+        """``$45.32`` corrected, set back, ``$60.00`` typed, Credit: ``$45.32``, as it says."""
+        press(_bills_popup(auth_client, bought), "Paid").send(auth_client)
+        press(_bills_popup(auth_client, bought), "Save", settled_amount="45.32").send(auth_client)
+        press(
+            _bills_popup(auth_client, bought), "Save", status_id=str(_id(StatusEnum.PROJECTED)),
+        ).send(auth_client)
+        html = _bills_popup(auth_client, bought)
+        assert "Marking this paid will record" in html and "$45.32" in html
+
+        press(html, "Credit", estimated_amount="60.00").send(auth_client)
+
+        assert _recorded(bought.id)[:3] == (_id(StatusEnum.DONE), Decimal("45.32"), visa.id)
+        assert _amount_drawn(auth_client, bought) == ["60.00"]
+
+    @pytest.mark.parametrize("typed, refused", [
+        ({"estimated_amount": "0.00"}, "Water is $0.00, so there is nothing to put on the card"),
+        ({"is_envelope": ["true", "false"]}, "uses individual purchase tracking"),
+    ])
+    def test_a_box_the_card_cannot_take_is_refused_and_nothing_saved(
+        self, auth_client, bought, typed, refused,
+    ):
+        """``$0.00`` typed, or its purchases tracked, beside a note: said, and none of it kept."""
+        response = press(
+            _bills_popup(auth_client, bought), "Credit", notes="by phone", **typed,
+        ).send(auth_client)
+
+        assert response.status_code == 400
+        assert refused in response.get_data(as_text=True)
+        self._is_untouched(auth_client, bought)
+        assert not _stored(Transaction, bought.id).tracks_purchases
+
+    def test_two_cards_and_none_picked_is_refused_and_nothing_saved(
+        self, auth_client, seed_user, bought,
+    ):
+        """The Visa and the Amex, neither picked, ``$64.12`` typed: it asks which, nothing kept."""
+        add_card(seed_user, name="Amex")
+        db.session.commit()
+
+        response = press(
+            _bills_popup(auth_client, bought), "Credit", estimated_amount="64.12",
+        ).send(auth_client)
+
+        assert response.status_code == 400
+        assert "You have 2 credit cards: pick the one Water went on." in (
+            response.get_data(as_text=True)
+        )
+        self._is_untouched(auth_client, bought)
+
+    def test_a_popup_out_of_date_records_nothing(self, auth_client, bought):
+        """The note changed in another tab since it was drawn: refused, still Projected."""
+        drawn = _bills_popup(auth_client, bought)
+        press(_bills_popup(auth_client, bought), "Save", notes="changed").send(auth_client)
+
+        response = press(drawn, "Credit", estimated_amount="64.12").send(auth_client)
+
+        assert response.status_code == 409
+        assert _recorded(bought.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert _amount_drawn(auth_client, bought) == ["50.00"]
+
+    def test_a_row_deleted_in_another_tab_is_named_by_the_press(self, auth_client, bought):
+        """Credit records a payment, on the card, so it says what Paid says (ruling R-CC105)."""
+        drawn = _bills_popup(auth_client, bought)
+        bought.is_deleted = True
+        db.session.commit()
+
+        response = press(drawn, "Credit").send(auth_client)
+
+        assert response.status_code == 404
+        assert "Water was deleted: a payment cannot be recorded under it." in (
+            response.get_data(as_text=True)
+        )
+
+    @pytest.mark.parametrize("says", ["Save", "Paid", "Credit"])
+    def test_a_day_before_the_schedule_holds_no_button(
+        self, auth_client, bought, visa, says,
+    ):
+        """A bill dated before the first paycheck: its day, untouched, stops none of the three.
+
+        A browser holds every button of a form whose box is outside its bounds, so the box
+        that floors Credit's day at the schedule's start would have held Save and Paid.
+        """
+        before = pay_period_service.earliest_recordable_day(bought.user_id) - timedelta(days=3)
+        open_books_before_the_first_assertion(db.session, visa, also_before=before)
+        db.session.commit()
+        press(
+            _bills_popup(auth_client, bought), "Save", due_date=before.isoformat(),
+        ).send(auth_client)
+        html = _bills_popup(auth_client, bought)
+        assert press(html, says).posted["credit_on"] == [before.isoformat()]
+
+        response = press(html, says).send(auth_client)
+
+        assert response.status_code == 200
+        assert _recorded(bought.id)[2:] == {
+            "Save": (None, None),
+            "Paid": (bought.account_id, display_today()),
+            "Credit": (visa.id, before),
+        }[says]
+
+    def test_a_day_typed_before_the_schedule_is_held_by_the_browser(
+        self, auth_client, bought, seed_periods_today,
+    ):
+        """The day before the first paycheck typed over a day after it: nothing is sent."""
+        before = seed_periods_today[0].start_date - timedelta(days=1)
+
+        with pytest.raises(BrowserHoldsThePress, match="credit_on"):
+            press(_bills_popup(auth_client, bought), "Credit", credit_on=before.isoformat())
+
+
+class TestWhoReadsCreditsTwoBoxes:
+    """Every press posts Credit's day and card, and what is left for the rest of the save."""
+
+    _POSTED = {
+        "notes": "by phone", "status_id": 1, "tender_account_id": 2,
+        "credit_on": date(2026, 1, 3), "credit_card_account_id": 3,
+    }
+
+    @pytest.mark.parametrize("act", [None, PopupAct.PAID])
+    def test_another_button_drops_them(self, act):
+        """Save and Paid: neither box is left to be read, and Status and "Paid from" are."""
+        data = dict(self._POSTED)
+
+        assert take_credit(data, act) is None
+        assert data == {"notes": "by phone", "status_id": 1, "tender_account_id": 2}
+
+    def test_credit_reads_them_and_drops_status_and_paid_from(self):
+        """Credit: its card and its day, and the two boxes it outranks are gone."""
+        data = dict(self._POSTED)
+
+        assert take_credit(data, PopupAct.CREDIT) == CreditPress(
+            card_account_id=3, day=date(2026, 1, 3),
+        )
+        assert data == {"notes": "by phone"}
+
+
 class TestAPurchaseAddedInTheOpenPopup:
     """The popup is not redrawn, so it still posts the "Paid from" it was drawn with."""
 
@@ -344,6 +632,15 @@ class TestPaidOnATransfer:
 
         row = _stored(Transfer, xfer.id)
         assert (row.status_id, row.settled_figure) == (_id(StatusEnum.DONE), Decimal("50.00"))
+
+    def test_a_transfer_takes_no_credit(self, auth_client, xfer):
+        """``act=credit`` posted by hand: refused, where it would have passed for a Save."""
+        asked = press(_sides_popup(auth_client, xfer), "Paid", amount="75.00")
+        asked.posted["act"] = ["credit"]
+
+        assert asked.send(auth_client).status_code == 422
+        row = _stored(Transfer, xfer.id)
+        assert (row.status_id, row.settled_figure) == (_id(StatusEnum.PROJECTED), None)
 
     def test_a_status_saved_reloads_the_grid_and_a_note_does_not(self, auth_client, xfer):
         """Save with Status = Paid left the other side's cell reading Projected."""

@@ -159,9 +159,18 @@ class TransactionUpdateSchema(BaseSchema):
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
     # Which button was pressed (step#5160): Paid and Received save the boxes as
-    # Save does, then settle the row.  Absent on Save and from the grid's quick
-    # edit.  ``routes._popup_act`` takes it out before the field loop.
+    # Save does, then settle the row; Credit saves them, then puts it on a
+    # card.  Absent on Save and from the grid's quick edit.
+    # ``routes._popup_act`` takes it out before the field loop.
     act = fields.Enum(PopupAct, by_value=True)
+    # CREDIT's own two boxes: the day it puts the row on the card, and the card
+    # when the owner has two or more.  Every press of the form posts them and
+    # only Credit reads them (``routes/transactions/_press.take_credit``), so
+    # neither shares a name with a box another button reads: as ``settled_on``
+    # the day would date a payment from checking by the bill's due date.  Not
+    # ``allow_none``: an empty box loads as absent, a press that named none.
+    credit_on = fields.Date()
+    credit_card_account_id = RowId()
     version_id = RowId(validate=validate.Range(min=1))
 
 
@@ -381,15 +390,15 @@ class MarkDoneSchema(BaseSchema):
 
 
 class CreditPressSchema(BaseSchema):
-    """What the popover's Credit press posts: the day, the card, the lines it named.
+    """What Credit's own door takes: the day, the card, the lines the press named.
 
-    task#3056.  The day it puts the row on the card, typed or left
-    as the popover showed it (``transaction_service.credit_day``); the card,
-    when the owner has two or more to pick from; and the bank lines its
-    caption named (ruling **R-CC127**).  Each is absent from a press that
-    shows none -- the C key and the palette's Credit, which post nothing --
-    and the door then reads the row's own day and its one card.  An empty
-    box is absent too, never a cleared day.
+    task#3056.  The day the row goes on the card; the card, when the owner has
+    two or more; and the bank lines the press named (ruling **R-CC127**).  Each
+    is absent from the presses that reach this door, the C key's and the
+    palette's Credit, which post nothing, and the door then reads the row's own
+    day and its one card.  The popover's Credit posts its boxes to the PATCH
+    door since step#5160 (:class:`TransactionUpdateSchema`).  An empty box is
+    absent too, never a cleared day.
     """
 
     @pre_load

@@ -150,9 +150,9 @@
 {% set credit_presses = credit_offered and credit_cards and not paid_records_nothing %}
 {% set credit_frees = credit_presses and credit_frees_a_line %}
 {#- What the card NAMED, the one value every press on it posts back as
-    `shown_lines`: the form's hidden field (Save, Paid and Received), and
-    Credit's and Undo CC's `hx-vals` (the delete dialog names its own lines,
-    below).  One read names them, the row's payment's. -#}
+    `shown_lines`: the form's hidden field (Save, Paid, Received and Credit),
+    and Undo CC's `hx-vals` (the delete dialog names its own lines, below).
+    One read names them, the row's payment's. -#}
 {% set named_lines = shown_line_ids(payment_withdraws)
    if paid_caption or estimate_caption or zero_caption or tender_caption
       or off_card_frees or credit_frees
@@ -214,18 +214,14 @@
     </button>
     {% endif %}
 
-    {#- Credit posts its day and card (`#credit-press-<id>`, below) and the
-        lines the card named; with no card in the app, or nothing to put on
-        one, it is drawn disabled beside the sentence saying why
-        (task#3056). -#}
+    {#- Credit saves the boxes, then puts the row on the card, on the day and
+        the card of its own two boxes (`#credit-press-<id>`, below); with no
+        card in the app, or nothing to put on one, it is drawn disabled beside
+        the sentence saying why (task#3056). -#}
     {% if credit_offered %}
-    <button type="button" class="btn btn-xs btn-warning flex-grow-1"
-            hx-post="{{ url_for('transactions.mark_credit', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
+    <button type="submit" form="{{ form_id }}" name="act" value="credit"
+            class="btn btn-xs btn-warning flex-grow-1"
             {%- if credit_presses %}
-            hx-include="#credit-press-{{ txn.id }}"
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
             aria-describedby="credit-says-{{ txn.id }}"
             {%- else %}
             disabled aria-describedby="credit-press-{{ txn.id }}"
@@ -268,13 +264,20 @@
   {#- **The Credit press's day and card, said before the press**
       (task#3056, the trace's S10: 15 of the 21 Credit rows on the 2026-11-04
       dump were dated their paycheck's first day, not the day he bought it).
-      The "Money moved on" box, the name and bounds the settled row's own box
-      uses, shows the day the press puts the row on the card (`credit_on`,
-      `transaction_service.credit_day`) for him to correct; with two or more
-      cards he picks one, and none is preselected, so a press that picks none
-      is told to (the door's sentence).  With no card the press asks him to
-      add one, and on a $0.00 row it says there is nothing to put on the
-      card.  Outside the form, so a Save does not post them. -#}
+      The "Money moved on" box shows the day the press puts the row on the
+      card (`credit_on`, `transaction_service.credit_day`) for him to correct;
+      with two or more cards he picks one, and none is preselected, so a press
+      that picks none is told to (the door's sentence).  With no card the
+      press asks him to add one, and on a $0.00 row it says there is nothing
+      to put on the card.
+
+      **Both boxes are the form's, under names of their own** (step#5160):
+      every press posts them and Credit alone reads them, where the day under
+      the settled row's `settled_on` would date a payment from checking.
+      `min` is never later than the day drawn: a browser holds every button of
+      a form whose box is out of its bounds, so a day before the pay schedule
+      starts, which the press allows untouched, would have stopped Save and
+      Paid too. -#}
   {%- if credit_offered %}
   <div class="mb-2" id="credit-press-{{ txn.id }}">
     {%- if credit_presses %}
@@ -282,7 +285,8 @@
       {%- if credit_cards | length > 1 %}
       <div class="col">
         <label class="form-label mb-0 small" for="credit-card-{{ txn.id }}">Which card</label>
-        <select name="card_account_id" id="credit-card-{{ txn.id }}"
+        <select name="credit_card_account_id" id="credit-card-{{ txn.id }}"
+                form="{{ form_id }}"
                 class="form-select form-select-sm">
           <option value="" selected>Pick one</option>
           {% for card in credit_cards|sort(attribute='name') %}
@@ -293,9 +297,10 @@
       {%- endif %}
       <div class="col">
         <label class="form-label mb-0 small" for="credit-on-{{ txn.id }}">Money moved on</label>
-        <input type="date" name="settled_on" id="credit-on-{{ txn.id }}"
+        <input type="date" name="credit_on" id="credit-on-{{ txn.id }}"
+               form="{{ form_id }}"
                value="{{ credit_on.isoformat() }}"
-               min="{{ settle_day_min.isoformat() }}"
+               min="{{ ([settle_day_min, credit_on]|min).isoformat() }}"
                max="{{ today.isoformat() }}"
                class="form-control form-control-sm"
                title="The day this went on the card. Change it to the day you bought it if that was another day.">
@@ -351,9 +356,9 @@
     <input type="hidden" name="version_id" value="{{ txn.version_id }}">
     {#- **What this card's captions NAMED** (plan step
         credit_card:CC-5-4a-5, rulings R-CC81 / R-CC127): `named_lines`,
-        posted on every Save, Paid and Received.  ALWAYS rendered: a card that named nothing says
-        so, where a surface with no caption (the grid's one-click Mark Paid)
-        posts no field at all. -#}
+        posted on every Save, Paid, Received and Credit.  ALWAYS rendered: a
+        card that named nothing says so, where a surface with no caption (the
+        grid's one-click Mark Paid) posts no field at all. -#}
     <input type="hidden" name="shown_lines" value="{{ named_lines }}">
     {# The DEFINITION's pin too, for a placed row: its price, name, category
        and flags are edited here and live there, so a save that touches only

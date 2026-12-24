@@ -552,6 +552,8 @@ class PopupAct(Enum):
 
     #: Paid on a bill or a transfer, Received on money coming in.
     PAID = "paid"
+    #: Credit, on a bill alone: the row goes on a credit card.
+    CREDIT = "credit"
 
 
 class ShownLinesSchema(BaseSchema):

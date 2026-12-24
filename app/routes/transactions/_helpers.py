@@ -109,9 +109,8 @@ _mark_done_schema = MarkDoneSchema()
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
 
-# The Credit press's form (task#3056): the day and the card the
-# popover shows, and the bank lines its caption named for a kept payment the
-# press puts on the card (ruling **R-CC127**).
+# Credit's own door (task#3056): the day, the card, and the bank lines a press
+# named for a kept payment it puts on the card (ruling **R-CC127**).
 _credit_press_schema = CreditPressSchema()
 
 # Undo CC's: the bank lines the page named for what it frees, the payment it

@@ -11,6 +11,7 @@ what pressing that button sends (step#5160).
 """
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
 
@@ -178,7 +179,7 @@ def enabled_form_controls(html, action):
 
 
 class BrowserHoldsThePress(AssertionError):
-    """A box the browser requires is empty, so the press sends nothing."""
+    """A required box is empty, or a box is outside its bounds: the press sends nothing."""
 
 
 @dataclass(frozen=True)
@@ -257,7 +258,7 @@ class _PopupControls(EnabledFormControls):
         self.typed = typed
         self.form: "dict[str, str]" = {"id": form_id}
         self.offered: "dict[str, list[str]]" = {}
-        self.required: "set[str]" = set()
+        self.limits: "dict[str, dict[str, str | None]]" = {}
         self._boxes: "dict[str, tuple[str, str]]" = {}
         self._shut = False
 
@@ -279,8 +280,8 @@ class _PopupControls(EnabledFormControls):
             self._inside = attributes["form"] == self.form["id"]
         if self._inside and attributes.get("name") and "disabled" not in attributes:
             self._boxes[attributes.get("id")] = (attributes["name"], attributes.get("value"))
-            if "required" in attributes:
-                self.required.add(attributes["name"])
+            if attributes.keys() & {"required", "min", "max"}:
+                self.limits[attributes["name"]] = attributes
         super().handle_starttag(tag, attrs)
         self._inside = stands_in
         if tag == "option" and self._select is not None:
@@ -310,10 +311,28 @@ class _PopupControls(EnabledFormControls):
                 f"the popup's {name!r} offers {pickable}, not {values}"
             )
             controls[name] = values
-        empty = {name for name in self.required if not any(controls.get(name, []))}
+        empty = {
+            name for name, box in self.limits.items()
+            if "required" in box and not any(controls.get(name, []))
+        }
         if empty:
             raise BrowserHoldsThePress(f"the browser asks for {sorted(empty)} first")
+        outside = {
+            name for name in self.limits
+            if any(self._is_outside(name, value) for value in controls.get(name, []))
+        }
+        if outside:
+            raise BrowserHoldsThePress(f"{sorted(outside)} is outside the bounds its box states")
         return controls
+
+    def _is_outside(self, name, value):
+        """Whether *value* is past the ``min`` or ``max`` of the box *name*, an empty one never."""
+        box = self.limits[name]
+        read = Decimal if box.get("type") == "number" else date.fromisoformat
+        return bool(value) and (
+            bool(box.get("min")) and read(value) < read(box["min"])
+            or bool(box.get("max")) and read(value) > read(box["max"])
+        )
 
 
 def press(html, says, **typed):
@@ -334,7 +353,7 @@ def press(html, says, **typed):
         The :class:`Press`.
 
     Raises:
-        BrowserHoldsThePress: A required box is empty.
+        BrowserHoldsThePress: A required box is empty, or a box is outside its bounds.
         AssertionError: No one submit says *says*, or the popup does not offer
             what was typed.
     """

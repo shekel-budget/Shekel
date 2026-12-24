@@ -355,8 +355,11 @@ class TransferUpdateSchema(BaseSchema):
     shown_lines = ShownIds(allow_none=True)
 
     # Which button was pressed (step#5160):
-    # ``TransactionUpdateSchema.act``'s twin.
-    act = fields.Enum(PopupAct, by_value=True)
+    # ``TransactionUpdateSchema.act``'s twin.  Paid alone: a transfer goes on no
+    # card, so its popover draws no Credit.
+    act = fields.Enum(
+        PopupAct, by_value=True, validate=validate.Equal(PopupAct.PAID),
+    )
 
     # Optimistic-locking pin (commit C-18).
     version_id = RowId(validate=validate.Range(min=1))

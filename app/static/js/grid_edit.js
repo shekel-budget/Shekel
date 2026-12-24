@@ -694,6 +694,25 @@ document.addEventListener('invalid', function(e) {
     if (fold) bootstrap.Collapse.getOrCreateInstance(fold, { toggle: false }).show();
 }, true);
 
+// A day changed beside Credit is the payment's, so a Save that leaves the bill
+// unpaid has nowhere to put it (step#5160).  The server refuses that Save, and
+// a refusal closes the popup with every other box typed in it: the browser
+// holds the press here instead, pointing at the day in the server's words.
+// Every press of the form is judged again, so Paid, Credit or the day put back
+// goes through.  Capture on "click": Enter clicks the form's first submit, and
+// the browser checks the boxes only after the click.
+document.addEventListener('click', function(e) {
+    const button = e.target.closest('button[type="submit"]');
+    if (!button || !button.form || !activePopover || !activePopover.contains(button)) return;
+    const boxes = button.form.elements;
+    const day = boxes.credit_on;
+    if (!day) return;
+    const changed = day.value !== '' && day.value !== boxes.credit_on_as_rendered.value;
+    const settles = boxes.status_id.selectedOptions[0].hasAttribute('data-settles');
+    const held = changed && button.name !== 'act' && !settles;
+    day.setCustomValidity(held ? day.dataset.unpaidSays : '');
+}, true);
+
 // --- Delegated click handlers (CSP-compliant, replaces inline onclick) ---
 document.addEventListener('click', function(e) {
     // Open the anchored action card from a cell's amount -- a transaction's

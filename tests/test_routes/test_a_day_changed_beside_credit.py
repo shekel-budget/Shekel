@@ -6,13 +6,15 @@ Credit, prefilled.  Every button posts it, and until then every button but Credi
 a day typed there, then Paid, recorded today with no word.
 
 * A CHANGED day beside Paid, or beside a Save that marks the bill Paid, is the day recorded.
-* Beside a Save that leaves the bill unpaid it is refused in words and nothing is saved.
+* Beside a Save that leaves the bill unpaid the popup holds the press, open and as typed
+  (``static/js/grid_edit.js``); one sent all the same is refused and nothing is saved.
 * An untouched day says nothing to either, and "Which card" is Credit's alone.
 
 What Credit does with the two is ``test_the_credit_press_says_its_day_and_card``'s, and an
 untouched day beside Paid is ``test_a_popups_buttons_save_what_it_holds``'s too.
 """
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -197,8 +199,27 @@ class TestBesideAPress:
         assert _recorded(bill.id)[3] == display_today()
 
 
+class TestWhatThePopupHoldsASaveWith:
+    """What ``grid_edit.js`` reads off the page to hold a Save, by the names it reads."""
+
+    def test_the_day_box_carries_the_doors_own_sentence(self, auth_client, bill):
+        """The words the browser points at the day with are the refusal's, to the letter."""
+        assert f'data-unpaid-says="{_REFUSED}"' in _popup(auth_client, bill)
+
+    def test_paid_is_the_one_status_that_takes_a_day(self, auth_client, bill):
+        """Of the lines a planned bill can pick, Paid alone lets the press through."""
+        status = _popup(auth_client, bill).split('name="status_id"')[1].split("</select>")[0]
+        offered = {
+            word: "data-settles" in marks
+            for marks, word in re.findall(r"<option([^>]*)>\s*(\w+)\s*</option>", status)
+            if "disabled" not in marks
+        }
+
+        assert offered == {"Projected": False, "Paid": True, "Cancelled": False}
+
+
 class TestBesideASaveThatLeavesItUnpaid:
-    """Save, Enter and Save with Status set to Cancelled."""
+    """Save, Enter and Save with Status set to Cancelled, sent by a page with no script."""
 
     @pytest.mark.parametrize("says, status", [
         ("Save", None), (None, None), ("Save", StatusEnum.CANCELLED),

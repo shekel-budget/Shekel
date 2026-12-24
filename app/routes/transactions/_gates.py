@@ -45,7 +45,10 @@ from app.services.status_seam import settled_on_a_card
 from app.services.transaction_service import verify_requested_status
 
 from app.routes._render_helpers import render_transaction_cell
-from app.routes.transactions._helpers import _error_transaction_response
+from app.routes.transactions._helpers import (
+    _changed_day_records_nothing,
+    _error_transaction_response,
+)
 from app.utils.balance_predicates import settled_status_ids
 
 logger = logging.getLogger(__name__)
@@ -267,6 +270,10 @@ def _place_a_day_changed_beside_credit(txn, data):
     dropping the day there left a later Paid to be dated the day it was
     pressed, not the day typed.
 
+    **The popup holds that Save before it is sent** (``static/js/grid_edit.js``),
+    so nothing else typed in it is lost.  The refusal here is for a page whose
+    script did not load, where the day would otherwise go with no word.
+
     **Only that box's day.**  A bare ``settled_on`` beside a status that settles
     nothing is still dropped by the status seam (ruling **R-EG**): the day a
     paid row had, posted back beside Status set to Projected.
@@ -287,12 +294,7 @@ def _place_a_day_changed_beside_credit(txn, data):
     if data.get("status_id", txn.status_id) in settled_status_ids():
         data["settled_on"] = day
         return None
-    return _error_transaction_response(
-        txn.id,
-        f'{txn.name} is not being marked paid, so the new day under "Money '
-        'moved on" has nothing to record. Press Paid or Credit to record the '
-        "payment on that day, or put the day back as it was and press Save.",
-    )
+    return _error_transaction_response(txn.id, _changed_day_records_nothing(txn))
 
 
 def _stale_form_conflict(txn, data):

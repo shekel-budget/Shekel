@@ -281,7 +281,12 @@
       `min` is never later than the day drawn: a browser holds every button of
       a form whose box is out of its bounds, so a day before the pay schedule
       starts, which the press allows untouched, would have stopped Save and
-      Paid too. -#}
+      Paid too.
+
+      **A changed day holds a Save that leaves the bill unpaid**, which has no
+      payment to date by it: `grid_edit.js` marks the box with
+      `data-unpaid-says` and the browser keeps the popup open, every box as
+      typed.  The Status options that mark it paid carry `data-settles`. -#}
   {%- if credit_offered %}
   <div class="mb-2" id="credit-press-{{ txn.id }}">
     {%- if credit_presses %}
@@ -306,6 +311,7 @@
                value="{{ credit_on.isoformat() }}"
                min="{{ ([settle_day_min, credit_on]|min).isoformat() }}"
                max="{{ today.isoformat() }}"
+               data-unpaid-says="{{ changed_day_records_nothing }}"
                class="form-control form-control-sm"
                title="The day this went on the card. Change it to the day you bought it if that was another day.">
         <input type="hidden" name="credit_on_as_rendered" form="{{ form_id }}"
@@ -622,15 +628,16 @@
       {# Each status with the word its line draws, so the lines sort by it. #}
       {% set status_lines = [] %}
       {% for s in statuses %}
-        {% if status_lines.append((s.id, drawn.name if drawn and s.id == txn.status_id else s.name)) %}{% endif %}
+        {% if status_lines.append((s.id, drawn.name if drawn and s.id == txn.status_id else s.name, s.is_settled)) %}{% endif %}
       {% endfor %}
       <div class="mb-2">
         <label class="form-label mb-0 small">Status</label>
         <select name="status_id" class="form-select form-select-sm">
-          {% for status_id, word in status_lines|sort(attribute=1) %}
+          {% for status_id, word, settles in status_lines|sort(attribute=1) %}
           {% set illegal = allowed_ids is not none and status_id not in allowed_ids %}
           <option value="{{ status_id }}"
                   {{ 'selected' if status_id == txn.status_id else '' }}
+                  {{ 'data-settles' if settles else '' }}
                   {% if illegal %}disabled
                   title="Not reachable from {{ drawn.name if drawn else 'the current status' }}"{% endif %}>
             {{ word }}

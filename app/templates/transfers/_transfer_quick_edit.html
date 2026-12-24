@@ -55,7 +55,7 @@
   <small class="text-muted fs-mini w-100">
     <i class="bi bi-lock-fill"></i>
     {% if xfer.status.is_settled %}Open <i class="bi bi-three-dots"></i> to correct or undo it
-    {%- else %}Cancelled: open <i class="bi bi-three-dots"></i> to set it back to Projected
+    {%- else %}Cancelled: open <i class="bi bi-three-dots"></i> to undo the cancel
     {%- endif %}
   </small>
   {% endif %}

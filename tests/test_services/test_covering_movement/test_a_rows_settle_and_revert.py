@@ -25,6 +25,7 @@ from tests._ledger_reads import (
     linked_key_of,
 )
 from tests._test_helpers import (
+    capture_sql_statements,
     create_savings_account,
     planted_basis,
     state_template_price,
@@ -521,12 +522,17 @@ class TestAMoveOutsideTheBandReadsNoRecord:
     assigns the status and calls the covering arm only for a move it answers
     True for, as the transfer's status writer asks it before it loads the
     sides' records (``test_no_path_reads_a_sides_record_alone``'s cancel
-    case, task#2138).  Each case holds a bill paid and undone, whose family a
-    call of the arm would load.  Graded at the bare seam,
+    case, task#2138).  The restore case holds a bill paid and undone, whose
+    family a call of the arm would load.  Graded at the bare seam,
     chosen while a transaction's door loaded the row's entries for its ledger
-    reconcile whatever the seam read (until task#3097).  Measured at task#2139: calling the
-    arm for every move fails both cases, and the predicate answering True
-    for a cancel fails the cancel case and the transfer's together.
+    reconcile whatever the seam read (until task#3097).  Measured at step#6230: calling the
+    arm for every move fails the restore case, and the predicate answering True
+    for a cancel fails the transfer's.
+
+    **A row's cancel reads the family once, and could not tell since
+    step#6230**: ruling#2033 refuses the cancel of a plan that holds a
+    purchase, which the row's own list says.  Its case pinned no read at all
+    until then, and pins the one that refusal costs now.
     """
 
     @staticmethod
@@ -540,20 +546,24 @@ class TestAMoveOutsideTheBandReadsNoRecord:
         db.session.expire_all()
         return txn
 
-    def test_a_cancel_reads_none_of_the_rows_entries(
+    def test_a_cancel_reads_the_rows_entries_once(
         self, app, seed_user, seed_periods,
     ):
-        """Projected -> Cancelled leaves the row's entries unloaded, and the row holds none."""
+        """Projected -> Cancelled asks for the row's purchases, in one statement."""
         with app.app_context():
             row = self._undone_bill(seed_user, seed_periods[0])
 
-            status_seam.apply_status_change(
-                row, ref_cache.status_id(StatusEnum.CANCELLED),
+            _, statements = capture_sql_statements(
+                lambda: status_seam.apply_status_change(
+                    row, ref_cache.status_id(StatusEnum.CANCELLED),
+                ),
             )
 
             assert row.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
-            assert "entries" in inspect(row).unloaded
-            db.session.flush()
+            assert len([
+                sql for sql, _ in statements
+                if "FROM budget.transaction_entries" in sql
+            ]) == 1
             assert row.entries == []
 
     def test_a_restore_reads_none_of_the_rows_entries(

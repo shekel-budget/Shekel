@@ -10,12 +10,13 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import account_service, reconcile_service, status_seam, transaction_service
+from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import PayCalendar, calendar_for
 from tests._events import event, shown
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     an_entered_day,
+    cancelled_by_hand,
     create_account_of_type,
     generate_row_of,
     make_expense_template,
@@ -43,7 +44,7 @@ class TestTheOutstandingSet:
     The reconcile step's reader and its writer share
     ``reconcile_service._purchases._outstanding_scope``, and that sharing is the security
     property, not a tidiness one: a purchase the panel does not OFFER can never
-    be stamped by a forged id, because the writer re-applies the same five
+    be stamped by a forged id, because the writer re-applies the same
     clauses to whatever ids arrive from the form.  So each clause is graded
     from BOTH doors -- listed-or-not, and stamped-or-not -- and a clause that
     held on one side only would fail here.
@@ -227,38 +228,30 @@ class TestTheOutstandingSet:
                 TransactionEntry, entry.id,
             ).settled_on == _OBSERVED_ON
 
-    def test_a_purchase_on_a_cancelled_parent_matches_nothing(
+    def test_a_purchase_on_a_cancelled_parent_is_still_offered(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
-        """A Cancelled row is not in the plan, so its purchases are not either.
+        """A purchase waiting for the bank waits whatever became of its plan.
 
-        Its purchase survives on the row (cancelling takes nothing off the
-        books), so without the contributing filter it would be offered for an
-        envelope the user has already cancelled.  **This graded a SOFT-DELETED
-        parent until plan step** ``credit_card:CC-5-4a-4``: the database now
-        refuses a row hidden while it holds a purchase (ruling **R-CC92**),
-        and a row's delete takes its purchases off first (ruling **R-CC75**),
-        so no deleted parent holds one to offer.  The filter's other half is
-        the one a parent can still reach.  Re-expressed under rule 5,
-        developer-confirmed 2026-09-23.
+        The forecast goes on holding the $50.00 back (step#6230), so the list
+        that releases it goes on offering it, and its tick records the
+        statement's day.  Until step#6230 the parent had to contribute, and
+        this case pinned the purchase listed nowhere and stamped by nothing;
+        that step's first Decision rules the change.  The door refuses to
+        cancel a plan that holds a purchase, so the cancel is written by hand.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _outstanding_debit(txn, seed_user)
-            transaction_service.apply_requested_status(
-                db.session.get(Transaction, txn.id),
-                ref_cache.status_id(StatusEnum.CANCELLED),
-            )
-            db.session.commit()
-            assert db.session.get(TransactionEntry, entry.id) is not None
+            cancelled_by_hand(db.session, txn)
 
-            assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [entry.id]) == 0
+            assert self._listed(seed_user) == [entry.id]
+            assert self._reconcile(seed_user, [entry.id]) == 1
 
             db.session.expire_all()
             assert db.session.get(
                 TransactionEntry, entry.id,
-            ).settled_on is None
+            ).settled_on == _OBSERVED_ON
 
     def test_another_accounts_purchase_matches_nothing(
         self, app, db, seed_user, seed_periods, seed_entry_template,

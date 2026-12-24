@@ -75,6 +75,18 @@ and SQL clause builders the residual sites consume:
   templates) and ``Transfer`` queries (transfer-template archive /
   unarchive / hard-delete) share one definition.
 
+**The contributing question is about a PLAN, never about money that moved**
+(step#6230).  It says whether a plan still stands: neither deleted nor
+Cancelled.  A purchase or a payment recorded under it has already happened, so
+the balance, the ledger, the reconcile list and the statement matcher do not
+ask it of one (``cash_ledger._movement_scope._movements_of``): while they did,
+cancelling an envelope raised the balance by what had been spent from it.
+Two readers of payments still ask some of it, and hide no money by it, since
+the database refuses money under a deleted plan and under an unpaid transfer:
+a loan's settled payments, of the transfers they start from
+(``loan_loaders._legs``, until step#6231 gives moved money one reader), and
+the pay-period gates, of ``is_deleted`` alone (``pay_period_gates``).
+
 Per E-15 / CLAUDE.md rule 4 ("IDs for logic, strings for display only"),
 every predicate in this module is implemented over the semantic boolean
 columns on the status row (``excludes_from_balance``) or over cached
@@ -275,6 +287,27 @@ def enters_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool
     return row.status_id not in settled and new_status_id in settled
 
 
+def enters_cancelled(row: Transaction, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* CANCELS it.
+
+    Entering Cancelled from any other status.  A row that is Cancelled already
+    and is saved as it stands is not cancelled again, so what a cancel is
+    refused for (``status_seam._refusals.reject_cancelling_held_purchases``)
+    never stops that save.
+
+    Args:
+        row: The row, read for its CURRENT ``status_id``.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when the move crosses into Cancelled from outside it.
+    """
+    return (
+        new_status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+        and not is_cancelled(row)
+    )
+
+
 def touches_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool:
     """Return whether moving *row* to *new_status_id* starts or ends in the settled band.
 
@@ -331,6 +364,31 @@ def reverts_to_projected(row: Transaction | Transfer, new_status_id: int) -> boo
     return (
         new_status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         and not is_projected(row)
+    )
+
+
+def starts_or_stops_a_cancel(row: Transaction | Transfer, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* cancels it, or undoes its cancel.
+
+    **The moves that take an item out of the forecast or put it back** without
+    any money having moved (step#6583).  Asked by a bill's Save
+    (``routes/transactions/mutations._apply_regular_update``), whose answer
+    swaps one cell: a card's worked-out payment is priced from that forecast,
+    so another cell can change with this one.  Polymorphic over both
+    status-bearing models for the reason :func:`enters_settled_band` states.
+
+    Args:
+        row: The :class:`~app.models.transaction.Transaction` or
+            :class:`~app.models.transfer.Transfer`, read for its CURRENT
+            ``status_id``.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when exactly one of *row*'s current status and *new_status_id*
+        is Cancelled.
+    """
+    return is_cancelled(row) != (
+        new_status_id == ref_cache.status_id(StatusEnum.CANCELLED)
     )
 
 
@@ -561,16 +619,16 @@ def is_projected(row: Transaction | Transfer) -> bool:
 def is_cancelled(txn: Transaction) -> bool:
     """Return True iff *txn*'s status is ``Cancelled``.
 
-    Centralizes the inline ``status_id == cancelled_id`` comparisons
-    in ``app/routes/grid/`` (skip-cancelled row-key collection,
-    mirroring the templates' ``!= STATUS_CANCELLED`` guards in
-    ``grid.html``, ``_mobile_grid.html``) and ``entry_service.py``
-    (block entries on cancelled-status transactions). Pure status
-    equality, does not consider ``is_deleted``.
+    What an item IS, not what a door asks it to become
+    (:func:`starts_or_stops_a_cancel`).  The grid asks it to draw a cancelled
+    item after a live one in a shared cell and to leave it off the phone's
+    Plan tab, an item's card to offer Undo cancel, and the purchase door to
+    refuse a purchase.  Pure status equality, does not consider
+    ``is_deleted``: a different question from ``is_balance_contributing``,
+    which leaves out a soft-deleted row too.
 
-    Note that this predicate asks another question than
-    ``is_balance_contributing``, which leaves out a soft-deleted row too:
-    a Cancelled row is the one the grid omits from the row-key set.
+    A transfer or one side of it answers as a row does: only its
+    ``status_id`` is read.
 
     Args:
         txn: a ``Transaction`` instance with ``status_id`` populated.

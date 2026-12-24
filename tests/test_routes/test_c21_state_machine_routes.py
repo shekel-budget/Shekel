@@ -268,7 +268,7 @@ class TestPatchRejectsFinalisedFieldEdit:
             assert response.status_code == 400
             assert (
                 f"{txn.name} is cancelled, so its category is locked. To change it, "
-                "set it back to Projected first."
+                "undo the cancel first."
             ) in response.data.decode()
             db.session.refresh(txn)
             assert txn.category_id == original_category_id

@@ -168,6 +168,23 @@ class TestTheBoxStatesTheOwnBudget:
             f"Planned $100.00 + $157.60 carried from {_day_of(seed_periods[1])} Due"
         ) in said(html)
 
+    def test_a_cancelled_rows_card_says_the_same_two_figures_as_text(
+        self, auth_client, holding_a_carry, seed_periods,
+    ):
+        """Cancelled, its own `$100.00` and the carry on top, never `$257.60` plus the carry.
+
+        The cancelled card (ruling#6686) says the plan an undo gives back.
+        """
+        _source, target = holding_a_carry
+        assert auth_client.post(f"/transactions/{target.id}/cancel").status_code == 200
+
+        page = said(_form(auth_client, target, "full-edit"))
+
+        assert (
+            f"Planned $100.00 + $157.60 carried from {_day_of(seed_periods[1])} Due"
+        ) in page
+        assert "$257.60" not in page
+
     @pytest.mark.parametrize("form", _FORMS)
     def test_two_envelopes_carried_in_are_two_lines(
         self, app, auth_client, seed_user, seed_periods, form,

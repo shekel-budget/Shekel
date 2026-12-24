@@ -20,7 +20,7 @@ with it.  What they pin, with hand-computed arithmetic:
     account's class.
   * **The figure** -- a settled row's recorded actual and a transfer's
     settled figure, never the estimate or the nominal amount.
-  * **What books** -- a dated movement under a contributing parent, on the
+  * **What books** -- a dated movement, whatever became of its plan, on the
     account it moved through, a card purchase's on the card; an un-dated
     purchase is in flight and books nothing.
   * **Where it books** -- a line is filed in the paycheck and on the day its

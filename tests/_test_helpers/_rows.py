@@ -546,3 +546,32 @@ def unheld_status_id(db_session):
     # pylint: disable=import-outside-toplevel  -- the module convention.
     from app.models.ref import Status
     return max(status_id for (status_id,) in db_session.query(Status.id)) + 1
+
+
+def cancelled_by_hand(db_session, txn):
+    """Write Cancelled on *txn* past every door, whatever it holds, and commit.
+
+    The state the app refuses to make (step#6230): a cancelled plan that holds a
+    purchase.  Only a hand-written statement reaches it, so a test that asks what
+    the readers of money that moved say of it writes one.
+
+    Args:
+        db_session: The session to write through.
+        txn: The row.
+
+    Returns:
+        The row, read back.
+    """
+    # pylint: disable=import-outside-toplevel  -- the module convention.
+    from app import ref_cache
+    from app.enums import StatusEnum
+    from app.models.transaction import Transaction
+    row_id = txn.id
+    db_session.execute(
+        Transaction.__table__.update()
+        .where(Transaction.__table__.c.id == row_id)
+        .values(status_id=ref_cache.status_id(StatusEnum.CANCELLED)),
+    )
+    db_session.commit()
+    db_session.expire_all()
+    return db_session.get(Transaction, row_id)

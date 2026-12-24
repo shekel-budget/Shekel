@@ -5,7 +5,8 @@ reads the pages: names that mix capitals come out A to Z, and each form opens on
 dropdown nobody touches posts the line it opens on, so a form that opens on whichever line is first
 saves something else once the order moves.  A new form opens on the line it opened on before its
 lines were sorted, except in a list of the owner's own names with nothing to choose one by, which
-opens on its first line, A to Z (Decision 5).  An edit form opens on what is stored.
+opens on its first line, A to Z (Decision 5).  The new transfer's two accounts were such lists until
+ruling#6729 chose what each opens on.  An edit form opens on what is stored.
 """
 
 from decimal import Decimal
@@ -81,9 +82,12 @@ class TestNamesThatMixCapitals:
         assert _dropdown(auth_client, "/templates/new", "account_id").words == _NAMES
 
     def test_accounts_drawn_with_their_type(self, auth_client):
-        """The new transfer's "From Account": the type is drawn after the name, and sorts none."""
+        """The new transfer's "From Account": the type is drawn after the name, and sorts none.
+
+        The two cards are not in it: no transfer may leave one (ruling#6730).
+        """
         assert _dropdown(auth_client, "/transfers/new", "from_account_id").words == [
-            f"{name} ({kind})" for name, kind in _ACCOUNTS
+            f"{name} ({kind})" for name, kind in _ACCOUNTS if kind != "Credit Card"
         ]
 
     def test_the_shared_macros_accounts(self, auth_client):
@@ -140,14 +144,14 @@ def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client
     }),
     ("/templates/new?type=income", {"transaction_type_id": "Income", "account_id": "Checking"}),
     ("/templates", {"Sort definitions": "Monthly cost"}),
-    # Its accounts open on the first by name (Decision 5), and so does the new goal's below.
     ("/transfers/new", {
-        "from_account_id": "alpha fund (Roth IRA)",
-        "to_account_id": "alpha fund (Roth IRA)",
+        "from_account_id": "Checking (Checking)",
+        "to_account_id": "Choose an account",
         "recurrence_unit": "Does not repeat",
         "recurrence_placement": "The paycheck that covers the date",
         "recurrence_end_mode": "Never",
     }),
+    # Its account opens on the first by name (Decision 5).
     ("/savings/goals/new", {
         "account_id": "alpha fund (Roth IRA)",
         "goal_mode_id": "Fixed",
@@ -183,8 +187,8 @@ def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client
 def test_what_each_new_form_opens_on(auth_client, ids, url, opens_on):
     """Each dropdown nobody touches opens on, and so posts, the line named here.
 
-    A fixed list opens on the line it opened on before its lines were sorted.  The accounts of a new
-    transfer and of a new goal open on the first by name, which before was the first by byte.
+    A fixed list opens on the line it opened on before its lines were sorted.  The account of a new
+    goal opens on the first by name, which before was the first by byte.
     """
     page = _dropdowns(auth_client, url.format(**ids))
     assert {

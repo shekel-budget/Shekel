@@ -15,33 +15,36 @@ import pytest
 from app.extensions import db
 from tests._cards import add_card, add_savings
 from tests._dropdowns import read_dropdowns
-from tests._test_helpers import create_account_of_type
-from tests.test_routes.test_investment._helpers import (
-    _create_investment_account,
-    _create_investment_params,
+from tests._test_helpers import (
+    create_account_of_type,
+    create_loan_account,
+    make_investment_account,
 )
-from tests.test_routes.test_loan._helpers import _create_mortgage
 
 
-def _loan_prompt(seed_user):
-    """The page of a mortgage no recurring transfer pays, whose card asks for one."""
-    return f"/accounts/{_create_mortgage(seed_user, db.session).id}/loan"
+@pytest.fixture(name="loan_page")
+def _loan_page(seed_user, seed_periods_today):  # pylint: disable=unused-argument
+    """The page of a loan no recurring transfer pays, whose payment card asks for one.
+
+    Pylint: ``unused-argument`` -- ``seed_periods_today`` is asked for its rows.
+    """
+    return f"/accounts/{create_loan_account(seed_user, db.session).id}/loan"
 
 
-def _contribution_prompt(seed_user):
+@pytest.fixture(name="fund_page")
+def _fund_page(seed_user, seed_periods_today):
     """The page of a Roth IRA nothing funds, whose funding line offers a recurring transfer."""
-    fund = _create_investment_account(
-        seed_user, db.session, type_name="Roth IRA", name="Roth", balance="5000.00",
-    )
-    _create_investment_params(
-        db.session, fund.id, annual_contribution_limit=Decimal("7000.00"),
+    fund = make_investment_account(
+        seed_user, db.session, seed_periods_today[0], Decimal("5000.00"),
+        name="Roth", type_name="Roth IRA",
     )
     return f"/accounts/{fund.id}/investment"
 
 
-_PROMPTS = pytest.mark.parametrize(
-    "prompt", [_loan_prompt, _contribution_prompt], ids=["loan", "contribution"],
-)
+@pytest.fixture(name="url", params=["loan_page", "fund_page"])
+def _url(request):
+    """Each of the two pages that sets one transfer up."""
+    return request.getfixturevalue(request.param)
 
 
 def _from_box(client, url, control="source_account_id"):
@@ -55,36 +58,32 @@ def _from_box(client, url, control="source_account_id"):
     return box
 
 
-@pytest.mark.usefixtures("seed_periods_today")
 class TestThePromptsFromBox:
     """The loan page's and the investment page's, which each set up one recurring transfer."""
 
-    @_PROMPTS
-    def test_it_lists_no_card_and_no_loan(self, auth_client, seed_user, prompt):
-        """The owner holds Checking, Savings, a card and a second loan: only two can pay."""
+    def test_it_lists_no_card_and_no_loan(self, auth_client, seed_user, url):
+        """The owner holds Checking, Savings, a card and a loan besides the page's: two can pay."""
         add_card(seed_user, "Capital One")
         add_savings(seed_user, "Savings")
         create_account_of_type(seed_user, db.session, "Auto Loan", "Van Loan")
-        url = prompt(seed_user)
         db.session.commit()
 
         assert _from_box(auth_client, url).words == ["Checking", "Savings"]
 
-    @_PROMPTS
-    @pytest.mark.parametrize("order, opens_on", [(1, "Checking"), (0, "Another checking")])
+    @pytest.mark.parametrize("case", [(1, "Checking"), (0, "Another checking")])
     def test_it_opens_on_the_owners_first_checking_account(
-        self, auth_client, seed_user, prompt, order, opens_on,
+        self, auth_client, seed_user, url, case,
     ):
         """First by the order the owner's accounts are in, then by name.
 
         "Another checking" is the first line drawn either way, so a prompt that marked nothing, or
         that lost ``sort_order``, would open on it in the first case.
         """
+        order, opens_on = case
         another = create_account_of_type(
             seed_user, db.session, "Checking", "Another checking",
         )
         another.sort_order = order
-        url = prompt(seed_user)
         db.session.commit()
 
         box = _from_box(auth_client, url)
@@ -92,18 +91,16 @@ class TestThePromptsFromBox:
         assert box.opens_on == opens_on
 
 
-@pytest.mark.usefixtures("seed_periods_today")
-def test_a_loan_page_says_when_no_account_can_pay_it(auth_client, seed_user):
+def test_a_loan_page_says_when_no_account_can_pay_it(auth_client, seed_user, loan_page):
     """An owner whose only other account is a card has nothing a payment can come from.
 
     The prompt offered the card, and Create was refused.
     """
     add_card(seed_user, "Capital One")
-    url = _loan_prompt(seed_user)
     seed_user["account"].is_active = False
     db.session.commit()
 
-    page = auth_client.get(url).get_data(as_text=True)
+    page = auth_client.get(loan_page).get_data(as_text=True)
 
     assert "Create Recurring Transfer" not in page
     assert "you have no account a payment can come from" in " ".join(page.split())

@@ -358,7 +358,9 @@ def list_active_accounts(user_id: int) -> list[Account]:
     """Return a user's active accounts, for the account pickers.
 
     Shared by the form routes that offer every active account (the
-    transaction-template, transfer-template and savings-goal forms) and the
+    transaction-template, transfer-template and savings-goal forms), the
+    loan and investment pages' transfer prompts
+    (:mod:`app.services.transfer_sources`) and the
     Reconcile page's transfer pane.  Archived accounts
     (``is_active = False``) are excluded because they are not selectable
     targets for new rows.  In no order: each picker sorts the names it draws

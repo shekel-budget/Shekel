@@ -12,6 +12,10 @@ all. The planner never decides how a step is built (R-BAL335): a step whose fix 
 sorted by its problem, and its text is left alone. It pauses nothing and lifts no pause: On hold is
 Josh's.
 
+**`lane` starts this run by itself** once a step has gone unsorted a week (ruling#5775), in the
+worktree `~/projects/shekel-planner`, on a branch `planner` that stays on this machine: nothing is
+committed there. Josh asks for one sooner whenever he likes.
+
 `quill unsorted` says what is left: every open step's title and the goal it is in, those not sorted
 by the goals as they are first. A step is sorted by `quill goal` alone, and stays so until the words
 it was judged by change (`server/sorting.py` in the tracker). An empty first part is the end of the

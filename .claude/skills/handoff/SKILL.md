@@ -4,7 +4,7 @@ description: >
   A lane's stop at a boundary: commit and push what is clean, write the stop's note (only
   what git and the card cannot say), have the handoff-checker agent grade it against git and
   the card, post it with `quill note` on the task the next session starts, then alert Josh
-  with the line to paste, `Resume task#T`. A stop writes no status into memory; once the
+  that the session can be closed and `lane` typed. A stop writes no status into memory; once the
   card lands, the lane retires its memory file. Invoke at every leaf boundary and at every
   forced stop.
 ---
@@ -12,13 +12,13 @@ description: >
 # /handoff: stop clean at a boundary
 
 Card `step#9` (X-cx L9b); the note left its file for the card in step#1861 (ruling#1921,
-ruling#1922). Josh clears a session at a boundary and starts a fresh one, because a filling context
-degrades (his rule, 2026-09-18). The fresh session's WHOLE prompt is `Resume task#T`
-(`Resume step#N` once none of the card's tasks is left to build), the line `quill note` prints;
-nobody writes it a separate one (R-BAL282). It resumes from three things (`/charter` item 0): the
-card, whose spec and tasks in order are the plan; git, which says where the work stands and which
-tasks are done; and this note, which says only what neither can. `/charter` item 4 says when to
-stop; this says how.
+ruling#1922). Josh closes a session at a boundary and types `lane`, which starts a fresh one,
+because a filling context degrades (his rule, 2026-09-18). `lane` goes on with a stopped card before
+it starts a new one, and gives the fresh session its prompt, `Resume task#T` (`Resume step#N` once
+none of the card's tasks is left to build), the line `quill note` prints; nobody writes it a
+separate one (R-BAL282). It resumes from three things (`/charter` item 0): the card, whose spec and
+tasks in order are the plan; git, which says where the work stands and which tasks are done; and
+this note, which says only what neither can. `/charter` item 4 says when to stop; this says how.
 
 ## 1. Stop at a clean boundary
 
@@ -153,17 +153,20 @@ no longer holds.
 
 ## 7. The alert
 
-The line to paste, with HEAD's short sha, the session's name (`ListAgents` prints it) and the
-prompt step 5 printed:
+The line, with HEAD's short sha and the session's name (`ListAgents` prints it):
 
 ```text
-<session> stopped clean at <sha>, pushed, check passed. /clear, then: Resume task#T
+<session> stopped clean at <sha>, pushed, check passed. Close this session, then type: lane
 ```
 
+An open session keeps its card's place in its goal, idle or not, and `lane` starts no second one on
+that card, so the line asks him to close it. The prompt step 5 printed goes in the session's output,
+under the line, for a session he would rather start by hand.
+
 - A forced stop mid-piece reads `stopped mid-leaf`; an unpushed branch reads `not pushed`; a
-  failed check reads `CHECK FAILED`; a stop after the card's pull request landed ends
-  `step#N landed` in place of `/clear, then: Resume task#T`. Why goes in the session's output,
-  never in the line, which stays under PushNotification's 200 characters.
+  failed check reads `CHECK FAILED`; a stop after the card's pull request landed reads
+  `step#N landed` in place of `stopped clean at <sha>, pushed, check passed`. Why goes in the
+  session's output, never in the line, which stays under PushNotification's 200 characters.
 - Send it with PushNotification, then put the same line FIRST, in bold, in the session's last
   output, followed by why it is not pushed and the failed check's items, if any: the tool skips
   the push while Josh's terminal is active, and the output line reaches him either way.

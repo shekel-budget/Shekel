@@ -327,7 +327,7 @@ class TestACardOnTheTrialIsCarriedThrough:
         assert TRIAL in _context(transcript, cwd=cwd)
 
     def test_a_lane_hears_it_once_it_has_claimed(self, tmp_path, checkout):
-        """A lane starts detached and claims in its first act (``lane.py``)."""
+        """A session started detached, by hand, claims its card in its first act."""
         root = checkout("dev")
         git(root, "checkout", "-q", "--detach")
         transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))

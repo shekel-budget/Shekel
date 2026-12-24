@@ -145,7 +145,7 @@ class TestEveryOtherSessionHearsNothing:
 
     @EVENTS
     def test_a_detached_head(self, checkout, event):
-        """A new lane before its claim, and a rebase in progress."""
+        """A session started by hand before its claim, and a rebase in progress."""
         cwd = checkout(f"card/{TRIAL[0]}")
         git(cwd, "checkout", "-q", "--detach")
         assert _run({**event, "cwd": str(cwd)}) == ""

@@ -14,17 +14,21 @@ description: >
 CLAUDE.md's Rules and Multi-session operation sections govern this task; re-read them now if this
 session has not. Then hold the work to this brief:
 
-0. **Resume from the card.** A fresh session whose prompt is `Resume task#T`, the line `/handoff`
-   leaves, starts here. `quill show task#T` prints T and the stop's newest note in full, and its
-   card N is its `parent`. A prompt naming the card itself, `Resume step#N`, says none of its tasks
-   is left to build: T is then N. When `pwd` is not the worktree holding `card/N`
-   (`git worktree list`), `EnterWorktree` into it once. Then `git rev-parse --abbrev-ref HEAD`
+0. **Resume from the card.** A session whose prompt is `Resume task#T` or `Resume step#N`, as `lane`
+   starts it, starts here. `quill show task#T` prints T and the stop's newest note in full, and its
+   card N is its `parent`. A prompt naming the card itself says that no build piece is filed under
+   it yet, or that none of its tasks is left: T is then N. When `pwd` is not the worktree holding
+   `card/N` (`git worktree list`), STOP and say so: `lane step#N`, typed in a terminal of its own,
+   starts the session where it belongs. Never move to another worktree, since which card a session
+   works on is read from the folder it was started in. Then `git rev-parse --abbrev-ref HEAD`
    prints `card/N`, `git rev-parse HEAD` prints the sha `git ls-remote origin refs/heads/card/N`
    does, and `git status --porcelain` prints only the paths the note names; a difference the note
-   does not explain is a STOP to report. Then `quill show step#N`: its spec, its tasks in order
-   (the plan, item 4), the record of its root-cause check (item 2) and Josh's comments (item 8).
-   Then T: a task is begun with `quill start task#T` unless `show task#T` said it is in progress;
-   at the card itself, its pull request is what is left (item 6).
+   does not explain is a STOP to report. A prompt that goes on to say `dev`'s rules are newer is
+   done now: `git fetch origin dev && git merge origin/dev`, then CLAUDE.md and this skill read
+   again from the tree. Then `quill show step#N`: its spec, its tasks in order (the plan, item 4),
+   the record of its root-cause check (item 2) and Josh's comments (item 8). Then T: a task is begun
+   with `quill start task#T` unless `show task#T` said it is in progress; at the card itself, items
+   1 to 4 while no build piece was ever filed under it, else its pull request (item 6).
 1. **Trace before you build.** Read and trace every code path you will change. Do NOT guess and do
    NOT assume: if you cannot cite the file and line, you cannot claim it.
 2. **Verify the plan, then its fix.** Check the step's specification against the code as committed
@@ -95,21 +99,24 @@ session has not. Then hold the work to this brief:
    task` places above "Full suite and pull request".
 6. **Land your own work.** The card's pull request is yours to open into `dev` and queue once its
    review is done and the full suite is green: `quill pr step#N --title TITLE --body-file TEXT`
-   opens it, adding to its text the line that links the card's page on the board, and
-   `gh pr merge <number> --merge` queues it. Run the full suite before you start "Full suite and
-   pull request" (ruling#1981): a failure it finds is a fix, filed as a task then, which
-   `quill file task` places above it; start the suite's task once the suite is green. A failure CI
-   finds once the pull request is open is a task filed then. CI's `landing` job
-   (`tools/quill/landing.py`) judges the plan's records on the merge that lands: it refuses the
-   pull request while a task under N that was not dropped lacks its file, while a work commit made
-   on a tree holding the commit hook names no task under N, or while N or a step above it owns an
-   open finding neither marked fixed nor handed on, and it refuses a change to what production
-   runs that writes no card's done file, but for one that moves pinned versions alone, none
-   across a major, and changes no plan record (rule 9). Its module docstring states every rule. The
-   queue tests the pull request on top of `dev`, and a classifier refusal of the enqueue is a
-   question, never a detour (CLAUDE.md, Multi-session operation). Pushing a branch to back up work
-   is fine. Suite runs need no slot -- each gets its own cluster -- but the wrapper names any peer
-   run it can see, and a gating run of yours slows theirs.
+   opens it, adding to its text the line that links the card's page on the board, and `gh pr merge
+   <number> --merge` queues it. A pull request already open when the session starts is read first:
+   in the queue, it is waited for with nothing pushed, since a push takes it out; refused by the
+   queue or by CI, what failed is a task, fixed and queued again; landed, the session does what
+   `/handoff` says of a landed card. Run the full suite before you start "Full suite and pull
+   request" (ruling#1981): a failure it finds is a fix, filed as a task then, which `quill file
+   task` places above it; start the suite's task once the suite is green. A failure CI finds once
+   the pull request is open is a task filed then. CI's `landing` job (`tools/quill/landing.py`)
+   judges the plan's records on the merge that lands: it refuses the pull request while a task under
+   N that was not dropped lacks its file, while a work commit made on a tree holding the commit hook
+   names no task under N, or while N or a step above it owns an open finding neither marked fixed
+   nor handed on, and it refuses a change to what production runs that writes no card's done file,
+   but for one that moves pinned versions alone, none across a major, and changes no plan record
+   (rule 9). Its module docstring states every rule. The queue tests the pull request on top of
+   `dev`, and a classifier refusal of the enqueue is a question, never a detour (CLAUDE.md,
+   Multi-session operation). Pushing a branch to back up work is fine. Suite runs need no slot --
+   each gets its own cluster -- but the wrapper names any peer run it can see, and a gating run of
+   yours slows theirs.
 7. **Decide, or ask one of the four kinds.** A design choice is decided and recorded by CLAUDE.md
    rule 8, to the `/design-forks` standard. A question of rule 8's four kinds is always asked, a
    STOP for its step alone, sorted, asked and held as `/design-forks` says; never a fork taken

@@ -514,11 +514,10 @@ def record_reconciliation(
 
     **The transfer arm's position is FREE and is fixed anyway.**  Its items
     are transfers' legs, which no other arm's scope admits -- the transaction
-    and purchase arms read rows, never a transfer -- so no ordering
-    between it and either of them can change an outcome.  It runs last because
-    a sequence with one hard rule in it should not also have an unstated
-    arbitrary part: the order is written down here so a reader learns which
-    half is which.
+    and purchase arms read rows, never a transfer -- so no ordering between it
+    and either of them can change an outcome.  It runs last because a sequence
+    with one hard rule in it should not also have an unstated arbitrary part:
+    the order is written down here so a reader learns which half is which.
 
     **Each settle arm is handed its OWN TABLE's form field** (ruling
     **R-BAL145**, leaf ``balance:X-bi-6-4c-2``): the rows' ``transaction_ids``

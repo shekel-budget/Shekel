@@ -17,6 +17,7 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status, TransactionType
 from app.models.settled_figure import SettledFigure
 from app.services import account_service, status_seam, transfer_service
@@ -27,7 +28,6 @@ from tests._test_helpers import (
     settlement_if_settling,
     unheld_status_id,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 def _create_expense(seed_user, seed_periods_today, status_name="Projected"):
@@ -52,7 +52,9 @@ def _create_expense(seed_user, seed_periods_today, status_name="Projected"):
         transaction_type_id=expense_type.id,
         category_id=seed_user["categories"]["Groceries"].id,
     )
-    txn.status_id = status.id
+    # Pylint: ``shekel-transaction-status-bypass`` -- the state the attack starts
+    # from, laid bare.
+    txn.status_id = status.id  # pylint: disable=shekel-transaction-status-bypass
     db.session.commit()
     return txn
 
@@ -288,7 +290,8 @@ class TestTransferErrorFragment:
             # 4d-4b-2 leaf the band trigger's figure arm refuses a settled
             # transfer storing no figure.
             paid_id = ref_cache.status_id(StatusEnum.DONE)
-            xfer.status_id = paid_id
+            # Pylint: ``shekel-transaction-status-bypass`` -- laid bare, as said above.
+            xfer.status_id = paid_id  # pylint: disable=shekel-transaction-status-bypass
             xfer.settled_figure_pair = SettledFigure(
                 Decimal("0.00"),
                 ref_cache.movement_figure_source_id(

@@ -31,8 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import (
@@ -72,18 +71,13 @@ def _move_transfer_side(
     *paying_day* moves a transfer the Transfer button made to the paycheck
     and day of the paying account's line (ruling#5260,
     :mod:`._paying_day`), **in the same call that dates the side**, so one
-    act of the door re-dates and re-places it.  Three arms, one per thing
-    the call has to say:
+    act of the door re-dates and re-places it.  Two arms:
 
     * a SETTLED transfer takes the day as a correction
       (``update_transfer``), with the move beside it when there is one;
-    * a Projected one with no move is settled by the named verb
-      (``settle_transfer``), which is all it means;
-    * a Projected one WITH a move is settled and moved by ``update_transfer``
-      stating the settling status among its other fields, the route that
-      door names for a caller meaning more than a settle.  It is reached by a
-      transfer the button made and the owner set back to Projected, whose
-      act still stands.
+    * a Projected one is settled by the named verb (``settle_transfer``).
+      It never moves: the act that says the button made a transfer names the
+      transfer's payment, and an undo takes both away (step#6229).
 
     *stated* is the bank's figure for the TRANSFER where it differs from
     what the transfer holds and no statement has shown the other side
@@ -96,7 +90,7 @@ def _move_transfer_side(
         row: The member, one side of a transfer on this account.
         scope: The pass: the owner, and the account whose statement it is.
         settle_day: The bank's day for this side, observed.
-        paying_day: Where the transfer moves, or ``None``.
+        paying_day: Where a settled transfer moves, or ``None``.
         stated: The bank's figure for the transfer, observed, or ``None``
             where the transfer already holds it.
 
@@ -105,25 +99,19 @@ def _move_transfer_side(
             before an account's books, an illegal transition.
     """
     side_days = (transfer_service.SideDay(scope.account_id, settle_day),)
-    # What the call states beside the day: the move, and the bank's figure.
-    fields = {} if paying_day is None else paying_day.fields()
-    if stated is not None:
-        fields["figure"] = stated
-    if row.is_settled:
-        transfer_service.update_transfer(
-            row.transfer_id, scope.owner_id, side_days=side_days, **fields,
-        )
-    elif paying_day is None:
+    if not row.is_settled:
         transfer_service.settle_transfer(
             row.transfer_id, scope.owner_id, submitted=stated,
             side_days=side_days,
         )
-    else:
-        transfer_service.update_transfer(
-            row.transfer_id, scope.owner_id,
-            status_id=ref_cache.status_id(StatusEnum.DONE),
-            side_days=side_days, **fields,
-        )
+        return
+    # What the call states beside the day: the move, and the bank's figure.
+    fields = {} if paying_day is None else paying_day.fields()
+    if stated is not None:
+        fields["figure"] = stated
+    transfer_service.update_transfer(
+        row.transfer_id, scope.owner_id, side_days=side_days, **fields,
+    )
 
 
 def _apply_day(

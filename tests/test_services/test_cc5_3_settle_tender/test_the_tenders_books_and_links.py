@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -18,6 +19,7 @@ from app.services import (
     cash_ledger,
     pay_calendar,
     reconcile_service,
+    statement_match,
     status_seam,
     transaction_service,
 )
@@ -25,12 +27,22 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.settle_day import SettleDay
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
+from tests._test_helpers import typed
+# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
+# line and a bill as the statement-match suites do.
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_scope,
+    a_submission,
+    a_transaction,
+    an_import,
+)
 
 from ._helpers import (
     _ONE_DAY,
     _HOTEL,
     _hotel_bill,
-    _correct_tender,
     _movement,
     _revert,
     _per_day,
@@ -49,7 +61,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
     def test_a_settle_dated_on_the_tenders_opening_day_is_refused_for_the_tender_alone(
         self, app, seed_user, seed_periods,
     ):
-        """The same day settles on checking and is refused on Savings, by name, before any write."""
+        """The same day settles on checking and is refused on Savings before any write."""
         with app.app_context():
             savings = add_savings(seed_user)
             savings_opening = account_opening_fact(savings.id).opened_on
@@ -75,7 +87,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
     def test_a_correction_cannot_move_a_dated_payment_inside_the_tenders_opening(
         self, app, seed_user, seed_periods,
     ):
-        """Equal days ask no day writer, so the re-point asks the boundary itself; nothing moves."""
+        """Equal days ask no day writer, so the re-point asks the boundary; nothing moves."""
         with app.app_context():
             checking = seed_user["account"]
             savings = add_savings(seed_user)
@@ -151,35 +163,61 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             assert movement.settled_on == the_day_after.day
 
 
+def _linked_here_and_paid_from_savings(seed_user, seed_periods):
+    """A Checking bill Checking's statement showed, whose payment is Savings' now.
+
+    Three ordinary saves (measured at step#6229's review): ticked on
+    Checking's statement, corrected to $0.00, which takes the payment and
+    keeps the row's link, since its day did not move, then given $50.00 and
+    Savings together.  The link on the row names Checking's statement; a link
+    on the payment would have to name one of Savings', and
+    ``fk_transaction_entries_reconciled_by`` refuses any other.
+
+    Returns:
+        The row, committed.
+    """
+    savings = add_savings(seed_user)
+    txn = _hotel_bill(seed_user, seed_periods[0])
+    settle_transaction(
+        txn, settle_day=SettleDay(
+            day=seed_periods[0].start_date, basis=SettledDayBasisEnum.ENTERED,
+        ),
+    )
+    anchor_id = _latest_anchor(txn.account_id).id
+    status_seam.record_clearing(txn, anchor_id)
+    db.session.commit()
+    for record in (
+        transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
+        transaction_service.StatedRecord(
+            figure=typed(Decimal("50.00")), tender_account_id=savings.id,
+        ),
+    ):
+        transaction_service.apply_requested_status(txn, txn.status_id, stated=record)
+        db.session.commit()
+    assert txn.reconciled_by_id == anchor_id
+    assert _movement(txn).account_id == savings.id
+    return txn
+
+
 class TestTheRowsClearingLinkStaysOnTheRowsAccount:
     """A movement on another account carries its own link; the row's never reaches it.
 
-    The row's link is planted.  No door writes one over a payment on another
-    account since step#6229: a tick books the payment on the statement's own
-    account, and a "Paid from" correction releases the row's link with the
-    payment's.  A tick over a payment a revert had kept elsewhere wrote it
-    until then, and no key refuses it, so a stored row may hold one.
+    The case is :func:`_linked_here_and_paid_from_savings`'s.  A payment moved
+    by "Paid from" while it stands releases the row's link with its own, so
+    only one recorded afresh meets a link already on its row.
     """
 
-    def test_a_day_move_does_not_copy_the_rows_link_onto_a_movement_elsewhere(
+    def test_a_payment_recorded_elsewhere_takes_no_link_and_a_day_move_brings_none(
         self, app, seed_user, seed_periods,
     ):
-        """The mirror's differing-day arm: a Checking bill paid from Savings, re-dated a day later.
+        """The mirror's differing-day arm, for a new payment and then a day later.
 
-        Checking's statement had linked the row; the move releases that link,
-        and the payment on Savings takes the new day and no link.
+        Savings' $50.00 is born under a row Checking's statement showed, and
+        takes no link.  The day move releases the row's.
         """
         with app.app_context():
-            txn = _hotel_bill(seed_user, seed_periods[0])
-            settle_transaction(
-                txn, tender_account_id=add_savings(seed_user).id,
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date,
-                    basis=SettledDayBasisEnum.ENTERED,
-                ),
-            )
-            txn.reconciled_by_id = _latest_anchor(txn.account_id).id
-            db.session.commit()
+            txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
+            assert _movement(txn).reconciled_by_id is None
             moved_to = seed_periods[0].start_date + timedelta(days=1)
 
             transaction_service.apply_requested_status(
@@ -197,11 +235,10 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
     def test_a_basis_rise_on_a_linked_row_does_not_copy_its_link_onto_a_movement_elsewhere(
         self, app, seed_user, seed_periods,
     ):
-        """The mirror's EQUAL-days arm, the one a linked row can reach.
+        """The mirror's EQUAL-days arm: the bank confirms the day.
 
-        The bank confirms the day checking's panel had bounded, the row's
-        basis rises to ``observed`` and its link STANDS (the day did not
-        move); the payment on Savings rises with it and takes NO link --
+        The row's basis rises to ``observed`` and its link STANDS (the day did
+        not move); the payment on Savings rises with it and takes NO link --
         the row's names checking's statement, and the movement's own key
         holds a link to the movement's account.  Under the copy this arm
         made through ``CC-5-2`` the flush would meet
@@ -209,11 +246,8 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         card until ruling#3227 took the card out of "Paid from".
         """
         with app.app_context():
-            txn = _hotel_bill(seed_user, seed_periods[0])
-            settle_transaction(txn, tender_account_id=add_savings(seed_user).id)
-            anchor_id = _latest_anchor(txn.account_id).id
-            txn.reconciled_by_id = anchor_id
-            db.session.commit()
+            txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
+            anchor_id = txn.reconciled_by_id
             observed = ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
             assert _movement(txn).settled_day_basis_id != observed
 
@@ -298,14 +332,6 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         payment stayed recorded on Checking, so Savings' screen withheld the
         bill and Checking's offered it (ruling **R-CC137**).
         """
-        # Pylint: ``import-outside-toplevel`` -- the matcher's own builders,
-        # imported where used, since this is the one case in this module that
-        # reads them.
-        # pylint: disable=import-outside-toplevel
-        from app.services import statement_match
-        from tests.test_services.test_statement_match._builders import (
-            a_bank_line, a_scope, a_submission, a_transaction, an_import,
-        )
         with app.app_context():
             checking = seed_user["account"]
             savings = add_savings(seed_user)

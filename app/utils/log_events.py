@@ -421,6 +421,9 @@ EVT_TRANSFERS_RECONCILED = _register(
     "an analyst asking why that account's balance moved has to be able to "
     "find this without knowing to look under transactions.",
 )
+
+# ── Business events: pay periods ───────────────────────────────────
+
 EVT_PAY_PERIODS_GENERATED = _register(
     "pay_periods_generated", BUSINESS,
     # The cadence rides on the event as its kind's phrase -- "every 14

@@ -1,0 +1,444 @@
+# Envelopes: what happens to planned money that is not spent
+
+An **envelope** is money planned for one thing in one paycheck. This document says how an envelope
+fills, what ends it, where the money left over goes, and how an unpaid item comes to be in the
+current paycheck. **It describes the end, not today's code**: where it says "today" it means what it
+replaces. It answers P-4 of `docs/audits/bank_import_redesign/README.md`, and nothing in it is
+built.
+
+It rests on the owner's rulings of 2026-12-23 (ruling#6446, ruling#6448, ruling#6458, ruling#6503,
+ruling#6516) and on Decisions 1 to 20, which are comments on step#1101 and hold the options turned
+down and why. Where a later Decision corrects an earlier one, this document states the result. It
+stands on `docs/design/event_model.md`: money that moved is an event with sides and shares, recorded
+apart from the plan. Section 11 lists what it changes there.
+
+**The steps that build it are the tracker's**, under step#6529, and Decision 20 gives their order.
+The question in section 8 is step#6528. A step that changes this design edits this file in the same
+pull request.
+
+Every amount and day in an example here is made up. The paychecks in the examples start on Dec 3,
+Dec 17, Dec 31 and Jan 14.
+
+## 1. The design in one page
+
+**What the owner can do.**
+
+- Set, on each expense, what normally happens to money left over: **back to checking**,
+  **carries over**, or **unpaid until paid**. They set it whenever they like, and every expense has
+  a starting value (section 10).
+- Choose "back to checking" or "carries over" for any single paycheck, before or after payday. The
+  setting does not change.
+- Press **Finish** to stop holding money back early, and undo it.
+- Move one item to another paycheck, as today.
+
+**What the app does by itself, with no button.**
+
+- Anything unpaid is in the current paycheck from payday on: expenses, income and transfers alike.
+- Money left in an expense that carries over joins its next plan, or waits where the owner sees it
+  until there is one.
+- Money left in an expense that goes back is let go once the bank's statements have caught up.
+
+**Nothing is written on payday.** The app has no scheduler, and none is needed: each answer is
+worked out, on every read, from what is stored and what day it is. So a late bank line, a corrected
+purchase or a removed import puts every later figure right with nothing to repair.
+
+**Overspending never comes off the next paycheck.** The overspent money has already left the
+balance.
+
+**Carry Forward Unpaid has nothing left to do**, and goes.
+
+## 2. What is stored, and what is worked out
+
+| fact | its one home |
+|---|---|
+| what normally happens to an expense's leftover money | a dated series on the definition, beside its price series; each entry names the paycheck it starts from, and the first names none |
+| the owner's choice for one paycheck | the item in that paycheck: definition, scenario and pay period. It says "back to checking" or "carries over"; empty means "the setting" |
+| Finish, on an expense that carries over or goes back | the same row as that choice, as a fact of its own |
+| the paycheck an item is planned for | the plan's pay period, written when it is planned and by the owner's own move, and by nothing else. Empty on a transfer made from a bank line, which nobody planned, until the owner moves it |
+| the paycheck the owner put a purchase in | the share, `counts_in`; empty when they did not say |
+| where a payment stays when its item is moved afterwards | the share, `left_in` (section 5) |
+| a one-off's due date | the plan; empty when the owner gave none, as on a transfer made from a bank line |
+| open, closed or cancelled | the plan. A bill's closing belongs to the payment that did it, and goes with it |
+
+**Worked out, and never stored:** what was spent, what is left, what is passed on, whether a
+paycheck is complete, which paycheck an unpaid item is in, and which paycheck a payment counts in.
+
+A month of a repeating item with no saved row (step#5221) has the paycheck its schedule gives it.
+
+**The setting and the choice are two facts.** One is "what this expense normally does", the other is
+"what I want this paycheck". Kept as one series, changing the setting would undo a choice, or a
+choice would come back to life after the setting changed (Decision 4 has the figures).
+
+**The setting is dated** so that changing it leaves the past alone. As one current value, turning
+Gas from "back to checking" to "carries over" would bring back what every past paycheck of Gas had
+left.
+
+**Both name a paycheck, and a schedule change re-creates future paychecks.** So a change that would
+drop a setting's entry or a choice asks first, as it does today for a row the owner moved
+(`app/services/pay_period_gates.py`, `count_discardable_items`).
+
+**Only expenses have the setting.** Income and transfers are always unpaid until paid, a transfer
+with no definition included.
+
+## 3. The three settings
+
+| | while its paycheck runs | once the paycheck ends |
+|---|---|---|
+| **back to checking** | what is not spent is held back | held where it is until the statements cover it (section 6), then let go |
+| **carries over** | the same | in the next paycheck at once: it joins the item's own plan there, or waits there until the item has one |
+| **unpaid until paid** | what is not paid is held back | in the current paycheck, as an item of its own, however long it takes |
+
+- **Two unpaid bills are never pooled.** December's Electric at $120.00 beside January's at $130.00
+  is two items, each with its own amount and due date. Pooled, paying January's would record
+  $250.00.
+- **Money that carries over is pooled.** What is left is one figure for the item in a paycheck,
+  whatever plans it came from.
+- **The setting says how money is held, and a paycheck's choice only where what is left goes.** So a
+  choice never changes how much is left, and there is no choosing "unpaid until paid" for one
+  paycheck. On an item that is unpaid until paid, choosing "carries over" changes nothing: what is
+  left waits already.
+- **A bill reads the choice of the paycheck it is planned for**, never of the one it waits in, which
+  may hold a bill of its own.
+- **An expense set to go back never moves**, untouched or not. The owner confirmed this for a
+  paycheck with no gas bought at all.
+
+## 4. The one rule for money left
+
+For an expense that carries over or goes back, walk its paychecks in order. In each paycheck:
+
+```text
+planned = what came in from the paycheck before + the item's own plans here
+left    = the larger of $0.00 and (planned - what was spent here)
+left    = $0.00 if the item is finished here
+```
+
+- A paycheck passes `left` on only once it has **ended**, and unless its answer, the choice or else
+  the setting, is "back to checking".
+- A plan shares its money by the setting of the paycheck it is planned for. If the setting became
+  "unpaid until paid" while money waited, that money goes on waiting as one line of its own, beside
+  the bills and never joined to one.
+- What was spent here is every share of the item that counts here (section 5). A refund is a
+  negative share, so it raises what is left.
+- A cancelled plan adds nothing and is not joined: money from before goes on waiting beside it.
+- **A plan moved after part of it was spent is in two parts.** What was spent on it in an earlier
+  paycheck, up to its amount, is planned there, and the rest is planned here. With
+  $40.00 come in, $100.00 planned and $60.00 spent, moving the plan on takes $40.00 with it, and the
+  $40.00 that came in passes on by itself: $80.00, as before the move.
+- **Finish lasts** until the item's next open plan in a later paycheck. So a $30.00 refund in
+  January on a Christmas finished in December is not held until next Christmas.
+- **What is left is held on the account the item has in that paycheck.** Changing an item's account
+  takes money waiting along, as it takes an unpaid month (ruling#5375). What was spent stays on the
+  account it was spent from.
+
+For an item that is **unpaid until paid**, each plan stands alone:
+
+```text
+left  = the larger of $0.00 and (its amount - its payments), or $0.00 once it is closed
+where = the later of the paycheck it is planned for and the current one
+```
+
+Where the choice for the paycheck it is planned for is "back to checking", it does not wait: it is
+held there and let go as section 6 says.
+
+Refunds are left out of its payments. Counted, a $20.00 refund would make a bill paid in full $20.00
+unpaid again.
+
+**One function answers both**: for an item and a paycheck, what was planned, spent and left there,
+and which plan each part belongs to. Every reader calls it (section 9).
+
+**The current paycheck** is the one holding the owner's day. An item moves on payday itself, not the
+evening before. The day its money is forecast to leave does not change: its own day, or tomorrow
+when that has passed (`app/utils/plan_landing.py`).
+
+### Worked
+
+Checking holds $2,000.00 on Dec 3. Each paycheck plans Gas $80.00 (back to checking) and Allowance
+$100.00 (carries over). Dec 3's also has Electric $120.00 (unpaid until paid). The forecast is for
+Dec 30, the last day of the second paycheck.
+
+| day | what happens | checking | held in Dec 3's | held in Dec 17's | forecast |
+|---|---|---:|---|---|---:|
+| Dec 3 | start | 2,000.00 | Gas 80, Allowance 100, Electric 120 | Gas 80, Allowance 100 | 1,520.00 |
+| Dec 8 | Gas $50.00, Allowance $60.00, Electric $70.00 as part of it | 1,820.00 | Gas 30, Allowance 40, Electric 50 | Gas 80, Allowance 100 | 1,520.00 |
+| Dec 17 | payday; statements reach Dec 14 | 1,820.00 | Gas 30 | Gas 80, Allowance 140, Electric 50 | 1,520.00 |
+| Dec 20 | statements reach Dec 20 and show $28.00 of gas made Dec 15 | 1,792.00 | none: Gas had $2.00 left, let go | Gas 80, Allowance 140, Electric 50 | 1,522.00 |
+| Dec 22 | the rest of Electric is paid | 1,742.00 | none | Gas 80, Allowance 140 | 1,522.00 |
+| Dec 23 | Allowance $150.00: over by $10.00 | 1,592.00 | none | Gas 80 | 1,512.00 |
+
+Removing the Dec 20 import puts the $28.00 back in checking and holds Gas's $30.00 again. Allowance
+in Dec 31's paycheck is $100.00, not $90.00.
+
+## 5. Which paycheck money that moved counts in
+
+The first of these that applies:
+
+1. `counts_in`, the paycheck the owner put it in;
+2. **the later of the paycheck its item was planned for and the paycheck holding the day it
+   happened**. The one it was planned for is `left_in` where that is set, else the plan's own;
+3. the paycheck holding the day it happened, for a transfer nobody planned.
+
+So the $70.00 of Dec 8 stays in Dec 3's paycheck, and the $50.00 of Dec 22 counts in Dec 17's and
+does not go back to where the bill was planned. If the bank then shows the $50.00 was really paid on
+Dec 15, it counts in Dec 3's, and nobody has to move anything.
+
+Two of these are written by what the owner does:
+
+- **Where they put a purchase.** Adding one to an envelope fills `counts_in` with that envelope's
+  paycheck, and it stays there until they change it (ruling#2034). A standing rule leaves it empty.
+- **Their own move of an item** rewrites the plan's paycheck and takes along everything not yet
+  recorded. What is already recorded stays: `left_in` holds the earliest paycheck the item has been
+  planned for since that payment was recorded. Only a move writes it: a move to a later paycheck
+  fills it, where it is empty, with the paycheck left behind, and a move back there or earlier
+  empties it. A share holds at most one of the two.
+
+**A payment made before its paycheck follows its item to an earlier one**, though never past the day
+it was made. $70.00 paid on Dec 8 for a bill planned in Dec 17's counts in Dec 17's. If the owner
+moves the bill to Dec 3's it counts there, and stays there if they move the bill back (Decision 15).
+
+**A transfer counts by the day the money left the paying account** (ruling#5260), or by the other
+side's day while that is the only one known. One made from a bank line has no planned paycheck, so
+it follows that day alone: pressed on the card's line of Dec 17 it is in Dec 17's paycheck, and
+matching checking's line of Dec 16 puts it in Dec 3's. Once the owner moves it, it has a planned
+paycheck and stays.
+
+**Time changes nothing else about a waiting item**: not its due date, its amount, the occurrence it
+answers or its override flag. An old bill keeps the price of its own due date. A one-off with no
+date is drawn due on the first day of the paycheck it waits in. On a card, a bill counts from its
+own date, or else from the first day of the paycheck it was planned for, never the one it waits in:
+it may already be inside a balance typed since.
+
+## 6. What ends a hold
+
+**Money going back to checking** is let go when checking, and each of its cards that is not
+archived, has statements covering each day of the paycheck **and the 4 days after**.
+
+- It is asked of the days actually covered (`app/services/statement_import/_balance.py`,
+  `covered_runs`), so removing an import, or one line, brings the hold back by itself.
+- An account with no statements is not waited for, nor is a day before an account's first covered
+  one. With no statements at all, the paycheck's last day decides.
+- The 4 is one named constant: the most days from the day a line says the money was spent to the day
+  it posted, over the 316 checking lines that say one (3 over the card's 162), measured 2026-12-23.
+  A slower one still corrects every figure when it arrives.
+- The item says what it waits for, and on which account: "held until a statement of the card covers
+  Dec 8". A card that is still used and no longer imported is waited for, since a charge on it could
+  not be known. Finish ends that wait for one paycheck, and archiving the card ends it for all.
+
+The last day alone would let $30.00 of Gas go on Dec 17 and take $28.00 of it back on Dec 20.
+
+**Money that carries over needs no such wait.** Nothing is let go: a late purchase makes the amount
+passed on smaller. Waiting would be wrong whenever the next paycheck runs over: with
+$50.00 left and $230.00 then spent of $200.00, it would hold $50.00 where $20.00 is true.
+
+**An unpaid item is never ended by time.** It ends when it is paid, finished or cancelled.
+
+- **A bank line finishes the item it pays, even when it is smaller**, unless the owner says it is
+  only part of it. The match says what it drops: "the other $10.00 is no longer expected". Otherwise
+  the few cents a deposit comes in short would wait in every paycheck for good.
+- The finishing belongs to that payment and goes with it: undo the match, and the bill is unpaid
+  again (finding#6439).
+- A purchase never finishes an envelope.
+
+**Finish** ends a hold early. On an unpaid item it closes that plan. On the other two settings it is
+stored for the item in that paycheck, so the envelope still shows what was carried into it, and
+undoing it is one act. It is offered once the paycheck has begun. Before that, the owner cancels the
+plan.
+
+- **Cancelling the item's last open plan in a paycheck** lets money from before go too
+  (ruling#3979). With another open plan of the item there, only the cancelled plan's own amount
+  goes.
+- **Adding a plan to a finished paycheck undoes Finish**, and the form says so with the amount:
+  "$60.00 you let go comes back, $260.00 in all".
+
+## 7. How an envelope fills
+
+Bank lines fill it, from checking and from the card, by the owner's standing rules or by their own
+match. They type only what no bank will show, and what needs their judgment. An envelope takes money
+in any state: finished, over, or in a paycheck long past.
+
+A purchase names one plan. For an expense that carries over or goes back it is the first of these
+that is not cancelled:
+
+1. the item's own plan in the paycheck holding the day it was made (the earliest due, if two);
+2. its latest earlier plan;
+3. its earliest later plan;
+4. a new `$0.00` plan in that paycheck, only for an item with no plan that is not cancelled. Where
+   the one-per-date rule (section 9) leaves no room beside a cancelled one, the line waits for the
+   owner.
+
+Which of two plans it names changes no figure until the owner moves one of the two, since section 5
+says where it counts and what is left is one figure for the item.
+**A cancelled plan never takes one**, because a cancelled plan never holds spending (ruling#2033).
+
+**Worked.** Christmas is planned once, at
+$500.00 in the paycheck of Nov 5, carries over, and has $100.00 spent. A
+$40.00 line of Nov 25 names that same plan and counts in the paycheck of Nov 19, where $360.00 is
+left. No row is made in any later paycheck to hold the money.
+
+A payment of an unpaid item goes to the bill it pays, whichever paycheck it is paid in. With two
+waiting, the owner picks.
+
+## 8. Transfers, and payments into a card
+
+A transfer is always unpaid until paid, and waits as any unpaid item does. Four kinds need more
+said.
+
+- **A loan payment** waits as itself. Its due date still names the installment.
+- **A card payment worked out for a due date** keeps that date, and pays its own statement.
+- **The card's payoff each payday never waits.** Its figure is what the card owes when its paycheck
+  starts. Once that paycheck is over it asks for $0.00, and the current one asks for what is owed.
+  Nothing is cancelled. Putting one off by hand stays as ruling#4910 says.
+- **A payment into the card with an amount of its own**, an extra one or an automatic one the owner
+  typed over, is **never inside a balance typed for the card** while it is unpaid. An extra one
+  waits, and keeps its date: no balance takes it in, so waiting need not change it. A payoff typed
+  over ends with its paycheck, as any payoff does.
+
+**So typing a card's balance asks** (ruling#6503, ruling#6516). For each such payment dated on or
+before the balance's day, the same save asks whether it is already in that balance. It never asks
+about one whose amount the app works out, since that figure comes from the balance.
+
+- **Yes** marks it paid on the day it was sent. The question holds that day, filled in with the
+  payment's own date while its paycheck is running, and with the balance's day once it has ended. An
+  old date would say the money left checking before a balance typed there since.
+- **No** records that it came after that balance (`transfers.after_balance_id`), and the next
+  balance typed asks again. For a payoff whose paycheck has ended, No cancels it: the current payoff
+  asks for what the card owes, and nothing asks again.
+- A save with a question unanswered saves nothing, and says so.
+
+Checking holds $2,000.00. The card is typed at $800.00 on Jan 10, and an unpaid $200.00 is dated Jan
+5:
+
+| answer | the next payoff asks | checking after it |
+|---|---:|---:|
+| Yes: it was sent | $800.00 | $1,000.00 |
+| No: it was not | $600.00 | $1,200.00 |
+
+Today the app takes it to be in the balance without asking (`app/services/balance_at/_cash_plan.py`,
+`_day_it_counts_from`), and Carry Forward changes that by giving the payment a later date.
+
+## 9. What the screens show
+
+Each change to a screen goes through an audit and mockups before it is built. This is what the
+design settles.
+
+- **One grid row is one definition**, if the owner agrees: ruling#503 keeps a repeating item and a
+  one-time item apart, and question#6553 asks them. step#6532 waits for the answer. A name is used
+  once for each owner, direction, account and category, compared without case or outer spaces, and a
+  unique index holds it. The same names are merged first, never across accounts. The account is the
+  one the item is on now. A definition with no category stays outside the index. Today a repeating
+  item is one row by its definition and a one-off is another by its name
+  (`app/services/grid_view_service.py`, `build_row_keys`). Some of the sets to merge hold a bill and
+  an envelope: the merged item's dated setting says which it was in each paycheck. So the setting is
+  built before the merge.
+- **Two one-time items of one name on one day are one plan with two payments.** The database keeps
+  one per date (ruling#6442), and a second charge for one thing is a second payment, so the merge
+  waits until a bill takes two (step#6239). Adding one offers to add to the one already there. On
+  different days of one paycheck they are two plans. With no day, an item has one plan a paycheck.
+- **An item is drawn in a paycheck** when it has a plan there that is not cancelled, money waiting
+  there, or money counted there.
+- **A plan can be drawn in two paychecks**: what was paid in one, what waits in the next. So a cell
+  is named by plan and paycheck, where today the plan alone names it (`cell_key` in
+  `app/services/transfer_legs/_leg.py`).
+- **Two of one bill in one paycheck are two lines in one cell**, each with its amount, its due date
+  and Paid. The cell shows no sum. The paycheck's subtotal adds both.
+- **The setting is easy to reach** where the expense is edited, and the choice on that paycheck's
+  envelope, before or after payday. The owner asked for both in ruling#6458.
+
+**The readers that must ask section 4's function**, instead of a plan's pay period or status:
+
+| reader | today |
+|---|---|
+| the grid and its subtotals | the plan's pay period (`balance_at/_item_cash.py`, `_cash_periods.py`) |
+| what is still due, on the dashboard | unpaid items by the plan's pay period, the current paycheck's and the next one's (`dashboard_service/_pulse.py`) |
+| the Spending report | settled items only, so an open envelope's purchases are missing (`spending_analysis.py`) |
+| matching a bank line | an unpaid plan is looked for near the days of its own paycheck (`statement_match/_subjects.py`) |
+| the reconcile list, the companion's page | the plan's pay period |
+
+## 10. What it replaces, and the changeover
+
+**It ends:**
+
+- `app/services/carry_forward_service/`, its route and its window, and `app/services/carry_link.py`;
+- `transactions.rolled_into_id`, with its key, its checks and its index, and the refusal to take
+  back a leftover already spent (`reject_revert_of_a_spent_carry`). `unspent_budget`
+  (`app/services/cash_ledger/_carry.py`) stays: it is section 4's `left`;
+- `transaction_templates.is_envelope`, `Transaction.tracks_purchases` and the "Track individual
+  purchases" checkbox, which the setting replaces (step#6530). step#6376 then lets an expense that
+  is unpaid until paid take purchases;
+- the `$0.00` rows made to hold leftover money;
+- re-dating a row because it waited. The owner's own move still re-dates one as today. Which helpers
+  only Carry Forward used is for step#6538 to measure.
+
+**Starting values**, which the owner changes whenever they like (ruling#6448): Gas and Groceries go
+back to checking, every other envelope carries over, which is what Carry Forward does with it today,
+and a bill is unpaid until paid. What the form for a new expense opens on comes with its mockups.
+
+**What is recorded does not move.** The migration writes `counts_in` on every recorded share of an
+envelope, because 3 of 579 recorded amounts would otherwise count a paycheck later (2026-12-23).
+
+**The carries already made become the facts section 4 reads**, once the double names are merged,
+since what is left is pooled by definition:
+
+| today | becomes |
+|---|---|
+| a paid envelope that passed nothing on, or into a row since cancelled | finished in its paycheck |
+| a paid envelope carried into the item's next paycheck | open, with "carries over" as that paycheck's choice |
+| one carried into a row the owner then moved further on | its plan moves there too, and its recorded purchases stay (`counts_in`, written above) |
+| a paid bill | closed by its payment |
+
+There were 18 such links on 2026-12-23, three of them into a row still open, and no unpaid item sat
+in a finished paycheck. **The changeover measures both again on its own day.** An envelope still
+open in a paycheck that has ended would be released or passed on that same day. If any figure still
+to come would change, the owner sees it first.
+
+## 11. What it changes in the event model
+
+`docs/design/event_model.md` says these otherwise today. The step named writes each one there.
+
+| section | the change | step |
+|---|---|---|
+| 2 and 7 | money counts in the paycheck section 5 gives, not always in the plan's | step#6237 |
+| 2 | a transfer made from a bank line has no planned paycheck and no due date | step#6537 |
+| 3 | a share gains `counts_in` and `left_in`, at most one of them set | step#6237 |
+| 4.1, and rule 4 of 6.2 | the day a payment happened is the earliest of the day the owner gave and the days its line states or posted, and the owner's day is never cleared; a transfer's is its paying side's | step#6237 |
+| 5 | a refund does not raise what an unpaid item still owes | step#6239 |
+| 8 | a match closes the bill it pays, unless it is part of it, and undoing the match reopens it | step#6239 |
+| 8 | "close or reopen an envelope" is Finish, stored for the item in its paycheck, not the plan's state | step#6534 |
+
+## 12. What was measured, and what is not proved
+
+**Measured on production, read-only, 2026-12-23:**
+
+- of 28 repeating envelopes closed with money left since May, 14 went back by Paid and 14 forward by
+  Carry Forward, and nothing on the envelope says which was meant;
+- of 11 bills, deposits and transfers moved on or after a payday and later paid, section 5 names the
+  same paycheck for 7. For the other 4 the bank dates the payment before that payday;
+- all 15 bills and deposits that came in below their plan were finished by their one payment;
+- the changeover was replayed on all 353 envelope rows, and section 4's rule gives today's plan and
+  today's money left in 336 of 337 paycheck cells.
+  **Only 14 of those cells hold money carried in or a moved item, and 13 of the 14 agree.** The
+  other is the old cell of an item moved two paychecks on, whose plan is now drawn only where it was
+  moved to. With the carries left out 22 cells differ, and with Finish left out 32. With the double
+  names merged first it gives the same 336 of 337;
+- of 46 recorded transfers, none would count in a later paycheck than today;
+- of 132 definitions with a category, 41 are in 16 sets of one name, and 4 of those sets hold a bill
+  and an envelope.
+
+That replay is a script outside the app, with today's rule written again in it. It writes Finish and
+"carries over" wherever today's rows show one, and places each purchase in the paycheck it is in
+today, so it tried neither the owner's settings nor section 5. The example in section 4 is
+arithmetic. Decisions 14 and 19 were run in a script of section 4's rule alone, on made-up items.
+
+**Not proved, and for the steps that build it:**
+
+- anything in the app: no table, migration or screen of this design has been built or run;
+- what walking an item from its first paycheck costs on each read;
+- how long money going back is held once the card's statements must be covered too. At the owner's
+  importing pace it is 6 to 10 days on checking alone.
+
+**Not settled here:**
+
+- **what Paid does on an envelope with nothing recorded.** Today it records the whole plan as spent,
+  which is right for cash handed over and wrong for money not needed. Finish is the second of the
+  two. How the screen offers both is the owner's to say, with step#6534's mockups;
+- **whether a standing rule may pay a bill.** Today a rule names only an envelope. step#2245 and
+  step#6376 meet that question.

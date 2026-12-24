@@ -199,14 +199,17 @@ class _PricedPayment(NamedTuple):
         credit: The money into the card its price makes, which the next
             payment reads.
         credits_through: :attr:`_Answer.credits_through`.
+        balance_on: :attr:`_Answer.balance_on`: the interest owed by then is in the
+            price (:mod:`._raised_payments`).
         restated_on: The last day the card's balance was stated by
-            :attr:`_Answer.balance_on` (``date.min`` with none): the price holds
+            :attr:`balance_on` (``date.min`` with none): the price holds
             whatever that figure held, so money dated by it lowered the figure
             typed and not this payment (:mod:`._lowered_payments`).
     """
 
     credit: _Credit
     credits_through: date
+    balance_on: date
     restated_on: date
 
 

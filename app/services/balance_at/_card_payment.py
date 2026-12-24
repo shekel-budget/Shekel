@@ -266,6 +266,7 @@ from ._card_pricing import _CardPricing, row_payment
 from ._card_rewards import AutomaticRedemption
 from ._cash_plan import _held_by_a_true_up, _stated_through, dated_on_a_card
 from ._least_payment import _least_payment_paying_it
+from ._raised_payments import RaisedPayment, payments_raised_by_interest
 from ._statements_due import (
     _CHOICE_ORDER,
     PaidWith,
@@ -307,6 +308,15 @@ class CardPayments:
     def charges(self) -> "tuple[InterestCharge, ...]":
         """The interest in the card's books, one per close that charges any, in date order."""
         return self.pricing.owed.charges
+
+    @cached_property
+    def raised(self) -> "dict[int, RaisedPayment]":
+        """The plan's worked-out rows the card's interest raises, by transfer id.
+
+        :mod:`._raised_payments`, worked out on first ask: a second pricing of the rows
+        for a card with interest in its books, and nothing for any other account.
+        """
+        return payments_raised_by_interest(self.pricing, self.priced_rows)
 
     @cached_property
     def _priced(self) -> "dict[int, _Credit]":

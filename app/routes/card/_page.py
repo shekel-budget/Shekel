@@ -1,14 +1,15 @@
 """
 Shekel Budget App -- Card route package: what the card's page shows of it.
 
-The context of the three cards a card's own page shows below its band
-(``card.dashboard``, step#1035; developer ruling **R-CC25** put them on the
-cash detail page until then), each a summary whose button opens its form
-(ruling#5674): the Card terms card with the APR (plan steps credit_card:CC-2
-and CC-3), the Payment card (task#2679) and the Cash back card (step#1038,
-task#5576).  The page's route composes it (:func:`card_page_context`), and the
-partials render it: ``accounts/_card_terms.html``,
-``accounts/_card_payment.html`` and ``accounts/_card_rewards.html``.
+The context of the four cards a card's own page shows below its band
+(``card.dashboard``, step#1035; developer ruling **R-CC25** put the first of them
+on the cash detail page until then).  Three are each a summary whose button opens
+its form (ruling#5674): the Card terms card with the APR (plan steps
+credit_card:CC-2 and CC-3), the Payment card (task#2679) and the Cash back card
+(step#1038, task#5576); the fourth, Interest (task#6726), has no form.  The page's
+route composes it (:func:`card_page_context`), and the partials render it:
+``accounts/_card_terms.html``, ``accounts/_card_payment.html``,
+``accounts/_card_rewards.html`` and ``accounts/_card_interest.html``.
 
 **And the warnings above the band** (task#4119): each statement the plan
 pays below its minimum by its due date, and the nearest it pays in part, with
@@ -43,6 +44,7 @@ from app.services.balance_at import (
     statement_choices,
     statements_to_fall_due,
 )
+from app.services.card_interest_section import interest_section
 from app.services.card_statement import next_statement, terms_in_effect
 from app.utils.dates import display_today
 
@@ -308,13 +310,30 @@ def cash_back_context(account: Account, ctx: BalanceContext) -> dict:
     }
 
 
+def interest_context(account: Account, ctx: BalanceContext) -> dict:
+    """The Interest section's one key (task#6726, ruling#6786).
+
+    One builder for the page and for the fragment that redraws the section
+    (``card.interest``), so a redraw cannot disagree with the page.
+
+    Args:
+        account: A card with terms.
+        ctx: The request's read pass.
+
+    Returns:
+        ``card_interest``, the
+        :class:`~app.services.card_interest_section.InterestSection`.
+    """
+    return {"card_interest": interest_section(account, ctx)}
+
+
 def card_page_context(
     account: Account,
     ctx: BalanceContext,
     versions: list[CreditCardParams],
     sent_back: TermsForm | None = None,
 ) -> dict:
-    """The card's cards' context: the terms and the APR, the payment, and the cash back.
+    """The card's cards' context: the terms and the APR, the payment, the cash back, the interest.
 
     Two states under one key shape.  A dormant card carries its ``None`` terms
     and its payment: the terms partial renders the terms form blank and no APR
@@ -323,10 +342,11 @@ def card_page_context(
     step credit_card:CC-3, developer ruling **R-CC28**); and the payment
     partial offers payoff rows alone, a scheduled payment's dates being the
     terms'.  It derives no cash back either, which the terms partial says, so
-    the Cash back card is not drawn.  A configured card carries the terms and
-    APR in force on the pass's own day (``ctx.as_of``), both dated series
-    newest first (step#2331, **ruling#2333**), its payment, and its cash back
-    (:func:`cash_back_context`).  The APR in effect is its row
+    the Cash back card is not drawn, and closes no statement, so nor is the
+    Interest one.  A configured card carries the terms and APR in force on the
+    pass's own day (``ctx.as_of``), both dated series newest first (step#2331,
+    **ruling#2333**), its payment, its cash back (:func:`cash_back_context`)
+    and its interest (:func:`interest_context`).  The APR in effect is its row
     (:class:`~app.services.card_apr.CardApr`), so the summary states the day
     it took effect beside the rate.
 
@@ -358,7 +378,8 @@ def card_page_context(
         card, which has no statements; and, for a card with terms,
         :func:`cash_back_context`'s three and its Redeem form's two:
         ``card_redeem_today`` (the owner's today) and ``card_redeem_form_key``
-        (a one-time key, new each time the page is drawn).
+        (a one-time key, new each time the page is drawn), and
+        :func:`interest_context`'s one.
     """
     payment = _payment_on_page(account)
     terms_form = sent_back or form_on_the_page(versions, ctx.as_of)
@@ -382,5 +403,6 @@ def card_page_context(
         # Its one-time key, by which the door knows this form sent again.
         "card_redeem_form_key": uuid4(),
         **cash_back_context(account, ctx),
+        **interest_context(account, ctx),
         **statements_due_context(account, ctx),
     }

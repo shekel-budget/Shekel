@@ -35,7 +35,6 @@ import pytest
 from app.enums import CardPaymentModeEnum, LedgerAccountClassEnum
 from app.extensions import db
 from app.models.category import Category
-from app.services import grid_view_service
 from app.services.balance_at import (
     BalanceContext,
     books_lines_on,
@@ -47,6 +46,7 @@ from app.services.balance_at import (
     payments_lowered_on,
     records_balance_at,
 )
+from app.services.card_payment_notes import PaymentNote, payment_notes_by_key
 from app.services.ledger_lines import category_key, linked_key, worked_out_lines
 from app.services.transfer_legs import leg_of
 from tests._card_items import cash_back_item_for
@@ -384,10 +384,13 @@ class TestTheMarker:
 
         assert self._lowered(card) == {_FEB_13: (_25, (_auto(2, 4),))}
         side = leg_of(_row(template, _FEB_13), card.id)
-        assert grid_view_service.redemption_notes_by_key(
-            [side], _pass(card),
-        ) == {side.cell_key: (
-            "$25.00 less: the card redeemed $25.00 of cash back by itself on Feb 4."
+        assert payment_notes_by_key([side], _pass(card)) == {side.cell_key: (
+            PaymentNote(
+                raises=False,
+                sentence=(
+                    "$25.00 less: the card redeemed $25.00 of cash back by itself on Feb 4."
+                ),
+            ),
         )}
 
     def test_one_the_balance_typed_holds_is_marked_nowhere(

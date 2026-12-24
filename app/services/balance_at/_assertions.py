@@ -306,11 +306,35 @@ def day_held(walk: CashLedgerWalk, line: CardLine) -> "date | None":
     Returns:
         The day, or ``None`` where no balance typed holds it.
     """
-    held_by = _card_line_held_by(walk.coverage, line)
+    return _day_of(walk, _card_line_held_by(walk.coverage, line))
+
+
+def day_recorded_held(walk: CashLedgerWalk, source: CashSourceFact) -> "date | None":
+    """Return the day of the balance typed for a card that first holds a recorded charge.
+
+    :func:`day_held` for a movement the walk records, by the rule the replay places it
+    with (:func:`_true_up_holding`): what a card would owe without a charge its bank
+    dated (:attr:`~._card_owed._CardOwed.without`) needs to know when a figure typed has
+    it.
+
+    Args:
+        walk: The card's walk.
+        source: One of its movements, not waiting to post (:func:`_waits_to_post`), as
+            no interest charge is: it is an entry under the card's Interest item, whose
+            row budgets nothing of its own.
+
+    Returns:
+        The day, or ``None`` where no balance typed holds it.
+    """
+    return _day_of(walk, _true_up_holding(source, walk.coverage, on_a_card=True))
+
+
+def _day_of(walk: CashLedgerWalk, anchor_id: "int | None") -> "date | None":
+    """Return the day the assertion *anchor_id* was typed for; ``None`` for ``None``."""
     return next(
         (
             anchor.observed_on for anchor in walk.anchor_facts
-            if anchor.anchor_id == held_by
+            if anchor.anchor_id == anchor_id
         ),
         None,
     )

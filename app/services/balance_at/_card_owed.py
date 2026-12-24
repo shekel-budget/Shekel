@@ -34,6 +34,12 @@ it cannot also be what says so.  $800.00 bought Jan 3, closed Jan 5 and missed, 
 charged Feb 5 and $800.00 typed Feb 10: of January's statement nothing has gone, and
 of February's $819.94 the $19.94 has.
 
+**What it would owe with no interest is the same card with each charge left off**
+(task#6726, :attr:`_CardOwed.without`), from the day it is owed to the day a balance is
+typed.  The figures typed, and what they moved the card by, stay as they are: what the
+card's payments ask without it is asked of the books as they stand
+(:mod:`._raised_payments`).
+
 **A module of its own since task#6595**, a pure move: :mod:`._card_payment` stood
 at 995 lines against the 1,000-line ceiling.  The dependency runs one way:
 :mod:`._card_payment` imports this, and this imports nothing of it.
@@ -100,7 +106,38 @@ class InterestCharge:
 
     def on_top_at(self, day: date) -> bool:
         """Return whether the card owes it at the end of *day* and no balance typed holds it."""
-        return self.on <= day and (self.held_on is None or self.held_on > day)
+        return _on_top_at(day, self.on, self.held_on)
+
+
+@dataclass(frozen=True)
+class InterestOwed:
+    """One interest charge a card's books hold, the bank's own or the one worked out.
+
+    Attributes:
+        closes: The close it was charged at.
+        amount: The charge, above zero.
+        owed_from: The day the card owes it from: the close, or the bank's day for it
+            where that is earlier.
+        held_on: The day of the first balance typed for the card that holds it;
+            ``None`` with none.
+    """
+
+    closes: date
+    amount: Decimal
+    owed_from: date
+    held_on: "date | None"
+
+    def on_top_at(self, day: date) -> bool:
+        """Return whether the card owes it at the end of *day* and no balance typed holds it."""
+        return _on_top_at(day, self.owed_from, self.held_on)
+
+
+def _on_top_at(day: date, owed_from: date, held_on: "date | None") -> bool:
+    """Return whether a charge owed from *owed_from* is on top of the last balance typed by *day*.
+
+    From *held_on* on the card owes the figure typed then, the charge in it.
+    """
+    return owed_from <= day and (held_on is None or held_on > day)
 
 
 def _interest_line(on: date, amount: Decimal) -> CardLine:
@@ -140,6 +177,8 @@ class _CardOwed:
             docstring).
         recorded: The interest its records hold, each the charge of a close no
             interest is worked out for.
+        without: The charges a reader asks what the card would owe without (the module
+            docstring); none for the card as it is.
     """
 
     walk: CashLedgerWalk
@@ -148,6 +187,26 @@ class _CardOwed:
     corrections: "list[CashAnchorCorrection]"
     charges: "tuple[InterestCharge, ...]"
     recorded: "tuple[CardCharge, ...]"
+    without: "tuple[InterestOwed, ...]" = ()
+
+    @property
+    def interest(self) -> "tuple[InterestOwed, ...]":
+        """Every interest charge in the card's books, by its close, whoever's figure it is."""
+        return tuple(sorted(
+            (
+                *(
+                    InterestOwed(charge.on, charge.amount, charge.on, charge.held_on)
+                    for charge in self.charges
+                ),
+                *(
+                    InterestOwed(
+                        charge.interest_for, charge.owed, charge.counted_on, charge.held_on,
+                    )
+                    for charge in self.recorded
+                ),
+            ),
+            key=lambda charge: charge.closes,
+        ))
 
     def past_the_plan(
         self,
@@ -275,7 +334,7 @@ class _CardOwed:
 
         The running total before the worked-out rows (:attr:`steps`), then the
         rows already priced and the interest charged, a recorded charge from the
-        close it is for.
+        close it is for, less what is left off (:attr:`without`).
 
         Args:
             own: The payment's :attr:`~._card_payment_rule._Payment.transfer_id`, whose recorded
@@ -311,6 +370,8 @@ class _CardOwed:
                 if charge.owed_before_it_is_held(day)
             ),
             ZERO,
+        ) - sum(
+            (charge.amount for charge in self.without if charge.on_top_at(day)), ZERO,
         )
         return owed(held) + own_money_inside + charged
 

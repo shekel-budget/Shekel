@@ -70,6 +70,7 @@ from app.services.cash_ledger import CashLedgerWalk, InFlightMovement
 from app.services.liability_sign import owed
 from app.utils.money import ZERO
 
+from ._assertions import day_recorded_held
 from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
 from ._cash_plan import _CashPlan
@@ -99,6 +100,9 @@ class CardCharge:
         interest_for: The close it is the interest of
             (:meth:`~._card_payment_rule._CardTerms.close_charged`); ``None`` for
             anything else charged.
+        held_on: For interest alone, the day of the first balance typed for the card
+            that holds it (:func:`~._assertions.day_recorded_held`); ``None`` with
+            none, as for one no statement has shown.
     """
 
     on: date
@@ -107,6 +111,7 @@ class CardCharge:
     owed: Decimal
     recorded: bool
     interest_for: "date | None" = None
+    held_on: "date | None" = None
 
     @property
     def counted_on(self) -> date:
@@ -134,15 +139,17 @@ def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharg
         One :class:`CardCharge` per recorded movement moving the card below
         zero, in the walk's order.
     """
-    return [
-        CardCharge(
-            on=fact.settled_on, bought_on=fact.purchased_on,
-            name=fact.description, owed=owed(fact.delta), recorded=True,
-            interest_for=terms.close_charged(fact.transaction_id, fact.settled_on),
-        )
-        for fact in walk.source_facts
-        if fact.delta < ZERO
-    ]
+    charges = []
+    for fact in walk.source_facts:
+        if fact.delta < ZERO:
+            closes = terms.close_charged(fact.transaction_id, fact.settled_on)
+            charges.append(CardCharge(
+                on=fact.settled_on, bought_on=fact.purchased_on,
+                name=fact.description, owed=owed(fact.delta), recorded=True,
+                interest_for=closes,
+                held_on=None if closes is None else day_recorded_held(walk, fact),
+            ))
+    return charges
 
 
 def planned_charges(plan: _CashPlan, terms: _CardTerms) -> "list[CardCharge]":

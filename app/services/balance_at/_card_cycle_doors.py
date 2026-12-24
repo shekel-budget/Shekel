@@ -1,8 +1,10 @@
-"""Balance-at-T seam -- the doors to what a card is charged in one billing cycle.
+"""Balance-at-T seam -- the doors to what a card is charged, cycle by cycle.
 
 The purchases its balance takes in during a cycle (:func:`card_charges_in`,
-step#1035) and the interest charged at its close (:func:`card_interest`, step#1246
-and step#1247), both read off the pass's one assembled fold.  **Their own module since
+step#1035), the interest charged at one close (:func:`card_interest`, step#1246
+and step#1247) and at every close in its books (:func:`interest_by_close`, task#6726),
+and the payments that interest raises (:func:`payments_raised_on`), all read off the
+pass's one assembled fold.  **Their own module since
 task#6676**, their code moved from :mod:`._card_charges` and :mod:`._card_interest`:
 the fold prices a card's closes, so it imports those two, and these import the fold.
 
@@ -10,6 +12,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -25,11 +28,48 @@ from ._card_charges import (
 )
 from ._card_interest import InterestAnswer
 from ._cash_fold import assembled_fold
+from ._raised_payments import RaisedPayment
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
     # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
+
+
+@dataclass(frozen=True)
+class InterestAtClose:
+    """What one of a card's closes charges, and whether a balance typed holds it.
+
+    Attributes:
+        on: The close.
+        answer: What it charges, whose figure that is, or why it cannot be worked out
+            (:data:`~._card_interest.InterestAnswer`).
+        in_a_typed_balance: Whether a balance has been typed for the card on or after
+            :attr:`on`, which is taken to hold whatever was charged: what the card owes
+            is then right though :attr:`answer` is not known.
+    """
+
+    on: date
+    answer: InterestAnswer
+    in_a_typed_balance: bool
+
+
+@dataclass(frozen=True)
+class CardInterest:
+    """The interest at every close in a card's books, on a read pass's day.
+
+    Attributes:
+        as_of: The pass's day: a close by it has charged, one after it is to come.
+        through: The last day the closes are worked out to, the end of the last saved
+            paycheck or :attr:`as_of`, the later: ``as_of`` where no saved paycheck
+            reaches past it, so none is worked out to come.
+        closes: Each close after the card's books opened, by :attr:`through`, in date
+            order.
+    """
+
+    as_of: date
+    through: date
+    closes: "tuple[InterestAtClose, ...]"
 
 
 def card_charges_in(
@@ -120,4 +160,71 @@ def card_interest(
     return answer
 
 
-__all__ = ["card_charges_in", "card_interest"]
+def interest_by_close(card: Account, ctx: "BalanceContext") -> CardInterest:
+    """Return what every close in *card*'s books charges, as its balance takes it in.
+
+    What the card's page lists (ruling#6717): the closes gone by and those to come
+    through the last saved paycheck, each :func:`card_interest`'s answer.
+
+    Args:
+        card: The card, with its terms stated.  Must belong to ``ctx.user_id``.
+        ctx: The read pass.
+
+    Returns:
+        The :class:`CardInterest`; no close for a card with no terms.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: This pass has no baseline scenario.
+        AmountUnresolvable: On a pass dated past the last saved paycheck, a definition
+            on the card states no price for an occurrence.
+    """
+    fold = assembled_fold(card, ctx)
+    first_typed_from = fold.card_payments.pricing.owed.first_typed_from
+    return CardInterest(
+        as_of=ctx.as_of,
+        through=fold.rewards.books_end,
+        closes=tuple(
+            InterestAtClose(
+                on=closes, answer=answer,
+                in_a_typed_balance=first_typed_from(closes) is not None,
+            )
+            for closes, answer in fold.card_estimate.interest_in_the_books().items()
+        ),
+    )
+
+
+def payments_raised_on(
+    card: Account, ctx: "BalanceContext",
+) -> "dict[int, RaisedPayment]":
+    """Return the planned payments *card*'s interest raises, by transfer id.
+
+    What the grid marks a payment's cell from (ruling#6717): how much more it asks than
+    it would with no interest, and which closes' charges raise it
+    (:mod:`._raised_payments`).  The payments still planned and worked out, to the last
+    saved paycheck, as :func:`~._card_rewards_door.payments_lowered_on` answers.
+
+    Args:
+        card: The account to read.  Must belong to ``ctx.user_id``.
+        ctx: The read pass, whose prices for those payments these explain.
+
+    Returns:
+        The :class:`~._raised_payments.RaisedPayment` of each; ``{}`` for none and for
+        an account that is no card.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: This pass has no baseline scenario.
+        AmountUnresolvable: A planned item states no price.
+    """
+    return assembled_fold(card, ctx).card_payments.raised
+
+
+__all__ = [
+    "CardInterest",
+    "InterestAtClose",
+    "card_charges_in",
+    "card_interest",
+    "interest_by_close",
+    "payments_raised_on",
+]

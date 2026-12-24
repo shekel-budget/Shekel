@@ -215,6 +215,27 @@ class CardEstimate:
         """
         return self._card_by(closes).interest.get(closes)
 
+    def interest_in_the_books(self) -> "dict[date, InterestAnswer]":
+        """Return what each close in the card's books charges, by its day, earliest first.
+
+        Every close after the books opened through
+        :attr:`~._card_rewards.RewardsWalk.books_end`, as :meth:`charges_in_the_books`
+        reads them, with those that charge nothing and those not worked out among them.
+
+        Returns:
+            The answers; none for a card with no terms and for an owner with no saved
+            paycheck.
+
+        Raises:
+            AmountUnresolvable: See :meth:`_walked`, but for a card with no terms.
+        """
+        last_day = self.rewards.books_end
+        return {
+            closes: answer
+            for closes, answer in self._card_by(last_day).interest.items()
+            if closes <= last_day
+        }
+
     def _card_by(self, day: date) -> WalkedCard:
         """Return the card priced through *day* at least, for its closes.
 

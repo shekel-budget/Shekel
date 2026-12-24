@@ -24,7 +24,7 @@
    Transaction row or, since plan step balance:X-bi-6-1 (ruling R-BAL87), a
    TransferLeg -- one side of a transfer read off its parent rather than a
    shadow row.  Every map the macros index (`budgets`, `settled`,
-   `due_captions`, `credit_opens_popover`, `redemption_notes`, `entry_sums`,
+   `due_captions`, `credit_opens_popover`, `payment_notes`, `entry_sums`,
    `entry_lists`) is
    keyed by `cell_key(item)`
    -- a row's `id`, a leg's `(transfer id, account id)` -- and every DOM id
@@ -142,23 +142,29 @@
 {%- if value > 0 %}+{% endif %}{{ money(value, cents=cents) }}
 {%- endmacro %}
 
-{% macro redemption_marker(note) -%}
-{#- The marker on a card payment that asks for less because the card redeems
-    cash back by itself (ruling#5805, task#5809): a small piggy bank, the Cash
-    back card's own icon, whose tip says by how much and why.  Drawn on the
-    desktop cell, beside its opener rather than inside it, so a tap shows the
-    tip and opens no edit card, and on the phone's Plan row; the phone card
-    says the sentence in the part a tap opens.
-
-    `note` is the sentence, from `grid_view_service.redemption_notes_by_key`,
-    or none, which draws nothing.  Bootstrap's tooltip on its default hover and
-    focus, and focusable, so a pointer, a keyboard and a tap all reach it. -#}
-{%- if note is not none -%}
-<span class="ms-1 small text-accent" role="img" tabindex="0" aria-label="{{ note }}" data-bs-toggle="tooltip" data-bs-title="{{ note }}"><i class="bi bi-piggy-bank" aria-hidden="true"></i></span>
-{%- endif -%}
+{% macro payment_note_icon(note) -%}
+{#- A note's icon: interest's percent sign (ruling#6786), or the piggy bank of the
+    Cash back card. -#}
+bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, due_captions, credit_opens_popover, redemption_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro payment_markers(notes) -%}
+{#- The markers on a card payment that asks for more because the card charged
+    interest (ruling#6717, ruling#6786, task#6726), or for less because it redeems
+    cash back by itself (ruling#5805, task#5809): a small icon for each, whose tip
+    says by how much and why.  Drawn on the desktop cell, beside its opener rather
+    than inside it, so a tap shows the tip and opens no edit card, and on the
+    phone's Plan row; the phone card says the sentences in the part a tap opens.
+
+    `notes` is the payment's from `card_payment_notes.payment_notes_by_key`, none
+    drawing nothing.  Bootstrap's tooltip on its default hover and focus, and
+    focusable, so a pointer, a keyboard and a tap all reach it. -#}
+{%- for note in notes -%}
+<span class="ms-1 small text-accent" role="img" tabindex="0" aria-label="{{ note.sentence }}" data-bs-toggle="tooltip" data-bs-title="{{ note.sentence }}"><i class="bi {{ payment_note_icon(note) }}" aria-hidden="true"></i></span>
+{%- endfor -%}
+{%- endmacro %}
+
+{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, due_captions, credit_opens_popover, payment_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -187,9 +193,9 @@
     `transaction_service.credit_opens_the_popover_by_key`, which the cell
     partial INDEXES for what the C key and the palette's Credit do.
 
-    `redemption_notes` is a fifth, threaded the same way (task#5809):
-    `{cell_key(item): sentence or none}`, why a card payment asks for less,
-    from `grid_view_service.redemption_notes_by_key`, which the cell partial
+    `payment_notes` is a fifth, threaded the same way (task#5809):
+    `{cell_key(item): its notes}`, why a card payment asks for more or less,
+    from `card_payment_notes.payment_notes_by_key`, which the cell partial
     and the two phone renderers below INDEX for a transfer's side.
 
     `account` is the account the grid shows: an empty cell's create URL
@@ -250,7 +256,7 @@
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
     Looks up the matched transactions for the cell and emits one card
@@ -276,11 +282,11 @@
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for txn in matched %}
-{{ render_one_card(rk, txn, entry_sums, budgets, settled, redemption_notes, can_edit, id_prefix, entry_lists, today) }}
+{{ render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit, id_prefix, entry_lists, today) }}
 {% endfor %}
 {%- endmacro %}
 
-{% macro render_one_card(rk, txn, entry_sums, budgets, settled, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
+{% macro render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
 {#- Render exactly one mobile transaction card.
 
     It took a `period` between `rk` and `txn` until plan step C2-f2b and
@@ -424,8 +430,8 @@
       desktop cell does (ruling#6683), and opens onto Open Full alone, or onto
       nothing on the companion's page, which offers no Open Full. -#}
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
-  {#- Why a card payment asks for less (ruling#5805), or none. -#}
-  {% set redemption_note = redemption_notes[key] if is_leg and not cancelled else none %}
+  {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
+  {% set notes = payment_notes[key] if is_leg and not cancelled else () %}
   {% set es = entry_sums.get(key) if entry_sums is defined else none %}
   {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
   {% if show_progress %}
@@ -456,9 +462,9 @@
         {% if is_leg and not cancelled %}
           <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
         {% endif %}
-        {% if redemption_note is not none %}
-          <i class="bi bi-piggy-bank text-accent ms-1 small" aria-hidden="true"></i>
-        {% endif %}
+        {% for note in notes %}
+          <i class="bi {{ payment_note_icon(note) }} text-accent ms-1 small" aria-hidden="true"></i>
+        {% endfor %}
       </span>
       {% if cancelled %}
       <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
@@ -491,10 +497,10 @@
        (CSS `height: auto` when `.show` is applied) naturally
        reflows without recomputing the transition. #}
     <div class="collapse mobile-card-expansion" id="{{ _aid }}">
-      {#- What the piggy bank on the card says (`redemption_marker`). -#}
-      {% if redemption_note is not none %}
-        <p class="px-3 pt-2 mb-2 small text-muted">{{ redemption_note }}</p>
-      {% endif %}
+      {#- What each icon on the card says (`payment_markers`). -#}
+      {% for note in notes %}
+        <p class="px-3 pt-2 mb-2 small text-muted">{{ note.sentence }}</p>
+      {% endfor %}
       {# Progress detail (visual progress bar + "X entries / $Y left"
          summary line).  Mirrors the legacy companion card design at
          ``companion/_transaction_card.html`` for tracked envelope
@@ -629,7 +635,7 @@
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, budgets, settled, redemption_notes) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, budgets, settled, payment_notes) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
     `<li class="list-group-item">` rows, one per matched transaction
     for the given (rk, period) cell.  Used exclusively by the read-
@@ -706,7 +712,7 @@
       {% endif %}
       {% if is_leg %}
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
-        {{ redemption_marker(redemption_notes[key]) }}
+        {{ payment_markers(payment_notes[key]) }}
       {% endif %}
     </span>
     <span class="font-mono fw-semibold text-nowrap">

@@ -191,6 +191,7 @@ class _CardPricing:
                     recorded=False,
                 ),
                 credits_through=answer.credits_through,
+                balance_on=answer.balance_on,
                 restated_on=self.owed.last_true_up(answer.balance_on),
             ))
         return priced

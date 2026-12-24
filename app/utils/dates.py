@@ -949,3 +949,19 @@ def pay_period_range_label(start_date: date, end_date: date) -> str:
         f"{start_date.strftime('%b %d')} - "
         f"{end_date.strftime('%b %d')}, {end_date.year}"
     )
+
+
+def day_in_words(day: date, beside: date) -> str:
+    """Return *day* as a sentence says one, its year only where it is not *beside*'s.
+
+    "Feb 5" read beside a day of the same year, "Dec 24, 2026" beside one of the next.
+
+    Args:
+        day: The day to say.
+        beside: The day the reader has in mind: the page's, or the row's it is about.
+
+    Returns:
+        The day, in English, its number unpadded.
+    """
+    year = "" if day.year == beside.year else f", {day.year}"
+    return f"{day:%b} {day.day}{year}"

@@ -707,6 +707,12 @@ on the day of the update, because an update never moves what a statement held (r
 closed before the card's books open (unless they opened owing nothing), or where a balance accrued
 on a day with no APR stated.
 
+**Two screens say it** (ruling#6717, ruling#6786). The card's page lists the last three charges and
+the next, with whose figure each is, and adds up the rest (`card_interest_section.py`); with none it
+says so, and why. One that cannot be worked out is listed, with what to do, until a balance typed on
+or after its close holds it. The grid marks a payment interest raises, "$19.94 more: interest the
+card charged on Feb 5.", the payments priced a second time without it as 3.7's marker is.
+
 **The daily rule is a function, not a member of the loans' list** (`app.utils.money.daily_interest`;
 step#1246's first decision, which departs from ruling#695 and ruling#3354). This section had it join
 `recurrence:R16-d`'s list as `DAILY_ACTUAL_365`. Only a loan stores a member of that list, and a

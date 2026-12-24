@@ -114,6 +114,12 @@ and differently only once it has posted by one, which then holds it (ruling R-FL
 A refund planned as money coming in and Received into the card comes on top the same
 way until it is ticked (ruling#5061).
 
+**Whether a statement was paid by a due date that has passed reads the day money
+arrived instead** (finding#6106, ruling#5785): $800 dated Jan 27 and moved Jan 30
+is off what is left now, but was not in by Jan 27, so its minimum was missed and
+grace lost (:attr:`_Payment.by_arrival`).  A refund keeps the day it was made.
+No price of a row reads it.
+
 **A card's statements still to fall due are the rule asked of their due dates**
 (task#2681, ruling#4116, ruling#4117 and ruling#4118):
 :meth:`CardPayments.statements_to_fall_due` prices, for each due date from the
@@ -328,6 +334,11 @@ class CardPayments:
         """The plan's worked-out rows priced in date order, each joining what the next reads."""
         return self._rows_priced(self._ordered_rows, [])
 
+    @property
+    def money_in(self) -> "list[_Credit]":
+        """Every credit into the card, planned or recorded, worked-out rows at their price."""
+        return [*self._others, *self._priced.values()]
+
     @cached_property
     def _priced(self) -> "dict[int, _Credit]":
         """Each worked-out row as the credit its price makes, by transfer id."""
@@ -421,6 +432,7 @@ class CardPayments:
                     amount=answer.price,
                     transfer_id=payment.transfer_id,
                     is_payment=True,
+                    recorded=False,
                 ),
                 credits_through=answer.credits_through,
                 restated_on=self._last_true_up(answer.balance_on),
@@ -597,6 +609,8 @@ class CardPayments:
         rule = _MODE_RULES[payment.mode]
         valued_on = rule.valued_on(payment.on_paydays, payment.dated_on, self.terms)
         others = self._others_than(payment.transfer_id, priced)
+        if payment.by_arrival:
+            others = [credit.as_arrived() for credit in others]
         counted = _payments_apart(others)[0] if rule.payments_only else others
         asked = rule.figure(
             self._owed_by_date(
@@ -690,7 +704,9 @@ class CardPayments:
         (:func:`app.services.card_statement.close_of_statement_paid_on`).
 
         Args:
-            closes: A close date of the card's, before *on*.
+            closes: A close date of the card's: before *on* for the card's page,
+                and any for the interest a cycle is charged, one not closed yet
+                read off the plan (:mod:`._card_interest`).
             on: The pass's day.
             estimated_after: As for :meth:`statements_to_fall_due`.
 
@@ -765,8 +781,11 @@ class CardPayments:
         lands_on = landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, closes, others, priced, ())
-        payments, rest = _payments_apart(others)
-        still_to_pay = self._left_of(due_on, on, priced)
+        passed = on > due_on
+        payments, rest = _payments_apart(
+            [credit.as_arrived() for credit in others] if passed else others
+        )
+        still_to_pay = self._left_of(_asked_of(due_on, on), priced)
         return StatementToFallDue(
             closes=closes,
             due_on=due_on,
@@ -781,8 +800,8 @@ class CardPayments:
             ),
             still_to_pay=still_to_pay,
             left_by_due_date=(
-                still_to_pay if on <= due_on
-                else self._left_of(due_on, due_on, priced)
+                self._left_of(_asked_of(due_on, due_on, by_arrival=True), priced)
+                if passed else still_to_pay
             ),
             lowered_by_true_ups=TrueUpDrop.between(
                 self.corrections, closes, lands_on,
@@ -790,21 +809,20 @@ class CardPayments:
         )
 
     def _left_of(
-        self, due_on: date, read_on: date, priced: "list[_Credit]",
+        self,
+        asked: "dict[CardPaymentModeEnum, _Payment]",
+        priced: "list[_Credit]",
     ) -> "dict[CardPaymentModeEnum, Decimal]":
-        """Return what is left to pay by *due_on*, by amount, read on *read_on*.
+        """Return what is left to pay of a statement, by amount: each of *asked*'s price.
 
-        Each mode's figure for a payment dated *due_on* (:func:`_asked_of`),
-        landing where ruling R-G lands it for a read on *read_on*: the
-        statement's :attr:`~StatementToFallDue.still_to_pay` read on the
-        pass's day, and its :attr:`~StatementToFallDue.left_by_due_date` read
-        on its due date once that has passed (ruling#5785), where the
-        payment lands the day after, so a true-up dated by then is read and
-        money dated later is not.
+        Asked of its due date on the pass's day it is the statement's
+        :attr:`~StatementToFallDue.still_to_pay`.  Asked on the due date once
+        that has passed it is its :attr:`~StatementToFallDue.left_by_due_date`
+        (ruling#5785): the payment lands the day after, so a true-up dated by
+        then is read, and money that arrived later is not.
 
         Args:
-            due_on: The due date.
-            read_on: The day it is read on.
+            asked: The payments a due date asks (:func:`_asked_of`).
             priced: Every worked-out row, priced.
 
         Returns:
@@ -812,7 +830,7 @@ class CardPayments:
         """
         return {
             mode: self._price(payment, priced)
-            for mode, payment in _asked_of(due_on, read_on).items()
+            for mode, payment in asked.items()
         }
 
     def choices_toward(
@@ -906,7 +924,7 @@ class CardPayments:
         """
         planned = [_Credit(
             dated_on=asked.dated_on, held_from=asked.lands_on, amount=amount,
-            transfer_id=None, is_payment=True,
+            transfer_id=None, is_payment=True, recorded=False,
         )]
         priced = self._rows_priced(
             list(takewhile(

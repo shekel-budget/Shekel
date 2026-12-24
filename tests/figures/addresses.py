@@ -1,10 +1,13 @@
 """Every address the app answers a GET on, for one owner: which are read, and what each is called.
 
 They come from the app's own route table and never from the links a page draws, so two versions
-read the same ones.  A route takes its ids from the owner's records (:func:`_ids`) and, where its
-page shows one window at a time, its windows from :data:`WINDOWS`.  **A route this file can
-neither fill nor find in** :data:`LEFT_OUT` **ends the run**, so a page a later step adds is read
-or is left out for a reason somebody wrote.
+read the same ones.  A route takes its ids from the owner's records (:func:`_ids`).  **A route this
+file can neither fill nor find in** :data:`LEFT_OUT` **ends the run**, so a page a later step adds
+is read or is left out for a reason somebody wrote.
+
+**Every page is asked for as it opens**, with nothing chosen, and one that shows a window at a
+time is then asked for in each window of :data:`WINDOWS`.  Which window a page opens on is its own
+code's choice, and no window asked for by name shows it.
 
 An address is asked for once.  What a page draws open for one movement, one purchase's edit row
 or one bank line's Match pane, is asked for by that movement's id, so it is not read; nor is the
@@ -63,6 +66,8 @@ _Part = int | str | date
 _Filled = tuple[tuple[int, ...], tuple[_Part, ...]]
 #: One window of a page: what a name calls it, and the query that asks for it.
 _Window = tuple[str, dict[str, object]]
+#: A page with nothing chosen: its path alone names it, and asks for it.
+_AS_IT_OPENS: _Window = ("", {})
 
 
 @dataclass(frozen=True)
@@ -71,7 +76,7 @@ class Address:
 
     Attributes:
         name: The parts of its figure's name: the path, each id as the names allow it, then the
-            window and, where a companion asks, which.
+            window, where one is asked for, and, where a companion asks, which.
         url: The path and query to ask for.
         asked_by: The user whose browser asks.
     """
@@ -101,7 +106,8 @@ def addresses(app: Flask, ctx: BalanceContext) -> "list[Address]":
             continue
         askers = companions if rule.endpoint.startswith("companion.") else [ctx.user_id]
         for values, called in _filled(rule, ids):
-            for window, query in WINDOWS.get(rule.rule, _whole)(ctx, values):
+            windows = WINDOWS[rule.rule](ctx, values) if rule.rule in WINDOWS else []
+            for window, query in [_AS_IT_OPENS, *windows]:
                 for asker in askers:
                     name = [*_named_path(rule, called), *([window] if window else [])]
                     if asker != ctx.user_id:
@@ -205,11 +211,6 @@ def _named_path(rule: Rule, called: "dict[str, _Part]") -> "list[_Part]":
 # ── The windows of a page that shows one at a time ──────────────────
 
 
-def _whole(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
-    """The page as it opens, which takes no window."""
-    return [("", {})]
-
-
 def _over_the_paychecks(ctx: BalanceContext, kind: str) -> "list[_Window]":
     """Return each saved paycheck, or each month or year they touch, less the kind's own field."""
     saved = saved_paychecks(ctx)
@@ -307,8 +308,7 @@ def _settings(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Wind
     return [(section, {"section": section}) for section in ("general", "pay-periods", "tax")]
 
 
-#: The windows of each page that shows one at a time, by its route.  A page not here is read as
-#: it opens.
+#: The windows of each page that shows one at a time, by its route.
 WINDOWS: "Mapping[str, Callable[[BalanceContext, dict[str, int]], list[_Window]]]" = {
     "/accounts/<int:account_id>/anchor-difference": _a_typed_zero,
     "/accounts/<int:account_id>/statements": _import_pages,

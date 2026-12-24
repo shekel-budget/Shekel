@@ -1,4 +1,4 @@
-"""Every amount on every page, in order: ``page/<path>/<window>``.
+"""Every amount on every page, in order: ``page/<path>``, as it opens, or ``page/<path>/<window>``.
 
 A figure is one page: every amount it says, in the order it says them, or ``no amount``.  Where a
 page is answered with anything else the figure is the answer, ``answered 404``.  Which pages are

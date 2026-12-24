@@ -12,6 +12,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask
+from flask import request as the_request
+from werkzeug.datastructures import ImmutableMultiDict
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
@@ -27,6 +29,7 @@ from tests._test_helpers import (
     add_entry,
     append_balance_assertion,
     create_account_via_service,
+    create_settled_cash_transaction,
     enable_mfa,
     freeze_today,
     generate_row_of,
@@ -336,9 +339,54 @@ class TestPages:
             name: amounts for name, amounts in said.items() if name in page}
         assert not any(page.get(name, "").startswith("answered") for name in terms)
 
+    @pytest.fixture(name="read_opening_as")
+    def _read_opening_as(self, app, read, monkeypatch, world):
+        """Read one page as it is, then with the app opening it on another window."""
+        def opening_as(path, window):
+            """The two readings: *window* is the query the page then opens as if asked."""
+            asked = [
+                address for address in addresses(app, BalanceContext.build(world.user_id))
+                if address.url.partition("?")[0] == f"/{path}"
+            ]
+            monkeypatch.setattr(pages, "addresses", lambda _app, _ctx: asked)
+            endpoint, _ = app.url_map.bind("localhost").match(f"/{path}")
+            view, before = app.view_functions[endpoint], read("page")
+
+            def opens_wrongly():
+                """Answer as the app does, but for a request that chooses nothing."""
+                if not the_request.args:
+                    the_request.args = ImmutableMultiDict(window)
+                return view()
+            monkeypatch.setitem(app.view_functions, endpoint, opens_wrongly)
+            return before, read("page")
+        return opening_as
+
+    @pytest.mark.parametrize("path, window", [
+        ("analytics/balance-sheet", lambda: {"as_of": str(display_today() - _DAY)}),
+        ("grid", lambda: {"offset": "1"}),
+    ], ids=["a balance sheet of yesterday", "a grid one paycheck late"])
+    def test_a_page_that_opens_on_the_wrong_window(
+        self, read_opening_as, seed_user, periods, path, window,
+    ):
+        """The page as it opens moves, and the same page in each of its windows does not.
+
+        5.00 is paid today, which yesterday's sheet lacks, and so does a grid that starts at the
+        next paycheck.
+        """
+        create_settled_cash_transaction(
+            seed_user, periods[4], Decimal("5.00"), name="Today's lunch",
+            category=seed_user["categories"]["Groceries"], settled_on=display_today(),
+        )
+        db.session.commit()
+
+        before, after = read_opening_as(path, window())
+
+        assert before.keys() == after.keys() and len(after) > 1
+        assert [name for name in after if after[name] != before[name]] == [path]
+
 
 def _the_windows_are_all_there(named, world, job):
-    """Each page that shows one window at a time is asked for in every one of them."""
+    """Each page that shows one window at a time is asked for as it opens and in every one."""
     days = days_in_range(world.paydays[0], world.last_day)
     months = {f"month-{day:%Y-%m}" for day in days}
     years = {f"year-{day:%Y}" for day in days}
@@ -365,6 +413,7 @@ def _the_windows_are_all_there(named, world, job):
         assert {
             name.rpartition("/")[2] for name in named if name.rpartition("/")[0] == path
         } >= windows, path
+        assert path in named
 
 
 class TestWhichPages:
@@ -393,6 +442,22 @@ class TestWhichPages:
         routes = {rule.rule for rule in app.url_map.iter_rules() if "GET" in rule.methods}
         assert LEFT_OUT.keys() | WINDOWS.keys() <= routes
         assert not LEFT_OUT.keys() & WINDOWS.keys()
+
+    @pytest.mark.usefixtures("world")
+    def test_every_page_with_windows_is_asked_for_as_it_opens_too(self, app, asked, seed_user):
+        """Beside each window of a page is the page with nothing chosen, called by its path alone.
+
+        Every route that has windows is among them.
+        """
+        make_salary_profile(seed_user, db.session)
+        db.session.commit()
+        url = asked()
+        chosen = {name: asks.partition("?")[0] for name, asks in url.items() if "?" in asks}
+        assert {name: url.get(name.rpartition("/")[0]) for name in chosen} == chosen
+        routes = app.url_map.bind("localhost")
+        assert {
+            routes.match(path, return_rule=True)[0].rule for path in chosen.values()
+        } == WINDOWS.keys()
 
     def test_a_page_of_one_day_is_read_on_a_payday_that_is_today(self, asked, monkeypatch, world):
         """The fifth payday is today, so five have come."""

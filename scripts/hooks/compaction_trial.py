@@ -88,7 +88,7 @@ the summary is measured again before anything rests on it.
 
 
 #: What ``context_meter.py`` tells a trial card's session, once per context: a
-#: start hook cannot, since a lane claims its card in its first act.  It names
+#: start hook cannot, since a session started by hand claims in its first act.  It names
 #: each text it departs from, because CLAUDE.md and the memory index come back
 #: whole after every compaction and still say the ordinary rule.  It is worded
 #: as the project's rule, with where that rule is written, because a session

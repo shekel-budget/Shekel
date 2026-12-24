@@ -473,7 +473,7 @@ def entry_list_view(
           - ``on_a_card`` (dict[int, bool]): whether each purchase is on a
             card (:func:`~app.services.movement_account.on_a_card`, the
             predicate the cell's "on CC" sum reads, task#3143):
-            the list's CC badge and the edit form's tick drawn ticked.  Not
+            the list's card mark and the edit form's tick drawn ticked.  Not
             the posted indicator, which is every purchase's (the predicate's
             docstring says why).  A map rather than a set, so a
             caller that forgets the key raises at ``on_a_card[entry.id]``

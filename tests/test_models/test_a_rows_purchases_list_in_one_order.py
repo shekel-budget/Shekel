@@ -52,7 +52,7 @@ _BY_THE_DAY_ALONE = [_DAY_BEFORE_ID, _SECOND_ID, _FIRST_ID]
 _NAMES = {_DAY_BEFORE_ID: "Kroger", _FIRST_ID: "Walmart", _SECOND_ID: "Aldi"}
 
 #: A purchase's name in ``grid/_transaction_entries.html``'s display row.
-_LISTED_NAME = re.compile(r'<div class="text-truncate me-2 mw-px-100">\s*(.*?)\s*</div>')
+_LISTED_NAME = re.compile(r'<div class="text-break me-2">\s*(.*?)\s*</div>')
 
 
 def _purchase(row: Transaction, entry_id: int, made_on: date) -> None:

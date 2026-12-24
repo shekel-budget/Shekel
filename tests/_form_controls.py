@@ -24,17 +24,16 @@ class FormControls(HTMLParser):
     Repeated names (the stub form's one-off rows) keep every value in order;
     an ``<input>`` submits its ``value`` and a ``<select>`` its ``selected``
     option, else its first that is not disabled, and a select with no option
-    submits nothing.  A
-    checkbox or radio submits its ``value`` (``on`` when it states none) only
+    submits nothing.  A checkbox or radio submits its ``value`` (``on`` when it states none) only
     while ``checked``, and every one, checked or not, is listed in
     :attr:`choices`, so a test can tick one the form renders and never one it
     does not (task#3125, the raise form's Recur box and end-year
     answer).  A control without a name submits nothing.  It reads only those
     shapes: any other control inside the form -- an input of any type but
     hidden, text, number, date, checkbox or radio, a ``<textarea>``, a named
-    button, a disabled input, a disabled or multiple select, a disabled
-    option or an option without a ``value`` in a named select (a browser
-    posts such an option's text), or a disabled ``<fieldset>`` or
+    button, a disabled input, a disabled or multiple select, an option of a
+    named select that is both disabled and selected or that has no ``value``
+    (a browser posts such an option's text), or a disabled ``<fieldset>`` or
     ``<optgroup>`` -- fails the reading loudly rather than being posted as a
     browser would not post it.  A disabled fieldset fails whole, even a
     control in its first legend, which a browser does post: the safe side.

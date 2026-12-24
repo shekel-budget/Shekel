@@ -81,17 +81,20 @@
    template had" (plan step R2e-1).  On the TRANSACTION kind the same empty
    value is the placeholder's, and the schemas refuse it (balance:X-bi-7b).
 
-   **``disabled`` from the server means LOCKED, and nothing else on this form
-   is drawn so** (step#4991).  A control that is off because of another
+   **A control drawn ``disabled`` is LOCKED, and no other control on this form
+   is drawn so** (step#4991); a "repeating on" LINE is, where the date does not
+   allow it.  A control that is off because of another
    control's choice -- the interval beside no unit, the ceiling beside months,
    the date beside "Never" -- is turned off by recurrence_form.js, at
    ``pageshow``.  Drawn disabled as well, it had two homes, and it lost what the
    owner typed: after the browser's Back, Chromium puts back no control that is
    disabled when it looks, so a bill typed as every 3 months came back as every
-   1.  A form sent before the script has run posts the boxes its choices do not
-   read, and the schema reads none of them: ``compose_end_bound`` takes the box
-   the "Ends" shape names, ``consume_recurrence_submission`` drops an interval,
-   a placement and a ceiling beside no unit, and a blank box states nothing. #}
+   1.  A form sent as it was drawn, the script never run, posts the boxes its
+   choices do not read, and saves what it shows: ``compose_end_bound`` takes the
+   box the "Ends" shape names, ``consume_recurrence_submission`` drops an
+   interval, a placement and a ceiling beside no unit, and a blank box states
+   nothing.  A page reached by Back is right only from ``pageshow``: until then
+   a ceiling put back beside months is posted, and refused. #}
 {% macro recurrence_cadence_controls(picker, selected, offers_no_cadence=true) %}
 {% set sel_unit = selected.unit_id if selected else none %}
 {% set sel_interval = selected.interval_n if selected else none %}

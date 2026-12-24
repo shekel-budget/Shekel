@@ -2,10 +2,11 @@
 
 Every value is a frozen dataclass over ``Decimal`` literals: the law is data the
 release carries, never a row a user or a deploy can write (ruling
-**salary:R-SAL74**).  A year is checked when its module is imported, so a
-transcription slip in next year's figures -- a bracket ladder with a gap, a
-filing status left out, a rate written as a percent -- stops the application
-from starting rather than pricing a paycheck against it.
+**salary:R-SAL74**).  Each value checks itself as it is built, and a year when
+the law is assembled, both as the app starts, so a transcription slip in next
+year's figures -- a bracket ladder with a gap, a filing status left out, a rate
+written as a percent -- stops the application from starting rather than pricing
+a paycheck against it.
 
 **The checks replace the per-user tables' constraints, one for one, and are
 never narrower.**  Until plan step salary:X-at-1 each user's copy of the law sat

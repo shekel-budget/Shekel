@@ -1,11 +1,12 @@
 """How a tax year's law is put together: what its own documents print, and the statutes in force.
 
-**A year's module hands over a** :class:`PublishedYear`, which has a field for
-every figure the year's own documents print and none for a figure a statute
-fixes.  :func:`year_law` adds those from :class:`FederalStatutes`, each with
-the line that cites it, so a year's module has nowhere to type one and none to
-leave its citation out (step#3408).  Until then every year's module typed the
-five itself, and a slip in one year's copy loaded.
+**A year's module hands over a** :class:`PublishedYear`, which has no field for
+the figures :class:`FederalStatutes` holds.  :func:`year_law` adds those, each
+with the line that cites it, so a year's module has nowhere to type one and no
+way to leave its citation out (step#3408).  Until then every year's module
+typed the five itself, and a slip in one year's copy loaded.  Two kinds a
+statute fixes are still the year's module's to type: the bracket rates in its
+ladders (step#6777) and North Carolina's flat rate (step#3409).
 
 ``app/tax_law/__init__.py`` assembles every year the app carries, when the app
 starts, and the finished years check themselves (:mod:`app.tax_law._types`).
@@ -102,13 +103,28 @@ def year_law(published: PublishedYear, statutes: FederalStatutes) -> TaxYearLaw:
 
     Raises:
         ValueError: If a statute has not been read for the year, naming each
-            such one; if a statute states no value for it; or as the year's
-            own checks refuse it.
+            such one; or as the rules' and the year's own checks refuse it,
+            naming the year.
         TypeError: If *statutes* leaves a field of the rules unfilled, or
             names one they do not have.
     """
     tax_year = published.tax_year
     _require_read(tax_year, statutes)
+    # The rules check their own figures but not whose they are, and they are
+    # built here rather than in the year's module, so nothing else in a refusal
+    # would say which year's file holds the slip.
+    try:
+        federal_credits = FederalCredits(
+            child_credit_amount=published.child_credit.amount,
+            child_credit_refundable_cap=published.child_credit.refundable_cap,
+            withholding_child_credit_amount=published.child_credit.withholding_amount,
+            **_values(statutes.federal_credits, tax_year),
+        )
+        fica = FicaRules(
+            ss_wage_base=published.ss_wage_base, **_values(statutes.fica, tax_year),
+        )
+    except ValueError as refused:
+        raise ValueError(f"the {tax_year} tax law: {refused}") from refused
     return TaxYearLaw(
         tax_year=tax_year,
         sources=published.sources,
@@ -116,15 +132,8 @@ def year_law(published: PublishedYear, statutes: FederalStatutes) -> TaxYearLaw:
             figure.source_line(tax_year) for figure in statutes.figures
         ),
         federal=published.federal,
-        federal_credits=FederalCredits(
-            child_credit_amount=published.child_credit.amount,
-            child_credit_refundable_cap=published.child_credit.refundable_cap,
-            withholding_child_credit_amount=published.child_credit.withholding_amount,
-            **_values(statutes.federal_credits, tax_year),
-        ),
-        fica=FicaRules(
-            ss_wage_base=published.ss_wage_base, **_values(statutes.fica, tax_year),
-        ),
+        federal_credits=federal_credits,
+        fica=fica,
         states=published.states,
     )
 
@@ -167,6 +176,8 @@ def _require_read(tax_year: int, statutes: FederalStatutes) -> None:
     )
     raise ValueError(
         f"the {tax_year} tax law needs these statutes read for {tax_year}: {named}.  "
-        "Read each one.  If it was amended, state the new value first; then set its "
-        f"read_for to {tax_year}, in app/tax_law/_federal_statutes.py"
+        f"Read each one, then set its read_for to {tax_year} in "
+        "app/tax_law/_federal_statutes.py.  Where one was amended, first add the new "
+        "value after the ones already there, from the first tax year it applies to, and "
+        "leave those as they are: earlier years are priced on them"
     )

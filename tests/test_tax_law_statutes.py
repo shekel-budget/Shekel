@@ -191,10 +191,23 @@ class TestAYearIsItsDocumentsAndTheStatutesInForce:
 
     def test_a_percent_written_for_a_statutes_rate_is_refused(self):
         """The rules a statute's figure fills still check it: 6.2 for 6.2%."""
-        with pytest.raises(ValueError, match="FICA medicare_rate 6.2 is not a fraction"):
+        with pytest.raises(
+            ValueError, match="the 2023 tax law: FICA medicare_rate 6.2 is not a fraction",
+        ):
             year_law(_published(2023), _statutes(
                 medicare_rate=_one_value("made-up Medicare", "6.2", "2"),
             ))
+
+    @pytest.mark.parametrize(("slip", "said"), [
+        ({"ss_wage_base": Decimal("150000.005")},
+         "the 2023 tax law: FICA ss_wage_base 150000.005 has more than 2 decimal places"),
+        ({"child_credit": ChildCredit(Decimal("1900.00"), Decimal("9100.00"))},
+         "the 2023 tax law: federal child_credit_refundable_cap 9100.00 is above"),
+    ])
+    def test_a_slip_in_a_years_own_figure_names_the_year(self, slip, said):
+        """The year is the file to open: the figure alone could be any year's."""
+        with pytest.raises(ValueError, match=said):
+            year_law(_published(2023, **slip), _statutes())
 
     def test_a_statutes_figure_left_out_is_refused(self):
         """No default fills it, so no year prices Medicare at a figure nobody stated."""
@@ -222,9 +235,10 @@ class TestAYearNobodyReadTheStatutesForIsRefused:
             year_law(_published(2030), statutes)
         assert str(refused.value) == (
             "the 2030 tax law needs these statutes read for 2030: Made-up Code sec. 1 as "
-            "amended (made-up Social Security), 0.0300, last read for 2029.  Read each one.  "
-            "If it was amended, state the new value first; then set its read_for to 2030, in "
-            "app/tax_law/_federal_statutes.py"
+            "amended (made-up Social Security), 0.0300, last read for 2029.  Read each one, "
+            "then set its read_for to 2030 in app/tax_law/_federal_statutes.py.  Where one was "
+            "amended, first add the new value after the ones already there, from the first tax "
+            "year it applies to, and leave those as they are: earlier years are priced on them"
         )
 
     def test_a_year_every_statute_was_read_for_loads(self):

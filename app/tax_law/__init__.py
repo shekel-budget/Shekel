@@ -23,16 +23,16 @@ at plan step salary:X-at-2.
 
 **Adding a tax year** is a new ``_year_<YYYY>.py`` beside the others, listed
 in :data:`LAW` below.  It hands over what the year's own documents print
-(:class:`PublishedYear`), and :func:`year_law` adds the federal figures a
-statute fixes: the Social Security and Medicare rates, the wages Additional
-Medicare is withheld above, and the credit for other dependents.  Those are
-stated once, in ``_federal_statutes.py``, and a year is refused until each
-statute has been read for it (step#3408).  Its federal rules must cover every
-filing status, it states its child credit once for all of them (ruling#3340),
-and it must cite its sources, or importing it fails (:mod:`app.tax_law._types`); the
-bracket ladders are checked for gaps and for rates that climb, a refundable
-child credit cap for staying within its credit, and the years for none
-skipped (``_types``' module docstring lists every check).
+(:class:`PublishedYear`), and :func:`year_law` adds five federal figures a
+statute fixes: the Social Security, Medicare and Additional Medicare rates, the
+wages Additional Medicare is withheld above, and the credit for other
+dependents.  Those are stated once, in ``_federal_statutes.py``, and a year is
+refused until each statute has been read for it (step#3408).  Its federal rules
+must cover every filing status, it states its child credit once for all of them
+(ruling#3340), and it must cite its sources, or the app does not start
+(:mod:`app.tax_law._types`); the bracket ladders are checked for gaps and for
+rates that climb, a refundable child credit cap for staying within its credit,
+and the years for none skipped (``_types``' module docstring lists every check).
 Which year's law prices a given year is the resolver's rule,
 :func:`app.services.tax_config_service.resolve_tax_year`, not this package's.
 

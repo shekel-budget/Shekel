@@ -91,9 +91,15 @@ def _settle(transfer):
     db.session.commit()
 
 
-def _match_line_on_checking(seed_user, transfer, day, *, amount="200.00"):
-    """Match *transfer* to the line of *amount* leaving checking that its bank posted on *day*."""
-    shown(transfer, -Decimal(amount), day, account=seed_user["account"])
+def _match_line_on_checking(seed_user, transfer, day, *, amount="200.00", already_in=None):
+    """Match *transfer* to the line of *amount* leaving checking that its bank posted on *day*.
+
+    *already_in* is what the page asks of a line from the card balance's day or later:
+    whether that balance had the payment (ruling#6760).
+    """
+    shown(
+        transfer, -Decimal(amount), day, account=seed_user["account"], already_in=already_in,
+    )
     db.session.commit()
 
 
@@ -132,7 +138,7 @@ def _mark(door, monkeypatch, seed_user, transfer):
         assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
         return _JAN_20, ASSERTED
     if door == "matched to checking's Jan 7 bank line":
-        _match_line_on_checking(seed_user, transfer, _JAN_7)
+        _match_line_on_checking(seed_user, transfer, _JAN_7, already_in=True)
         return _JAN_7, OBSERVED
     freeze_today(monkeypatch, _JAN_8)
     _settle(transfer)
@@ -212,7 +218,7 @@ class TestWhatStillMovesIt:
     def test_a_day_typed_for_the_card_is_the_cards(self, seed_user, seed_periods):
         """Jan 7 typed in the card's box after checking's bank line: the card's own day."""
         card, _, transfer = _example(seed_user, seed_periods)
-        _match_line_on_checking(seed_user, transfer, _JAN_8)
+        _match_line_on_checking(seed_user, transfer, _JAN_8, already_in=True)
 
         _type_its_day(transfer, card.id, _JAN_7)
 

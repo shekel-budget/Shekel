@@ -36,7 +36,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services import cash_ledger
+from app.services import cash_ledger, transfer_service
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
 from tests._events import shown
@@ -57,7 +57,6 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import _sides
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_10 = date(2026, 1, 10)
@@ -656,19 +655,3 @@ class TestThePayersListAsks:
         db.session.refresh(row)
         assert (row.settled_figure, row.after_balance_id) == (Decimal("300.00"), None)
         assert _ends_at(seed_user, card, payoff) == _INSIDE
-
-
-def test_a_bank_line_asks_nobody(seed_user, card, payoff):
-    """Checking's $300.00 line, no person typing: inside the balance, by its date."""
-    _typed(card, "800.00")
-    row = _row_of(payoff, _JAN_16)
-    shown(
-        row, Decimal("-300.00"), _JAN_17, account=seed_user["account"],
-        difference=Decimal("500.00"),
-    )
-    db.session.commit()
-
-    db.session.refresh(row)
-    assert row.after_balance_id is None
-    assert _sides(row)[card.id][0] == _JAN_16
-    assert _ends_at(seed_user, card, payoff) == _INSIDE

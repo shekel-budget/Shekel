@@ -114,18 +114,6 @@ def _paid(client, transfer):
     db.session.refresh(transfer)
 
 
-def _settle_by_line(transfer):
-    """Settle *transfer* by the paying account's own Jan 17 line."""
-    transfer_service.settle_transfer(
-        transfer.id, transfer.user_id, side_days=(SideDay(
-            transfer.from_account_id,
-            SettleDay(_JAN_17, SettledDayBasisEnum.OBSERVED),
-        ),),
-    )
-    db.session.commit()
-    db.session.refresh(transfer)
-
-
 def _paid_on(day, transfer):
     """Press Paid on *transfer* on *day*, a day the client's sign-in does not reach."""
     with _held_at(day):
@@ -424,14 +412,17 @@ class TestThePlanSaysWhichPaymentsComeAfter:
     def test_one_dated_the_balances_day_is_inside_it(
         self, seed_user, seed_periods, card,
     ):
-        """$200.00 dated Jan 17, matched to checking's line: inside that day's $800.00.
+        """$200.00 dated Jan 17, matched to checking's line and in it: that day's $800.00.
 
-        A line asks nobody, so its date places it.  Paid pressed asks
+        The match asks (``test_a_match_asks_about_a_payment.py``), as Paid pressed does
         (``test_an_unpaid_payment_asks_before_paid.py``).
         """
         extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         _true_up(card, "800.00", _JAN_17)
-        _settle_by_line(extra)
+        shown(
+            extra, Decimal("-200.00"), _JAN_17, account=seed_user["account"], already_in=True,
+        )
+        db.session.commit()
 
         checking, held = _balances(seed_user, card, _JAN_17, _JAN_17)
         assert (checking, -held) == (Decimal("800.00"), Decimal("800.00"))

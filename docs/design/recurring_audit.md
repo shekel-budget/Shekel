@@ -303,3 +303,24 @@ explicitly OUT of this pass (they belong to their host surface).
 parse; CSP clean; both themes checked manually by the developer. Adversarial code-reviewer pass: no
 Critical/High/Medium; 1 Low (a `with context` docstring misattribution) fixed before commit. P4 adds
 NO migration (schema-free), so no dev-DB upgrade step this time.
+
+## Money left over (step#6530, 2026-12-23): the audit and Loop A
+
+The screens that held "Track individual purchases", read in the code and rendered over a copy of
+production, desktop 1280 and phone 390, both themes. The grid's half is in `grid_audit.md`.
+
+| Surface | What it showed | What it should say | Verdict |
+|---|---|---|---|
+| Recurring form (`templates/form.html`) | A checkbox under Tracking & Visibility, which also decided, unsaid, what Carry Forward does | What normally happens to money left over, and from which paycheck a change starts | Replace |
+| Its history (`_amount_macros.html`) | Past amounts only | Past settings too, or a change can be neither seen nor taken back | Add |
+| Recurring page (`_recurring_body.html`) | A cart icon, "Tracks purchases" on hover, which a phone never shows | The setting, in words | Replace |
+| Same page on a phone | The Name column 0 px wide, one letter to a line (finding#6567) | Readable names | Fix with it |
+
+**Josh's picks (ruling#6635):** the form offers three choices, each explained in a sentence, and a
+new expense starts with none picked; the Recurring page shows the answer as words, pressed to change
+it there, from the current paycheck on.
+
+**What no screen may say:** that anything moves by itself. Until step#6534 only Carry Forward acts.
+
+**Toggle buttons:** a pressed one is Bootstrap's own blue, not the app's accent, unless the design
+that uses it sets the token.

@@ -197,3 +197,23 @@ Bootstrap 5 plus the design tokens plus HTMX plus vanilla JS; CSP forbids inline
 reference tables by id or enum, never by name string; CSRF on every form, POST mutations, `_`
 partials with an explicit `hx-target`; both themes via `data-bs-theme`, tokens not raw hex; tabular
 numerals for money.
+
+## Money left over (step#6530, 2026-12-23): the audit and Loop A
+
+The grid's half of the audit in `recurring_audit.md`, under the same heading.
+
+| Surface | What it showed | What it should say | Verdict |
+|---|---|---|---|
+| Card, one-time item (`_transaction_full_edit.html`) | "Track individual purchases", folded under More options | The setting itself: the item has the one paycheck | Replace |
+| Card, repeating envelope | Nothing about money left over | This paycheck's choice, and what is usual | Add |
+| Card, bill | Nothing | Nothing: it is unpaid until paid, and Cancel is its other answer | Leave |
+| Add Transaction, and an empty cell's two forms | The checkbox, or nothing in the small box | The three answers in a dropdown | Replace |
+| Carry Forward window | "Settle source at $X; bump target from $A to $B" for every envelope | Which close and go back, which carry, and whether that is usual or for this paycheck only | Extend |
+
+**Josh's picks (ruling#6635):** one paycheck's choice is two buttons always showing on the
+envelope's card; the forms that add an expense hold a dropdown, nothing picked; the Carry Forward
+window as drawn.
+
+**The card opens under the top bar.** The bar is stuck to the window's top and drawn over the card,
+so a card too tall for the room above its cell hid its title and its close button. In
+`grid_edit.js`, `popoverTopLimit` is the one limit, for where the card starts and how tall it is.

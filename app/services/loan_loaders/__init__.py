@@ -11,8 +11,7 @@ The pure data-loading functions every loan consumer shares, in three modules:
   origination anchor, and the contract-time due date each loan payment
   satisfies.
 * :mod:`._legs` -- WHICH transfers are an account's payments and which of
-  them have HAPPENED: the single settled/projected partition every
-  settled-payment consumer reads.
+  them have HAPPENED: the one list of each that every consumer reads.
 * :mod:`._records` -- many loans' records at once (task#2649): each
   kind a loan's walk folds, loaded once for every loan an owner holds, over
   the same bodies the one-loan doors above call.
@@ -43,30 +42,24 @@ This package is a LEAF: it imports models, the pure engine primitives
 (:class:`~app.services.amortization_engine.RateChangeRecord`,
 :func:`~app.services.installment_calendar.monthly_due_date`), the account-kind
 classifier (:func:`~app.services.account_projection.classify_account`, pure
-over a loaded account), the shared balance predicates and the transfer-leg leaf
-(:mod:`app.services.transfer_legs`, itself a leaf: models, the session, the
-reference cache and the shared predicates, and no service) -- never another
-loan service.  Flask-isolated, reads only, no commits.
+over a loaded account), the shared balance predicates, the transfer-leg leaf
+(:mod:`app.services.transfer_legs`) and the reader of money that moved
+(:mod:`app.services.money_moved`), both of which stand below every loan
+package -- never another loan service.  Flask-isolated, reads only, no commits.
 
-Both halves query ``budget.transfers``.  The PROJECTED half has since plan step
-balance:X-bi-6a (the plan, as legs derived from the parent; ruling R-BAL13);
-the SETTLED half has since plan step balance:X-bi-6-4b (ruling R-BAL140):
-the transfers into the account that are no longer Projected, each leg
-carrying its covering movement -- the record of a payment that moved --
-through the one join in :mod:`app.services.transfer_legs`.  Until plan step
-balance:X-bi-6-5's third leaf it took a Projected transfer whose to-side
-money had moved too, a state the status-band rule refuses at commit.  A
-payment that has settled is worth the figure its transfer stores, never a
-figure read off its record (which holds none).
+A payment still PLANNED is a transfer into the account that is Projected
+(ruling R-BAL13).  One that has HAPPENED is money that arrived, asked of the
+reader every balance is built on, or a transfer closed at ``$0.00``, asked of
+the plan (step#6231); until that step it was a transfer that was no longer
+Projected.
 """
 
 from ._configured import loan_dispatch, when_configured_loan
 from ._legs import (
-    IncomeLegs,
-    income_legs,
+    SettledPayment,
     projected_income_legs,
     scenarios_with_loan_payments,
-    settled_income_legs,
+    settled_payments,
 )
 from ._records import LoanRecords, load_loan_records
 from ._terms import (
@@ -86,10 +79,9 @@ from ._terms import (
 )
 
 __all__ = [
-    "IncomeLegs",
     "LoanAnchorFact",
     "LoanRecords",
-    "income_legs",
+    "SettledPayment",
     "installment_for",
     "precedes_origination",
     "load_escrow_lines",
@@ -105,7 +97,7 @@ __all__ = [
     "projected_income_legs",
     "rate_change_records",
     "scenarios_with_loan_payments",
-    "settled_income_legs",
+    "settled_payments",
     "synthesize_origination_anchor",
     "when_configured_loan",
 ]

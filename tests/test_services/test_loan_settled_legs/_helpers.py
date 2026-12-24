@@ -6,8 +6,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
-from tests._test_helpers import create_loan_account, transfer_side_record
+from app.services import loan_loaders
+from tests._test_helpers import create_loan_account
 
 
 #: The loan's origination and contractual due day.
@@ -38,3 +38,17 @@ def _loan(seed_user):
     )
     db.session.commit()
     return loan
+
+
+def _halves(loan, scenario_id):
+    """Return ``(settled, projected)``: the transfer ids in each half of *loan*'s payments."""
+    return (
+        [
+            payment.leg.transfer.id
+            for payment in loan_loaders.settled_payments(loan.id, scenario_id)
+        ],
+        [
+            leg.transfer.id
+            for leg in loan_loaders.projected_income_legs(loan.id, scenario_id)
+        ],
+    )

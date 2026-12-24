@@ -108,7 +108,7 @@ walk needs no fence (plan step D-fold).
   **N-432**), and its two consumers went first: the schedule replay at
   task#3385 and the priced payment list at task#3388.  Which of a
   loan's payments have happened is
-  :func:`app.services.loan_loaders.income_legs`' partition, and the day each
+  :func:`app.services.loan_loaders.settled_payments`' list, and the day each
   counts from is :func:`payment_visible_on`'s.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes, no commits, and

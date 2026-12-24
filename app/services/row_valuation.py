@@ -449,10 +449,8 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     invisibly, because nobody re-checks a premise.  Neither draft could be wrong
     now: the refusal states the precondition instead of a docstring asserting it.
 
-    **A leg has SETTLED when its parent has** (**ruling#1983**): the
-    loan and contribution readers read the settled half of
-    :func:`app.services.loan_loaders.income_legs`, the Spending report
-    narrows to settled transfers in SQL and the savings metric to DATED
+    **A leg has SETTLED when its parent has** (**ruling#1983**): the Spending
+    report narrows to settled transfers in SQL and the savings metric to DATED
     records (plan step ``balance:X-bi-6-4d-2``, finding **BAL-534**: equal,
     since a side's record is dated exactly while its transfer is settled),
     and each asks this of the leg's

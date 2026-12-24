@@ -21,7 +21,8 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "movement_figure_for",
     "signed_by_type",
     # LOADERS of what moved: one account's money, every account's of one owner,
-    # that load filed by account, and what the bank has not been seen to take.
+    # that load filed by account, the payments into an account, and what the bank
+    # has not been seen to take.
     # Each returns shares, one per movement, each with its own figure and days.
     # None sums, reads an assertion or answers at a time T: adding them up is the
     # fold's, inside ``balance_at``.
@@ -29,6 +30,7 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "moved_for_owner",
     "by_account",
     "on_its_way",
+    "reached_by_transfer",
     # One movement already in hand as the share it is, for a caller that holds the
     # row (the card's reconcile list).
     "share_of",

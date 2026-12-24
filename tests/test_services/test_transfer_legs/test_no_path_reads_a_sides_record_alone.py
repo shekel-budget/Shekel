@@ -403,9 +403,9 @@ class TestNoPageReadsASideAlone:
         """The loan page reads each settled payment's record, loaded in one statement.
 
         Three payments into the loan, each Paid on its period's first day.
-        The page's settled payments are ``loan_loaders.settled_income_legs``,
-        which pre-loads their records; without that pre-load the page reads
-        the loan side of each alone.  Two later payments are still planned,
+        The page's settled payments are ``loan_loaders.settled_payments``,
+        whose one statement of the money that arrived holds each record;
+        without it the page would read the loan side of each alone.  Two later payments are still planned,
         whose lists nothing fills, so a read of a planned side's record is
         seen too (finding M2).
         """

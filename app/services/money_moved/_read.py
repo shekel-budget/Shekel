@@ -13,6 +13,8 @@ first arm alone.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import contains_eager
 
@@ -25,6 +27,7 @@ from app.services.transfer_legs import (
     movement_parent,
     recorded_transfer_legs,
 )
+from app.utils.amount_relationships import transfer_period_load_option
 
 from ._days import _bank_day, _happened
 from ._figure import movement_cash_leg
@@ -213,6 +216,38 @@ def moved_for_owner(owner_id: int, scenario_id: int) -> list[Share]:
     return sorted(
         _moved(_of_owner(owner_id), scenario_id), key=lambda share: share.side.id,
     )
+
+
+def reached_by_transfer(
+    account_ids: Collection[int], scenario_id: int,
+) -> list[Share]:
+    """Return the money that reached any of *account_ids* by transfer.
+
+    What a loan's payments and an investment's contributions are: the arriving
+    side of a transfer, and nothing else the bank took through the account.
+    Money that LEFT it, and a bill or a purchase recorded on it, are in
+    :func:`moved_on` and are no payment into it.
+
+    One statement for any number of accounts, and one for the paychecks of the
+    transfers found, which every reader of a payment into an account orders by.
+
+    Args:
+        account_ids: The accounts the money reached.
+        scenario_id: The budget scenario its transfers are in.
+
+    Returns:
+        One :class:`~._share.Share` per transfer, its ``plan`` the arriving
+        :class:`~app.services.transfer_legs.TransferLeg`, ascending by side.
+    """
+    return [
+        _share(leg.record, leg)
+        for leg in recorded_transfer_legs(
+            TransactionEntry.account_id.in_(account_ids),
+            TransactionEntry.income_transfer_id.isnot(None),
+            _in_scenario(Transfer, scenario_id), _dated(),
+            options=(transfer_period_load_option(),),
+        )
+    ]
 
 
 def by_account(shares: list[Share]) -> dict[int, list[Share]]:

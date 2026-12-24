@@ -13,8 +13,9 @@ which table answered and step#6237 changes the tables behind it alone.
   a side's money, and the day the event happened.
 * :mod:`._figure` -- how much, and which way.
 * :mod:`._read` -- the loads: :func:`moved_on` one account, :func:`moved_for_owner`
-  over every account of one owner, :func:`on_its_way` what the bank has not
-  been seen to take, and :func:`share_of` one movement already in hand.
+  over every account of one owner, :func:`reached_by_transfer` the payments
+  into an account, :func:`on_its_way` what the bank has not been seen to take,
+  and :func:`share_of` one movement already in hand.
 
 **It stands below everything that reads it, and that placement is the point.**
 The answer lived in :mod:`app.services.cash_ledger` until step#6231, which
@@ -37,6 +38,7 @@ from ._read import (
     moved_for_owner,
     moved_on,
     on_its_way,
+    reached_by_transfer,
     rows_moving_money_on,
     share_of,
 )
@@ -53,6 +55,7 @@ __all__ = [
     "movement_cash_leg",
     "movement_figure_for",
     "on_its_way",
+    "reached_by_transfer",
     "rows_moving_money_on",
     "share_of",
     "signed_by_type",

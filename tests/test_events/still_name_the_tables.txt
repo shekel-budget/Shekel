@@ -310,7 +310,6 @@ tests/test_services/test_ledger_lines/test_the_target_rules.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_its_lines.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_what_its_findings_require.py
 tests/test_services/test_loan_plan_sums_definitions.py
-tests/test_services/test_loan_settled_legs/_helpers.py
 tests/test_services/test_loan_settled_legs/test_the_two_halves.py
 tests/test_services/test_loan_settled_legs/test_the_typed_days_date_each_side.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_loan_timeline.py

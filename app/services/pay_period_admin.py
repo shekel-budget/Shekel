@@ -640,7 +640,7 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     read fold's assertion replay since task#2525; it read the linked
     ledger's nonzero per-row nets until then), and the loan side read only the
     loan walk's own
-    ``settled_income_legs`` (its lineage pass's reads of stale transfers, keyed
+    settled payments (its lineage pass's reads of stale transfers, keyed
     on ids taken from ``budget.journal_entries``, went at
     task#3093).
     A freshly generated row is ``Projected``, carries no dated movement and

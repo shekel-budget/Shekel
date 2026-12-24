@@ -173,6 +173,8 @@
     {% elif source_accounts %}
     <a data-bs-toggle="collapse" href="#fund-transfer-form" role="button"
        aria-expanded="false" aria-controls="fund-transfer-form">Set up a recurring transfer</a>
+    {% else %}
+    <span>You have no account a contribution can come from.</span>
     {% endif %}
   </div>
   {% if not is_deduction_path and source_accounts %}
@@ -183,6 +185,9 @@
       <div class="col-auto">
         <label for="source_account_id" class="form-label form-label-sm mb-0">From</label>
         <select class="form-select form-select-sm" id="source_account_id" name="source_account_id" required>
+          {% if default_source_id is none %}
+          <option value="" selected>Choose an account</option>
+          {% endif %}
           {% for acct in source_accounts|sort(attribute='name') %}
           <option value="{{ acct.id }}" {% if acct.id == default_source_id %}selected{% endif %}>
             {{ acct.name }}

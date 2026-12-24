@@ -14,6 +14,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.reconcile_service import SettleNoun, Tally
+from app.utils.dates import display_today
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
 from tests._ledger_reads import (
     linked_key_of,
@@ -28,6 +29,10 @@ from tests._test_helpers import (
 )
 from tests._test_helpers import create_transfer
 from app.services.row_valuation import settled_contribution, settled_figure
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import (
     _make_entry,
@@ -275,7 +280,9 @@ class TestTheTransferArm:
             assert SettleNoun.DEPOSIT not in outgoing.settles
 
             incoming = outstanding_set_of(
-                _reconciled(seed_user, account_id=savings.id),
+                _reconciled(
+                    seed_user, account_id=savings.id, observed_on=display_today(),
+                ),
             )
             assert incoming.settles == {
                 SettleNoun.DEPOSIT: Tally(count=1, total=Decimal("75.00")),
@@ -414,6 +421,8 @@ class TestTheTransferArm:
         """
         with app.app_context():
             transfer = self._transfer_out(seed_user, seed_periods)
+            # What Checking's bank showed once it had taken the $74.11: 1,000.00 - 74.11.
+            an_assertion(seed_user, observed_on=_OBSERVED_ON, balance="925.89")
             assert self._offered(seed_user)[(transfer.id, seed_user["account"].id)].is_correctable is True
 
             with caplog.at_level("INFO"):
@@ -437,7 +446,8 @@ class TestTheTransferArm:
             # arithmetic on the statement day, where the tick dates both
             # sides: the correction books $74.11 in place of the $75.00 plan
             # (75.00 - 0.89 = 74.11), so Checking nets -74.11 and Savings
-            # +74.11.  No other posting on either ledger is dated that day:
+            # +74.11.  The $925.89 typed for that day holds the payment, so it
+            # corrects nothing.  No other posting on either ledger is dated that day:
             # Checking's opening and origination are dated in 2024 (the
             # seed's bootstrap) and the seed's envelope row is Projected;
             # Savings' opening is dated on its books' day, 2026-01-01 (the day

@@ -19,11 +19,7 @@ from decimal import Decimal, ROUND_DOWN
 from flask import abort, redirect, render_template, request, url_for
 from flask_login import current_user
 
-from app import ref_cache
-from app.enums import (
-    AcctTypeEnum,
-    RecurrenceUnitEnum,
-)
+from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
@@ -56,6 +52,7 @@ from app.services.loan_walk_reads import (
     loan_balance_anchor_history,
 )
 from app.services.balance_at import BalanceContext
+from app.services.transfer_sources import sources_into
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
 
@@ -323,13 +320,13 @@ def _transfer_prompt_context(account, params):
 
     Rendered inside the payment card when NO active recurring transfer pays
     into this loan (plan step R7d-g-3 moved it there from a page-top alert):
-    the eligible source accounts (active, non-amortizing, excluding this
-    account), the default source (the checking account, if any) and the day
-    the first payment would fall.  The caller renders it only for a loan with
+    where the money may come from and the account that box opens on
+    (:func:`~app.services.transfer_sources.sources_into`), and the day the
+    first payment would fall.  The caller renders it only for a loan with
     no definition, so nothing here tests for one.
 
     Args:
-        account: The loan account (scopes the source-account picker).
+        account: The loan account, which the transfer would pay into.
         params: Its :class:`~app.models.loan_params.LoanParams`, whose
             origination and due day date the first payment.
 
@@ -337,25 +334,7 @@ def _transfer_prompt_context(account, params):
         A dict of template vars: source_accounts, default_source_id,
         first_payment_on.
     """
-    source_accounts = (
-        db.session.query(Account)
-        .join(AccountType)
-        .filter(
-            Account.user_id == current_user.id,
-            Account.is_active.is_(True),
-            Account.id != account.id,
-            AccountType.has_amortization.is_(False),
-        )
-        .order_by(Account.sort_order, Account.name)
-        .all()
-    )
-    # Default to the checking account if one exists.
-    checking_type_id = ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
-    default_source_id = next(
-        (acct.id for acct in source_accounts
-         if acct.account_type_id == checking_type_id),
-        None,
-    )
+    sources = sources_into(account)
     # When the FIRST PAYMENT falls, from the same producer the create route
     # authors it with (plan step R7c-b).  The prompt's form collects no
     # recurrence controls at all -- the route derives the whole cadence -- so
@@ -364,8 +343,8 @@ def _transfer_prompt_context(account, params):
     # ``loan_cadence_start`` rather than restating ``origination_date +
     # payment_day`` is what keeps the promise and the write one statement.
     return {
-        "source_accounts": source_accounts,
-        "default_source_id": default_source_id,
+        "source_accounts": sources.accounts,
+        "default_source_id": sources.opens_on_id,
         "first_payment_on": loan_recurrence_sync.loan_cadence_start(
             RecurrenceUnitEnum.MONTH, params,
         ).starts_on,

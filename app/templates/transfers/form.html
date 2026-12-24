@@ -6,9 +6,6 @@
 {% from "_nav_macros.html" import back_link %}
 {% block title %}{{ 'Edit' if template else 'New' }} Transfer -- Shekel{% endblock title %}
 
-{% set prefill_from = prefill_from | default(None) %}
-{% set prefill_to = prefill_to | default(None) %}
-
 {% block content %}
 <div class="row justify-content-center">
   <div class="col-md-8 col-lg-6">
@@ -38,11 +35,18 @@
       <div class="row mb-3">
         <div class="col">
           <label for="from_account_id" class="form-label">From Account</label>
+          {# What each box lists and opens on is the route's
+             (transfers._form_accounts, step#5006).  A box that opens on no
+             account says so on a first line that names none, and
+             ``required`` stops a browser sending it. #}
           <select id="from_account_id" name="from_account_id" class="form-select" required>
-            {% for acct in accounts|sort(attribute='name') %}
+            {% if form_accounts.opens_from is none %}
+            <option value="" selected>Choose an account</option>
+            {% endif %}
+            {% for acct in form_accounts.sources|sort(attribute='name') %}
             <option value="{{ acct.id }}"
-              {{ 'selected' if (template and template.from_account_id == acct.id) or (not template and prefill_from == acct.id) else '' }}>
-              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }})
+              {{ 'selected' if form_accounts.opens_from == acct.id else '' }}>
+              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }}){% if not acct.is_active %} (archived){% endif %}
             </option>
             {% endfor %}
           </select>
@@ -80,12 +84,15 @@
                its own (task#4046), so recurrence_form.js shows the
                extra-payment sentence below while it is chosen; the route's set
                (card_payoff.card_ids_with_a_payment). #}
-            {% for acct in accounts|sort(attribute='name') %}
+            {% if form_accounts.opens_to is none %}
+            <option value="" selected>Choose an account</option>
+            {% endif %}
+            {% for acct in form_accounts.destinations|sort(attribute='name') %}
             <option value="{{ acct.id }}"
               {{ 'data-has-due-dates' if acct.id in due_date_cards else '' }}
               {{ 'data-has-a-payment' if acct.id in card_ids_with_a_payment else '' }}
-              {{ 'selected' if (template and template.to_account_id == acct.id) or (not template and prefill_to == acct.id) else '' }}>
-              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }})
+              {{ 'selected' if form_accounts.opens_to == acct.id else '' }}>
+              {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }}){% if not acct.is_active %} (archived){% endif %}
             </option>
             {% endfor %}
           </select>
@@ -100,11 +107,16 @@
              payment. #}
           {% if card_payment_lock is none %}
           <div id="to-account-extra-payment"
-               class="form-text {{ '' if (template.to_account_id if template else prefill_to) in card_ids_with_a_payment else 'd-none' }}">
+               class="form-text {{ '' if form_accounts.opens_to in card_ids_with_a_payment else 'd-none' }}">
             A transfer into a card is an extra payment: the card's own payment works out what is left after it, so nothing is paid twice. If you scheduled a payment with the card company, set it on the card's page, under Payment, not here.
           </div>
           {% endif %}
         </div>
+        {% if form_accounts.needs_another_account %}
+        <div id="needs-another-account" class="form-text">
+          A transfer needs two accounts, and the money cannot come out of a credit card or a loan. Add another account first.
+        </div>
+        {% endif %}
       </div>
 
       <div class="mb-3">

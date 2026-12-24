@@ -343,10 +343,15 @@ class TestFullBudgetWorkflow:
             # human read off a statement, which the settle records as
             # ``corrected`` (plan step X-au-c3).  Through the real verb, because
             # a bare status assign leaves a state the record's CHECKs refuse.
-            transaction_service.settle_transaction(
-                txn1, submitted=typed(Decimal("1195.00")),
-            )
-            db.session.commit()
+            # Pressed on Jan 2, payday, two weeks before the carry below: a
+            # press dates the money the day it is made.
+            with time_machine.travel(
+                datetime(2026, 1, 2, 17, tzinfo=timezone.utc), tick=False,
+            ):
+                transaction_service.settle_transaction(
+                    txn1, submitted=typed(Decimal("1195.00")),
+                )
+                db.session.commit()
 
             # Step 3: Dining Out on the card -> the card's payoff row pays it in period 1.
             transaction_service.mark_as_credit(db.session.get(Transaction, txn2.id))

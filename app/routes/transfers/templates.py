@@ -33,7 +33,6 @@ from app.models.category import Category
 from app.models.transfer_template import TransferTemplate
 from app.models.account import Account
 from app.services import (
-    account_service,
     card_payoff,
     category_service,
     template_amount_service,
@@ -95,6 +94,10 @@ from app.routes._transfer_creation_helpers import (
     flush_template_or_namedup_redirect,
 )
 from app.routes.transfers._bp import transfers_bp
+from app.routes.transfers._form_accounts import (
+    accounts_for_a_new_transfer,
+    accounts_for_an_edit,
+)
 from app.routes.transfers._instances import (
     TRANSFER_NAME_TAKEN_MESSAGE,
     create_one_time_transfer,
@@ -174,20 +177,23 @@ def new_transfer_template():
     is about.  Stated because the two ``<select>``s now sit one derivation
     apart and the difference is a policy rather than an oversight.
     """
-    accounts = account_service.list_active_accounts(current_user.id)
+    # A quick-action link names an account: the Accounts page's menu as
+    # ``account``, which side it stands on being the form's to say, and a
+    # savings goal's as ``to_account``.
+    form_accounts = accounts_for_a_new_transfer(
+        current_user,
+        linked=request.args.get("account", type=integer_arg),
+        linked_to=request.args.get("to_account", type=integer_arg),
+    )
     categories = category_service.list_active_categories(current_user.id)
     calendar = calendar_for(current_user.id)
     periods = calendar.saved()
     current_period = calendar.period_containing(display_today())
 
-    # Pre-fill account selection from query params (for quick-action links).
-    prefill_from = request.args.get("from_account", type=integer_arg)
-    prefill_to = request.args.get("to_account", type=integer_arg)
-
     return render_template(
         "transfers/form.html",
         template=None,
-        accounts=accounts,
+        form_accounts=form_accounts,
         categories=categories,
         # One value for every recurrence control (see the transaction-template
         # twin).  A CREATE form locks nothing on the SERVER -- there is no
@@ -205,17 +211,17 @@ def new_transfer_template():
         # Which destinations have statement due dates to repeat on: the fact
         # each one's <option> carries for ``recurrence_form.js``, from the
         # predicate the doors refuse with (plan step credit_card:CC-6).
-        due_date_cards=configured_card_ids(accounts),
+        due_date_cards=configured_card_ids(form_accounts.destinations),
         # Which destinations are cards with a payment of their own, a transfer
         # into which is an extra payment the form says so beside
         # (task#4046); and no card payment's lock, which only its own edit form
         # carries.
-        card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(accounts),
+        card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(
+            form_accounts.destinations,
+        ),
         card_payment_lock=None,
         periods=periods,
         current_period=current_period,
-        prefill_from=prefill_from,
-        prefill_to=prefill_to,
         # A template that does not exist yet has no amount history; passed so
         # the shared form never references an undefined value.
         amount_history_rows=[],
@@ -486,7 +492,7 @@ def edit_transfer_template(template_id):
     if template is None:
         abort(404)
 
-    accounts = account_service.list_active_accounts(current_user.id)
+    form_accounts = accounts_for_an_edit(template)
     # Its own category too when it has since been archived, offered only to
     # keep: see ``templates.edit_template``.
     categories = category_service.list_categories_for_edit(
@@ -503,7 +509,7 @@ def edit_transfer_template(template_id):
     return render_template(
         "transfers/form.html",
         template=template,
-        accounts=accounts,
+        form_accounts=form_accounts,
         categories=categories,
         # The EDIT controls' starting state: see ``templates.edit_template``.
         # Since plan step R2e-3 this form offers the same empty "Does not
@@ -518,8 +524,10 @@ def edit_transfer_template(template_id):
         # (plan step R7d-f-5, ruling **R-R79**), and whether the destination
         # may change at all (ruling **R-R76**: the disabled control's help).
         loan_locks=loan_destination_locks_for_edit(template, pass_ctx),
-        due_date_cards=configured_card_ids(accounts),
-        card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(accounts),
+        due_date_cards=configured_card_ids(form_accounts.destinations),
+        card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(
+            form_accounts.destinations,
+        ),
         # A card's worked-out payment pays its card only and repeats as its
         # card's page sets it (task#4046): the form shows its
         # destination disabled and its repeat in words, with no control, and

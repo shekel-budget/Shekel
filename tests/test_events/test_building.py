@@ -13,6 +13,7 @@ from sqlalchemy import text
 from app.enums import CardPaymentModeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.statement_import import BankStatementLine
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import (
@@ -37,6 +38,7 @@ from tests._events import (
     planted,
     purchases_of,
     reopened,
+    shown,
     side_on,
     transferred,
 )
@@ -367,10 +369,10 @@ class TestMatched:
             event_refs=frozenset({purchase.ref, payment.ref}), transfer_ids=frozenset(),
             filed_at_import=False,
         )
-        shown = BankDay(day_of(seed_user, 4), HowKnown.BANK)
-        assert event_of(envelope).side.bank_day == shown
+        took = BankDay(day_of(seed_user, 4), HowKnown.BANK)
+        assert event_of(envelope).side.bank_day == took
         assert event_of(envelope).happened_on == day_of(seed_user, 2)
-        assert event_of(bill).side.bank_day == shown
+        assert event_of(bill).side.bank_day == took
 
     def test_an_open_bill_is_paid_by_its_line(self, app, seed_user):
         """The page offers the bill itself, and the match closes it on the bank's day."""
@@ -425,6 +427,77 @@ class TestMatched:
 
         assert event_of(envelope).happened_on == day_of(seed_user, 3)
         assert event_of(envelope).side.bank_day == BankDay(day_of(seed_user, 3), HowKnown.BANK)
+
+
+    def test_a_difference_agreed_to_is_the_banks_amount(self, app, seed_user):
+        """$40.25 recorded, -$40.29 at the bank: 4 cents more left, so the purchase is $40.29."""
+        del app
+        envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+        purchase = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
+
+        matched(
+            _line(seed_user, "-40.29", day_of(seed_user, 3)), purchase,
+            difference=Decimal("-0.04"),
+        )
+
+        [share] = event_of(envelope).shares
+        assert (share.amount, share.said_by) == (Decimal("40.29"), WhoSaid.BANK)
+
+
+class TestShown:
+    """``shown`` makes the bank line and matches it in one."""
+
+    def test_a_purchase_on_the_account_it_was_paid_from(self, app, seed_user):
+        """The line is on savings, which paid, and not on the envelope's checking."""
+        del app
+        savings = savings_of(seed_user)
+        envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+        purchase = bought(
+            envelope, Decimal("40.25"), day_of(seed_user, 2), account=savings,
+        )
+
+        made = shown(purchase, Decimal("-40.25"), day_of(seed_user, 4))
+
+        assert (made.account_id, made.event_refs) == (savings.id, {purchase.ref})
+        [line_id] = made.line_ids
+        line = db.session.get(BankStatementLine, line_id)
+        assert (line.account_id, line.amount, line.posted_on) == (
+            savings.id, Decimal("-40.25"), day_of(seed_user, 4),
+        )
+        assert event_of(envelope).side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
+
+    def test_an_open_bill_at_the_banks_amount(self, app, seed_user):
+        """Planned at $120.00 and taken at $121.50: paid that day, at what the bank said."""
+        del app
+        bill = a_plan(seed_user, "Electric", "120.00")
+
+        shown(bill, Decimal("-121.50"), day_of(seed_user, 4), difference=Decimal("-1.50"))
+
+        assert bill.status.is_settled
+        [share] = event_of(bill).shares
+        assert (share.amount, share.said_by) == (Decimal("121.50"), WhoSaid.BANK)
+        assert event_of(bill).side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
+
+    def test_a_transfer_on_the_account_named(self, app, seed_user):
+        """Savings' bank showed it, so checking's side is still worked out."""
+        del app
+        savings = savings_of(seed_user)
+        transfer = _transfer(seed_user, savings)
+        transferred(transfer, on=day_of(seed_user, 2))
+
+        shown(transfer, Decimal("500.00"), day_of(seed_user, 4), account=savings)
+
+        moved = event_of(transfer)
+        assert side_on(moved, savings).bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
+        assert side_on(moved, seed_user["account"]).bank_day.known is HowKnown.WORKED_OUT
+
+    def test_a_transfer_with_no_account_named_fails(self, app, seed_user):
+        """It has two, and only the test knows whose bank showed it."""
+        del app
+        transfer = _transfer(seed_user, savings_of(seed_user))
+
+        with pytest.raises(AssertionError, match="say which account's bank showed"):
+            shown(transfer, Decimal("500.00"), day_of(seed_user, 4))
 
 
 class TestInBalance:

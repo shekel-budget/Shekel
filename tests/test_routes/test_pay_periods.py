@@ -459,7 +459,8 @@ class TestShorteningTheSchedulePastASettledDayGoesThrough:
         settle day ends up covered by nothing.  The tail goes, the row stays
         exactly as it was, and the page reports success rather than the day.
         """
-        freeze_today(monkeypatch, date(2025, 12, 1))
+        # The day the money moves, inside the stretched paycheck.
+        freeze_today(monkeypatch, date(2026, 6, 15))
         with app.app_context():
             user_id = seed_user["user"].id
             row = self._settled_row_past(

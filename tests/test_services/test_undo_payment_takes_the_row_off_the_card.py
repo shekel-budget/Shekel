@@ -28,15 +28,16 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, status_seam, transaction_service
+from app.services import status_seam, transaction_service
 from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.services.ledger_lines import linked_key
 from app.services.settle_day import SettleDay
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import typed
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances
+from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _true_up
 from tests.test_services.test_card_payment_price import _card
+from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries, _press
 
 _ZERO = Decimal("0.00")
@@ -165,16 +166,12 @@ class TestUndoPaymentTakesTheRowOffTheCard:
     def test_a_payment_the_cards_statement_cleared_is_taken_away(
         self, seed_user, seed_periods,
     ):
-        """Undo payment on a payment the card's statement showed: it goes, its link with it.
-
-        The link is planted as the card's reconcile panel writes it, on the
-        card's governing assertion.
-        """
+        """Undo payment on a payment the card's statement showed: it goes, its link with it."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
-        movement = status_seam.covering_movement_of(row)
-        movement.reconciled_by_id = cash_ledger.governing_anchor(card.id).anchor_id
-        db.session.commit()
+        _true_up(card, "800.00", _JAN_10)
+        payment = status_seam.covering_movement_of(row)
+        assert _tick(_statement(seed_user, card), purchases={payment.id}) == 1
         assert status_seam.covering_movement_of(row).reconciled_by_id is not None
 
         row = _undo(row)

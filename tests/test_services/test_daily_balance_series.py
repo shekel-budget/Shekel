@@ -57,6 +57,7 @@ from tests._test_helpers import (
     append_balance_assertion,
     default_settle_day,
     figure_source_columns,
+    freeze_today,
     last_covered_day,
     mark_purchase_settled,
     one_off_row_of,
@@ -72,7 +73,7 @@ _APR_LAST = date(2026, 4, 30)
 def _add_txn(
     db, seed_user, period, name, amount, *,
     is_income=False, due_date=None,
-    status=StatusEnum.PROJECTED, settled_amount=None,
+    status=StatusEnum.PROJECTED, settled_amount=None, is_envelope=False,
 ):
     """Insert one transaction on ``period`` for the seed user's account."""
     type_id = ref_cache.txn_type_id(
@@ -88,6 +89,7 @@ def _add_txn(
         scenario_id=seed_user["scenario"].id,
         transaction_type_id=type_id,
         due_date=due_date,
+        is_envelope=is_envelope,
     )
     txn.status_id = status_id
     # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
@@ -119,10 +121,13 @@ def _seed_april(db, seed_user, seed_periods):
     db.session.commit()
 
 
-def _april_series(seed_user):
-    """Return the seam's April daily series for the seed user's account."""
+def _april_series(seed_user, as_of=None):
+    """Return the seam's April daily series for the seed user's account.
+
+    Read on *as_of*, or today where the caller names no day.
+    """
     scenario = get_baseline_scenario(seed_user["user"].id)
-    bctx = BalanceContext.build(seed_user["user"].id)
+    bctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
     return balance_at.cash_daily_balance_series(
         seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
     )
@@ -242,7 +247,7 @@ class TestDailySeriesEdges:
         assert set(series.values()) == {Decimal("1000.00")}
 
     def test_a_settled_row_moves_the_line_from_the_day_it_moved(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """A settled post-anchor row LOWERS the line (finding cash D1 closed).
 
@@ -262,7 +267,12 @@ class TestDailySeriesEdges:
         reader substitute it.  What the fixture buys is unchanged -- a day that
         is deterministic under a frozen clock -- and what X-f1 changed is that
         the day is a recorded fact rather than a reader's opinion.
+
+        The row is paid on that day, April 10, and the line is read as of March
+        20, so April's unpaid rows still stand on their own dates.
         """
+        read_on = date(2026, 3, 20)
+        freeze_today(monkeypatch, date(2026, 4, 10))
         with app.app_context():
             _seed_april(db, seed_user, seed_periods)
             _add_txn(
@@ -271,7 +281,7 @@ class TestDailySeriesEdges:
                 status=StatusEnum.DONE, settled_amount="150.00",
             )
             db.session.commit()
-            series = _april_series(seed_user)
+            series = _april_series(seed_user, as_of=read_on)
         # Before period 7 opens, the projected-only hand computation stands.
         assert series[date(2026, 4, 9)] == Decimal("2500.00")
         # 2500 - 150: the settled row lands on its period's start day.
@@ -317,7 +327,7 @@ class TestDailySeriesEdges:
             account = seed_user["account"]
             txn = _add_txn(
                 db, seed_user, seed_periods[6], "Groceries", "500.00",
-                due_date=date(2026, 4, 5),
+                due_date=date(2026, 4, 5), is_envelope=True,
             )
             entry = TransactionEntry(
                 **figure_source_columns(),

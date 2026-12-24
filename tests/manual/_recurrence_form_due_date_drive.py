@@ -338,12 +338,25 @@ def _drive_the_refusal(context, page, ids: dict[str, str | None], due_dates: str
         """() => Object.fromEntries(
                new FormData(document.getElementById('recurrence_unit').form))"""
     )
+    # Both accounts are named (step#5006).  From opens on the owner's primary
+    # account, which can be the very non-card posted as To, and one account on
+    # both sides is refused for that and not for the unit.
+    source = page.evaluate(
+        """(destination) => Array.from(
+               document.getElementById('from_account_id').options
+           ).map(o => o.value).find(v => v && v !== destination)""",
+        ids["non_card"],
+    )
+    if source is None:
+        print("   SKIPPED  the refusal: this owner has one account a transfer may leave")
+        return
     response = context.request.post(
         f"{DEV_BASE_URL}/transfers",
         form={
             **form,
             "name": f"{MARK}-DUE-DATES",
             "amount": "1.00",
+            "from_account_id": source,
             "to_account_id": ids["non_card"],
             "recurrence_unit": due_dates,
             "interval_n": "1",

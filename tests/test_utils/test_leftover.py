@@ -7,6 +7,7 @@ paychecks are Dec 3, Dec 17, Dec 31 and Jan 14, the design's own example.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -144,13 +145,25 @@ class TestStatingAnAnswerFromAPaycheck:
             LeftoverChange(_DEC_17, back), LeftoverChange(_JAN_14, unpaid),
         )
 
-    def test_a_later_change_it_overtakes_goes(self, ids):
-        """Jan 14's change said back; stated from Dec 17, it changes nothing."""
+    def test_a_later_change_it_now_repeats_stays(self, ids):
+        """Jan 14 said back.  Back from Dec 17 by mistake, put right: Jan 14 still does."""
         back, over, _unpaid = ids
         setting = LeftoverSetting(first=over, changes=(LeftoverChange(_JAN_14, back),))
-        assert setting.stating(back, _DEC_17).changes == (
-            LeftoverChange(_DEC_17, back),
+
+        by_mistake = setting.stating(back, _DEC_17)
+
+        assert by_mistake.changes == (
+            LeftoverChange(_DEC_17, back), LeftoverChange(_JAN_14, back),
         )
+        assert by_mistake.stating(over, _DEC_17) == setting
+
+    def test_the_answer_a_change_says_already_leaves_it(self, ids):
+        """Saved from Jan 14 as it stands, whether or not Jan 14 repeats Dec 17."""
+        back, over, _unpaid = ids
+        setting = LeftoverSetting(first=over, changes=(
+            LeftoverChange(_DEC_17, back), LeftoverChange(_JAN_14, back),
+        ))
+        assert setting.stating(back, _JAN_14) == setting
 
     def test_todays_answer_from_a_later_change_takes_that_change_back(self, ids):
         """Decision d7: back today, over from Jan 14; back from Jan 14 undoes it."""
@@ -176,3 +189,19 @@ class TestCorrectingTheAnswerAPaycheckReads:
         assert setting.correcting(unpaid, _DEC_31) == LeftoverSetting(
             first=over, changes=(LeftoverChange(_DEC_17, unpaid),),
         )
+
+    def test_a_change_put_right_to_the_answer_before_it_goes(self, ids):
+        """Dec 17's back was the mistake: over from the start, and nothing after."""
+        back, over, _unpaid = ids
+        setting = LeftoverSetting(first=over, changes=(LeftoverChange(_DEC_17, back),))
+        assert setting.correcting(over, _DEC_31) == LeftoverSetting(first=over)
+
+    def test_a_later_change_the_first_answer_now_repeats_stays(self, ids):
+        """The same mistake on an item with nothing earlier, put right the same way."""
+        back, over, _unpaid = ids
+        setting = LeftoverSetting(first=over, changes=(LeftoverChange(_JAN_14, back),))
+
+        by_mistake = setting.correcting(back, _DEC_17)
+
+        assert by_mistake == replace(setting, first=back)
+        assert by_mistake.correcting(over, _DEC_17) == setting

@@ -120,10 +120,11 @@ class LeftoverSetting:
         first: The answer before any change, or ``None`` when none is stated: a
             transfer, or a form with nothing picked.  Such a setting takes no
             purchases on any day.
-        changes: Each change, oldest first.  Every one CHANGES the answer:
-            both ways of making a new setting drop one that would repeat the
-            answer before it, or it would go on standing on its day and win
-            there over an answer picked later from an earlier paycheck.
+        changes: Each change, oldest first.  **One stays until its owner takes it
+            back**, though an answer given since for an earlier paycheck makes it
+            repeat the one before it (a Decision on step#6530): it is still what he
+            said of that paycheck, and dropped in silence it would be gone when he
+            put the earlier answer right.
     """
 
     first: int | None = None
@@ -165,40 +166,32 @@ class LeftoverSetting:
     def stating(self, answer_id: int, payday: date) -> "LeftoverSetting":
         """Return this setting with *answer_id* from the paycheck starting *payday* on.
 
-        It holds until the next change already set, which stays.
+        It holds until the next change already set, which stays.  The answer that
+        paycheck reads already changes nothing, and a change dated that very day goes
+        when *answer_id* is the answer before it: that is how one is taken back.
         """
-        kept = [
+        if answer_id == self.answer_on(payday):
+            return self
+        without = replace(self, changes=tuple(
             change for change in self.changes if change.effective_date != payday
-        ]
-        return replace(
-            self, changes=(*kept, LeftoverChange(payday, answer_id)),
-        ).keeping_only_changes()
+        ))
+        if answer_id == without.answer_on(payday):
+            return without
+        return replace(self, changes=tuple(sorted(
+            (*without.changes, LeftoverChange(payday, answer_id)),
+            key=lambda change: change.effective_date,
+        )))
 
     def correcting(self, answer_id: int, payday: date) -> "LeftoverSetting":
         """Return this setting with the entry that paycheck reads saying *answer_id*.
 
         The entry keeps its day, so the answer moves for every paycheck that
-        reads it, earlier ones too.
+        reads it, earlier ones too.  Every other entry stays.
         """
         read = in_effect_on(self.changes, payday)
         if read is None:
-            corrected = replace(self, first=answer_id)
-        else:
-            corrected = replace(self, changes=tuple(
-                replace(change, answer_id=answer_id) if change is read else change
-                for change in self.changes
-            ))
-        return corrected.keeping_only_changes()
-
-    def keeping_only_changes(self) -> "LeftoverSetting":
-        """Return this setting oldest first, without a change that repeats the answer before it."""
-        kept: list[LeftoverChange] = []
-        standing = self.first
-        for change in sorted(self.changes, key=lambda each: each.effective_date):
-            if change.answer_id != standing:
-                kept.append(change)
-            standing = change.answer_id
-        return replace(self, changes=tuple(kept))
+            return replace(self, first=answer_id)
+        return self.stating(answer_id, read.effective_date)
 
 
 #: The setting of what has none: a transfer, a form with nothing picked.

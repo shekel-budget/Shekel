@@ -149,7 +149,6 @@ class TestWhatASaveStores:
 
             assert _stored(template) == (_OVER, [(date(2026, 1, 30), _UNPAID)])
 
-
     def test_an_earlier_change_added_last_is_read_in_date_order(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument

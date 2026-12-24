@@ -202,6 +202,25 @@ class TestAPress:
             assert "Net committed" in html
             assert "Search by name" not in html
 
+    def test_a_wrong_press_put_right_leaves_a_later_change(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Set to go back from index 7 on: "Back" pressed now, then "Carries over"."""
+        with app.app_context():
+            template, _rows = _groceries(seed_user, seed_periods_today)
+            later = seed_periods_today[7].start_date
+            save_answer(template, AnswerSave(
+                answer_id=ref_cache.leftover_answer_id(_BACK),
+                type_id=template.transaction_type_id, payday=later,
+            ))
+            db.session.commit()
+
+            for answer in (_BACK, _OVER):
+                resp = _press(auth_client, template.id, _page(auth_client), answer)
+                assert _words(resp.data.decode()) == {template.id: answer.value}
+
+            assert _changes(template.id) == (_OVER, [(later, _BACK)])
+
     def test_the_one_in_force_changes_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):

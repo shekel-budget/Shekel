@@ -64,8 +64,9 @@
      purchases_closed  -- str or None: why the row takes no purchase added
                           by hand, in the add door's own sentence
                           (ruling#4901); the same producer.
-     is_cash_back      -- bool: whether the row is one of its card's Cash
-                          back item (step#1038), which budgets nothing, so no
+     card_item         -- CardItemWords or None: the words of the card's own
+                          item the row is of, its Cash back, Interest or Fees
+                          (step#1038, step#1247), which budgets nothing, so no
                           Remaining is drawn; the same producer.
      page_refusal      -- str, optional -- ``PageOutOfDate.facts`` when the
                           last X or edit was refused because this list named
@@ -416,11 +417,11 @@
   {% endif %}
   {% endfor %}
   {% else %}
-  <div class="text-muted small py-2 text-center">{{ "No redemptions recorded" if is_cash_back else "No purchases recorded yet" }}</div>
+  <div class="text-muted small py-2 text-center">{{ "No " ~ card_item.entries ~ " recorded" if card_item else "No purchases recorded yet" }}</div>
   {% endif %}
 
   {# Remaining balance #}
-  {% if not is_cash_back %}
+  {% if not card_item %}
   <div class="d-flex justify-content-between py-1 small fw-semibold">
     <span>Remaining</span>
     <span class="font-mono{% if remaining < 0 %} text-danger{% endif %}">

@@ -654,7 +654,18 @@ payment asks for the charges before it and a charge rests on the payments before
 broken by statement: asked whether one was paid, a balance typed since is measured with the charges
 through that statement's close and none later. A balance typed on or after the closing day is taken
 to hold the charge. The walk goes on past the last saved paycheck. The ledger books each charge on
-its closing day as money spent, under Uncategorized.
+its closing day as money spent, under the category of the card's Interest item, which is
+Uncategorized until the card has the item and a category is picked for it.
+
+**The card owns an Interest item and a Fees item**, as it owns its Cash back item (3.7): one table,
+`budget.card_items`, one of each kind per card (`ref.card_item_kinds`; ruling#6719), and one lookup
+and one maker for the three (`app/services/card_item.py`). A recorded charge is an entry under one
+of them, known by the item's id. Interest and fees are two items because a recorded interest charge
+takes the place of the one worked out for a close and a fee takes no charge's place. Each stays on
+its card, budgets `$0.00`, never repeats and has no edit form, and its rows stay paid: a `$29.00`
+fee given back under a row still open would hold `$29.00` back again. Unlike cash back, which Redeem
+records by hand, a charge can be added by hand in the item's list. The app makes each item the first
+time a charge is recorded under it.
 
 **The figure is the card agreement's** (ruling#6125; step#1246, whose decisions hold the options and
 why). Each day of the cycle, `balance x APR / 365` accrues on what the card owes that day, and joins
@@ -761,12 +772,12 @@ a typed "earned" entry, which is a purchase that never happened.
 > picks for the item, Uncategorized until he does. [...]"
 
 It is stored as a refund is, a purchase below zero, and told from one by the item's id
-(`card_cash_back_items`, one per card), never by a name, a type or a category. `$25.00` redeemed is
-`$25.00` less owed and `$25.00` less spent in the item's category, with Total Income `$0`. The
-statement's cash-back line is recorded at import with no press, under the guards a line filed by a
-rule gets (ruling#5675), and listed as "Filed at import" (ruling#5726); one the books may already
-hold, as when it was entered by hand, waits and is offered as that entry's match. By hand, the card
-page's Redeem form takes an amount and the day it was redeemed.
+(`card_items`, one of each kind per card; 3.6), never by a name, a type or a category. `$25.00`
+redeemed is `$25.00` less owed and `$25.00` less spent in the item's category, with Total Income
+`$0`. The statement's cash-back line is recorded at import with no press, under the guards a line
+filed by a rule gets (ruling#5675), and listed as "Filed at import" (ruling#5726); one the books may
+already hold, as when it was entered by hand, waits and is offered as that entry's match. By hand,
+the card page's Redeem form takes an amount and the day it was redeemed.
 
 **A redemption is never refused for being more than the cash back covers** (task#6168, decided on
 step#1038): the card company is the authority on what it paid out, and this figure runs low wherever

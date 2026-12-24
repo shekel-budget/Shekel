@@ -49,6 +49,7 @@ from app.services.transaction_service import (
 # app does (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match import accept_match
+from tests._card_items import CARD_ITEMS_MIGRATION
 from tests._test_helpers import (
     add_entry,
     create_account_of_type,
@@ -90,6 +91,7 @@ def _downgrade(session):
     they hold is a match's CREATIONS and a card's Cash back item, and every act
     here only accepts rows that were already there, none a card's cash back.
     """
+    _run(CARD_ITEMS_MIGRATION.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M.downgrade, session)
@@ -724,11 +726,13 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         payment = _payment(row)
         template_id = row.template_id
         _downgrade(db.session)
-        # The door asks whether the definition is a card's Cash back item, so
-        # it reads ``_M_ITEM``'s table.  The table's key needs only the superkey
+        # The door asks whether the definition is one of a card's own items, so
+        # it reads ``_M_ITEM``'s table, under the name and with the kind the
+        # revision after it gave it.  The table's key needs only the superkey
         # ``_M_CARD``'s downgrade has just put back, so the revision's own
         # callable makes the table here, and not the superkey a second time.
         _run(_M_ITEM._create_card_cash_back_items, db.session)
+        _run(CARD_ITEMS_MIGRATION.upgrade, db.session)
         _as_the_past_recorded_it(act, row.id)
 
         template = db.session.get(TransactionTemplate, template_id)

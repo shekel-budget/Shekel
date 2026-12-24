@@ -395,10 +395,10 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
 
         **One item for the whole pass**: a pass is over one account (its
         :class:`~._scope.ReviewScope`), every redemption on it is an entry under
-        that card's one Cash back item (``uq_card_cash_back_items_card_account
-        _id``), and the item cannot be renamed inside the request that records
-        them -- so every redemption here names the same item, and the first
-        one's is the pass's.
+        that card's one Cash back item
+        (``uq_card_items_card_account_id_kind_id``), and the item cannot be
+        renamed inside the request that records them -- so every redemption
+        here names the same item, and the first one's is the pass's.
 
         Returns:
             The Cash back item's name as the income door stated it, or

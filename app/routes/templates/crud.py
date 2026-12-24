@@ -39,7 +39,7 @@ from app.services import (
 )
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
-from app.services.card_cash_back_item import is_a_cash_back_item
+from app.services.card_item import CARD_ITEM_WORDS, item_kind_of
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.balance_predicates import is_projected_clause
 from app.routes.templates._instances import propagate_to_non_repeating_rows
@@ -230,23 +230,23 @@ def create_template():
     return redirect(url_for("templates.list_templates"))
 
 
-#: Why the definition's own doors refuse a card's Cash back item (step#1038,
-#: ruling#5568).  Formatted with the item's name, which the owner may have
-#: changed.  The item is what every redemption on its card is an entry under,
-#: so it stays on its card, stays spending whose entries are money back
-#: (ruling#5812) and never repeats, and it goes with its last row (ruling
+#: Why the definition's own doors refuse one of a card's own items (step#1038,
+#: ruling#5568; step#1247).  Formatted with the item's name, which the owner
+#: may have changed, and its kind's words (``CARD_ITEM_WORDS``).  The item is
+#: what the card's money of that kind is entries under, so it stays on its
+#: card, stays spending (ruling#5812) and never repeats, and it goes with its last row (ruling
 #: R-BAL27); what may change about it, its name and category, changes from one
 #: of its rows on the grid (ruling R-BAL23).
-CASH_BACK_ITEM_HAS_NO_FORM = (
-    "'{name}' is your card's Cash back item, which holds the cash back the "
-    "card has redeemed, so it stays on its card, never repeats, and goes when "
-    "its last row is deleted. Rename it or give it a category from one of its "
-    "rows on the grid."
+CARD_ITEM_HAS_NO_FORM = (
+    "'{name}' is your card's {item} item, which holds the {money} the card "
+    "has {done}, so it stays on its card, never repeats, and goes when its "
+    "last row is deleted. Rename it or give it a category from one of its rows "
+    "on the grid."
 )
 
 
-def _cash_back_item_refusal(template: TransactionTemplate) -> "Response | None":
-    """Return the refusal of this door for a card's Cash back item, else ``None``.
+def _card_item_refusal(template: TransactionTemplate) -> "Response | None":
+    """Return the refusal of this door for one of a card's own items, else ``None``.
 
     Asked first by every door here that could move the item off its card,
     make it income, give it a repeat or archive it (step#1038): its edit
@@ -258,12 +258,20 @@ def _cash_back_item_refusal(template: TransactionTemplate) -> "Response | None":
         template: The definition, owner-checked by the route.
 
     Returns:
-        A redirect to the grid carrying :data:`CASH_BACK_ITEM_HAS_NO_FORM`, or
-        ``None`` when *template* is no card's Cash back item.
+        A redirect to the grid carrying :data:`CARD_ITEM_HAS_NO_FORM`, or
+        ``None`` when *template* is no card's own item.
     """
-    if not is_a_cash_back_item(template.id):
+    kind = item_kind_of(template.id)
+    if kind is None:
         return None
-    flash(CASH_BACK_ITEM_HAS_NO_FORM.format(name=template.name), "warning")
+    words = CARD_ITEM_WORDS[kind]
+    flash(
+        CARD_ITEM_HAS_NO_FORM.format(
+            name=template.name, item=words.name, money=words.money,
+            done=words.done,
+        ),
+        "warning",
+    )
     return redirect(url_for("grid.index"))
 
 
@@ -274,7 +282,7 @@ def edit_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = _cash_back_item_refusal(template)
+    refused = _card_item_refusal(template)
     if refused is not None:
         return refused
 
@@ -375,7 +383,7 @@ def update_template(template_id):
         abort(404)
     # A card's Cash back item is refused before its form is read, in the
     # chained-refusal shape this route's recurrence step uses below.
-    payload = _cash_back_item_refusal(template) or load_form_or_redirect(
+    payload = _card_item_refusal(template) or load_form_or_redirect(
         _update_schema,
         RedirectTarget("templates.edit_template", {"template_id": template_id}),
     )
@@ -607,7 +615,7 @@ def archive_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = _cash_back_item_refusal(template)
+    refused = _card_item_refusal(template)
     if refused is not None:
         return refused
 
@@ -804,7 +812,7 @@ def hard_delete_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = _cash_back_item_refusal(template)
+    refused = _card_item_refusal(template)
     if refused is not None:
         return refused
 

@@ -42,6 +42,7 @@ from sqlalchemy import text
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.services import entry_service, transaction_service
+from tests._card_items import CARD_ITEMS_MIGRATION
 from tests._test_helpers import (
     add_entry,
     create_savings_account,
@@ -72,6 +73,7 @@ _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py"
 
 def _downgrade(session):
     """Run this revision's ``downgrade`` after its newer dependents'."""
+    _run(CARD_ITEMS_MIGRATION.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M_CC5_1.downgrade, session)
@@ -82,6 +84,7 @@ def _upgrade(session):
     _run(_M_CC5_1.upgrade, session)
     _run(_M_CARD.upgrade, session)
     _run(_M_ITEM.upgrade, session)
+    _run(CARD_ITEMS_MIGRATION.upgrade, session)
 
 
 _NEW_KEYS = (

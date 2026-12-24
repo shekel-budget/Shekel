@@ -22,7 +22,7 @@ is its one producer:
   seed (:func:`app.utils.books_boundary.books_hold`).  Not stated, the walk
   starts from $0.00 and says so (:attr:`CardRewards.opening`).
 * **A redemption is an entry under the card's Cash back item** (ruling#5568,
-  ruling#5812, :mod:`app.models.card_cash_back_item`): stored as a refund is,
+  ruling#5812, :mod:`app.models.card_item`): stored as a refund is,
   below zero under an expense row, and told from one by the item its row is
   of, never by a type or a name.  Cash back the card TOOK BACK is an entry
   above zero there (task#5679): it puts that much back, and earns nothing.
@@ -96,11 +96,10 @@ from functools import cached_property
 from itertools import chain, groupby
 from typing import NamedTuple
 
-from app.extensions import db
-from app.models.card_cash_back_item import CardCashBackItem
+from app.enums import CardItemKindEnum
 from app.models.credit_card_params import CreditCardParams
-from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services.card_item import item_row_ids
 from app.services.card_statement import terms_in_effect
 from app.services.cash_ledger import (
     CashLedgerWalk,
@@ -521,7 +520,9 @@ class RewardsWalk:
     def _known(self) -> "tuple[_Step, ...]":
         """The steps the card's walk and plan take, whatever day is asked: recorded, planned."""
         versions = self.versions
-        redemptions = _redemption_rows(self.terms.card_id, self._tier.ctx.user_id)
+        redemptions = item_row_ids(
+            self.terms.card_id, self._tier.ctx.user_id, CardItemKindEnum.CASH_BACK,
+        )
         return (
             *_recorded(self._walk, versions, redemptions),
             *_planned(self._plan, self._calendar, versions, redemptions, self._as_of),
@@ -839,36 +840,6 @@ def _next_change(
     if pending:
         candidates.append(pending[0].on)
     return min(candidates, default=None)
-
-
-def _redemption_rows(card_id: int, user_id: int) -> "frozenset[int]":
-    """Return the ids of the rows of the card's Cash back item, which its redemptions are under.
-
-    In every scenario (an id names one row, so the walk's facts and the plan's
-    entries in flight each find their own).  Empty for a card
-    whose item has not been made.  One read, joined on
-    ``uq_card_cash_back_items_card_account_id``.
-
-    Args:
-        card_id: The card, owner-checked by the pass's fold.
-        user_id: Its owner, which the item's row is held to.
-
-    Returns:
-        The row ids.
-    """
-    rows = (
-        db.session.query(Transaction.id)
-        .join(
-            CardCashBackItem,
-            CardCashBackItem.transaction_template_id == Transaction.template_id,
-        )
-        .filter(
-            CardCashBackItem.card_account_id == card_id,
-            CardCashBackItem.user_id == user_id,
-        )
-        .all()
-    )
-    return frozenset(row_id for (row_id,) in rows)
 
 
 __all__ = ["AutomaticRedemption", "CardRewards", "CashBackShort", "RewardsWalk"]

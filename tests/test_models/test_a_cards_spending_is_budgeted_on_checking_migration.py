@@ -20,6 +20,7 @@ from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.models.statement_match import StatementMatch, StatementMatchCreation
+from tests._card_items import CARD_ITEMS_MIGRATION
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -142,6 +143,7 @@ class TestBothDirections:
             owners[creation.id] = bundle["user"].id
         assert len(set(owners.values())) == 2
         at_head = _constraints()
+        _run(CARD_ITEMS_MIGRATION.downgrade, db.session)
         _run(_M_ITEM.downgrade, db.session)
         for newer in _ABOVE:
             _run(newer.downgrade, db.session)
@@ -199,6 +201,7 @@ class TestBothDirections:
         for newer in reversed(_ABOVE):
             _run(newer.upgrade, db.session)
         _run(_M_ITEM.upgrade, db.session)
+        _run(CARD_ITEMS_MIGRATION.upgrade, db.session)
 
         assert _constraints() == at_head
 

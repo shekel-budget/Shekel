@@ -31,7 +31,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
-from app.services.card_cash_back_item import not_a_cash_back_item
+from app.services.card_item import not_a_card_item
 from app.utils.balance_predicates import balance_contributing_clause
 
 from ._creations import PurchaseDestination
@@ -195,7 +195,7 @@ def destinations_for(
             Transaction.account_id.in_(account_ids),
             balance_contributing_clause(),
             Transaction.pay_period_id.in_(spans.keys()),
-            not_a_cash_back_item(Transaction.template_id),
+            not_a_card_item(Transaction.template_id),
         )
         .all()
     )

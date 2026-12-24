@@ -2,8 +2,9 @@
 Shekel Budget App -- the Statements count the interest worked out for a card's closes
 
 Step#1247's Decision, task#6679.  A charge no record shows is in the card's books on its
-closing day (``test_card_interest_is_owed.py``), so the ledger books it there, against
-Uncategorized expense, and each statement stops at its reader's day.
+closing day (``test_card_interest_is_owed.py``), so the ledger books it there, against the
+category of the card's Interest item, Uncategorized expense until it has one, and each
+statement stops at its reader's day.
 
 **The card** is ``test_card_interest_for_a_cycle.py``'s: $800.00 bought Jan 3 at 29%,
 closing on the 5th and due on the 27th.  Never paid, it is charged $19.94 on Feb 5 and
@@ -15,8 +16,10 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, LedgerAccountClassEnum
+from app.enums import CardItemKindEnum, CardPaymentModeEnum, LedgerAccountClassEnum
+from app.extensions import db
 from app.services.balance_at import cash_balance_at
+from app.services.card_item import card_item_for
 from app.services.ledger_lines import (
     LedgerLine,
     category_key,
@@ -63,6 +66,33 @@ def test_each_charge_is_two_lines_on_its_closing_day(card):
         LedgerLine(
             category_key(None, LedgerAccountClassEnum.EXPENSE), None, _FEB_5,
             Decimal("19.94"),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(("kind", "books_on_it"), [
+    (CardItemKindEnum.INTEREST, True),
+    (CardItemKindEnum.FEE, False),
+    (CardItemKindEnum.CASH_BACK, False),
+])
+def test_it_counts_where_the_cards_interest_is_filed(
+    seed_user, card, kind, books_on_it,
+):
+    """The Interest item under Groceries: $19.94 of Groceries on Feb 5, the line a record takes.
+
+    The card's other two items filed there move nothing: a worked-out charge is neither.
+    """
+    groceries = seed_user["categories"]["Groceries"].id
+    card_item_for(card, kind).category_id = groceries
+    db.session.commit()
+
+    assert [line for line in _lines(card) if line.entry_date == _FEB_5] == [
+        LedgerLine(linked_key(card), None, _FEB_5, Decimal("-19.94")),
+        LedgerLine(
+            category_key(
+                groceries if books_on_it else None, LedgerAccountClassEnum.EXPENSE,
+            ),
+            None, _FEB_5, Decimal("19.94"),
         ),
     ]
 

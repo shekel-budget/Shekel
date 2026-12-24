@@ -35,8 +35,9 @@ hands a day to the box that dates a payment.
 
 import logging
 
+from app.enums import CardItemKindEnum
 from app.exceptions import ValidationError
-from app.services.card_cash_back_item import holds_cash_back
+from app.services.card_item import CARD_ITEM_WORDS, item_kind_of_row
 from app.services.card_today import a_save_may_date
 from app.services.transaction_service import verify_requested_status
 
@@ -221,18 +222,18 @@ def _reject_tracking_on_income(txn, data):
     return None
 
 
-def _reject_remaking_cash_back(txn, data):
-    """Refuse an edit that would make a card's Cash back row something else.
+def _reject_remaking_a_card_item(txn, data):
+    """Refuse an edit that would make a row of a card's own item something else.
 
-    step#1038, ruling#5812: the row is the redemptions under it and nothing
-    besides.  Two fields of the popover's would end that, and it renders
+    step#1038, ruling#5812, step#1247: the row is the redemptions or charges
+    under it and nothing besides.  Two fields of the popover's would end that, and it renders
     neither on such a row, so this is the crafted-request and stale-form
     backstop every guard here is:
 
-    * **tracking turned off**: the redemptions would stay under an item that
-      no longer says it holds them;
+    * **tracking turned off**: the entries would stay under an item that no
+      longer says it holds them;
     * **a typed Actual**: refused by ``_apply_field_updates`` while the row
-      holds a redemption, and here for the row whose last one was deleted,
+      holds an entry, and here for the row whose last one was deleted,
       where it would record a purchase the card never made.
 
     Args:
@@ -246,13 +247,21 @@ def _reject_remaking_cash_back(txn, data):
         data.get("is_envelope") is False
         or data.get("settled_amount") is not None
     )
-    if not remakes or not holds_cash_back(txn):
+    kind = item_kind_of_row(txn) if remakes else None
+    if kind is None:
         return None
+    words = CARD_ITEM_WORDS[kind]
+    record_one = (
+        "Correct or delete one there, or record one with Redeem on the card's "
+        "page."
+        if kind is CardItemKindEnum.CASH_BACK
+        else "Correct, delete or add one there."
+    )
     return _error_transaction_response(
         txn.id,
-        f"{txn.name} is the cash back your card has redeemed, so its figure is "
-        f"the redemptions listed under it. Correct or delete one there, or "
-        f"record one with Redeem on the card's page.",
+        f"{txn.name} {words.lists} the {words.money} your card has "
+        f"{words.done}, so its figure is the {words.entries} listed under it. "
+        f"{record_one}",
     )
 
 

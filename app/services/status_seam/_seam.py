@@ -59,7 +59,7 @@ from app.services.status_seam._refusals import (
     reject_stated_figure_over_purchases,
     reject_tender_without_settled_status,
 )
-from app.services.status_seam._way_back import reject_reopening_cash_back
+from app.services.status_seam._way_back import reject_reopening_a_card_item
 from app.utils.balance_predicates import (
     enters_settled_band,
     settled_status_ids,
@@ -365,7 +365,7 @@ def apply_status_change(
          an envelope that carried money into a row already settled
          (:func:`~._refusals.reject_revert_of_a_spent_carry`,
          **ruling#3977**), and of a card's Cash back row
-         (:func:`~._way_back.reject_reopening_cash_back`, step#1038).
+         (:func:`~._way_back.reject_reopening_a_card_item`, step#1038).
       2. assign ``status_id``.
       3. maintain the SETTLEMENT RECORD -- ``settled_on``,
          ``settled_day_basis_id``, the clearing link and the COVERING MOVEMENT
@@ -529,7 +529,7 @@ def apply_status_change(
             ruling **R-PC97**) or undoes a carry already spent
             (:func:`~._refusals.reject_revert_of_a_spent_carry`,
             **ruling#3977**) or reopens a card's Cash back row
-            (:func:`~._way_back.reject_reopening_cash_back`),
+            (:func:`~._way_back.reject_reopening_a_card_item`),
             or if the payment this act takes out of its
             matches would free other bank lines than *press*'s page named (ruling
             **R-CC127**).
@@ -631,7 +631,7 @@ def apply_status_change(
     if isinstance(row, Transaction):
         # A card's Cash back row stays paid (step#1038), first, since its words
         # hold whatever the two below would say: ``undo_refusal``'s order.
-        reject_reopening_cash_back(row, new_status_id)
+        reject_reopening_a_card_item(row, new_status_id)
         # A revert to Projected that the books hold is refused (rulings
         # **R-PC97** and **R-PC99**), ahead of any mutation like the refusals
         # above.  A TRANSFER is asked at its own one status door,

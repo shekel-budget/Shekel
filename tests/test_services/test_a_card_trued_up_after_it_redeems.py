@@ -47,9 +47,9 @@ from app.services.balance_at import (
     payments_lowered_on,
     records_balance_at,
 )
-from app.services.card_cash_back import cash_back_item_for
 from app.services.ledger_lines import category_key, linked_key, worked_out_lines
 from app.services.transfer_legs import leg_of
+from tests._card_items import cash_back_item_for
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _price, _row, _works_out
 from tests.test_services.test_card_rewards import (

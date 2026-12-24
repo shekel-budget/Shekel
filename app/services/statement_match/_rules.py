@@ -52,7 +52,7 @@ from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services.card_cash_back_item import not_a_cash_back_item
+from app.services.card_item import not_a_card_item
 
 from ._accounts import PassAccounts
 from ._creations import NewEnvelope
@@ -851,9 +851,9 @@ def _offerable_template_rows(
             TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(
                 TxnTypeEnum.INCOME,
             ),
-            # A card's Cash back item holds what the card redeemed, by what the
-            # bank said of the line and no merchant's answer (step#1038).
-            not_a_cash_back_item(TransactionTemplate.id),
+            # A card's own items hold what the card redeemed or charged, not a
+            # purchase a merchant's answer files (step#1038, step#1247).
+            not_a_card_item(TransactionTemplate.id),
         )
         .all()
     )

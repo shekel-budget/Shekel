@@ -12,6 +12,7 @@ from app.models.ref import (
     AmountSource,
     BusinessDayShift,
     CalcMethod,
+    CardItemKind,
     CardPaymentMode,
     PaycheckLineKind,
     FilingStatus,
@@ -64,7 +65,7 @@ from app.models.transfer import Transfer
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.card_payment_settings import CardPaymentSettings
-from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_item import CardItem
 from app.models.card_cash_back_reading import (
     CardCashBackReading,
     CardCashBackReadingImmutableError,
@@ -121,6 +122,7 @@ __all__ = [
     "AmountSource",
     "BusinessDayShift",
     "CalcMethod",
+    "CardItemKind",
     "CardPaymentMode",
     "PaycheckLineKind",
     "FilingStatus",
@@ -166,7 +168,7 @@ __all__ = [
     "TemplateAmountVersion",
     "LoanPaymentSettings",
     "CardPaymentSettings",
-    "CardCashBackItem",
+    "CardItem",
     "CardCashBackReading",
     "CardCashBackReadingImmutableError",
     "SavingsGoal",

@@ -89,7 +89,7 @@ from collections.abc import Collection, Iterable
 from datetime import date
 from decimal import Decimal
 
-from app.enums import LedgerAccountClassEnum
+from app.enums import CardItemKindEnum, LedgerAccountClassEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction_entry import TransactionEntry
@@ -99,7 +99,7 @@ from app.services.account_projection import (
     classify_account,
     is_revolving,
 )
-from app.services.card_cash_back_item import cash_back_category_id
+from app.services.card_item import item_category_id
 from app.services.cash_ledger import CashLedgerWalk, owner_cash_records
 from app.services.loan_ledger import walk_loan_ledgers
 from app.services.transfer_legs import PlanItem
@@ -398,7 +398,8 @@ def _card_redemption_lines(
     """
     if not redemptions:
         return []
-    return _unrecorded_lines(card, cash_back_category_id(card), [
+    category_id = item_category_id(card, CardItemKindEnum.CASH_BACK)
+    return _unrecorded_lines(card, category_id, [
         (redemption.on, redemption.amount) for redemption in redemptions
     ])
 
@@ -409,19 +410,24 @@ def _card_interest_lines(
     """Return the two lines the interest worked out for each close books (step#1247).
 
     ``-amount`` on the card's own line, which owes that much more, and ``+amount`` on
-    Uncategorized expense, where a recorded charge under no category books.  $19.94
-    charged Feb 5 is $19.94 more owed and $19.94 more spent, on Feb 5.
+    the category of the card's Interest item, the line a recorded charge under that item
+    books it on.  Uncategorized before the card has the item, and while the owner has
+    picked no category for it.  $19.94 charged Feb 5 is $19.94 more owed and $19.94 more
+    spent, on Feb 5.
 
     Args:
         card: The card, whose line each is booked on.
         charges: Its closes' interest (:attr:`app.services.balance_at.CardBooks.charges`).
 
     Returns:
-        Two lines per charge, on its closing day, naming no paycheck.
+        Two lines per charge, on its closing day, naming no paycheck.  The item is
+        read once, and only where there is a charge.
     """
-    return _unrecorded_lines(card, None, [
-        (charge.on, -charge.amount) for charge in charges
-    ])
+    charged = [(charge.on, -charge.amount) for charge in charges]
+    if not charged:
+        return []
+    category_id = item_category_id(card, CardItemKindEnum.INTEREST)
+    return _unrecorded_lines(card, category_id, charged)
 
 
 def _unrecorded_lines(

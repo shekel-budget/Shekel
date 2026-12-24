@@ -352,7 +352,7 @@
     </div>
     {% if not correctable %}
     <div class="txn-card-meta mb-2">
-      <i class="bi bi-info-circle"></i> Actual comes from the {{ "redemptions" if is_cash_back else "purchases" }} below.
+      <i class="bi bi-info-circle"></i> Actual comes from the {{ card_item.entries if card_item else "purchases" }} below.
     </div>
     {% endif %}
 
@@ -520,10 +520,10 @@
      bind ambiguously in the interim. #}
   {% if txn.tracks_purchases %}
   <hr class="my-2">
-  <div class="small fw-semibold mb-1">{{ "Redemptions" if is_cash_back else "Purchases" }}</div>
+  <div class="small fw-semibold mb-1">{{ card_item.entries|capitalize if card_item else "Purchases" }}</div>
   {#- An envelope closed from its purchases records what they add up to, so one
       added or corrected here counts without reopening it (R-BAL375). -#}
-  {% if undo and undo.reopens and not is_cash_back %}
+  {% if undo and undo.reopens and not card_item %}
   <div class="txn-card-meta mb-1">You can add or correct a purchase here without reopening.</div>
   {% endif %}
   <div hx-get="{{ url_for('entries.list_entries', txn_id=txn.id) }}"

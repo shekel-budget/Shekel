@@ -1,0 +1,238 @@
+"""
+Shekel Budget App -- a card's own items, each made where a write needs it (step#1038, step#1247)
+
+:func:`app.services.card_item.card_item_for` is the one producer of the three
+items a card owns: its Cash back (ruling#5568), its Interest and its Fees
+(ruling#6719).  For each of the three:
+
+* the first call makes the item, a spending envelope on the card with no
+  repeat, no category, under its own name, its one price $0.00 with no date, as
+  every first price is (ruling#5812; step#5313), and the link naming it;
+* every later call answers the same definition and writes nothing;
+* an account that is not a card is refused before anything is written;
+* the questions the doors ask answer for the item, its kind, and only for it.
+
+And a card holds the three side by side, each found by its own kind.
+"""
+
+from decimal import Decimal
+
+import pytest
+
+from app import ref_cache
+from app.enums import CardItemKindEnum, TxnTypeEnum
+from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.card_item import CardItem
+from app.models.transaction_template import TransactionTemplate
+from app.services import template_amount_service
+from app.services.card_item import (
+    card_item_for,
+    held_item,
+    item_category_id,
+    item_kind_held_by,
+    item_kind_of,
+    item_kind_of_row,
+    item_kinds_of_rows,
+    item_row_ids,
+)
+from app.services.one_off import place_row_of
+from tests._test_helpers import create_account_of_type, derived_span
+
+#: Each kind, what its item is called when it is made, and what a door says no
+#: other account holds.  Written out here: they are what the owner reads.
+_KINDS = (
+    (CardItemKindEnum.CASH_BACK, "Cash back", "cash back"),
+    (CardItemKindEnum.INTEREST, "Interest", "interest it has charged"),
+    (CardItemKindEnum.FEE, "Fees", "fees it has charged"),
+)
+_each_kind = pytest.mark.parametrize(
+    "kind", [kind for kind, _name, _holds in _KINDS],
+    ids=[kind.value for kind, _name, _holds in _KINDS],
+)
+
+
+def test_every_kind_is_graded_here():
+    """A fourth kind joins the table above, or its item is graded by nothing."""
+    assert {kind for kind, _name, _holds in _KINDS} == set(CardItemKindEnum)
+
+
+def _card(seed_user, name="Visa"):
+    """A Credit Card account of *seed_user*'s."""
+    return create_account_of_type(seed_user, db.session, "Credit Card", name)
+
+
+def _definitions_on(account_id):
+    """Every transaction definition on *account_id*."""
+    return db.session.query(TransactionTemplate).filter(
+        TransactionTemplate.account_id == account_id,
+    ).all()
+
+
+class TestTheFirstCallMakesTheItem:
+    """What the item is when it is made."""
+
+    @pytest.mark.parametrize(
+        ("kind", "name"), [(kind, name) for kind, name, _holds in _KINDS],
+    )
+    def test_the_item_and_its_link(self, app, seed_user, kind, name):
+        """A spending envelope on the card, uncategorized, $0.00, and its link."""
+        with app.app_context():
+            card = _card(seed_user)
+            db.session.commit()
+
+            item = card_item_for(card, kind)
+            db.session.commit()
+
+            assert item.account_id == card.id
+            assert item.user_id == card.user_id
+            assert item.name == name
+            assert item.category_id is None
+            assert item.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
+            assert item.recurs is False
+            assert item.is_envelope is True
+            assert item.companion_visible is False
+            versions = template_amount_service.amount_versions(item)
+            assert [(v.effective_date, v.amount) for v in versions] == [
+                (None, Decimal("0.00")),
+            ]
+            link = db.session.query(CardItem).one()
+            assert (
+                link.card_account_id, link.kind_id,
+                link.transaction_template_id, link.user_id,
+            ) == (
+                card.id, ref_cache.card_item_kind_id(kind), item.id,
+                card.user_id,
+            )
+
+
+class TestLaterCallsAnswerTheSameItem:
+    """The item is made once."""
+
+    @_each_kind
+    def test_a_second_call_writes_nothing(self, app, seed_user, kind):
+        """The same definition, one link, one definition on the card."""
+        with app.app_context():
+            card = _card(seed_user)
+            first = card_item_for(card, kind)
+            db.session.commit()
+
+            again = card_item_for(card, kind)
+            db.session.commit()
+
+            assert again.id == first.id
+            assert db.session.query(CardItem).count() == 1
+            assert [t.id for t in _definitions_on(card.id)] == [first.id]
+            # The second call stated no price: the one version stands.
+            assert [
+                (v.effective_date, v.amount)
+                for v in template_amount_service.amount_versions(again)
+            ] == [(None, Decimal("0.00"))]
+
+    @_each_kind
+    def test_a_renamed_item_is_still_found(self, app, seed_user, kind):
+        """The item is found by its link, never by its name."""
+        with app.app_context():
+            card = _card(seed_user)
+            first = card_item_for(card, kind)
+            first.name = "Venture rewards"
+            db.session.commit()
+
+            assert card_item_for(card, kind).id == first.id
+
+
+class TestOnlyACardHoldsOne:
+    """Refused before anything is written."""
+
+    @pytest.mark.parametrize(
+        ("kind", "holds"), [(kind, holds) for kind, _name, holds in _KINDS],
+    )
+    def test_checking_is_refused(self, app, seed_user, kind, holds):
+        """The checking account: refused by name, no definition, no link."""
+        with app.app_context():
+            checking = seed_user["account"]
+            before = len(_definitions_on(checking.id))
+            with pytest.raises(ValidationError, match=(
+                f"Only a credit card holds {holds}, and {checking.name} is not one"
+            )):
+                card_item_for(checking, kind)
+            assert len(_definitions_on(checking.id)) == before
+            assert db.session.query(CardItem).count() == 0
+
+
+class TestTheDoorsQuestions:
+    """Which item a definition is, which a row is of, and what an account holds."""
+
+    @_each_kind
+    def test_each_answers_for_the_item_alone(self, app, seed_user, kind):
+        """The kind for the item and its card; none for another definition and account."""
+        with app.app_context():
+            card = _card(seed_user)
+            other_card = _card(seed_user, name="Amex")
+            item = card_item_for(card, kind)
+            other = TransactionTemplate(
+                user_id=card.user_id, account_id=card.id, category_id=None,
+                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                name="Statement credit",
+            )
+            db.session.add(other)
+            db.session.commit()
+
+            assert item_kind_of(item.id) is kind
+            assert item_kind_of(other.id) is None
+            assert item_kind_held_by(card.id) is kind
+            assert item_kind_held_by(other_card.id) is None
+
+
+class TestOneCardHoldsAllThree:
+    """One table and one set of rules: the kind alone tells the three apart."""
+
+    def test_each_is_found_by_its_own_kind(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Three items on one card, a row of each beside an ordinary envelope's row."""
+        with app.app_context():
+            card = _card(seed_user)
+            items = {kind: card_item_for(card, kind) for kind in CardItemKindEnum}
+            items[CardItemKindEnum.INTEREST].category_id = (
+                seed_user["categories"]["Groceries"].id
+            )
+            ordinary = TransactionTemplate(
+                user_id=card.user_id, account_id=card.id, category_id=None,
+                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                name="Interest", is_envelope=True,
+            )
+            db.session.add(ordinary)
+            db.session.flush()
+            template_amount_service.open_series(ordinary, Decimal("5.00"))
+            db.session.commit()
+            period = derived_span(seed_periods_today[0])
+            rows = {
+                kind: place_row_of(
+                    item, period, scenario_id=seed_user["scenario"].id,
+                )
+                for kind, item in items.items()
+            }
+            bystander = place_row_of(
+                ordinary, period, scenario_id=seed_user["scenario"].id,
+            )
+            db.session.commit()
+
+            assert len({item.id for item in items.values()}) == 3
+            for kind, item in items.items():
+                assert held_item(card.id, kind).id == item.id
+                assert item_kind_of_row(rows[kind]) is kind
+                assert item_row_ids(card.id, card.user_id, kind) == {rows[kind].id}
+            assert item_kinds_of_rows([*rows.values(), bystander]) == {
+                row.id: kind for kind, row in rows.items()
+            }
+            # An envelope the owner called Interest is not the card's Interest.
+            assert item_kind_of_row(bystander) is None
+            # Each books under the category its own item was given, or none.
+            assert {
+                kind: item_category_id(card, kind) for kind in CardItemKindEnum
+            } == {
+                CardItemKindEnum.CASH_BACK: None,
+                CardItemKindEnum.INTEREST: seed_user["categories"]["Groceries"].id,
+                CardItemKindEnum.FEE: None,
+            }

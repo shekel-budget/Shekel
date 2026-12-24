@@ -301,6 +301,12 @@ _REF_TABLE_SEEDS = (
         "CardPaymentMode",
         ["card_balance", "statement_balance", "minimum_payment"],
     ),
+    # WHICH of a card's own items a definition is (step#1247, ruling#6719):
+    # its cash back, its interest, its fees.  The migration that creates
+    # ``ref.card_item_kinds`` inline-seeds the identical rows, the same
+    # dual-seed pattern.  Names match the enum ``.value`` strings in
+    # ``app/enums/`` exactly.
+    ("CardItemKind", ["cash_back", "interest", "fee"]),
 )
 # pylint: enable=line-too-long
 # fmt: on

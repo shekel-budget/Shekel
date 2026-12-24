@@ -15,6 +15,7 @@ import pytest
 from app.services import carry_forward_service, transaction_service, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import accept_match
+from tests._card_items import below_the_card_items
 from tests._cards import add_card, add_savings
 from tests._events import paid
 from tests._production_child import production_env
@@ -170,10 +171,15 @@ _OPENS = _MODULES / "a_paid_page_opens_on_its_payment.py"
 
 
 def _opens(db, tmp_path, pages, kept):
-    """Ask step#6229's module what *pages*, each what one said, become; *kept* must stay."""
-    done, written = _expect(
-        db, tmp_path, _OPENS.read_text(encoding="utf-8"), {**kept, **pages},
-    )
+    """Ask step#6229's module what *pages*, each what one said, become; *kept* must stay.
+
+    It reads the records of the version before that step, which kept a card's
+    Cash back item in a table of its own, so it is handed them so.
+    """
+    with below_the_card_items(db.session):
+        done, written = _expect(
+            db, tmp_path, _OPENS.read_text(encoding="utf-8"), {**kept, **pages},
+        )
     assert done.returncode == 0, done.stderr
     said = json.loads(written.read_text(encoding="utf-8"))
     assert {name: said.pop(name) for name in kept} == kept

@@ -22,16 +22,15 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.utils.dates import display_today
 from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import (
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
+    purchase_row,
     repriced_by_the_owner,
     start_test_pay_list,
     state_template_price,
@@ -137,30 +136,16 @@ def _make_envelope_template_and_txn(seed_user, period):
     return template, txn
 
 
-def _make_entry(txn_id, user_id):
-    """Insert a TransactionEntry on the given transaction."""
-    # The parent, resolved here rather than taken as an argument: this
-    # helper's whole point is that a caller passes IDS.  The entry takes its
-    # account (the parent's, because no door here says otherwise -- it is the
-    # movement's OWN since plan step credit_card:CC-5-1) and its owner (the
-    # parent's, which ``fk_transaction_entries_owner_transaction`` refuses to
-    # see any other way).
-    parent = db.session.get(Transaction, txn_id)
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn_id,
-        account_id=parent.account_id,
-        owner_id=parent.user_id,
-        user_id=user_id,
-        amount=Decimal("25.00"),
+def _make_entry(txn_id):
+    """Record a purchase on the given transaction, commit it and return its stored row."""
+    # The APP's today: the PATCH route re-posts this value and
+    # ``_reject_future_purchase_date`` judges it on ``display_today()``
+    # (ruling R-M), so a process date one day ahead is refused as a
+    # future entry.  Same defect as the c19 concurrent-entry test.
+    entry = purchase_row(
+        db.session.get(Transaction, txn_id), Decimal("25.00"), display_today(),
         description="Kroger",
-        # The APP's today: the PATCH route re-posts this value and
-        # ``_reject_future_purchase_date`` judges it on ``display_today()``
-        # (ruling R-M), so a process date one day ahead is refused as a
-        # future entry.  Same defect as the c19 concurrent-entry test.
-        purchased_on=display_today(),
     )
-    db.session.add(entry)
     db.session.commit()
     return entry
 

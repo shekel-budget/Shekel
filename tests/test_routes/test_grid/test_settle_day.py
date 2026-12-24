@@ -7,10 +7,11 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import balance_at, status_seam
+from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 
+from tests._events import paid, reopened
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
@@ -18,10 +19,8 @@ from tests._ledger_reads import (
     net_booked_by_day,
 )
 from tests._test_helpers import (
-    an_entered_day,
     field_is_disabled,
     one_off_row_of,
-    settlement_if_settling,
     typed as typed_figure,
 )
 
@@ -192,15 +191,11 @@ class TestSettleDayLifecycle:
         notes edit moving a settled payment's money to today, which is exactly
         the live production defect that opened X-aj1 on the transfer side.
 
-        So it back-dates THROUGH the seam first and asserts the LEDGER as well
+        So it back-dates the payment first and asserts the LEDGER as well
         as the column, the same shape as
         :meth:`test_a_replayed_mark_done_does_not_re_date_the_money`.
         """
         with app.app_context():
-            from app import ref_cache
-            from app.enums import StatusEnum
-            from app.services import status_seam
-
             txn = self._create_test_txn(seed_user, seed_periods_today)
 
             # Mark done to record the settle day.
@@ -208,16 +203,11 @@ class TestSettleDayLifecycle:
             db.session.refresh(txn)
             assert txn.settled_on == display_today()
 
-            # Back-date THROUGH the seam, so the movement the ledger books is
-            # re-dated with the column and the assertions below start from the
-            # state a genuinely week-old settle is really in.
+            # Undone and paid again a week back, so the assertions below start
+            # from the state a genuinely week-old settle is really in.
             settled_a_week_ago = display_today() - timedelta(days=7)
-            status_seam.apply_status_change(
-                txn,
-                ref_cache.status_id(StatusEnum.DONE),
-                settle_day=an_entered_day(settled_a_week_ago),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-            )
+            reopened(txn)
+            paid(txn, on=settled_a_week_ago)
             db.session.commit()
 
             def _ledger_days():
@@ -272,10 +262,6 @@ class TestSettleDayLifecycle:
         money (finding **N-146**'s class).
         """
         with app.app_context():
-            from app import ref_cache
-            from app.enums import StatusEnum
-            from app.services import status_seam
-
             txn = self._create_test_txn(seed_user, seed_periods_today)
 
             # First mark done.
@@ -284,17 +270,12 @@ class TestSettleDayLifecycle:
             db.session.refresh(txn)
             assert txn.settled_on == display_today()
 
-            # Back-date THROUGH the seam, so the movement the ledger books is
-            # re-dated with the column.  Writing the attribute directly would
-            # leave the movement dated today and the ledger assertion below could
-            # pass on a stale movement rather than on a preserved one.
+            # Undone and paid again a week back.  Writing the row's day directly
+            # would leave the movement dated today and the ledger assertion below
+            # could pass on a stale movement rather than on a preserved one.
             settled_a_week_ago = display_today() - timedelta(days=7)
-            status_seam.apply_status_change(
-                txn,
-                ref_cache.status_id(StatusEnum.DONE),
-                settle_day=an_entered_day(settled_a_week_ago),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-            )
+            reopened(txn)
+            paid(txn, on=settled_a_week_ago)
             db.session.commit()
 
             def _ledger_days():
@@ -337,15 +318,9 @@ class TestSettleDayLifecycle:
         a "the ledger followed" assertion pass on a stale comparison rather than
         on the edit under test.  The ledger books the $100.00 expense on *day*.
         """
-        from app import ref_cache
-        from app.enums import StatusEnum
-        from app.services import status_seam
 
         txn = self._create_test_txn(seed_user, seed_periods_today)
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.DONE), settle_day=an_entered_day(day),
-            settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-        )
+        paid(txn, on=day)
         db.session.commit()
         assert txn.settled_on == day
         assert self._net_by_day(txn.id) == {day: Decimal("100.00")}, (

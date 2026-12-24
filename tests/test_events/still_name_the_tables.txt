@@ -124,7 +124,6 @@ tests/test_routes/test_accounts/test_reconcile_panel.py
 tests/test_routes/test_accounts/test_reconcile_prompt.py
 tests/test_routes/test_accounts/test_reconcile_writes.py
 tests/test_routes/test_adhoc_flags.py
-tests/test_routes/test_analytics/_helpers.py
 tests/test_routes/test_books_opening.py
 tests/test_routes/test_c22_tail_doors_keep_purchases.py
 tests/test_routes/test_c_and_the_palette_press_or_open.py
@@ -145,10 +144,7 @@ tests/test_routes/test_cc5_4a5_popover_presses.py
 tests/test_routes/test_cc5_4a5b_purchase_and_credit_doors.py
 tests/test_routes/test_cc5_4a5c2_statement_screen.py
 tests/test_routes/test_cc5_4a5c_reconcile_panel.py
-tests/test_routes/test_companion_routes/test_card_rendering.py
 tests/test_routes/test_companion_routes/test_entries_and_mark_done.py
-tests/test_routes/test_dashboard/test_the_pulse_region.py
-tests/test_routes/test_dashboard_entries.py
 tests/test_routes/test_designed_error_fragments.py
 tests/test_routes/test_entries/_helpers.py
 tests/test_routes/test_entries/test_a_reference_the_database_refuses.py
@@ -160,14 +156,10 @@ tests/test_routes/test_full_edit_settle_door/test_the_actual_box.py
 tests/test_routes/test_full_edit_settle_door/test_the_dropdown_settle.py
 tests/test_routes/test_full_edit_settle_door/test_the_transaction_patch.py
 tests/test_routes/test_grid/test_create.py
-tests/test_routes/test_grid/test_mobile_partials.py
-tests/test_routes/test_grid/test_period_header.py
 tests/test_routes/test_grid/test_settle_day.py
 tests/test_routes/test_grid/test_subtotals.py
-tests/test_routes/test_grid/test_transaction_crud.py
 tests/test_routes/test_grid_entries/_helpers.py
 tests/test_routes/test_grid_regression.py
-tests/test_routes/test_investment/_helpers.py
 tests/test_routes/test_mark_paid_entries.py
 tests/test_routes/test_optimistic_locking_c18/_helpers.py
 tests/test_routes/test_optimistic_locking_c18/test_stale_forms_are_refused.py
@@ -175,9 +167,7 @@ tests/test_routes/test_optimistic_locking_c18/test_the_version_column.py
 tests/test_routes/test_paid_on_a_bill_on_the_card.py
 tests/test_routes/test_paid_on_a_due_date_payment.py
 tests/test_routes/test_pay_periods.py
-tests/test_routes/test_savings/test_the_emergency_fund.py
 tests/test_routes/test_settings_companion.py
-tests/test_routes/test_statement_agreement.py
 tests/test_routes/test_statement_reconcile/test_a_cards_money_in.py
 tests/test_routes/test_statement_reconcile/test_a_match_that_moves_a_date.py
 tests/test_routes/test_statement_reconcile/test_a_refused_add.py

@@ -8,17 +8,16 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.category import Category
 from app.models.scenario import Scenario
-from app.models.transaction_entry import TransactionEntry
 from app.models.ref import AccountType, TransactionType
 from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
 from app.services import account_service
 
 from tests._test_helpers import (
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    purchase_row,
     record_paydays_across_a_hole,
     rhythm_of,
 )
@@ -37,30 +36,22 @@ _ASSERTED_ON = date(2026, 1, 10)
 _POSTED_AFTER_THE_STATEMENT = date(2026, 1, 12)
 
 
-def _add_entry(txn, user, amount, description,
-               purchased_on=None):
-    """Create an entry directly via ORM (bypasses service validation).
+def _add_entry(txn, amount, description, purchased_on=date(2026, 1, 5), bank_day=None):
+    """Record a purchase, commit it and return its stored row.
 
     Args:
         txn: Parent Transaction object.
-        user: dict with 'user' key (seed_user shape) or User object.
-        amount: Decimal-compatible string or Decimal.
+        amount: Decimal-compatible string.
         description: Entry description.
-        purchased_on: Date object (defaults to 2026-01-05).
+        purchased_on: The day it was made.
+        bank_day: The day the bank took it; ``None`` where that is not known yet.
 
     Returns:
         Committed TransactionEntry object.
     """
-    uid = user["user"].id if isinstance(user, dict) else user.id
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-        user_id=uid,
-        amount=Decimal(str(amount)),
-        description=description,
-        purchased_on=purchased_on or date(2026, 1, 5),
+    entry = purchase_row(
+        txn, Decimal(amount), purchased_on, bank_day=bank_day, description=description,
     )
-    db.session.add(entry)
     db.session.commit()
     return entry
 

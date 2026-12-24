@@ -209,7 +209,7 @@ class TestTransactionStaleFormPrevention:
                 seed_user, seed_periods[0],
             )
             txn_id = txn.id
-            _make_entry(txn_id, seed_user["user"].id)
+            _make_entry(txn_id)
             status_before = txn.status_id
 
             fired = {"flag": False}
@@ -646,7 +646,7 @@ class TestTransactionEntryStaleFormPrevention:
             _tmpl, txn = _make_envelope_template_and_txn(
                 seed_user, seed_periods[0],
             )
-            entry = _make_entry(txn.id, seed_user["user"].id)
+            entry = _make_entry(txn.id)
             entry_id = entry.id
             v0 = entry.version_id
 
@@ -683,7 +683,7 @@ class TestTransactionEntryStaleFormPrevention:
             _tmpl, txn = _make_envelope_template_and_txn(
                 seed_user, seed_periods[0],
             )
-            entry = _make_entry(txn.id, seed_user["user"].id)
+            entry = _make_entry(txn.id)
             entry_id = entry.id
             stale = entry.version_id
 

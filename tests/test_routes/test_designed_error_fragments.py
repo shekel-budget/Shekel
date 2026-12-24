@@ -20,12 +20,12 @@ from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status, TransactionType
 from app.models.settled_figure import SettledFigure
-from app.services import account_service, status_seam, transfer_service
+from app.services import account_service, transfer_service
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._events import paid
 from tests._test_helpers import (
     one_off_row_of,
     resolved_amount,
-    settlement_if_settling,
     unheld_status_id,
 )
 
@@ -85,10 +85,7 @@ class TestDesktopCellErrorFragment:
             txn = _create_expense(seed_user, seed_periods_today)
             paid_id = ref_cache.status_id(StatusEnum.DONE)
             cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
-            status_seam.apply_status_change(
-                txn, paid_id,
-                settlement=settlement_if_settling(txn, paid_id),
-            )
+            paid(txn)
             db.session.commit()
 
             resp = auth_client.patch(

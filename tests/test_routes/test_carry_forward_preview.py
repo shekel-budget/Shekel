@@ -43,7 +43,6 @@ from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType, Status
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     pay_period_write,
     transaction_service,
@@ -53,8 +52,8 @@ from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from app.services import account_service
+from tests._events import bought
 from tests._test_helpers import (
-    figure_source_columns,
     current_pay_period,
     derived_span,
     generate_row_of,
@@ -85,17 +84,9 @@ def _make_envelope_template(
     )
 
 
-def _add_entry(txn, seed_user, amount):
+def _add_entry(txn, amount):
     """Attach a debit entry to *txn*."""
-    db.session.add(TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=Decimal(amount),
-        description="Test purchase",
-        purchased_on=date(2026, 1, 5),
-    ))
-    db.session.flush()
+    bought(txn, Decimal(amount), date(2026, 1, 5), description="Test purchase")
 
 
 def _make_discrete_template(seed_user, *, name="Recurring Bill",
@@ -166,7 +157,7 @@ class TestCarryForwardPreviewSuccess:
             template = _make_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods_today[0])
             generate_row_of(template, seed_periods_today[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             resp = auth_client.get(
@@ -198,7 +189,7 @@ class TestCarryForwardPreviewSuccess:
             template = _make_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods_today[0])
             generate_row_of(template, seed_periods_today[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             resp = auth_client.get(
@@ -221,7 +212,7 @@ class TestCarryForwardPreviewSuccess:
         with app.app_context():
             template = _make_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods_today[0])
-            _add_entry(source, seed_user, "100.00")
+            _add_entry(source, "100.00")
             db.session.commit()
             current = derived_span(current_pay_period(seed_user["user"].id))
 
@@ -343,7 +334,7 @@ class TestCarryForwardPreviewSuccess:
             )
             envelope_source = generate_row_of(envelope_t, seed_periods_today[0])
             generate_row_of(envelope_t, seed_periods_today[1])
-            _add_entry(envelope_source, seed_user, "20.00")
+            _add_entry(envelope_source, "20.00")
 
             discrete_t = _make_discrete_template(seed_user)
             generate_row_of(discrete_t, seed_periods_today[0])
@@ -384,7 +375,7 @@ class TestCarryForwardPreviewConfirmGating:
             template = _make_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods_today[0])
             generate_row_of(template, seed_periods_today[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             resp = auth_client.get(
@@ -434,7 +425,7 @@ class TestCarryForwardPreviewConfirmGating:
             moved_by_the_owner(
                 generate_row_of(template, following), into=current_period,
             )
-            _add_entry(source, seed_user, "40.00")
+            _add_entry(source, "40.00")
             db.session.commit()
 
             resp = auth_client.get(
@@ -625,7 +616,7 @@ class TestCarryForwardPreviewReadOnly:
             template = _make_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods_today[0])
             target = generate_row_of(template, seed_periods_today[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             def _snapshot():
@@ -668,7 +659,7 @@ class TestCarryForwardPreviewReadOnly:
         with app.app_context():
             template = _make_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods_today[0])
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             assert (
@@ -726,7 +717,7 @@ class TestCarryForwardPreviewEndToEnd:
         with app.app_context():
             template = _make_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods_today[0])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             # The route resolves the target as the period containing the

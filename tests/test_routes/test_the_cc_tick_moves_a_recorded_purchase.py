@@ -37,10 +37,10 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, entry_service, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import SettleDay, record_settle_day
+from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects
 from tests._cards import add_card
-from tests._test_helpers import create_account_of_type, typed
+from tests._test_helpers import create_account_of_type, purchase_row, typed
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _KROGER_LINE,
@@ -385,11 +385,10 @@ class TestThePostingDayGoesWithTheOldAccount:
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
-            kroger = _purchase(seed_user, txn, "12.34", "Kroger")
-            record_settle_day(kroger, SettleDay(
-                day=_day(seed_user) + timedelta(days=1),
-                basis=SettledDayBasisEnum.ENTERED,
-            ))
+            kroger = purchase_row(
+                txn, Decimal("12.34"), _day(seed_user),
+                bank_day=_day(seed_user) + timedelta(days=1), description="Kroger",
+            )
             db.session.commit()
 
             response = _save(auth_client, txn, kroger, _ticked)

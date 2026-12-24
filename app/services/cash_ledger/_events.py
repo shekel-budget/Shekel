@@ -387,9 +387,11 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             task#4588).
         purchased_on: The day the movement was MADE, never after
             :attr:`settled_on` (``ck_transaction_entries_settled_not_before_purchase``).
-            Its one reader is the card rule too, where a refund counts from the
-            day it was made whether or not it has posted, as it does in flight
-            (:attr:`InFlightMovement.purchased_on`).
+            Read on a card alone: a refund counts from the day it was made
+            whether or not it has posted, as it does in flight
+            (:attr:`InFlightMovement.purchased_on`), a purchase accrues interest
+            from it (``balance_at._card_charges``), and cash back is earned at
+            the rate in effect on it (``balance_at._card_rewards``).
         is_purchase: Whether the movement is a purchase recorded against an
             envelope rather than its parent's own payment, a bill's, a paycheck's
             or a transfer side's (``covers_settlement``).  Its one reader is the

@@ -9,9 +9,16 @@ it, so no session sets a step's turn. It hands out, in this order:
 3. each active goal in Josh's rank, up to its lane limit. In a goal the step that holds up the most
    goes first, and what a step needs goes ahead of it, whatever goal that is in.
 
+**A place in a goal is a session open on this machine**, working or idle at its prompt. A card whose
+session was closed fills none, and goes before every new step of its goal, while nothing it waits on
+is open and it is not On hold. `lane`, the one word Josh starts a session with, does what
+`quill next` answers (ruling#5775). Once a step has gone unsorted a week, one start is `/planner`'s
+run, after what an alert filed and before the goals.
+
 Josh may drag a row anywhere, and his place wins; what that row needs moves up with it
-(ruling#6353). A step in the Backlog is handed out only when a step above needs it, and one On hold
-never.
+(ruling#6353). A step that decides again what he reopened comes first in its goal, before the rows
+he placed, until he places one above it (step#5782). A step in the Backlog is handed out only when a
+step above needs it, and one On hold never.
 
 So a session filing a step says two things: the goal it serves, and what it waits on.
 

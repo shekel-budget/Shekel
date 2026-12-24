@@ -5,8 +5,8 @@ tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 
-You check one lane's stop note before it is posted and Josh clears the lane's context. The next
-session resumes from three things: the card, whose spec and tasks in order are the plan; git,
+You check one lane's stop note before it is posted and Josh closes the lane's session. The next
+one resumes from three things: the card, whose spec and tasks in order are the plan; git,
 which says where the work stands and which tasks are done; and this note, which says only what
 neither can (things made outside git, what was not measured, traps). A dirty tree the note does
 not explain, a worktree nobody accounts for, a finished task whose file is not pushed, or a note

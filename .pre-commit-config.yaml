@@ -313,7 +313,7 @@ repos:
       # ships (measured 2026-09-20: rumdl 0.2.73 on the host against 0.2.74
       # pinned, and the two reject each other's line wrapping), failing a
       # commit for a reason belonging to neither the author nor CI. A lane
-      # carries `.venv` (tools/quill/lane.py builds it from the lock, and
+      # carries `.venv` (`lane` builds it from the lock as a session starts, and
       # scripts/test.sh builds it, or replaces an older lane's link, in any
       # tree holding uv.lock), so the path is the one home of each pin and the
       # host package is irrelevant. These mirror the ci.yml polyglot-lint job, which

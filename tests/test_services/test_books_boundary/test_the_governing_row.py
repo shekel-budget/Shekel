@@ -10,6 +10,7 @@ from app.models.account_opening import AccountOpening
 from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import account_opening_fact
 from tests._test_helpers import (
+    add_txn,
     append_only_guard_lifted,
     create_account_of_type,
     create_settled_cash_transaction,
@@ -296,9 +297,9 @@ class TestTheGoverningRowIsWhatIsGraded:
         with app.app_context():
             account = seed_user["account"]
             opened_on = _books_open_on(account)
-            parent = create_settled_cash_transaction(
-                seed_user, seed_periods[0], Decimal("40.00"),
-                settled_on=opened_on + timedelta(days=5), name="envelope",
+            parent = add_txn(
+                db.session, seed_user, seed_periods[0], "envelope", "40.00",
+                is_envelope=True,
             )
             entry = TransactionEntry(
                 **figure_source_columns(),

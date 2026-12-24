@@ -7,16 +7,15 @@ import pytest
 import sqlalchemy as sa
 
 from app import ref_cache
-from app.enums import AccountOpeningSourceEnum, SettledDayBasisEnum
+from app.enums import AccountOpeningSourceEnum
 from app.exceptions import ValidationError
 from app.models.account_opening import AccountOpening
-from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import account_opening_fact, earliest_recorded_movement_day
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.settle_day import SettleDay, record_settle_day
+from tests._events import bought, paid
 from tests._test_helpers import (
+    add_txn,
     create_settled_cash_transaction,
-    figure_source_columns,
     refused_by_database_rule,
 )
 
@@ -97,29 +96,16 @@ class TestTheTwoTiersAgree:
         with app.app_context():
             account = _cash_account(seed_user, "PostedPurchase")
             opened_on = account_opening_fact(account.id).opened_on
-            parent = create_settled_cash_transaction(
-                seed_user, seed_periods[1], Decimal("40.00"),
-                account=account, name="Envelope",
-                settled_on=opened_on + timedelta(days=5),
+            parent = add_txn(
+                db.session, seed_user, seed_periods[1], "Envelope", "40.00",
+                account=account, is_envelope=True,
             )
             purchase_day = opened_on + timedelta(days=2)
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=parent.id,
-                account_id=account.id,
-                owner_id=parent.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("10.00"),
+            bought(
+                parent, Decimal("10.00"), purchase_day, bank_day=purchase_day,
                 description="A posted purchase",
-                purchased_on=purchase_day,
             )
-            db.session.add(entry)
-            db.session.flush()
-            record_settle_day(
-                entry,
-                SettleDay(day=purchase_day, basis=SettledDayBasisEnum.OBSERVED),
-            )
-            db.session.flush()
+            paid(parent, on=opened_on + timedelta(days=5))
 
             # Earlier than the PARENT's own settle day, so only the entries
             # arm of the union can be answering.

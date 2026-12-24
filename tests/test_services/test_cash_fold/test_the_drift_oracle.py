@@ -14,6 +14,7 @@ from tests._test_helpers import (
     override_anchor,
     period_window,
     read_pass,
+    today_is,
 )
 
 from ._helpers import _instant
@@ -258,6 +259,9 @@ def _add_drift_stray_dated_rows(db_session, seed_user, periods):
 def _build_drift_shape(db_session, seed_user, periods):
     """Create the 52-period mixed shape on the seed user's Checking account.
 
+    The caller's today is :data:`_DRIFT_AS_OF`, the day the shape is read: its
+    rows settle up to that August, and no door dates a settle after today.
+
     Args:
         db_session: The test ``db.session``.
         seed_user: The ``seed_user`` fixture dict.
@@ -475,7 +479,8 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
         to every later column, so each column is asserted individually rather
         than only the total.
         """
-        _build_drift_shape(db.session, seed_user, seed_periods_52)
+        with today_is(_DRIFT_AS_OF):
+            _build_drift_shape(db.session, seed_user, seed_periods_52)
         expected = _drift_oracle(seed_periods_52)
 
         actual = _drift_period_map(seed_user, seed_periods_52)
@@ -531,7 +536,8 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
             hold back ``77.11`` (period 40) and ``88.23`` (period 44) --
             ``10,274.05 + 41,058.57 - 1,099.89 - 77.11 - 88.23 = $50,067.39``.
         """
-        _build_drift_shape(db.session, seed_user, seed_periods_52)
+        with today_is(_DRIFT_AS_OF):
+            _build_drift_shape(db.session, seed_user, seed_periods_52)
 
         actual = _drift_period_map(seed_user, seed_periods_52)
 

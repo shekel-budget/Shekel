@@ -37,6 +37,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    add_txn,
     figure_source_columns,
     _db_clock_insert_attrs,
     _rewrite_db_clock_calls,
@@ -250,9 +251,9 @@ class TestTheDatabaseClockIsTheTestClock:
         timestamps were frozen and whose ``entry_date`` was not.
         """
         with app.app_context():
-            txn = create_settled_cash_transaction(
-                seed_user, seed_periods[5], Decimal("30.00"),
-                name="N-65: raw text default",
+            txn = add_txn(
+                db.session, seed_user, seed_periods[5],
+                "N-65: raw text default", "30.00", is_envelope=True,
             )
             entry = TransactionEntry(
                 **figure_source_columns(),

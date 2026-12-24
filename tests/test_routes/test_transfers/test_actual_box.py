@@ -17,6 +17,7 @@ from tests._ledger_reads import (
     linked_net_by_date,
     net_booked_by_day,
 )
+from tests._events import shown
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -47,12 +48,7 @@ class TestThePatchGradesEachBoxOnItsOwn:
         """A settled transfer: Checking bank-shown on *day*, Savings borrowing it."""
         savings = _create_savings_account(seed_user)
         xfer = _create_transfer(seed_user, seed_periods_today, savings)
-        transfer_service.settle_transfer(
-            xfer.id, seed_user["user"].id,
-            side_days=(transfer_service.SideDay(
-                xfer.from_account_id, an_observed_day(day),
-            ),),
-        )
+        shown(xfer, -xfer.amount, day, account=seed_user["account"])
         db.session.commit()
         return xfer
 

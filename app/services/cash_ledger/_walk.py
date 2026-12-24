@@ -129,10 +129,10 @@ class CashLedgerWalk:
     (:mod:`app.services.balance_at._assertions`), not a property of the facts.
 
     Attributes:
-        source_facts: One :class:`~._events.CashSourceFact` per settled
-            balance-contributing row AND per posted purchase recorded against
-            one (ruling **R-FM**, plan step X-f3b), ascending by
-            ``(settled_on, entry_id)``.  **None is dated at or
+        source_facts: One :class:`~._events.CashSourceFact` per dated
+            movement, a payment AND a posted purchase alike (ruling **R-FM**,
+            plan step X-f3b), whatever became of its plan (step#6230),
+            ascending by ``(settled_on, entry_id)``.  **None is dated at or
             before :attr:`opening`'s day** -- an opening equity is that day's
             CLOSING balance (ruling **R-HG**, plan step X-f3c-2b), so such a
             row is already inside the level this walk's fold seeds at, and a
@@ -323,10 +323,8 @@ class OwnerCashRecords:
         movements: Every dated movement the owner holds in the scenario with
             its parent -- its plan row, or the
             :class:`~app.services.transfer_legs.TransferLeg` whose record it
-            is -- ascending by movement id.  The transfer arm states no
-            contributing gate in SQL (:func:`._movement_scope._dated_arms`);
-            :func:`~._cash_leg.movement_cash_leg`, which values each for the
-            reader that books its lines, asks the parent's.
+            is -- ascending by movement id, and valued for the reader that
+            books its lines by :func:`~._cash_leg.movement_cash_leg`.
         walks: ``{account id: its CashLedgerWalk}``, one per account asked
             for, each equal to :func:`walk_cash_ledger`'s for that account
             (each account is the owner's, which :func:`owner_cash_records`

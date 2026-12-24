@@ -146,30 +146,37 @@ class TestSettleFromEntriesExpense:
 
 
 class TestSettleFromEntriesIncome:
-    """Income is never settled from purchases, because it never takes any.
+    """Income holding purchases is Received at what they come to.
 
-    An income definition set to take them cannot be stored
-    (``ref.leftover_answers_by_type``, step#6530), so the branch that marked
-    such a row Received at its purchases' sum had no row left to reach it.
+    No door makes such a row: an income definition set to take purchases cannot
+    be stored (``ref.leftover_answers_by_type``, step#6530), and the purchase
+    door refuses income.  A direct write can, and the rule is the same as any
+    row's that holds purchases (ruling **R-BAL78**, step#6230).
     """
 
-    def test_income_holding_purchases_by_a_direct_write_is_refused(
+    def test_income_with_entries_sets_received(
         self, app, db, seed_user, seed_periods,
     ):
-        """No door records a purchase on income; one written past them settles nothing."""
+        """Income + entries: status=RECEIVED, actual=sum, day recorded."""
         with app.app_context():
             template = _make_template(
                 seed_user, income=True, amount="2500.00",
             )
             txn = generate_row_of(template, seed_periods[0])
-            _make_entry(txn.id, seed_user["user"].id, "1000.00", "Direct deposit 1")
+            user_id = seed_user["user"].id
+
+            _make_entry(txn.id, user_id, "1000.00", "Direct deposit 1")
+            _make_entry(txn.id, user_id, "1500.00", "Direct deposit 2")
             db.session.flush()
 
-            with pytest.raises(ValidationError, match="not envelope-tracked"):
-                transaction_service.settle_from_entries(txn)
+            transaction_service.settle_from_entries(txn)
+            db.session.commit()
 
-            assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert txn.settled_on is None
+            db.session.refresh(txn)
+            # 1000 + 1500 = 2500
+            assert settled_figure(txn) == Decimal("2500.00")
+            assert txn.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
+            assert txn.settled_on is not None
 
 
 # ── Settle-day handling ──────────────────────────────────────────────

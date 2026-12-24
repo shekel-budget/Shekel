@@ -61,15 +61,14 @@ in a basis one screen away.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.cash_ledger import in_flight_movements, planned_deltas
 from app.services.transfer_legs import planned_transfer_legs
 from tests._cards import add_card
 from tests._test_helpers import (
     add_entry,
     add_txn,
+    cancelled_by_hand,
     create_envelope_txn,
     create_savings_account,
     create_transfer,
@@ -97,19 +96,6 @@ def _unreconciled(*rows):
     was valuing.
     """
     return planted_basis(*rows)
-
-
-def _set_status(txn, status_enum):
-    """Move *txn* to *status_enum* through the status seam, as every door does.
-
-    Written against the enum rather than a ``Status`` row queried by NAME,
-    which is the project's reference-table rule: ids drive logic, name strings
-    are display only.  The suites this moved from queried
-    ``Status.filter_by(name=...)`` directly, and this assigned ``status_id``
-    past the seam; :func:`~app.services.status_seam.apply_status_change`
-    reaches the status the cases below need (Cancelled).
-    """
-    status_seam.apply_status_change(txn, ref_cache.status_id(status_enum))
 
 
 def _add_outstanding_purchases(db_session, seed_user, txn, entries):
@@ -191,6 +177,8 @@ class TestOnlyProjectedRowsContribute:
     ):
         """A Cancelled row with entries is excluded.
 
+        Written by hand: no door cancels an envelope that holds a purchase
+        (ruling#2033, step#6230).
         Figure: 0.00 (reduction: (0.00, 0.00)).  (Was: the balance stayed at 5000.00.)
         """
         with app.app_context():
@@ -198,8 +186,8 @@ class TestOnlyProjectedRowsContribute:
                 seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
             )
             _add_outstanding_purchases(db.session, seed_user, txn, [("200.00", False)])
-            _set_status(txn, StatusEnum.CANCELLED)
             db.session.commit()
+            txn = cancelled_by_hand(db.session, txn)
 
             assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}
 

@@ -211,8 +211,8 @@ def create_entry(
             f"'{LeftoverAnswerEnum.CARRIES_OVER.value}' first."
         )
 
-    # Status guard: a CANCELLED transaction cannot accept entries -- it is
-    # excluded from balance, so adding entries makes no sense.  Routed
+    # Status guard: a CANCELLED transaction cannot accept entries -- it
+    # expects no spending, so a purchase belongs under a live one.  Routed
     # through the centralized per-status predicate (D6-09 / MED-02).  A
     # second guard refused a row stored in Credit (OQ-10: an envelope puts
     # each purchase on the card by its CC tick) until step#1034's migration

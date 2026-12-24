@@ -49,6 +49,7 @@ from app.services.status_seam._record import (
 from app.services.status_seam._covering import sync_covering_movement
 from app.services.status_seam._refusals import (
     StatusBearingRow,
+    reject_cancelling_held_purchases,
     reject_figure_without_settled_status,
     reject_future_settle_day,
     reject_nothing_moved_on_the_card,
@@ -365,7 +366,10 @@ def apply_status_change(
          an envelope that carried money into a row already settled
          (:func:`~._refusals.reject_revert_of_a_spent_carry`,
          **ruling#3977**), and of a card's Cash back row
-         (:func:`~._way_back.reject_reopening_cash_back`, step#1038).
+         (:func:`~._way_back.reject_reopening_cash_back`, step#1038).  So does
+         a cancel of a row that holds a purchase
+         (:func:`~._refusals.reject_cancelling_held_purchases`,
+         **ruling#2033**).
       2. assign ``status_id``.
       3. maintain the SETTLEMENT RECORD -- ``settled_on``,
          ``settled_day_basis_id``, the clearing link and the COVERING MOVEMENT
@@ -529,7 +533,10 @@ def apply_status_change(
             ruling **R-PC97**) or undoes a carry already spent
             (:func:`~._refusals.reject_revert_of_a_spent_carry`,
             **ruling#3977**) or reopens a card's Cash back row
-            (:func:`~._way_back.reject_reopening_cash_back`),
+            (:func:`~._way_back.reject_reopening_cash_back`), if a cancel is of
+            a ``Transaction`` holding a purchase
+            (:func:`~._refusals.reject_cancelling_held_purchases`,
+            **ruling#2033**),
             or if the payment this act takes out of its
             matches would free other bank lines than *press*'s page named (ruling
             **R-CC127**).
@@ -642,12 +649,14 @@ def apply_status_change(
         # Asked AFTER the books: that refusal has no remedy on another row, and
         # this one sends the owner to set the next envelope back first.
         reject_revert_of_a_spent_carry(row, new_status_id)
+        # Spending under a plan is not cancelled away (**ruling#2033**).
+        reject_cancelling_held_purchases(row, new_status_id)
     # Read BEFORE the assignment, for the covering movement below: whether
     # this act moves the row's record at all is a question about the status
     # the row is LEAVING as well as the one it enters.  A move with neither
     # end in the settled band (the cancel of a Projected row, the restore of
-    # a Cancelled one) moves none, so the covering arm is not called and the
-    # row's entries are not read: the one predicate the transfer's arm and
+    # a Cancelled one) moves none, so the covering arm is not called and reads
+    # no entries: the one predicate the transfer's arm and
     # status writer ask (task#2139).
     touches_band = touches_settled_band(row, new_status_id)
     # Read BEFORE the assignment too, and for the same reason: whether this

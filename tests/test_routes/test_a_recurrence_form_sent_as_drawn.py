@@ -4,14 +4,16 @@ The server draws ``disabled`` only on a control it locks.  A box that is off bec
 control's choice (the interval beside "Does not repeat", the end date beside a count) is turned off
 by ``recurrence_form.js`` once the page is shown, so a form sent before that posts every such box.
 These cases send each form exactly as the server drew it and read what was stored: the box the
-choices do not name changes nothing.
+choices do not name changes nothing.  ``leftover_setting.js`` turns off "Money left over" for
+income the same way.
 """
 
 from datetime import timedelta
 
 import pytest
 
-from app.enums import RecurrenceUnitEnum
+from app import ref_cache
+from app.enums import LeftoverAnswerEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
@@ -74,6 +76,7 @@ class TestAFormSentAsDrawn:
             "category_id": seed_user["categories"]["Rent"].id,
             "transaction_type_id": expense.id,
             "account_id": seed_user["account"].id,
+            "leftover_answer_id": ref_cache.leftover_answer_id(LeftoverAnswerEnum.CARRIES_OVER),
             **cadence_payload(
                 unit=says["unit"], interval_n=says["interval_n"], starts_on=today,
                 max_per_month=says.get("max_per_month"),
@@ -97,6 +100,35 @@ class TestAFormSentAsDrawn:
 
         assert saved.headers["Location"].endswith("/templates")
         assert _stored_rule("Water") == before
+
+    def test_an_untouched_income_answers_nothing(self, auth_client, seed_user):
+        """Its hidden "Starting with" posts a paycheck and no answer, which stores no change."""
+        income = db.session.query(TransactionType).filter_by(name="Income").one()
+        created = auth_client.post("/templates", data={
+            "name": "Rent received",
+            "amount": "300.00",
+            "category_id": seed_user["categories"]["Rent"].id,
+            "transaction_type_id": income.id,
+            "account_id": seed_user["account"].id,
+            **cadence_payload(
+                unit=RecurrenceUnitEnum.MONTH, interval_n=1, starts_on=display_today(),
+            ),
+            **end_bound_payload(NeverEnds()),
+        })
+        assert created.headers["Location"].endswith("/templates")
+        item = db.session.query(TransactionTemplate).filter_by(name="Rent received").one()
+        answer = item.leftover_answer_id
+
+        action = f"/templates/{item.id}"
+        sent = form_as_posted(auth_client, f"{action}/edit", action)
+        assert "leftover_answer_id" not in sent
+        assert sent["leftover_start_period_id"], "the script's own list was drawn off"
+        saved = auth_client.post(action, data=sent)
+
+        assert saved.headers["Location"].endswith("/templates")
+        db.session.expire_all()
+        assert (item.is_income, item.leftover_answer_id) == (True, answer)
+        assert not item.leftover_changes
 
     def test_a_new_transfer_that_does_not_repeat_is_one_transfer(self, auth_client, seed_user):
         """The interval box's 1 rides beside "Does not repeat" and makes no rule."""

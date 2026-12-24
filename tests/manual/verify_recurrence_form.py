@@ -142,6 +142,7 @@ from _recurrence_form_kit import (
     _sql,
 )
 from _recurrence_form_leftover import (
+    _drive_leftover_back,
     _drive_leftover_choice,
     _drive_leftover_start,
 )
@@ -326,6 +327,7 @@ def main() -> int:
         # Transaction-only: a transfer has no money left over.
         _drive_leftover_choice(page)
         _drive_leftover_start(page)
+        _drive_leftover_back(page)
         # Transfer-only: the transaction form has no destination account, so
         # its definition can never be a loan payment.
         _drive_loan_destination_lock(page)

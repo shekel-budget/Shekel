@@ -19,7 +19,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     settlement_if_settling,
 )
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import _add_txn_entry, _scenario_id
 

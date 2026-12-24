@@ -1,8 +1,9 @@
 """The partition holds every status once, reads no pricing table, and refuses the rest.
 
-:func:`app.services.loan_loaders.income_legs` splits the transfers into a loan
-into its SETTLED and PROJECTED halves, and these three controls grade what
-that split claims of itself:
+:func:`app.services.loan_loaders.settled_payments` and
+:func:`app.services.loan_loaders.projected_income_legs` are the SETTLED and
+PROJECTED halves of the payments into a loan, and these three controls grade
+what the two claim together:
 
 * :class:`TestEveryStatusLandsOnce` -- the two halves together are every live,
   non-excluded transfer into the loan, once.  That is a claim about
@@ -51,6 +52,8 @@ from tests._test_helpers import (
     make_transfer_template,
     on_both_sides,
 )
+
+from ._helpers import _halves
 
 
 def _make_loan(seed_user):
@@ -287,12 +290,8 @@ class TestEveryStatusLandsOnce:
                     ~Transfer.status_id.in_(balance_excluded_status_ids()),
                 )
             )
-            halves = loan_loaders.income_legs(
-                loan.id, scenario_id,
-            )
-            produced = sorted(
-                leg.transfer.id for leg in [*halves.settled, *halves.projected]
-            )
+            settled, projected = _halves(loan, scenario_id)
+            produced = sorted(settled + projected)
 
             # Non-vacuous in both directions: the query must have kept some
             # transfers and dropped some, or "the two agree" says nothing.
@@ -330,13 +329,15 @@ class TestEveryStatusLandsOnce:
 #: step before it found nothing, and a control that names a table its fixture
 #: cannot reach grades the fixture.
 _PRICING_TABLE = "budget.transfer_templates"
-#: The PLAN relation, read exactly once PER HALF by the partition -- each
-#: half's own statement (the projected half's since plan step
-#: balance:X-bi-6a, the settled half's since balance:X-bi-6-4b), asserted so a
-#: payment that arrived through a per-row walk would be seen.  *It was once,
-#: for the projected half alone, until the settled half moved onto transfers
-#: (rule-5 re-expression, developer approval 2026-09-24).*
+#: The PLAN relation, asserted so a payment that arrived through a per-row walk
+#: would be seen.
 _PLAN_TABLE = "budget.transfers"
+#: How many statements read it: the planned payments, the money that arrived
+#: (its transfers joined to it) and the closes at ``$0.00``, one each, whatever
+#: the number of payments.  The closes are asked of the plan on their own since
+#: step#6231, whose Decision that is: no money moved, so the reader of money
+#: that moved cannot answer them.  The settled half was one statement until then.
+_PLAN_READS = 3
 
 
 class TestThePartitionReadsNoPricingTable:
@@ -366,13 +367,13 @@ class TestThePartitionReadsNoPricingTable:
     def test_the_partition_reads_no_pricing_table(
         self, app, db, seed_user, seed_periods,
     ):
-        """``income_legs`` prices nothing.
+        """The two halves price nothing.
 
         The whole point of the seam: a caller that reads no figure must not
         pay for -- or be able to fail on -- the tier that prices one, and a
         caller that prices the legs has the amount model's door load what
-        pricing reads.  The plan relation itself is read TWICE -- each half's
-        own load (see ``_PLAN_TABLE``), not a pricing walk.
+        pricing reads.  The plan relation itself is read once by each load
+        (see ``_PLAN_READS``), not by a pricing walk.
         """
         with app.app_context():
             loan = _make_loan(seed_user)
@@ -381,16 +382,19 @@ class TestThePartitionReadsNoPricingTable:
             db.session.expire_all()
 
             with _statements_issued() as statements:
-                halves = loan_loaders.income_legs(
+                settled = loan_loaders.settled_payments(
+                    loan.id, seed_user["scenario"].id,
+                )
+                projected = loan_loaders.projected_income_legs(
                     loan.id, seed_user["scenario"].id,
                 )
 
-            assert len(halves.settled) + len(halves.projected) == _SEAM_SHADOWS, (
+            assert len(settled) + len(projected) == _SEAM_SHADOWS, (
                 "the partition came back short -- a control over what a load "
                 "reads must first have loaded something"
             )
             assert len({
-                leg.transfer.transfer_template_id for leg in halves.projected
+                leg.transfer.transfer_template_id for leg in projected
             }) == _SEAM_PROJECTED, (
                 "the projected payments do not carry distinct definitions -- "
                 "the count below could not tell a lazy walk from an eager load"
@@ -402,9 +406,9 @@ class TestThePartitionReadsNoPricingTable:
                 f"back into the loader, so a caller reading no figure is "
                 f"paying for the tier that prices one"
             )
-            assert _reads_of(_PLAN_TABLE, statements) == 2, (
-                "the plan relation was read other than once per half: each "
-                "half is loaded from it in ONE statement"
+            assert _reads_of(_PLAN_TABLE, statements) == _PLAN_READS, (
+                "the plan relation was read other than once by each load: the "
+                "planned payments, the money that arrived, the closes at $0.00"
             )
 
 
@@ -436,13 +440,9 @@ class TestThePartitionIsTotal:
             scenario_id = seed_user["scenario"].id
             # It places the row before the predicate is narrowed, so the refusal
             # below is the narrowing and not the fixture.
-            assert _legs.income_legs(
-                loan.id, scenario_id,
-            ).settled
+            assert _legs.settled_payments(loan.id, scenario_id)
 
             monkeypatch.setattr(_legs, "settled_status_ids", frozenset)
 
             with pytest.raises(ValueError, match="neither settled nor Projected"):
-                _legs.income_legs(
-                    loan.id, scenario_id,
-                )
+                _legs.settled_payments(loan.id, scenario_id)

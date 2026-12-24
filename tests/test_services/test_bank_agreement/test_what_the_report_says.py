@@ -56,7 +56,7 @@ class TestWhichSideRestsOnAnAssumption:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            opening = walk.anchor_facts[0].observed_on
+            opening = walk.anchor_facts[0].observed_on.civil
             first, second = (
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )
@@ -97,7 +97,7 @@ class TestWhichSideRestsOnAnAssumption:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            only = walk.anchor_facts[0].observed_on + timedelta(days=1)
+            only = walk.anchor_facts[0].observed_on.civil + timedelta(days=1)
             _seed_import(
                 db, seed_user["account"], stated="500.00",
                 effective_on=only,

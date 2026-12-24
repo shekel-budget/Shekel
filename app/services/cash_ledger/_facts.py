@@ -42,10 +42,8 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.transaction import Transaction
-from app.services.transfer_legs import (
-    TransferLeg,
-    planned_transfer_legs,
-)
+from app.services.money_moved import Share, on_its_way
+from app.services.transfer_legs import PlanItem, planned_transfer_legs
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -53,7 +51,6 @@ from app.utils.balance_predicates import (
 )
 
 from ._amounts import ReconciledThrough
-from ._events import InFlightMovement, in_flight_movements
 
 
 @dataclass(frozen=True)
@@ -384,29 +381,22 @@ def reconciled_through(account_id: int) -> ReconciledThrough:
 
 def planned_cash_rows(
     account_id: int, scenario_id: int,
-) -> list[Transaction | TransferLeg | InFlightMovement]:
-    """Return an account's plan: its projected rows, transfer legs and movements in flight.
+) -> list[PlanItem | Share]:
+    """Return an account's plan: its projected rows, transfer legs and money on its way.
 
     The PLAN half of the cash event stream, and the structural twin of
-    :func:`app.services.cash_ledger.settled_cash_facts` beside it: that half
+    :func:`app.services.money_moved.moved_on`: that half
     is every DATED movement on the account, this half is everything the
     projection must still hold -- three kinds since plan step
     ``balance:X-bi-4a``, each a ruling:
 
-    **A movement IN FLIGHT is a plan item** (ruling **R-BAL77**): a purchase
-    recorded against a contributing envelope, open or closed, that the bank
-    has not been seen to take
-    (:func:`~app.services.cash_ledger._events.in_flight_movements`, the
-    un-dated half of the ONE movement stream the settled twin reads the dated
-    half of).  It is worth its own figure and lands no earlier than the day it
-    happened; the Projected envelope it sits under reserves only its UNSPENT
-    budget (:func:`~._carry.unspent_budget`), so the two never
-    hold the same dollars back twice.  Through ``X-bi-3e`` a Projected
-    envelope's reservation carried its un-dated purchases inside one
-    ``max`` and a CLOSED envelope's row leg booked them on the close day;
-    the identity ``max(a, b) = b + max(a - b, 0)`` is what split the first
-    into this item plus the unspent budget, and the ruling is what deleted
-    the second.
+    **Money on its way is a plan item** (ruling **R-BAL77**): a purchase the bank
+    has not been seen to take (:func:`app.services.money_moved.on_its_way`), the
+    un-dated half of the ONE movement stream the settled twin reads the dated half
+    of.  It is worth its own figure and lands no earlier than the day it happened;
+    the Projected envelope it sits under reserves only its UNSPENT budget
+    (:func:`~._carry.unspent_budget`), so the two never hold the same dollars back
+    twice.
 
     **A still-projected transfer's leg is DERIVED from the parent row, not read
     off its shadow** (ruling **R-BAL13**).  The two shadow ``Transaction`` rows
@@ -432,10 +422,8 @@ def planned_cash_rows(
     date, deletion or scenario the plan followed the PARENT, which is ruling
     **R-JA**'s direction; with the shadows gone the parent is the only row.
 
-    * a DATED movement can be dated by this leaf -- its ``settled_on`` is a
-      STORED fact and nothing derives it (plan step X-f1, ruling R-EC) -- so
-      ``_events`` returns it valued and dated, as a
-      :class:`~app.services.cash_ledger.CashSourceFact`;
+    * a DATED movement carries the bank's day as a STORED fact, so its reader
+      hands it over valued and dated;
     * a plan item cannot.  A projected row's effective date is
       ``max(its attribution date, as_of + 1 day)`` and a movement in flight's
       is ``max(the day it happened, as_of + 1 day)`` (ruling R-G: "a plan
@@ -488,17 +476,17 @@ def planned_cash_rows(
         Every still-Projected contributing row of the account's OWN, followed
         by one :class:`~app.services.transfer_legs.TransferLeg` per live
         still-projected transfer the account is on, followed by one
-        :class:`~app.services.cash_ledger._events.InFlightMovement` per
-        un-dated purchase on the account.  Unordered: the fold groups them by
+        :class:`~app.services.money_moved.Share` per un-dated purchase on the
+        account.  Unordered: the fold groups them by
         day.
     """
-    rows: list[Transaction | TransferLeg | InFlightMovement] = (
+    rows: list[PlanItem | Share] = (
         _unwindowed_contributing_rows(
             account_id, scenario_id, is_projected_clause(Transaction),
         )
     )
     rows.extend(planned_transfer_legs(account_id, scenario_id, options=()))
-    rows.extend(in_flight_movements(account_id, scenario_id))
+    rows.extend(on_its_way(account_id, scenario_id))
     return rows
 
 
@@ -513,7 +501,7 @@ def _unwindowed_contributing_rows(
     through ``X-bi-3e``**, the settled half narrowing it to the settled
     statuses; since plan step ``balance:X-bi-4a`` the settled half reads no
     row at all -- it is every dated MOVEMENT on the account, loaded with its
-    parent in one statement (``_movement_scope._movements_of``, ruling
+    parent in one statement (``money_moved.moved_on``, ruling
     **R-BAL80**)
     -- so the four-relationship parent chain this loader's options then
     carried no longer cost a fold anything on the settled side (ledger row

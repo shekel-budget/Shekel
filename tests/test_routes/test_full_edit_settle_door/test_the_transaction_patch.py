@@ -12,7 +12,8 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from tests._ledger_reads import net_booked_by_day
 from tests._test_helpers import (
     an_asserted_day,

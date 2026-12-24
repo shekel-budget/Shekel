@@ -18,7 +18,7 @@ from app.services.cash_ledger import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import Statement, record_settled_days
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
@@ -228,7 +228,7 @@ class TestTheBulkWriterAsksForItself:
     It stamps a statement's day onto every ticked purchase with one
     ``query.update()``, by design (its own comment: "there is no ORM instance
     to hand that function"), so the refusal
-    :func:`app.services.settle_day.record_settle_day` inherits cannot reach it.
+    :func:`app.services.settle_day_writer.record_settle_day` inherits cannot reach it.
     It asks the same predicate itself, and this is the control that says so.
 
     **Reachable rather than theoretical.**  An assertion's ``observed_on`` is

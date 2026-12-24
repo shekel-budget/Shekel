@@ -310,7 +310,7 @@ class TestItIsOneFigureAndNotThePerAssertionPlug:
 
             ctx = BalanceContext.build(seed_user["user"].id)
             corrections = assembled_fold(seed_user["account"], ctx).corrections
-            booked = {row.observed_on: row.delta for row in corrections}
+            booked = {row.observed_on.civil: row.delta for row in corrections}
 
             # The per-assertion plugs are real and they are LARGE...
             assert booked[date(2026, 3, 2)] == Decimal("1000.00")

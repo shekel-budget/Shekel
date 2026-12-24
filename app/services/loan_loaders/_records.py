@@ -9,7 +9,7 @@ kind is ONE body over a set of loans
 (:func:`._terms._standing_assertions_by_account`,
 :func:`._terms._rate_history_by_account`,
 :func:`._terms._escrow_lines_by_account`,
-:func:`._legs._settled_legs_by_account`), with the one-loan door every
+:func:`._legs._settled_payments_by_account`), with the one-loan door every
 per-loan caller keeps.  :func:`load_loan_records` runs each body once over
 every loan it is handed, so the statements do not grow with the number of
 loans, and hands each loan back the very values its doors answer.
@@ -28,9 +28,8 @@ from dataclasses import dataclass
 from app.models.escrow_line import EscrowLine
 from app.models.loan_params import LoanParams
 from app.services.amortization_engine import RateChangeRecord
-from app.services.transfer_legs import TransferLeg
 
-from ._legs import _settled_legs_by_account
+from ._legs import SettledPayment, _settled_payments_by_account
 from ._terms import (
     LoanAnchorFact,
     _escrow_lines_by_account,
@@ -52,14 +51,14 @@ class LoanRecords:
             no rate history (:func:`._terms.rate_change_records`' answer).
         escrow_lines: Its escrow lines with every version
             (:func:`._terms.load_escrow_lines`' list).
-        settled: Its settled payments' legs, each record held
-            (:func:`._legs.settled_income_legs`' list).
+        settled: Its payments that have happened
+            (:func:`._legs.settled_payments`' list).
     """
 
     anchor_facts: list[LoanAnchorFact]
     rate_changes: list[RateChangeRecord] | None
     escrow_lines: list[EscrowLine]
-    settled: list[TransferLeg]
+    settled: list[SettledPayment]
 
 
 def load_loan_records(
@@ -68,9 +67,9 @@ def load_loan_records(
     """Return each of *loans*' records, every kind loaded once for all of them.
 
     Statements: the standing statements 1, the rate history 1, the escrow
-    lines 1 and their versions 1 when any line exists, the settled payments
-    1, their pay periods 1 when any exists, and their records 1 when one is
-    not already in the session -- whatever the number of loans.  NONE for no
+    lines 1 and their versions 1 when any line exists, the money that arrived 1,
+    the closes at nothing 1, and the pay periods of each 1 when any exists --
+    whatever the number of loans.  NONE for no
     loan: an owner without a loan pays nothing for the loan half of a read.
 
     Args:
@@ -84,7 +83,7 @@ def load_loan_records(
     Raises:
         ValueError: A transfer into one of the loans carries a status that
             is neither settled nor ``Projected``
-            (:func:`._legs.settled_income_legs`' refusal).
+            (:func:`._legs.settled_payments`' refusal).
     """
     if not loans:
         return {}
@@ -92,7 +91,7 @@ def load_loan_records(
     standing = _standing_assertions_by_account(account_ids)
     rates = _rate_history_by_account(account_ids)
     escrow = _escrow_lines_by_account(account_ids)
-    settled = _settled_legs_by_account(account_ids, scenario_id)
+    settled = _settled_payments_by_account(account_ids, scenario_id)
     return {
         params.account_id: LoanRecords(
             anchor_facts=_merged_anchor_facts(

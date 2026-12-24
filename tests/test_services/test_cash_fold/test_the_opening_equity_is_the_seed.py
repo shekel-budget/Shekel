@@ -40,7 +40,7 @@ def _recorded_steps(account, scenario):
     walk = walk_cash_ledger(account.id, scenario.id)
     return sorted(
         dated_deltas(walk) + [
-            (correction.observed_on, correction.delta)
+            (correction.observed_on.civil, correction.delta)
             for correction in assertion_corrections(walk, None)
         ],
         key=lambda step: step[0],

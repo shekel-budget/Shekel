@@ -8,21 +8,11 @@ with an entered actual, an excluded status, a soft delete and an envelope's
 purchases -- and these answer the narrower question *how much of it actually
 crosses this bank account*.
 
-**A MOVEMENT's leg is the one the balance and the ledger read, and since plan
-step ``balance:X-bi-3b`` it is stated here ONCE** (:func:`movement_cash_leg`).
-A purchase recorded against an envelope, and the covering movement a settle
-writes for a bill, a paycheck or a transfer leg, moves its whole figure
-through its account in the parent's direction -- ruling **R-BAL35**: a
-movement's category, type and scenario are its plan row's, read through
-``transaction_id`` and never copied, so its direction is read the same way.
-Six readers spelled *a purchase is money leaving* for themselves before that
-step (the walk's fact producer, the ledger writer's target, the seam's family
-valuation, the statement matcher's offer, its accepted register and its undo
-dialog), every one of them correct for a purchase and every one of them
-``-figure`` for a covered paycheck, which is wrong by twice the figure.  The
-sign follows the transaction TYPE, never the account class, so the leg is
-correct whether the cash account is an asset (Checking) or a liability (a
-direct charge on a Credit Card account).
+**What money that MOVED is worth is not here**: it is
+:func:`app.services.money_moved.movement_cash_leg` since step#6231, below the
+loan packages, which need it and which this package imports.  The direction rule
+is that package's too (:func:`app.services.money_moved.signed_by_type`), read here
+for what a planned row would move.
 
 **A SETTLED ROW's own leg has NO reader since plan step ``balance:X-bi-4a``**
 (rulings **R-BAL77**, **R-BAL80**, **R-BAL81**).  The cash walk and the
@@ -75,6 +65,12 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.models.transaction import Transaction
+from app.services.money_moved import (
+    Share,
+    movement_figure_for,
+    share_of,
+    signed_by_type,
+)
 from app.utils.balance_predicates import is_balance_contributing
 
 
@@ -83,8 +79,8 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
 
     The ``Sigma(posted debit purchases)`` term ruling **R-FM** adds to the
     confirmed cash effect (plan step X-f3b).  A purchase carrying a recorded
-    bank posting day books its OWN cash leg on its OWN day (the fold's
-    :func:`~._events.settled_cash_facts`), so a row's leg priced beside it
+    bank posting day books its OWN cash leg on its OWN day
+    (:func:`app.services.money_moved.moved_on`), so a row's leg priced beside it
     must leave it out or the same dollars are counted twice.
 
     A plain transaction has no entries, so this is ``Decimal("0")`` and the
@@ -93,7 +89,7 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
     **PUBLIC for the reconcile panel** (finding **N-226**, plan step X-f2-c3):
     it prints what the STATEMENT will show for a tick beside what the tick
     BOOKS, and those differ by exactly :func:`off_statement_sum`'s two terms.
-    It takes this one rather than writing ``entry.settled_on is not None`` a
+    It takes this one rather than asking whether a purchase has a bank day a
     second time, so a change to what "already posted" means cannot leave the
     panel saying the old thing.
 
@@ -130,17 +126,13 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
         txn: The transaction whose posted purchases to sum.
 
     Returns:
-        The sum of ``amount`` over the transaction's purchases on its own
-        account carrying a ``settled_on``, as a ``Decimal``
-        (``Decimal("0")`` when there are none).
+        What the transaction's purchases on its own account that the bank has
+        taken come to, as a ``Decimal`` (``Decimal("0")`` when there are none).
     """
-    return sum(
-        (
-            entry.amount for entry in txn.purchases
-            if not _moves_elsewhere(txn, entry) and entry.settled_on is not None
-        ),
-        Decimal("0"),
-    )
+    return _come_to(txn, [
+        share for share in _bought_for(txn)
+        if not _moves_elsewhere(txn, share) and share.side.bank_day is not None
+    ])
 
 
 def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
@@ -165,21 +157,28 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
         txn: The transaction whose purchases to sum.
 
     Returns:
-        The sum of ``amount`` over the transaction's purchases whose
-        ``account_id`` is not the row's, as a ``Decimal`` (``Decimal("0")``
-        when there are none).
+        What the transaction's purchases on any account but its own come to, as
+        a ``Decimal`` (``Decimal("0")`` when there are none).
     """
+    return _come_to(txn, [
+        share for share in _bought_for(txn) if _moves_elsewhere(txn, share)
+    ])
+
+
+def _bought_for(txn: Transaction) -> list[Share]:
+    """Return the purchases recorded against *txn* as money that moved."""
+    return [share_of(entry) for entry in txn.purchases]
+
+
+def _come_to(txn: Transaction, shares: list[Share]) -> Decimal:
+    """Return what *shares* of *txn* come to as its budget counts them: a purchase adds."""
     return sum(
-        (
-            entry.amount for entry in txn.purchases
-            if _moves_elsewhere(txn, entry)
-        ),
-        Decimal("0"),
+        (movement_figure_for(txn, share.amount) for share in shares), Decimal("0"),
     )
 
 
-def _moves_elsewhere(txn: Transaction, entry) -> bool:
-    """Return whether *entry*'s money is NOT on its row's account.
+def _moves_elsewhere(txn: Transaction, share: Share) -> bool:
+    """Return whether *share*'s money is NOT on its row's account.
 
     The ONE predicate :func:`off_statement_sum`'s two terms partition on: an
     account of the purchase's own that differs from the row's (plan step
@@ -188,7 +187,7 @@ def _moves_elsewhere(txn: Transaction, entry) -> bool:
     complement, so the second term is exactly the rest.  The old CC flag was
     its other arm until step#1034 (finding#2975).
     """
-    return entry.account_id != txn.account_id
+    return share.side.account_id != txn.account_id
 
 
 def off_statement_sum(txn) -> Decimal:
@@ -238,8 +237,8 @@ def cash_leg_of(txn, gross: Decimal) -> Decimal:
     (``+`` income, ``-`` expense) -- behind the contributing gate: a Cancelled
     or soft-deleted row will settle at nothing, so it is worth ``0.00``
     whatever *gross* says.  That is a question about a PLAN, and
-    :func:`movement_cash_leg`, which values money that has moved, does not ask
-    it.  Its one caller is the statement
+    :func:`app.services.money_moved.movement_cash_leg`, which values money that
+    has moved, does not ask it.  Its one caller is the statement
     matcher (``statement_match._settle_price.settle_prices``, plan step
     ``bank_import:X-f6a-2``),
     which must compare a bank line against what the app would move if the
@@ -263,116 +262,4 @@ def cash_leg_of(txn, gross: Decimal) -> Decimal:
     """
     if not is_balance_contributing(txn):
         return Decimal("0.00")
-    return _signed_by_type(txn, gross)
-
-
-def movement_cash_leg(txn: Transaction, entry) -> Decimal:
-    """Return the signed cash ONE movement moves through its OWN account.
-
-    The movement's twin of :func:`cash_leg_of` (plan step
-    ``balance:X-bi-3b``, ruling **R-BAL35**): a purchase against an envelope
-    or the covering movement a settle wrote moves its whole stored figure in
-    its PARENT's direction -- ``+`` under an income row, ``-`` under an
-    expense -- through the ONE sign rule the parent's own leg reads.  A
-    purchase has no type of its own, exactly as it has no category of its
-    own: both are the plan row's.  WHICH account it moves through is the
-    movement's own ``account_id`` (ruling **R-BAL75**; the fold reads it
-    there since ``balance:X-bi-4``, and a door writes one other than the
-    row's since ``credit_card:CC-5-2``) -- this function answers how much
-    and which way, and takes no position on where.
-
-    **It asks nothing of the parent's STATE** (step#6230): the money moved,
-    whatever became of the plan it was recorded for, so a movement under a
-    Cancelled or soft-deleted parent moves its whole figure like any other.
-    It was worth ``0.00`` until that step, a second statement of the gate the
-    loader held (:func:`~._movement_scope._movements_of`).  A purchase the old
-    CC flag marked moved nothing too, until step#1034 put each on the card it
-    was bought on (ruling#5552, finding#2975): a purchase on a card is a
-    movement ON the card, and this figure is what it moves there.
-
-    It does NOT read ``settled_on``: whether a movement has POSTED is a
-    question about the event stream and the ledger, which both load the
-    dated movements alone (``_movement_scope._dated_arms``), while the
-    plan holds an UNPOSTED one in flight at the same figure
-    (``_events.in_flight_movements``) and the statement matcher prices it at
-    what the bank would show for it.  The one figure all three want is this.
-
-    Args:
-        txn: The movement's parent, in any state: a plan row, or a
-            :class:`~app.services.transfer_legs.TransferLeg` whose record the
-            movement is (leaf ``X-bi-6-4a``), which answers ``is_income``
-            off its side.
-        entry: One of its ``budget.transaction_entries`` rows.
-
-    Returns:
-        The signed ``Decimal``: positive INTO the account.  A stored
-        REFUND (a negative purchase, ruling **bank_import:R-II**) passes
-        through as money coming back, because this is arithmetic and not a
-        case analysis.
-    """
-    return _signed_by_type(txn, _moved_figure(txn, entry))
-
-
-def _moved_figure(txn, entry) -> Decimal:
-    """Return the figure ONE movement moved: the one accessor every kind-blind reader asks.
-
-    A row's movement -- a purchase, or the covering movement a row's settle
-    wrote -- states its own ``amount``.  A transfer side's record does NOT
-    own its figure: a transfer's money is one figure, stored once on the
-    TRANSFER (plan step ``balance:X-bi-6-4d-2``, rulings **R-BAL365**,
-    **R-BAL366**: :attr:`~app.models.transfer.Transfer.settled_figure`), and
-    its two records say where and when it left and arrived.  A side record
-    is the one movement with no parent row (``transaction_id IS NULL``,
-    ``ck_transaction_entries_one_parent``), and its parent here is its
-    :class:`~app.services.transfer_legs.TransferLeg`.  The branch is the
-    single place the two kinds part, until the movement normalization arc
-    ruling **R-BAL366** queued gives them one shape.
-
-    Args:
-        txn: The movement's parent, as :func:`movement_cash_leg` takes it.
-        entry: The movement.
-
-    Returns:
-        The unsigned figure the movement moved.
-    """
-    if entry.transaction_id is None:
-        return txn.transfer.settled_figure
-    return entry.amount
-
-
-def movement_figure_for(txn: Transaction, cash: Decimal) -> Decimal:
-    """Return the figure a movement under *txn* must STORE to move *cash*.
-
-    The inverse of :func:`movement_cash_leg`'s signed arm, for the two doors
-    that write a movement's figure FROM a bank line's cash rather than read
-    the cash from a figure: the statement matcher minting a purchase from a
-    line (``_create._born_purchase``) and re-pricing one to a line
-    (``_landing.corrected_figure``).  Both spelled ``-cash`` for themselves
-    until plan step ``balance:X-bi-3b`` -- the expense arm of the rule, and
-    a second spelling of it even while every purchase they could reach sat
-    under an expense row.  The sign rule is an involution, so this IS
-    :func:`_signed_by_type` and the inverse costs no second expression.
-
-    Args:
-        txn: The parent the movement records money for.
-        cash: The signed cash the bank states, positive INTO the account.
-
-    Returns:
-        The stored figure: ``-cash`` under an expense (an outflow of
-        ``-28.29`` is a purchase of ``28.29``, an inflow a REFUND of
-        ``-28.29`` by the same expression, ruling **bank_import:R-II**),
-        ``+cash`` under an income row.
-    """
-    return _signed_by_type(txn, cash)
-
-
-def _signed_by_type(txn: Transaction, magnitude: Decimal) -> Decimal:
-    """Return *magnitude* signed by *txn*'s TYPE: ``+`` income, ``-`` expense.
-
-    The one expression of the direction rule, private so its three readers
-    -- a row's leg (:func:`cash_leg_of`), a movement's
-    (:func:`movement_cash_leg`) and the movement's figure from its cash
-    (:func:`movement_figure_for`, the same involution read the other way)
-    -- are the whole surface.
-    """
-    return magnitude if txn.is_income else -magnitude
+    return signed_by_type(txn, gross)

@@ -124,7 +124,7 @@ def moved_by_true_ups(
     return owed(sum(
         (
             correction.delta for correction in corrections
-            if after < correction.observed_on <= through
+            if after < correction.observed_on.civil <= through
         ),
         ZERO,
     ))
@@ -187,8 +187,8 @@ class TrueUpDrop:
             return None
         return cls(
             on=max(
-                correction.observed_on for correction in corrections
-                if correction.observed_on <= through
+                correction.observed_on.civil for correction in corrections
+                if correction.observed_on.civil <= through
             ),
             by=-moved,
         )

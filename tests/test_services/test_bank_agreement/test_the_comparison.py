@@ -435,7 +435,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            opening = walk.anchor_facts[0].observed_on
+            opening = walk.anchor_facts[0].observed_on.civil
             first, second = (
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )

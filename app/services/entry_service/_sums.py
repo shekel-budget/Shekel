@@ -376,8 +376,8 @@ def entry_list_view(
     mapping rather than naming its keys.
 
     **The indicator asks the PURCHASE since plan step X-f3b, not the account**
-    (ruling **R-FM**).  It asked
-    :meth:`~app.services.cash_ledger.StatementCoverage.is_cleared`, so the
+    (ruling **R-FM**).  It asked whether a typed balance held it
+    (:class:`~app.services.cash_ledger.StatementCoverage`), so the
     tooltip had a THIRD state -- a purchase whose posting day is recorded but
     which no assertion covers yet -- captioned *"the budget is still held
     back"*.  That sentence is now false.  The screen therefore asks the question

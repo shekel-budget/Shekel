@@ -227,6 +227,25 @@ class BalanceAnswerField(fields.Field):
         return answer
 
 
+class MatchedPaymentAnswerSchema(BaseSchema):
+    """Validates what a MATCH says of one payment into a card (**ruling#6760**).
+
+    Loads the pair ``(transfer id, BalanceAnswer)``.
+    """
+
+    transfer_id = RowId(required=True)
+    balance_answer = BalanceAnswerField(required=True)
+    paying_balance_answer = BalanceAnswerField()
+
+    @post_load
+    def pair(self, data, **kwargs):
+        """Return the payment with its whole answer; only a Yes speaks of the payer."""
+        answer = data["balance_answer"]
+        if answer.already_in:
+            answer = replace(answer, paying=data.get("paying_balance_answer"))
+        return data["transfer_id"], answer
+
+
 class TransferUpdateSchema(BaseSchema):
     """Validates PATCH data for updating a transfer (inline edit).
 

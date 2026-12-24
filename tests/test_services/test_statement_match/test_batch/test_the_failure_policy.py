@@ -13,7 +13,12 @@ from app.extensions import db as _db
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import statement_match
-from app.services.statement_match import NewEnvelope
+from app.services.statement_match import (
+    Consent,
+    NewEnvelope,
+    ReviewedBatch,
+    refused_matches,
+)
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -93,6 +98,27 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert "do not add up" in outcome.refused[0].reason
             assert outcome.refused[0].line_ids == (bad_line.id,)
             assert outcome.applied[0].line_ids == (good_line.id,)
+
+    def test_the_page_is_told_which_match_was_refused(
+        self, app, db, seed_user,
+    ):
+        """The one that landed is not among them, so its card is not drawn again."""
+        with app.app_context():
+            good_line, good_row, bad_line, bad_rows = self._good_and_bad(
+                seed_user,
+            )
+            bad = _match(seed_user, lines=[bad_line], transactions=bad_rows)
+            good = _match(seed_user, lines=[good_line], transactions=[good_row])
+
+            outcome = _batch(seed_user, matches=[bad, good])
+
+            assert refused_matches(
+                ReviewedBatch(
+                    transfers=(), consent=Consent.TICKED, matches=(bad, good),
+                    creations=(), incomes=(), skips=(),
+                ),
+                outcome,
+            ) == (bad,)
 
     def test_the_refused_item_wrote_nothing(self, app, db, seed_user):
         """The item that could not be applied left no trace of trying.

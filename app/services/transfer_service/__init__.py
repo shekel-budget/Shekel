@@ -95,6 +95,7 @@ from app.services.transfer_service._balance_question import (
     BalanceQuestion,
     balance_question,
     day_after_its_balance,
+    days_a_statement_shows,
     record_balance_answer,
 )
 from app.services.transfer_service._card_dates import dated_from
@@ -103,6 +104,11 @@ from app.services.transfer_service._create import (
     create_transfer,
 )
 from app.services.transfer_service._delete import delete_transfer
+from app.services.transfer_service._matched_line import (
+    LineAsks,
+    line_asks,
+    settle_as_said,
+)
 from app.services.transfer_service._placed import (
     another_transfer_answers,
     date_after_move,
@@ -143,6 +149,7 @@ __all__ = [
     "AskedBeforePaid",
     "BalanceAnswer",
     "BalanceQuestion",
+    "LineAsks",
     "PaymentAnswer",
     "PaymentAsked",
     "PaymentsUnanswered",
@@ -159,8 +166,10 @@ __all__ = [
     "date_after_move",
     "dated_from",
     "day_after_its_balance",
+    "days_a_statement_shows",
     "delete_transfer",
     "file_every_transfer",
+    "line_asks",
     "paying_question",
     "payments_asked",
     "payoff_moves",
@@ -169,6 +178,7 @@ __all__ = [
     "restore_transfer",
     "record_leg_clearing",
     "reject_unmodeled_source",
+    "settle_as_said",
     "settle_transfer",
     "undo_transfer",
     "unmodeled_source_refusal",

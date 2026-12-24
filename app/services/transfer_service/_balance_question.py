@@ -34,7 +34,8 @@ answer in, ``None`` where the person gave none:
 * the card's own list, whose tick is itself a Yes, and whose payments already marked paid
   are each drawn ticked, unticked being a No (**ruling#5128**).
 
-A bank line hands in nothing: it asks nobody, and the payment's dates place it.
+A bank line matched to a payment asks beside it, on the Reconcile page (**ruling#6760**,
+:mod:`._matched_line`), unless its day has already answered.
 
 **The answer is the stored key's** (:attr:`~app.models.transfer.Transfer.after_balance_id`,
 task#5093): No names that balance, and every reader already reads it.  Yes names none, so
@@ -543,6 +544,39 @@ def day_after_its_balance(transfer: Transfer, day: SettleDay) -> SettleDay:
     if named is None or day.day >= named.observed_on:
         return day
     return replace(day, day=named.observed_on)
+
+
+def days_a_statement_shows(
+    transfer: Transfer, shown: SideDay,
+    question: BalanceQuestion | None, answer: BalanceAnswer | None,
+) -> "tuple[SideDay, ...]":
+    """Return the days a statement's settle of *transfer* states: its own, rarely the card's.
+
+    **The card's day beside the paying account's** is stated for one case.  The card's side
+    keeps the payment's own date (**ruling#4906**), and a payment with no due date has none,
+    so it would take the statement's day: a Yes about the card's Jan 17 balance, on
+    checking's Jan 20 statement, would put it after the balance that holds it.
+
+    Args:
+        transfer: The payment.
+        shown: The day the statement shows, on its own account.
+        question: What the payment raises, or ``None``.
+        answer: What the owner said, or ``None``.
+
+    Returns:
+        The stated days.
+    """
+    if (
+        answer is None or not answer.already_in
+        or shown.account_id == transfer.to_account_id
+        or transfer.due_date is not None
+        or shown.day.day <= question.balance.observed_on
+    ):
+        return (shown,)
+    return (shown, SideDay(
+        transfer.to_account_id,
+        SettleDay(day=question.sent_on, basis=SettledDayBasisEnum.ENTERED),
+    ))
 
 
 def _refuse_unanswered(

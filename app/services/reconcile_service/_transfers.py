@@ -89,7 +89,6 @@ from functools import partial
 
 from sqlalchemy.orm import selectinload
 
-from app.enums import SettledDayBasisEnum
 from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_legs, transfer_service
@@ -101,7 +100,6 @@ from app.services.reconcile_service._offers import (
     OutstandingGroup,
     OutstandingTransaction,
 )
-from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import TransferLeg
 from app.services.transfer_service import (
@@ -222,12 +220,9 @@ def _days_of(
     """Return the days a tick on *leg* states: its own account's, and rarely the card's.
 
     **On the card's own list** the payment's own date, and never before a balance he
-    said it was not in (``transfer_service.day_after_its_balance``).
-
-    **The card's day beside checking's** is stated for one case.  The card's side keeps
-    the payment's own date (**ruling#4906**), and a payment with no due date has none, so
-    it would take checking's statement day: a Yes about the card's Jan 17 balance,
-    ticked on checking's Jan 20 statement, would put it after the balance that holds it.
+    said it was not in (``transfer_service.day_after_its_balance``).  Elsewhere the
+    statement's, and the card's beside it where a Yes needs one
+    (``transfer_service.days_a_statement_shows``, which a matched bank line reads too).
 
     Args:
         leg: The leg ticked.
@@ -240,21 +235,10 @@ def _days_of(
     """
     day = statement.settle_day_of(leg)
     if leg.is_income:
-        return (SideDay(
-            leg.account_id,
-            transfer_service.day_after_its_balance(leg.transfer, day),
-        ),)
-    stated = (SideDay(leg.account_id, day),)
-    if (
-        answer is None or not answer.already_in
-        or leg.transfer.due_date is not None
-        or day.day <= question.balance.observed_on
-    ):
-        return stated
-    return (*stated, SideDay(
-        leg.transfer.to_account_id,
-        SettleDay(day=question.sent_on, basis=SettledDayBasisEnum.ENTERED),
-    ))
+        day = transfer_service.day_after_its_balance(leg.transfer, day)
+    return transfer_service.days_a_statement_shows(
+        leg.transfer, SideDay(leg.account_id, day), question, answer,
+    )
 
 
 def _load(

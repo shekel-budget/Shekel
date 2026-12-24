@@ -381,6 +381,9 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 }
 
 .rec-rows-proposed { margin-bottom: 0.5rem; }
+/* A list that asks something is as tall as it needs: an answer below the fold of a box
+   that scrolls by itself is one he does not know is there (ruling#6760). */
+.rec-rows:has(.rec-row-asks) { max-height: none; }
 
 .rec-row-pick {
   display: grid;
@@ -394,6 +397,11 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 .rec-row-pick + .rec-row-pick { border-top: 1px solid var(--shekel-border-subtle); }
 .rec-row-pick:hover { background: var(--shekel-row-hover); }
 .rec-row-label { margin: 0; cursor: pointer; }
+/* What a ticked payment asks (ruling#6760): the row's own size, under its name or under
+   the act that writes the bank's amount to it.  `.small` in a row is under 10px. */
+.rec-row-asks,
+.rec-row-asks legend { font-size: 0.8125rem; }
+.rec-row-pick > .rec-row-asks { grid-column: 2 / -1; }
 .rec-row-name { color: var(--shekel-text-primary); }
 
 /* The dates a reviewer verifies a row BY (plan step bank_import:X-gz,

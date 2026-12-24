@@ -1,15 +1,16 @@
 {% from "_money_macros.html" import money %}
 {# "Is this payment already in the balance you typed?", and what each answer does.
 
-   ``balance_answers`` draws the two answers, one rendering for the three places that ask
-   (ruling#5127, ruling#6503): the payment's popup, the paying account's reconcile list,
-   and the window a card's balance opens before it is saved
-   (accounts/_payment_questions.html).  So the three cannot ask it differently.
+   ``balance_answers`` draws the two answers, one rendering for the four places that ask
+   (ruling#5127, ruling#6503, ruling#6760): the payment's popup, the paying account's
+   reconcile list, the window a card's balance opens before it is saved
+   (accounts/_payment_questions.html), and a bank line's match
+   (accounts/_statement_reconcile_match.html).  So the four cannot ask it differently.
 
    What each answer does is said under it (ruling#6698): Yes marks the payment Paid on
    the day given, a box of its own, and No leaves it unpaid.  Each is shown while its
-   answer is the one chosen (``static/js/balance_question.js``).  The list passes neither:
-   its tick marks the payment Paid on the statement's day whichever is chosen.
+   answer is the one chosen (``static/js/balance_question.js``).  The list and the match
+   pass neither: each marks the payment Paid on the statement's day whichever is chosen.
 
    Expected:
      ask     -- ``answer(already_in).posted`` spells each choice's value, which names what
@@ -25,13 +26,15 @@
      if_not  -- what a No does, in one sentence, or none.
      starts_here -- whether the cursor starts here: on the first answer until one is
                     chosen.  Under a chosen Yes, on what it still has to say of the paying
-                    account, else on its day, since only that can then be wrong. #}
-{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none) %}
+                    account, else on its day, since only that can then be wrong.
+     holds_the_save -- whether the browser holds the form's save until this is answered.
+                    A match's is not held: its form is every bank line's. #}
+{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true) %}
 {% for already_in, label in [(true, 'Yes, it is already in it'), (false, 'No, not in it')] %}
 {%- set answer_id = control ~ ('-in' if already_in else '-out') %}
 {%- set is_chosen = chosen is not none and chosen == already_in %}
 <div class="form-check">
-  <input class="form-check-input" type="radio" required
+  <input class="form-check-input" type="radio"{% if holds_the_save %} required{% endif %}
          name="{{ field }}" id="{{ answer_id }}"
          value="{{ ask.answer(already_in).posted }}"
          {%- if is_chosen %} checked{% endif %}
@@ -62,7 +65,7 @@
     {% for already_out, said in [(true, 'Yes, it was already out'), (false, 'No, not yet')] %}
     {%- set paying_id = control ~ ('-out-of-payer' if already_out else '-still-in-payer') %}
     <div class="form-check">
-      <input class="form-check-input" type="radio" required
+      <input class="form-check-input" type="radio"{% if holds_the_save %} required{% endif %}
              name="{{ paying.field }}" id="{{ paying_id }}"
              value="{{ paying.question.answer(already_out).posted }}"
              {%- if paying.chosen is not none and paying.chosen == already_out %} checked{% endif %}

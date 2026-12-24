@@ -115,7 +115,8 @@ from ._submission import MatchSubmission, as_reviewed, as_reviewed_line
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._dating import RowDays
     from ._offers import BankLine, MatchProposal
-    from ._preview import HandTotals
+    from ._payment_asks import PaymentAsk
+    from ._preview import DifferenceOption, HandTotals
     from ._reads import CardSubject, ReviewSet
     from ._scope import ReviewScope
     from ._subjects import CandidateRow, RowKind
@@ -272,6 +273,41 @@ class OpenedMatch:
         """
         return self.submitted.consent
 
+    @property
+    def asks(self) -> "tuple[PaymentAsk, ...]":
+        """Return the payments asked about whatever is done with a difference.
+
+        Drawn under the rows (ruling#6760).
+        """
+        return tuple(ask for ask in self._asks if ask.option is None)
+
+    def asks_under(
+        self, option: "DifferenceOption",
+    ) -> "tuple[PaymentAsk, ...]":
+        """Return the payments asked about only where *option* is what is done.
+
+        Args:
+            option: One act the difference can become, under which they are drawn.
+        """
+        return tuple(ask for ask in self._asks if ask.option is option)
+
+    @property
+    def owes_an_answer(self) -> bool:
+        """Return whether Apply would refuse this for want of an answer.
+
+        By the door's own rule (:meth:`~app.services.transfer_service.LineAsks
+        .refusal`), of the questions open as the form stands.
+        """
+        return any(
+            ask.is_open(self.consent) and ask.asks.refusal(ask.said) is not None
+            for ask in self._asks
+        )
+
+    @property
+    def _asks(self) -> "tuple[PaymentAsk, ...]":
+        """Return every question of the rows ticked, none on a refused body."""
+        return () if self.totals is None else self.totals.asks
+
 
 def proposed_submission(subject: "CardSubject") -> MatchSubmission:
     """Return the submission a card carries before the owner touches it.
@@ -337,7 +373,7 @@ class OpenedAsk:
             -- nothing ticked -- rather than an absence to fall back from.
             The page reads its rows and its consent, and prices them against
             the line as its own header prints it, never as the form states it
-            (:func:`~._reconcile._opened_pane`, task#5106).
+            (:func:`~._opened_panes.opened_panes`, task#5106).
             **The route decides which it is, because only the route knows
             what its form carries**; a reader inferring "no form" from the
             absence of a field would read an owner who unticked everything as

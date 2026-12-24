@@ -663,6 +663,10 @@ A payment counts from the day its money arrived (finding#6106), a refund from th
 posted decides only which cycle holds it. A statement not due until the close or later has lost no
 grace yet.
 
+The balance updates since the cycle opened are added up (ruling#4178). A net drop comes off what the
+cycle opened on, as a payment in time or a statement entered too high. A net rise is a new purchase
+on the day of the update, because an update never moves what a statement held (ruling#4159).
+
 **The charge can be not worked out, which is never `$0.00`**: where it rests on a statement that
 closed before the card's books open (unless they opened owing nothing), or where a balance accrued
 on a day with no APR stated.

@@ -27,14 +27,12 @@ All money is :class:`~decimal.Decimal`.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from app.services.card_apr import CardApr, apr_in_effect
 from app.services.card_statement import CycleWindow
 from app.utils.money import ZERO, daily_interest, round_money
-
-_ONE_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -69,7 +67,7 @@ def cycle_interest(
 
     Args:
         cycle: The cycle.  Which days are in it is its own answer
-            (:meth:`~app.services.card_statement.CycleWindow.contains`), so the
+            (:attr:`~app.services.card_statement.CycleWindow.days`), so the
             days charged for are the days its statement covers.
         accruing: What accrues on each day of *cycle*, OWED (positive when
             owed), before any of this cycle's own interest: one figure for every
@@ -87,13 +85,11 @@ def cycle_interest(
             day is a caller's defect, never a day that owed nothing.
     """
     charged = ZERO
-    day = cycle.opens
-    while cycle.contains(day):
+    for day in cycle.days:
         balance = accruing[day] + charged
         if balance > ZERO:
             in_effect = apr_in_effect(aprs, day)
             if in_effect is None:
                 return AprNotStated(on=day)
             charged += daily_interest(balance, in_effect.apr)
-        day += _ONE_DAY
     return round_money(charged)

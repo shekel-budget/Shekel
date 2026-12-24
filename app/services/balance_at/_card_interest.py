@@ -8,9 +8,9 @@ each day of it, handed to the one walk of those days
 **Two statements decide it**, each by whether it was paid in full by its due
 date (:attr:`~._statements_due.StatementToFallDue.grace_kept`): the one the cycle
 opened on, and the last to fall due by the day it opened, which says whether
-grace was already lost.  With ``old`` what the card owes at a day's end less
-every charge its balance took in since the cycle opened, and ``new`` the charges
-bought by that day (step#1246's Decision 10):
+grace was already lost.  With ``old`` what is left at a day's end of what the
+cycle opened on, and ``new`` what has been charged since (step#1246's Decisions
+10 and 12):
 
 * **both paid**: nothing accrues, and the charge is ``0.00``;
 * **the first missed**: ``new``, and ``old`` as it stood at the end of the missed
@@ -30,9 +30,14 @@ tomorrow, counts here from its own day.  A refund comes off ``old`` even when it
 returns a newer purchase, because the due date counts it toward the statement
 (step#1246's Decision 11).  **A purchase counts from the day it was bought**, and
 never before the cycle opened: its posting day decides only which cycle holds it
-(:class:`~._card_charges.CardCharge`).  A balance update dated by the missed due
-date is inside ``old`` there, so from the first day: a payment was in time, and a
-statement entered too high was never owed.
+(:class:`~._card_charges.CardCharge`).
+
+**A balance update is read by what those since the cycle opened moved the card by
+together** (ruling#4178).  A net drop comes off ``old``, so on a first miss, by the
+missed due date, off every day: a payment was in time, and a statement entered
+too high was never owed.  A net rise joins ``new`` on the day of the update: an
+update never moves what a statement held (ruling#4159), so it is a purchase
+nobody recorded.
 
 **A statement from before the card's books open is not known**, so a charge that
 rests on one is not worked out (:class:`StatementNotKnown`), but for a card whose
@@ -46,7 +51,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -66,6 +71,7 @@ from app.utils.money import ZERO
 from ._card_charges import CardCharge, card_charges_in
 from ._card_credits import _money_coming
 from ._cash_fold import AssembledCashFold, assembled_fold, balances_at
+from ._statements_due import moved_by_true_ups
 
 if TYPE_CHECKING:
     from app.models.credit_card_params import CreditCardParams
@@ -134,20 +140,20 @@ def card_interest(
             f"{closes}: it must be a closing date (the next is {cycle.closes}) "
             f"on or before the last saved paycheck's end ({horizon})."
         )
-    before = _paid_in_full(
-        fold, ctx.as_of, _last_to_fall_due_by(versions, cycle.previous_close),
-    )
+    earlier = _last_to_fall_due_by(versions, cycle.previous_close)
+    opening = fold.walk.opening
+    if earlier < opening.opened_on and owed(opening.opening_equity) > ZERO:
+        return StatementNotKnown(closes=earlier)
+    before = _paid_in_full(fold, ctx.as_of, earlier)
     opened_on = _paid_in_full(fold, ctx.as_of, cycle.previous_close)
-    for answer in (before, opened_on):
-        if isinstance(answer, StatementNotKnown):
-            return answer
     due_on = due_date_for(versions, cycle.previous_close)
     if before and (opened_on or due_on >= closes):
         return _ZERO_MONEY
+    owing = _owing(fold, cycle, card_charges_in(card, ctx, cycle))
     return cycle_interest(
         cycle,
         _accruing(
-            cycle, _owed_by_arrival(fold, cycle), card_charges_in(card, ctx, cycle),
+            cycle, owing,
             repaid_by=due_on if before else cycle.opens,
             purchases_accrue=not opened_on,
         ),
@@ -177,9 +183,7 @@ def _last_to_fall_due_by(
     return closes
 
 
-def _paid_in_full(
-    fold: AssembledCashFold, as_of: date, closes: date,
-) -> "bool | StatementNotKnown":
+def _paid_in_full(fold: AssembledCashFold, as_of: date, closes: date) -> bool:
     """Return whether the statement closing on *closes* was paid in full by its due date.
 
     Args:
@@ -188,67 +192,99 @@ def _paid_in_full(
         closes: A close of the card's.
 
     Returns:
-        :attr:`~._statements_due.StatementToFallDue.grace_kept`.  Closed before
-        the books opened, ``True`` where they opened owing nothing and
-        :class:`StatementNotKnown` where they did not.
+        :attr:`~._statements_due.StatementToFallDue.grace_kept`; ``True`` for one
+        that closed before the books opened, which its caller asks of a card
+        that opened owing nothing alone.
     """
-    opening = fold.walk.opening
-    if closes < opening.opened_on:
-        if owed(opening.opening_equity) <= ZERO:
-            return True
-        return StatementNotKnown(closes=closes)
+    if closes < fold.walk.opening.opened_on:
+        return True
     return fold.card_payments.statement_closed_on(
         closes, as_of, fold.card_estimate.payments_after,
     ).grace_kept
 
 
-def _days_of(cycle: CycleWindow) -> "list[date]":
-    """Return every day of *cycle*, in order."""
-    return [
-        cycle.previous_close + timedelta(days=number + 1)
-        for number in range((cycle.closes - cycle.previous_close).days)
-    ]
+@dataclass(frozen=True)
+class _Owing:
+    """What a card owes over one cycle, by day, split as its interest reads it.
+
+    Attributes:
+        owed_on: What it owes at the end of each day, each payment counted from
+            the day it arrived (:attr:`~._card_credits._Credit.arrived_on`).
+        moved_on: What the balance updates since the cycle opened have moved
+            that by, by the end of each day
+            (:func:`~._statements_due.moved_by_true_ups`).
+        charges: The charges its balance took in during the cycle.
+    """
+
+    owed_on: "dict[date, Decimal]"
+    moved_on: "dict[date, Decimal]"
+    charges: "list[CardCharge]"
+
+    def old(self, day: date) -> Decimal:
+        """Return what is left at the end of *day* of what the cycle opened on.
+
+        What the card owes less what is new since: every charge taken in, and a
+        net rise by balance updates.  A net drop stays off it.  Negative for a
+        card in credit.
+        """
+        return (
+            self.owed_on[day]
+            - sum((charge.owed for charge in self.charges if charge.on <= day), ZERO)
+            - max(ZERO, self.moved_on[day])
+        )
+
+    def new(self, day: date, known_by: date) -> Decimal:
+        """Return what has been charged since the cycle opened, by *day*.
+
+        Every charge bought by then, and the net rise by balance updates, but
+        for what a later one took back by *known_by*, which was a typo.
+        """
+        return sum(
+            (charge.owed for charge in self.charges if charge.bought_on <= day), ZERO,
+        ) + max(ZERO, min(self.moved_on[day], self.moved_on[known_by]))
 
 
-def _owed_by_arrival(
-    fold: AssembledCashFold, cycle: CycleWindow,
-) -> "dict[date, Decimal]":
-    """Return what the card owes at the end of each day of *cycle*, payments by their arrival.
+def _owing(
+    fold: AssembledCashFold, cycle: CycleWindow, charges: "list[CardCharge]",
+) -> _Owing:
+    """Return what the card owes over *cycle*, read off its one balance.
 
-    The card's balance, less any money that counts by the day which the balance
-    takes in later (:attr:`~._card_credits._Credit.arrived_on`): a payment dated by
-    then and not yet marked paid, or a refund made by then and not yet posted.
+    The balance, less any money that counts by a day and joins the balance
+    later: a payment dated by then and not yet marked paid, or a refund made by
+    then and not yet posted.
 
     Args:
         fold: The card's fold.
         cycle: The cycle.
+        charges: The charges its balance took in during it.
 
     Returns:
-        What is owed by day, negative for a card in credit.
+        The :class:`_Owing`.
     """
-    days = _days_of(cycle)
-    held = balances_at(fold, days)
-    money_in = [credit.as_arrived() for credit in fold.card_payments.money_in]
-    return {
-        day: owed(held[day]) - _money_coming(money_in, day, day) for day in days
-    }
+    held = balances_at(fold, cycle.days)
+    payments = fold.card_payments
+    money_in = [credit.as_arrived() for credit in payments.money_in]
+    return _Owing(
+        owed_on={
+            day: owed(held[day]) - _money_coming(money_in, day, day)
+            for day in cycle.days
+        },
+        moved_on={
+            day: moved_by_true_ups(payments.corrections, cycle.previous_close, day)
+            for day in cycle.days
+        },
+        charges=charges,
+    )
 
 
 def _accruing(
-    cycle: CycleWindow,
-    owed_on: "dict[date, Decimal]",
-    charges: "Sequence[CardCharge]",
-    *,
-    repaid_by: date,
-    purchases_accrue: bool,
+    cycle: CycleWindow, owing: _Owing, *, repaid_by: date, purchases_accrue: bool,
 ) -> "dict[date, Decimal]":
     """Return what accrues on each day of *cycle* (the module docstring's ``old`` and ``new``).
 
     Args:
         cycle: The cycle.
-        owed_on: What the card owes at the end of each of its days
-            (:func:`_owed_by_arrival`).
-        charges: The charges its balance took in during it.
+        owing: What the card owes over it.
         repaid_by: The day ``old`` is read on for every day up to it: the
             missed due date for a first miss, so what was repaid by then never
             accrues; the cycle's first day otherwise, which reads each day's own.
@@ -258,15 +294,10 @@ def _accruing(
         One figure per day, negative where the card is in credit.
     """
     accruing = {}
-    for day in _days_of(cycle):
+    for day in cycle.days:
         read_on = max(day, repaid_by)
-        old = owed_on[read_on] - sum(
-            (charge.owed for charge in charges if charge.on <= read_on), ZERO,
-        )
-        new = sum(
-            (charge.owed for charge in charges if charge.bought_on <= day), ZERO,
-        ) if purchases_accrue else ZERO
-        accruing[day] = old + new
+        new = owing.new(day, known_by=read_on) if purchases_accrue else ZERO
+        accruing[day] = owing.old(read_on) + new
     return accruing
 
 

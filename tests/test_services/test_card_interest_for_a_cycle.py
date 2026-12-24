@@ -19,8 +19,14 @@ days  growth
 ====  ===========
 2     0.001589672
 7     0.005574918
+8     0.006373868
+11    0.008774528
+12    0.009576020
 13    0.010378149
 14    0.011180916
+19    0.015204324
+20    0.016010925
+23    0.018434574
 24    0.019243741
 28    0.022486844
 29    0.023299231
@@ -33,6 +39,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._card_interest import StatementNotKnown, card_interest
@@ -53,6 +60,7 @@ from tests.test_services.test_card_payment_price import (
     _one_off,
     _settle,
     _spent,
+    _works_out,
 )
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
@@ -60,6 +68,7 @@ _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
 _JAN_8 = date(2026, 1, 8)
 _JAN_20 = date(2026, 1, 20)
+_JAN_26 = date(2026, 1, 26)
 _JAN_27 = date(2026, 1, 27)
 _FEB_5 = date(2026, 2, 5)
 _FEB_10 = date(2026, 2, 10)
@@ -136,6 +145,19 @@ class TestTheFirstMissedStatement:
 
         assert _charge(card, _FEB_5, date(2026, 2, 2)) == Decimal("7.48")
 
+    def test_a_worked_out_payment_not_marked_counts_at_its_price(
+        self, seed_user, seed_periods,
+    ):
+        """The minimum scheduled on due dates, Jan 27's row unmarked and read Feb 2: $19.32.
+
+        It asks $25.00 on the due date, so $775.00 accrues on all 31 days:
+        775 x 0.024925941 = 19.317604.  Left out, it would be $800.00.
+        """
+        card = _bought(seed_user, seed_periods)
+        _works_out(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT, on_due_dates=True)
+
+        assert _charge(card, _FEB_5, date(2026, 2, 2)) == Decimal("19.32")
+
     def test_paid_in_full_late(self, seed_user, seed_periods):
         """$800 dated Jan 27, moved Jan 30 (finding#6106): 24 days of $800.00, Jan 6 to 29.
 
@@ -184,6 +206,69 @@ class TestTheFirstMissedStatement:
         _true_up(card, "300.00", _JAN_20)
 
         assert _charge(card, _FEB_5) == Decimal("7.48")
+
+
+class TestABalanceUpdateThatRaisesTheCard:
+    """The updates since the cycle opened, added up: a net rise is a new charge on its day."""
+
+    def test_it_accrues_from_the_day_of_the_update(self, seed_user, seed_periods):
+        """$800.00 updated to $1,300.00 Jan 26: 20 days of $800.00, then 11 of $1,300.00.
+
+        800 x 0.016010925 = 12.808740; 1312.808740 x 0.008774528 = 11.519277.
+        Together 24.328017.  As old debt it would be $1,300.00 all 31 days, $32.40.
+        """
+        card = _bought(seed_user, seed_periods)
+        _true_up(card, "1300.00", _JAN_26)
+
+        assert _charge(card, _FEB_5) == Decimal("24.33")
+
+    def test_after_the_due_date_too(self, seed_user, seed_periods):
+        """Updated Jan 29 instead: 23 days of $800.00, then 8 of $1,300.00.
+
+        800 x 0.018434574 = 14.747659; 1314.747659 x 0.006373868 = 8.380028.
+        Together 23.127687.
+        """
+        card = _bought(seed_user, seed_periods)
+        _true_up(card, "1300.00", date(2026, 1, 29))
+
+        assert _charge(card, _FEB_5) == Decimal("23.13")
+
+    def test_what_was_left_of_the_statement_keeps_its_own_days(
+        self, seed_user, seed_periods,
+    ):
+        """$700 paid Jan 20, then $100.00 owed updated to $600.00 Jan 26.
+
+        $100.00 for 20 days, then $600.00 for 11: 100 x 0.016010925 = 1.601093;
+        601.601093 x 0.008774528 = 5.278766.  Together 6.879858.
+        """
+        card = _bought(seed_user, seed_periods)
+        _paid(seed_user, card, seed_periods[1], ("700.00", _JAN_20, _JAN_20))
+        _true_up(card, "600.00", _JAN_26)
+
+        assert _charge(card, _FEB_5) == Decimal("6.88")
+
+    def test_it_stays_out_where_new_purchases_do(self, seed_user, seed_periods):
+        """Missed, then $800 paid Feb 20 and $500.00 owed typed Feb 21: $9.04 all the same.
+
+        The Feb 5 statement was paid in full, so its cycle is charged for the 14
+        days of $800.00 alone, as beside a $100 purchase.
+        """
+        card = _bought(seed_user, seed_periods)
+        _paid(seed_user, card, seed_periods[3], ("800.00", _FEB_20, _FEB_20))
+        _true_up(card, "500.00", date(2026, 2, 21))
+
+        assert _charge(card, _MAR_5) == Decimal("9.04")
+
+    @pytest.mark.parametrize("typed", ["1300.00", "300.00"])
+    def test_one_put_right_by_the_due_date_changes_nothing(
+        self, seed_user, seed_periods, typed,
+    ):
+        """*typed* by mistake on Jan 10 and put right to $800.00 on Jan 20: $19.94."""
+        card = _bought(seed_user, seed_periods)
+        _true_up(card, typed, date(2026, 1, 10))
+        _true_up(card, "800.00", _JAN_20)
+
+        assert _charge(card, _FEB_5) == Decimal("19.94")
 
 
 class TestAfterAMissedStatement:
@@ -266,7 +351,7 @@ class TestARefund:
         _bought_and_refunded(
             seed_user, card, seed_periods[0],
             bought=("500.00", _JAN_8),
-            refund=("500.00", date(2026, 1, 9), date(2026, 1, 26)),
+            refund=("500.00", date(2026, 1, 9), _JAN_26),
         )
 
         assert _charge(card, _FEB_5) == Decimal("19.13")
@@ -370,6 +455,21 @@ class TestADueDateThatIsTheClosingDay:
 
         assert _charge(card, date(2026, 1, 31)) == _ZERO
         assert _charge(card, date(2026, 3, 3)) == Decimal("19.94")
+
+    def test_due_on_the_day_the_cycle_opened_on_it_was_already_missed(
+        self, seed_user, seed_periods,
+    ):
+        """$500 paid Feb 20: 19 days of $800.00, then 12 of $300.00, to Mar 3.
+
+        Jan 3's statement fell due Jan 31, the close this cycle opened on, so
+        grace was already lost and the $500 accrued until it was paid.
+        800 x 0.015204324 = 12.163459; 312.163459 x 0.009576020 = 2.989284.
+        Together 15.152743; a first miss would charge $300.00 throughout, $7.48.
+        """
+        card = _bought(seed_user, seed_periods, _card(seed_user, due_day=31, days=28))
+        _paid(seed_user, card, seed_periods[3], ("500.00", _FEB_20, _FEB_20))
+
+        assert _charge(card, date(2026, 3, 3)) == Decimal("15.15")
 
 
 class TestWhatIsRefused:

@@ -199,6 +199,14 @@ class CycleWindow:
         """The cycle's first day as a statement prints it: the day after :attr:`previous_close`."""
         return self.previous_close + _ONE_DAY
 
+    @property
+    def days(self) -> "list[date]":
+        """Every day :meth:`contains` answers, in order: :attr:`opens` through :attr:`closes`."""
+        return [
+            self.opens + timedelta(days=number)
+            for number in range((self.closes - self.previous_close).days)
+        ]
+
 
 @dataclass(frozen=True)
 class StatementDates:

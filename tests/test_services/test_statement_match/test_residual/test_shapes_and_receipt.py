@@ -8,10 +8,10 @@ from decimal import Decimal
 from app.enums import (
     LedgerAccountClassEnum,
     SettledDayBasisEnum,
-    StatusEnum,
 )
 from app.services import statement_match
 from app.services.pay_calendar import calendar_for
+from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.statement_match._valuation import purchase_candidate
 from app.services.statement_match._landing import corrected_figure
 
@@ -195,9 +195,10 @@ class TestTheReceiptNamesIt:
     ):
         """``moved_nothing`` decides the panel's headline sentence.
 
-        **Both members are staged ALREADY settled on the bank's own day, with
-        the bank's own basis**, so ``_apply_day`` returns early for each and
-        every day count is zero.  That is the whole point of the case: the
+        **Both members are ALREADY settled on the bank's own day, with the
+        bank's own basis**, by a first match of the same three since undone
+        (which leaves their days and takes the difference it recorded away),
+        so ``_apply_day`` returns early for each and every day count is zero.  That is the whole point of the case: the
         recorded difference is then the ONLY thing the pass did, so a
         ``moved_nothing`` blind to it would render *"Nothing moved."* over a
         row this pass created -- the same false sentence ``repriced_count`` was
@@ -211,18 +212,25 @@ class TestTheReceiptNamesIt:
         line = a_bank_line(
             seed_user, statement, amount="2573.43", posted_on=bank_day,
         )
-        settled = {
-            "status": StatusEnum.RECEIVED,
-            "settled_on": bank_day,
-            "settle_day_basis": SettledDayBasisEnum.OBSERVED,
-        }
         salary = a_transaction(
-            seed_user, name="Salary", amount="2473.38", income=True, **settled,
+            seed_user, name="Salary", amount="2473.38", income=True,
         )
         allowance = a_transaction(
             seed_user, name="Allowance", amount="100.00", income=True,
-            **settled,
         )
+        first = _submit(
+            seed_user, lines=[line], transactions=[salary, allowance],
+            residual="0.05",
+        )
+        statement_match.release_match(
+            first.match_id, seed_user["user"].id, seed_user["account"].id,
+        )
+        db.session.flush()
+        for row in (salary, allowance):
+            (payment,) = row.covering_movements
+            assert recorded_settle_day(payment) == SettleDay(
+                day=bank_day, basis=SettledDayBasisEnum.OBSERVED,
+            )
         scope = a_scope(seed_user)
 
         outcome = statement_match.apply_reviewed(

@@ -6,10 +6,9 @@ from decimal import Decimal
 import pytest
 
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
-from tests._events import bought, paid
+from tests._events import bought, event_of, matched, paid
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -223,22 +222,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             line = db.session.query(BankStatementLine).filter(
                 BankStatementLine.account_id == seed_user["account"].id,
             ).one()
-            match = StatementMatch(
-                account_id=seed_user["account"].id,
-                user_id=seed_user["user"].id,
-                filed_at_import=False,
-            )
-            db.session.add(match)
-            db.session.flush()
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                bank_statement_line_id=line.id,
-            ))
-            (payment,) = txn.covering_movements
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                transaction_entry_id=payment.id,
-            ))
+            matched(line, event_of(txn))
             db.session.commit()
 
             detail = bank_agreement.day_detail(
@@ -292,21 +276,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             line = db.session.query(BankStatementLine).filter(
                 BankStatementLine.account_id == seed_user["account"].id,
             ).one()
-            match = StatementMatch(
-                account_id=seed_user["account"].id,
-                user_id=seed_user["user"].id,
-                filed_at_import=False,
-            )
-            db.session.add(match)
-            db.session.flush()
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                bank_statement_line_id=line.id,
-            ))
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                transaction_entry_id=txn.covering_movements[0].id,
-            ))
+            matched(line, event_of(txn))
             db.session.commit()
 
             detail = bank_agreement.day_detail(

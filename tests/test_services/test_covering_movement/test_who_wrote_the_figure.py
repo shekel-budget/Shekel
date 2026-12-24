@@ -22,14 +22,32 @@ from app.services import (
     transfer_service,
 )
 from app.services.entry_service import EntryDetails
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import SettleDay, record_settle_day, recorded_settle_day
+from app.services.statement_match import PurchaseCreation
 from app.services.transfer_legs import parent_of
+from tests._events import (
+    event,
+    event_of,
+    in_balance,
+    purchases_of,
+    reopened,
+    shown,
+)
 from tests._test_helpers import (
-    observed,
+    an_entered_day,
     one_off_row_of,
     priced_alone,
     settle_day_columns,
     typed,
+)
+# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
+# balance, and presses Add on a line (``tests/_matched_payment.py`` imports them so too).
+# pylint: disable=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    add_purchase,
+    an_assertion,
+    an_import,
 )
 
 from ._helpers import (
@@ -42,6 +60,19 @@ from ._helpers import (
     _legs_of,
     _settled_pair,
 )
+
+
+def _born_from_a_line(seed_user, envelope, day):
+    """The $12.79 purchase the match page adds to *envelope* from a line posted on *day*."""
+    line = a_bank_line(
+        seed_user, an_import(seed_user), amount="-12.79", posted_on=day,
+        description="KROGER #123",
+    )
+    add_purchase(
+        seed_user, PurchaseCreation(line_id=line.id, transaction_id=envelope.id),
+    )
+    [born] = purchases_of(envelope)
+    return db.session.get(TransactionEntry, born.ref)
 
 
 class TestTheSourceFollowsWhoStatedTheFigure:
@@ -57,7 +88,7 @@ class TestTheSourceFollowsWhoStatedTheFigure:
     def test_a_bank_repriced_bill_is_observed(
         self, app, seed_user, seed_periods,
     ):
-        """The matcher's shape: the line's figure, stated as the bank's.
+        """The bill is matched to a line of $148.40, and takes its figure as the bank's.
 
         The seam mapped ``corrected`` to ``typed`` regardless of the day, so
         a bill the matcher repriced from a bank line carried a figure stamped
@@ -66,14 +97,10 @@ class TestTheSourceFollowsWhoStatedTheFigure:
         """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            _settle(
-                txn, submitted=observed(Decimal("148.40")),
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date,
-                    basis=SettledDayBasisEnum.OBSERVED,
-                ),
+            shown(
+                txn, Decimal("-148.40"), seed_periods[0].start_date,
+                difference=Decimal("-0.08"),
             )
-            db.session.flush()
             movement = _only_movement(txn)
             assert movement.amount == Decimal("148.40")
             assert movement.figure_source_id == _source(
@@ -93,14 +120,7 @@ class TestTheSourceFollowsWhoStatedTheFigure:
         """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            _settle(
-                txn,
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date,
-                    basis=SettledDayBasisEnum.OBSERVED,
-                ),
-            )
-            db.session.flush()
+            shown(txn, Decimal("-148.32"), seed_periods[0].start_date)
             assert _only_movement(txn).figure_source_id == _source(
                 MovementFigureSourceEnum.RESOLVED,
             )
@@ -121,7 +141,7 @@ class TestTheSourceFollowsWhoStatedTheFigure:
     def test_the_matchers_transaction_arm_reprice_is_observed(
         self, app, seed_user, seed_periods,
     ):
-        """Through the ONE door the matcher's transaction arm reaches.
+        """A bill already paid, matched to a line of another figure.
 
         ``statement_match._moving._apply_day`` re-prices a settled bill by an
         identity transition through ``apply_requested_status`` with the
@@ -132,15 +152,10 @@ class TestTheSourceFollowsWhoStatedTheFigure:
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)
             db.session.flush()
-            transaction_service.apply_requested_status(
-                txn, txn.status_id,
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date,
-                    basis=SettledDayBasisEnum.OBSERVED,
-                ),
-                stated=transaction_service.StatedRecord(figure=observed(Decimal("148.40"))),
+            shown(
+                event_of(txn), Decimal("-148.40"), seed_periods[0].start_date,
+                difference=Decimal("-0.08"),
             )
-            db.session.flush()
             movement = _only_movement(txn)
             assert movement.amount == Decimal("148.40")
             assert movement.figure_source_id == _source(
@@ -166,11 +181,8 @@ class TestTheMirrorNeverLowersEvidence:
         """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            day = seed_periods[0].start_date
-            _settle(txn, settle_day=SettleDay(day=day, basis=SettledDayBasisEnum.ASSERTED))
-            db.session.flush()
-            status_seam.record_clearing(txn, _latest_anchor(txn.account_id).id)
-            db.session.flush()
+            day = seed_periods[0].start_date + timedelta(days=1)
+            in_balance(an_assertion(seed_user, observed_on=day), txn)
             movement = _only_movement(txn)
             assert movement.settled_day_basis_id == ref_cache.settled_day_basis_id(
                 SettledDayBasisEnum.ASSERTED,
@@ -178,11 +190,7 @@ class TestTheMirrorNeverLowersEvidence:
             link_before = movement.reconciled_by_id
             assert link_before is not None
 
-            status_seam.apply_status_change(
-                txn, txn.status_id,
-                settle_day=SettleDay(day=day, basis=SettledDayBasisEnum.OBSERVED),
-            )
-            db.session.flush()
+            shown(event_of(txn), Decimal("-148.32"), day)
 
             same = _only_movement(txn)
             assert same.settled_on == day
@@ -196,16 +204,16 @@ class TestTheMirrorNeverLowersEvidence:
     ):
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            _settle(txn)
-            db.session.flush()
-            movement = _only_movement(txn)
-            # The matcher's write: the bank observed the same day, and a
-            # statement showed the MOVEMENT (the row's leg is zero, so the row
-            # is never offered).
-            movement.settled_day_basis_id = ref_cache.settled_day_basis_id(
-                SettledDayBasisEnum.OBSERVED,
-            )
-            movement.reconciled_by_id = _latest_anchor(txn.account_id).id
+            # Ticked on a typed balance, and then the bank showed that same day.
+            day = seed_periods[0].start_date + timedelta(days=1)
+            in_balance(an_assertion(seed_user, observed_on=day), txn)
+            shown(event_of(txn), Decimal("-148.32"), day)
+            # A STATE NO DOOR MAKES, kept because it is what the case is about: the
+            # payment knows more of its day than the bill's own copy does.  Only here
+            # do the seam's rule and a plain copy of the bill's day part
+            # (``_mirror_assertion``).  It goes with the bill's copy, at step#6237.
+            record_settle_day(txn, an_entered_day(day))
+            txn.reconciled_by_id = None
             db.session.flush()
 
             status_seam.apply_status_change(txn, txn.status_id)
@@ -260,20 +268,10 @@ class TestThePurchaseDoorsStateTheSource:
     def test_a_purchase_born_from_a_bank_line_is_observed(
         self, app, seed_user, seed_periods,
     ):
-        """The born-purchase builder STATES the bank wrote it (R-BAL61)."""
+        """The door that adds a line as a purchase STATES the bank wrote it (R-BAL61)."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = entry_service.create_entry(
-                envelope.id, seed_user["user"].id,
-                EntryDetails(
-                    figure=observed(Decimal("12.79")), description="KROGER #123",
-                    purchased_on=seed_periods[0].start_date,
-                    settle_day=SettleDay(
-                        day=seed_periods[0].start_date,
-                        basis=SettledDayBasisEnum.OBSERVED,
-                    ),
-                ),
-            )
+            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
             assert entry.figure_source_id == _source(MovementFigureSourceEnum.OBSERVED)
 
     def test_a_human_amount_edit_makes_a_bank_figure_typed(
@@ -281,17 +279,7 @@ class TestThePurchaseDoorsStateTheSource:
     ):
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = entry_service.create_entry(
-                envelope.id, seed_user["user"].id,
-                EntryDetails(
-                    figure=observed(Decimal("12.79")), description="KROGER #123",
-                    purchased_on=seed_periods[0].start_date,
-                    settle_day=SettleDay(
-                        day=seed_periods[0].start_date,
-                        basis=SettledDayBasisEnum.OBSERVED,
-                    ),
-                ),
-            )
+            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
             db.session.flush()
             entry_service.update_entry(
                 entry.id, seed_user["user"].id, figure=typed(Decimal("12.97")),
@@ -319,13 +307,7 @@ class TestThePurchaseDoorsStateTheSource:
                 ),
             )
             db.session.flush()
-            entry_service.update_entry(
-                entry.id, seed_user["user"].id,
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date,
-                    basis=SettledDayBasisEnum.OBSERVED,
-                ),
-            )
+            shown(event(entry.id), Decimal("-12.79"), seed_periods[0].start_date)
             assert entry.settled_day_basis_id == ref_cache.settled_day_basis_id(
                 SettledDayBasisEnum.OBSERVED,
             ), "the day IS confirmed; the figure's writer is not the question"
@@ -344,17 +326,7 @@ class TestThePurchaseDoorsStateTheSource:
         """
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = entry_service.create_entry(
-                envelope.id, seed_user["user"].id,
-                EntryDetails(
-                    figure=observed(Decimal("12.79")), description="KROGER #123",
-                    purchased_on=seed_periods[0].start_date,
-                    settle_day=SettleDay(
-                        day=seed_periods[0].start_date,
-                        basis=SettledDayBasisEnum.OBSERVED,
-                    ),
-                ),
-            )
+            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
             db.session.flush()
             entry_service.update_entry(
                 entry.id, seed_user["user"].id,
@@ -381,13 +353,9 @@ class TestThePurchaseDoorsStateTheSource:
                 ),
             )
             db.session.flush()
-            entry_service.update_entry(
-                entry.id, seed_user["user"].id,
-                figure=observed(Decimal("12.97")),
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date,
-                    basis=SettledDayBasisEnum.OBSERVED,
-                ),
+            shown(
+                event(entry.id), Decimal("-12.97"), seed_periods[0].start_date,
+                difference=Decimal("-0.18"),
             )
             assert entry.amount == Decimal("12.97")
             assert entry.figure_source_id == _source(MovementFigureSourceEnum.OBSERVED)
@@ -397,17 +365,7 @@ class TestThePurchaseDoorsStateTheSource:
     ):
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = entry_service.create_entry(
-                envelope.id, seed_user["user"].id,
-                EntryDetails(
-                    figure=observed(Decimal("12.79")), description="KROGER #123",
-                    purchased_on=seed_periods[0].start_date,
-                    settle_day=SettleDay(
-                        day=seed_periods[0].start_date,
-                        basis=SettledDayBasisEnum.OBSERVED,
-                    ),
-                ),
-            )
+            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
             db.session.flush()
             entry_service.update_entry(
                 entry.id, seed_user["user"].id,
@@ -716,21 +674,16 @@ class TestABanksFigureGoesWithTheUndo:
         """The bank's ``$148.40``, undone, paid with nothing stated: the plan's ``$148.32``."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            _settle(
-                txn, submitted=observed(Decimal("148.40")),
-                settle_day=SettleDay(
-                    day=seed_periods[0].start_date,
-                    basis=SettledDayBasisEnum.OBSERVED,
-                ),
+            shown(
+                txn, Decimal("-148.40"), seed_periods[0].start_date,
+                difference=Decimal("-0.08"),
             )
-            db.session.flush()
             first = _only_movement(txn)
             first_id = first.id
             assert first.figure_source_id == _source(
                 MovementFigureSourceEnum.OBSERVED,
             )
-            _revert(txn)
-            db.session.flush()
+            reopened(txn)
             assert status_seam.recorded_settlement(txn) is None
             _settle(txn)
             db.session.flush()

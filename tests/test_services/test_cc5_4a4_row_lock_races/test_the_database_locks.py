@@ -18,11 +18,11 @@ from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
-from app.services.settle_day import SettleDay
 from app.utils.dates import display_today
 from tests._request_race import signed_in_clients
 from tests._test_helpers import (
     advisory_lock_keys,
+    an_entered_day,
     create_account_of_type,
     create_transfer,
     generate_row_of,
@@ -172,7 +172,7 @@ def _posted_groceries(seed_user):
         entry_service.EntryDetails(
             figure=typed(Decimal("40.00")), description="KROGER",
             purchased_on=day,
-            settle_day=SettleDay(day=day, basis=SettledDayBasisEnum.OBSERVED),
+            settle_day=an_entered_day(day),
         ),
     )
     _db.session.commit()
@@ -403,7 +403,7 @@ class TestTheDatabaseLocksTheTransfer:
     def _raw_insert(transfer_id, from_account_id, to_account_id, owner_id):
         """Return the record click's first half: both sides' records, raw, in one statement.
 
-        A settle's pair, dated today, whose figure and Paid status the second
+        A settle's pair, dated today with neither bank's word, whose figure and Paid status the second
         half stores (:meth:`_raw_figure`): a transfer holds a record on both
         sides exactly while it is paid at a figure above zero (the band, graded
         at COMMIT), so a save that records a payment writes all four.  Each
@@ -429,7 +429,7 @@ class TestTheDatabaseLocksTheTransfer:
                 {
                     "t": transfer_id, "f": from_account_id,
                     "to": to_account_id, "o": owner_id, "day": day,
-                    "basis": settled_day_basis_id(SettledDayBasisEnum.OBSERVED),
+                    "basis": settled_day_basis_id(SettledDayBasisEnum.BORROWED),
                 },
             )
         return click

@@ -27,6 +27,7 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.settle_day import SettleDay
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
+from tests._events import event_of, shown
 from tests._test_helpers import typed
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # line and a bill as the statement-match suites do.
@@ -235,7 +236,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
     def test_a_basis_rise_on_a_linked_row_does_not_copy_its_link_onto_a_movement_elsewhere(
         self, app, seed_user, seed_periods,
     ):
-        """The mirror's EQUAL-days arm: the bank confirms the day.
+        """The mirror's EQUAL-days arm: Savings' bank confirms the day.
 
         The row's basis rises to ``observed`` and its link STANDS (the day did
         not move); the payment on Savings rises with it and takes NO link --
@@ -251,12 +252,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             observed = ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
             assert _movement(txn).settled_day_basis_id != observed
 
-            transaction_service.apply_requested_status(
-                txn, txn.status_id,
-                settle_day=SettleDay(
-                    day=txn.settled_on, basis=SettledDayBasisEnum.OBSERVED,
-                ),
-            )
+            shown(event_of(txn), Decimal("-50.00"), txn.settled_on)
             db.session.commit()
 
             assert txn.reconciled_by_id == anchor_id

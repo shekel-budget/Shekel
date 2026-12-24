@@ -27,9 +27,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
 
-from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -38,6 +36,7 @@ from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, balance_at, records_balance_at
 from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
+from tests._events import BankDay, HowKnown, event, matched
 from tests._lock_waits import act_past_a_held_row
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _owed
 from tests.test_services.test_a_credit_row_waits_for_its_tick import (
@@ -229,7 +228,10 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
     movement = _on_the_card(seed_user, seed_periods, card, _CREDIT)
     _true_up(card, "250.00", _JAN_20)
     drawn, movement_id = _statement(seed_user, card), movement.id
-    observed = ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
+    line = a_bank_line(
+        seed_user, an_import(seed_user, account=card),
+        amount="-55.00", posted_on=_JAN_18, description="PHARMACY",
+    )
     db.session.commit()
 
     def _save_the_tick():
@@ -237,19 +239,12 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
         read_before = db.session.get(TransactionEntry, movement_id)
         return _tick(drawn, purchases={read_before.id})
 
-    with db.engine.connect() as match:
-        match.execute(
-            text(
-                "UPDATE budget.transaction_entries "
-                "SET settled_day_basis_id = :observed WHERE id = :id"
-            ),
-            {"observed": observed, "id": movement_id},
-        )
-        landed = act_past_a_held_row(app, match, _save_the_tick)
+    matched(line, event(movement_id))
+    landed = act_past_a_held_row(app, db.session, _save_the_tick)
 
     assert landed == 0
-    movement = _fresh(movement)
-    assert (movement.settled_day_basis_id, movement.reconciled_by_id) == (observed, None)
+    took = event(movement_id).side
+    assert (took.bank_day, took.in_balance_id) == (BankDay(_JAN_18, HowKnown.BANK), None)
 
 
 class TestADayTypedAfterTheTick:

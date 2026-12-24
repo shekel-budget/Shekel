@@ -375,7 +375,7 @@
             {%- if has_posted %}{{ 'Marked as posted' if counts_on_a_card[entry.id] else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
           </span>
         </span>
-        <button type="button" class="btn btn-link btn-sm p-0 text-primary"
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary"
                 hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=entry.id, host=entry_list_host) }}"
                 hx-target="#{{ entry_list_host_id }}"
                 hx-swap="outerHTML"
@@ -393,7 +393,7 @@
         {% if withheld %}
         <i class="bi bi-lock text-muted" aria-hidden="true"></i>
         {% else %}
-        <button type="button" class="btn btn-link btn-sm p-0 text-danger"
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-danger"
                 hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=entry.id, host=entry_list_host) }}"
                 hx-target="#{{ entry_list_host_id }}"
                 hx-swap="outerHTML"

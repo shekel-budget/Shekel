@@ -340,8 +340,8 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
         """Groceries on the Visa, a purchase on the Visa: no CC anywhere.
 
         The edit form draws no tick on a row that lives on a card
-        (``movement_account.tick_cards``), so a mark here would put a
-        purchase on a card that its own edit form cannot un-tick.
+        (``movement_account.tick_cards``), so a mark here would name a
+        card that the purchase's own edit form has no tick to take it off.
         Arithmetic: 800.00 - 60.00 = 740.00.
         """
         with app.app_context():

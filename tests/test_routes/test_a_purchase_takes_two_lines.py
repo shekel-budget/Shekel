@@ -2,12 +2,13 @@
 
 A purchase was one line that never wrapped, holding up to nine things, and the store was the only
 one allowed to shrink: with a card's badge and name beside it, "Trader Joe's" read "Tra...", and
-with every flag a purchase can carry the store had no width at all.  A fixed width cut a long
-store besides, on any account and at any screen size.
+with every flag a purchase can carry and a four-digit amount the store had no width at all.  A
+fixed width cut a long store besides, on any account and at any screen size.
 
 **Two lines since ruling#6691**: the store and the amount, then everything else.  What is graded is
-the structure that keeps the store whole (what stands on its line, and that no class cuts or caps
-it), since a route test sees no widths.  The widths were measured in a browser (task#6694).
+the structure that keeps the store whole: what stands on its line, and that no class on it, its
+line or its purchase cuts or caps it.  A route test sees no widths; those were measured in a
+browser (task#6694, and again at task#6705).
 """
 
 from datetime import timedelta
@@ -122,6 +123,8 @@ class TestTheStoreHasTheFirstLine:
         assert [part.text() for part in first.children] == [_LONG_STORE, "$1,204.50"]
         assert list(second.inside("bi-exclamation-circle")), "bought outside the paycheck"
         assert _marks(second) == [("badge-credit", "On Visa", "Visa")]
+        told, _buttons = second.children
+        assert told.text() == f"{payday - timedelta(days=1):%m/%d} Visa", "the card is said once"
 
     def test_nothing_cuts_a_store_or_holds_it_to_a_width(
         self, auth_client, payday, groceries,
@@ -133,8 +136,12 @@ class TestTheStoreHasTheFirstLine:
 
         purchase = _purchases(_list(auth_client, groceries))[_LONG_STORE]
 
-        store = next(purchase.inside("text-break"))
-        assert not [name for name in store.classes if name.startswith(_CUTS)]
+        line = purchase.children[0]
+        store = next(line.inside("text-break"))
+        assert not [
+            name for element in (purchase, line, store) for name in element.classes
+            if name.startswith(_CUTS)
+        ]
 
 
 class TestOneMarkNamesTheAccount:

@@ -682,6 +682,18 @@ function openCellFullEdit(opener) {
     openFullEdit(parseInt(opener.dataset.txnId, 10), opener);
 }
 
+// A box the browser refuses can sit folded under the card's "More options":
+// the name emptied, or the due date.  The browser can neither focus nor point
+// at a box that is not drawn, so the press did nothing and said nothing
+// (step#5160).  "invalid" reaches the box before the browser looks for the one
+// to point at, so the fold opened here is where it says why.  Capture: the
+// event does not bubble.
+document.addEventListener('invalid', function(e) {
+    if (!activePopover || !activePopover.contains(e.target)) return;
+    const fold = e.target.closest('.collapse:not(.show)');
+    if (fold) bootstrap.Collapse.getOrCreateInstance(fold, { toggle: false }).show();
+}, true);
+
 // --- Delegated click handlers (CSP-compliant, replaces inline onclick) ---
 document.addEventListener('click', function(e) {
     // Open the anchored action card from a cell's amount -- a transaction's

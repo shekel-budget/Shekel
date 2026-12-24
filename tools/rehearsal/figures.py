@@ -111,6 +111,8 @@ NOT_MEASURED = (
 #: How the reader writes an address that answered something other than a page
 #: (``tests/figures/pages.py``).
 _NO_PAGE = "answered "
+#: How it ends the name of the window a page opened on, a figure no address was asked for.
+_OPENS_ON = "/opens-on"
 
 
 def refuse_in_git(out: Path) -> None:
@@ -230,7 +232,7 @@ def unanswered(reading: readings.Reading) -> str:
     """How many of the addresses in ``reading`` answered no page: two versions that both refuse
     one read alike, so the run says how many there are."""
     answers = [value for name, value in reading.figures.items()
-               if readings.family_of(name) == "page"]
+               if readings.family_of(name) == "page" and not name.endswith(_OPENS_ON)]
     refused = sum(value.startswith(_NO_PAGE) for value in answers)
     return f"base's addresses that answered no page: {refused} of {len(answers)}"
 

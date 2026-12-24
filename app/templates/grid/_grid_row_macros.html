@@ -421,7 +421,8 @@
       `aria-label` still says it. -#}
   {% set blank = draws_blank(txn, display_amount) %}
   {#- A cancelled item's card says the grey word where its figure was, as its
-      desktop cell does (ruling#6683), and opens onto Open Full alone. -#}
+      desktop cell does (ruling#6683), and opens onto Open Full alone, or onto
+      nothing on the companion's page, which offers no Open Full. -#}
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
   {#- Why a card payment asks for less (ruling#5805), or none. -#}
   {% set redemption_note = redemption_notes[key] if is_leg and not cancelled else none %}

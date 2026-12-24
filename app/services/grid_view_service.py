@@ -42,8 +42,8 @@ Architecture (per CLAUDE.md "Architecture" and
     filtering otherwise; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
   * **A cancelled item keeps its cell and its row** (ruling#6683,
-    ruling#6684): it counts for nothing, and its cell is the one place its
-    owner can open it to undo the cancel.  A surface that opens no card
+    ruling#6684): it counts for nothing, and its cell, or its card on a
+    phone, is where its owner opens it to undo the cancel.  A surface that opens no card
     leaves cancelled items out of what it hands here
     (``routes/grid/page._build_plan_view``,
     ``companion_service.get_visible_transactions``).

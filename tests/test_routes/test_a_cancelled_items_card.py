@@ -25,6 +25,7 @@ from app.extensions import db
 from app.services import transfer_service
 from app.services.entry_service import hand_purchase_refusal
 from tests._cards import add_savings
+from tests._events import purchases_of
 from tests._every_balance import every_balance
 from tests._form_controls import press
 from tests._test_helpers import an_entered_day, create_transfer, derived_span
@@ -99,7 +100,7 @@ class TestTheCard:
 
         assert (
             f"This {noun} is cancelled, so it counts for nothing. "
-            "Undo cancel plans it again as it was."
+            "Undo cancel plans it again. "
         ) in said(page)
         assert (
             f"Planned {planned} Due {due} Paycheck "
@@ -282,7 +283,7 @@ class TestWhatABillsCardKeeps:
         })
         assert refused.status_code == 400
         assert _TAKES_NO_MORE in said(refused.get_data(as_text=True))
-        assert len(fresh(row).purchases) == 3
+        assert len(purchases_of(row)) == 3
 
     def test_an_envelope_holding_none_has_nothing_to_list(
         self, auth_client, seed_user, seed_periods_today,

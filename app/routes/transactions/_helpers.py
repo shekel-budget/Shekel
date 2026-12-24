@@ -377,9 +377,8 @@ def _gone_transaction_response(gone, refusal, txn_id, target=None):
     of a one-off row its delete removed.  The desktop cell becomes the red
     "Deleted" of ruling **R-CC102** (``grid/_transaction_cell_gone.html``) --
     "Archived" for a row whose recurring item is archived, so the word agrees
-    with the sentence behind it (ruling **R-CC108**) -- and the phone card the
-    banner-only card the cancelled-row refusal already uses
-    (``grid/_mobile_card_error.html``), each carrying the sentence
+    with the sentence behind it (ruling **R-CC108**) -- and the phone card a
+    card holding the banner alone (``grid/_mobile_card_error.html``), each carrying the sentence
     :func:`~app.utils.error_fragments.refusal_for_a_gone_row` chooses (plan
     step ``credit_card:CC-5-4a-4``, rulings **R-CC101**, **R-CC104**,
     **R-CC107**).  Designed and a 404: the door answers the row "not found"

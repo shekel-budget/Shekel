@@ -303,7 +303,7 @@ class TestTheCancelledCardSaysSo:
 
 def _offers_its_undo_until(client, page, account, books_open):
     """The cancelled card at *page* offers its undo until *account*'s books open on *books_open*."""
-    assert "Undo cancel plans it again as it was." in said(
+    assert "Undo cancel plans it again. " in said(
         client.get(page).get_data(as_text=True),
     ), "CONTROL: before its books reach it"
     _restate_directly(account, books_open)

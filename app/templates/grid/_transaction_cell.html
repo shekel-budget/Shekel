@@ -118,8 +118,9 @@
    the `.paybtn` check is the one-click mark-paid that posts to the
    existing mark-done endpoint, whose desktop response is this same
    cell partial re-rendered plus a gridRefresh trigger. #}
-{#- **A cancelled item draws the grey word and nothing else** (ruling#6683):
-    no figure, badge or due date, since it counts for nothing.  What it was
+{#- **A cancelled item draws the grey word where its amount was**
+    (ruling#6683), with no figure, badge or due date, since it counts for
+    nothing.  What it was
     planned at stays in its label, and the word opens its card, where the
     cancel is undone. -#}
 {% set cancelled = t.status_id == STATUS_CANCELLED %}

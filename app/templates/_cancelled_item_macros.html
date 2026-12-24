@@ -7,6 +7,10 @@
     note, Save and Close.  There is no Status box and no other box: the plan is
     changed once the cancel is undone.
 
+    **It says the item is planned again, never "as it was"**: a repeating
+    item's price is its schedule's, so one changed since the cancel is what it
+    is planned at, and what the card shows under the button when it is opened.
+
     **Undo cancel is the card's own Save, asking for Projected**, so it keeps
     a note typed beside it.  It is not the paid card's undo act, which a
     cancelled item refuses (``status_seam.reject_an_undo_of_nothing``).  The
@@ -23,7 +27,7 @@
 {{ way_back(refusal, "Undo cancel", "status_id", STATUS_PROJECTED, url, target_id, form_id) }}
 <p class="small mb-2">
   This {{ noun }} is cancelled, so it counts for nothing.
-  {%- if refusal is none %} Undo cancel plans it again as it was.{% endif %}
+  {%- if refusal is none %} Undo cancel plans it again.{% endif %}
 </p>
 <form hx-patch="{{ url }}"
       id="{{ form_id }}"

@@ -40,7 +40,7 @@ from app.services.match_press import Press
 from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
-from app.utils.balance_predicates import is_cancelled
+from app.utils.balance_predicates import starts_or_stops_a_cancel
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._field_updates import (
     _apply_field_updates,
@@ -292,8 +292,8 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     # 2026-12-23, step#5160); and an undone envelope takes back what it carried
     # into a later paycheck.  So does a row that starts or stops being
     # cancelled, by the Status box or by Undo cancel (step#6583): it leaves or
-    # joins the forecast a card's worked-out payment is priced from, which is
-    # why the Cancel button's own door reloads.  Asked BEFORE any write, as
+    # joins the forecast a card's worked-out payment is priced from.  The
+    # Cancel button's own door reloads too.  Asked BEFORE any write, as
     # ``period_changed`` is: each reads what the row was.
     reloads = (
         period_changed
@@ -301,10 +301,7 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
         or asked.undoes
         or asked.credit is not None
         or (unlocks and status_seam.settled_on_a_card(txn))
-        or (
-            is_cancelled(txn)
-            != (new_status_id == ref_cache.status_id(StatusEnum.CANCELLED))
-        )
+        or starts_or_stops_a_cancel(txn, new_status_id)
     )
 
     # **The three excepts cover the WHOLE tail, commit included, and they were

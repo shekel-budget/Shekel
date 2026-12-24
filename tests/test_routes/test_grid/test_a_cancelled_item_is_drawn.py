@@ -236,6 +236,26 @@ class TestThePhone:
         assert card.count("<button") == 1
         assert "font-mono" not in card
 
+    def test_a_cancelled_envelopes_card_holds_no_purchase_list(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """The list and its Add form go with the cancel, and Open Full is left alone."""
+        with app.app_context():
+            template = make_expense_template(
+                db.session, seed_user, name="Groceries", amount="400.00",
+                is_envelope=True,
+            )
+            txn_id = generate_row_of(
+                template, current_pay_period(seed_user["user"].id),
+            ).id
+            db.session.commit()
+            planned = _card(_grid(auth_client), f"card-tp-{txn_id}")
+            _cancel(auth_client, txn_id)
+            card = _card(_grid(auth_client), f"card-tp-{txn_id}")
+        assert f'id="entry-list-tp-{txn_id}"' in planned
+        assert "entry-list-" not in card
+        assert card.count("<button") == 1
+
     def test_the_plan_tab_leaves_it_out(
         self, app, auth_client, seed_user, seed_periods_today,
     ):

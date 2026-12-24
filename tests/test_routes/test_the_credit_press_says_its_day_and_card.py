@@ -305,21 +305,71 @@ class TestAMatchedLineIsNamed:
         assert " disabled " in _credit_button(html)
 
 
+class TestCreditsOwnDoorReadsNoBox:
+    """The C key's door takes nothing: a day or a card sent to it is not read (step#5160)."""
+
+    def test_a_day_sent_is_not_read(self, auth_client, seed_user, seed_periods):
+        """Jan 5 sent beside the press: the groceries go on the Visa on their own Jan 3."""
+        visa = _card(seed_user)
+        row = _groceries(seed_user, seed_periods[0])
+
+        response = auth_client.post(
+            f"/transactions/{row.id}/mark-credit",
+            data={"settled_on": "2026-01-05", "credit_on": "2026-01-05"},
+        )
+
+        assert response.status_code == 200
+        row, movement = _read(row.id)
+        assert (movement.account_id, row.settled_on) == (visa.id, _JAN_3)
+
+    def test_a_card_sent_is_not_read(self, auth_client, seed_user, seed_periods):
+        """Two cards, the Amex named: refused as a press that names none, nothing written."""
+        _card(seed_user)
+        amex = add_card(seed_user, name="Amex")
+        db.session.commit()
+        row = _groceries(seed_user, seed_periods[0])
+
+        response = auth_client.post(
+            f"/transactions/{row.id}/mark-credit",
+            data={
+                "card_account_id": str(amex.id), "credit_card_account_id": str(amex.id),
+            },
+        )
+
+        assert response.status_code == 400
+        assert "You have 2 credit cards: pick the one Groceries went on." in (
+            response.get_data(as_text=True)
+        )
+        row, movement = _read(row.id)
+        assert movement is None
+        assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+
+
 class TestAPressOnARowAlreadyOnACard:
-    """The same press again changes nothing; one naming another card or day is refused."""
+    """The same press again changes nothing; one naming another card or day is refused.
+
+    By hand, without the version a popover pins: a popover's second press is refused as out
+    of date before the row is asked (``test_a_popups_buttons_save_what_it_holds``).
+    """
 
     def _on_the_visa(self, auth_client, seed_user, period):
-        """The Visa and the Amex, and Groceries put on the Visa from Jan 3."""
+        """The Visa and the Amex, and Groceries put on the Visa from Jan 3 by its popover."""
         visa = _card(seed_user)
         amex = add_card(seed_user, name="Amex")
         db.session.commit()
         row = _groceries(seed_user, period)
+        put = press(
+            _popover(auth_client, row.id), "Credit", credit_card_account_id=str(visa.id),
+        ).send(auth_client)
+        assert put.status_code == 200
         posted = {
-            "card_account_id": str(visa.id), "settled_on": "2026-01-03", "shown_lines": "",
+            "act": "credit", "credit_card_account_id": str(visa.id), "credit_on": "2026-01-03",
         }
-        url = f"/transactions/{row.id}/mark-credit"
-        assert auth_client.post(url, data=posted).status_code == 200
-        return visa, amex, row, url, posted
+        return visa, amex, row, posted
+
+    def _press_again(self, auth_client, row, posted):
+        """Send *posted* at the popover's door."""
+        return auth_client.patch(f"/transactions/{row.id}", data=posted)
 
     def _still_on_the_visa(self, row_id, visa):
         """Assert the row is on *visa* from Jan 3, for $800.00."""
@@ -328,13 +378,11 @@ class TestAPressOnARowAlreadyOnACard:
         assert (movement.account_id, movement.amount) == (visa.id, _EIGHT_HUNDRED)
 
     def test_the_same_press_twice_changes_nothing(self, auth_client, seed_user, seed_periods):
-        """A double click, and the C key's press naming neither: 200, the row as it was."""
-        visa, _amex, row, url, posted = self._on_the_visa(
-            auth_client, seed_user, seed_periods[0],
-        )
+        """The same card and day, and the C key's press naming neither: 200, the row as it was."""
+        visa, _amex, row, posted = self._on_the_visa(auth_client, seed_user, seed_periods[0])
 
-        assert auth_client.post(url, data=posted).status_code == 200
-        assert auth_client.post(url).status_code == 200
+        assert self._press_again(auth_client, row, posted).status_code == 200
+        assert auth_client.post(f"/transactions/{row.id}/mark-credit").status_code == 200
 
         self._still_on_the_visa(row.id, visa)
 
@@ -343,11 +391,11 @@ class TestAPressOnARowAlreadyOnACard:
 
         It answered 200 with the row on the Visa and nothing said.
         """
-        visa, amex, row, url, posted = self._on_the_visa(
-            auth_client, seed_user, seed_periods[0],
-        )
+        visa, amex, row, posted = self._on_the_visa(auth_client, seed_user, seed_periods[0])
 
-        response = auth_client.post(url, data={**posted, "card_account_id": str(amex.id)})
+        response = self._press_again(
+            auth_client, row, {**posted, "credit_card_account_id": str(amex.id)},
+        )
 
         assert response.status_code == 400
         assert (
@@ -358,11 +406,11 @@ class TestAPressOnARowAlreadyOnACard:
 
     def test_another_day_is_refused(self, auth_client, seed_user, seed_periods):
         """Jan 5 typed: 400 naming Undo CC, the row still on the Visa from Jan 3."""
-        visa, _amex, row, url, posted = self._on_the_visa(
-            auth_client, seed_user, seed_periods[0],
-        )
+        visa, _amex, row, posted = self._on_the_visa(auth_client, seed_user, seed_periods[0])
 
-        response = auth_client.post(url, data={**posted, "settled_on": "2026-01-05"})
+        response = self._press_again(
+            auth_client, row, {**posted, "credit_on": "2026-01-05"},
+        )
 
         assert response.status_code == 400
         assert "is already on Visa, dated 2026-01-03" in response.get_data(as_text=True)

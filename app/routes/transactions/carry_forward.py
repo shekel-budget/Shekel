@@ -26,7 +26,6 @@ from app.routes._shown_lines import read_posted
 from app.schemas.validation import ShownLinesSchema
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
-from app.services.match_press import NOTHING_SHOWN
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
@@ -233,9 +232,7 @@ def carry_forward(period_id):
     errors = _shown_lines_schema.validate(request.form)
     if errors:
         return flatten_schema_errors(errors), 422
-    shown = read_posted(
-        _shown_lines_schema.load(request.form), absent=NOTHING_SHOWN,
-    ).shown
+    shown = read_posted(_shown_lines_schema.load(request.form)).shown
     ctx, err = _resolve_carry_forward_context(period_id)
     if err is not None:
         return err

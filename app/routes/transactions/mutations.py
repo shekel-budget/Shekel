@@ -36,7 +36,7 @@ from app.services import (
     status_seam,
     transaction_service,
 )
-from app.services.match_press import NOTHING_SHOWN, Press
+from app.services.match_press import OwnerOnly, Press, Silent
 from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
@@ -55,7 +55,7 @@ from app.routes.transactions._gates import (
 )
 from app.routes.transactions._press import (
     CreditPress,
-    _mark_paid_posted,
+    _mark_paid_shown,
     _popup_press_on_a_gone_row,
     _refused,
     take_credit,
@@ -340,8 +340,8 @@ def _apply_regular_update(
     except (NotFoundError, ValidationError) as exc:
         # A "Paid from" account that is not the ROW's owner's (plan step
         # ``credit_card:CC-5-3``), or a Credit's card that is not, is the
-        # security response rule's 404, as the
-        # designed fragment -- see ``_mark_done_regular``'s arm; a domain
+        # security response rule's 404 (one answer for "not found" and "not
+        # yours"), as the designed fragment; a domain
         # refusal is the 400 it always was, and a card out of date is
         # redrawn (ruling **R-CC128**).  One arm, because this handler is at
         # pylint's return ceiling.
@@ -524,7 +524,7 @@ def update_transaction(txn, _target):
     data = schema.load(request.form)
     # Taken out here: it names no column, and the field loop below
     # ``setattr``s every key it does not recognise.
-    posted = read_posted(data, absent=NOTHING_SHOWN)
+    posted = read_posted(data)
     act = take_act(
         data, settled_status_id=transaction_service.settled_status_id(txn),
     )
@@ -609,7 +609,7 @@ def delete_transaction(txn_id):
         )
     dialog = _delete_dialog_schema.load(request.values)
     purchases_named = dialog.pop("shown_purchases", None) or frozenset()
-    posted = read_posted(dialog, absent=NOTHING_SHOWN)
+    posted = read_posted(dialog)
 
     try:
         with Press(posted.shown) as one_save:
@@ -632,7 +632,7 @@ def delete_transaction(txn_id):
     return "", 200, {"HX-Trigger": "gridRefresh"}
 
 
-def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
+def _mark_done_regular(txn, submitted, shown: Silent | OwnerOnly, target):
     """Settle a transaction.
 
     **The rule this used to hold is now a SERVICE verb** --
@@ -668,47 +668,34 @@ def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
             settle then RECORDS what it resolved on the ``derived`` basis.  The
             verb ignores it for an envelope-tracked row with entries, whose
             entries ARE the record of what it cost.
-        tender_account_id: The account the form named as the one the money
-            moved through (the popover's "Paid from" picker, plan step
-            ``credit_card:CC-5-3``), or ``None`` when the surface carried
-            none -- the cell's checkmark, the mobile card -- and the verb's
-            seam books on its default (ruling **R-CC42**).
-        posted: What the surface said about the bank lines the settle frees:
-            the popover's captions, or the one-click's silence (ruling
-            **R-CC56**).
+        shown: What the press declares about the bank lines the settle frees
+            (:func:`~app.routes.transactions._press._mark_paid_shown`).
         target: The :class:`~app.routes._mobile_card.RenderTarget` describing the response
             surface (mobile card vs desktop cell).
 
     Returns:
         A Flask response tuple: the success surface on commit, a 409
-        conflict surface on a concurrent commit, a 404 fragment for a tender
-        that is not the row owner's, a 400 on a bad FK or a rejected
-        transition, or the popover redrawn when it was out of date (ruling
-        **R-CC128**).
+        conflict surface on a concurrent commit, or a 400 on a bad FK or a
+        rejected transition.
     """
     # Read before the settle: a refusal's rollback expires the row.
     txn_id = txn.id
     try:
-        with Press(posted.shown) as one_save:
+        # NO account is named, so the verb's seam books on its default (ruling
+        # **R-CC42**): the kept record's account, else the row's own.  Naming
+        # another is the popover's "Paid from", at the PATCH door.
+        with Press(shown) as one_save:
             transaction_service.settle_transaction(
-                txn, submitted=submitted, tender_account_id=tender_account_id,
-                press=one_save,
+                txn, submitted=submitted, press=one_save,
             )
         db.session.commit()
-    except (NotFoundError, ValidationError) as exc:
-        # ONE arm, answered by the package's one refusal decision (``_refused``,
-        # which is where "not found" becomes the 404): a submitted tender that
-        # is not the ROW's owner's -- or does not exist -- is the verb's 404
-        # (plan step ``credit_card:CC-5-3``; the security response rule: one
-        # answer for "not found" and "not yours"), as the designed fragment the
-        # purchase door's tender took at CC-5-2.  A domain refusal -- the
-        # envelope branch's preconditions, the illegal transition a stale
-        # surface can still reach (a Mark Paid tap on a card another device
-        # just cancelled; grid audit D2, F-047 / F-161), a companion's press
-        # that would free a line (ruling **R-CC130**) -- is the 400 fragment
-        # showing current state plus the reason; a popover out of date is
-        # redrawn (ruling **R-CC128**).
-        return _refused(txn_id, exc, posted, target)
+    except ValidationError as exc:
+        # A domain refusal -- the envelope branch's preconditions, the illegal
+        # transition a stale surface can still reach (a Mark Paid tap on a card
+        # another device just cancelled; grid audit D2, F-047 / F-161), a
+        # companion's press that would free a line (ruling **R-CC130**) -- is
+        # the 400 fragment showing current state plus the reason.
+        return _error_transaction_response(txn_id, str(exc), target)
     except StaleDataError:
         logger.info(
             "Stale-data conflict on mark_done id=%d", txn_id,
@@ -735,6 +722,10 @@ def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
 @_door_naming_a_gone_row(status_seam.deleted_row_payment_refusal)
 def mark_done(txn, target):
     """Set a transaction's status to 'done' (expenses) or 'received' (income).
+
+    **The one-click's door**: the grid cell's tick and the phone card's Mark
+    Paid, the companion's among them.  The popover's Paid and Received are its
+    form's, saved with its boxes by :func:`update_transaction` (step#5160).
 
     Automatically picks the correct status based on transaction type.
     For entry-capable transactions with entries, the settle records the
@@ -790,19 +781,7 @@ def mark_done(txn, target):
     # spellings of one rule that agreed by reading.  It is now
     # ``transaction_service.settled_status_id``, inside the verb.
 
-    return _mark_done_regular(
-        txn, submitted,
-        # WHICH ACCOUNT the money moved through, when the surface said (the
-        # popover's "Paid from" picker, plan step ``credit_card:CC-5-3``);
-        # gated by the verb against the ROW's owner, never ``current_user``
-        # (ruling **R-CC11**: a companion settles the owner's row).
-        mark_done_data.get("tender_account_id"),
-        # What the popover's captions named; the owner's one-click posts
-        # nothing and withdraws silently (ruling **R-CC56**), and a
-        # companion's may free no line (ruling **R-CC130**).
-        _mark_paid_posted(txn, mark_done_data),
-        target,
-    )
+    return _mark_done_regular(txn, submitted, _mark_paid_shown(txn), target)
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/cancel", methods=["POST"])

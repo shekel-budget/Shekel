@@ -562,9 +562,8 @@ class ShownLinesSchema(BaseSchema):
     """A press that posts nothing but the lines its page named.
 
     The presses that load no other schema to declare :class:`ShownIds` on
-    (plan step ``credit_card:CC-5-4a-5``): the transfer popover's Paid and the
-    purchase list's X (a DELETE, so the query string)
-    -- and each row of the reconcile panel, whose form
+    (plan step ``credit_card:CC-5-4a-5``): the purchase list's X (a DELETE, so
+    the query string) -- and each row of the reconcile panel, whose form
     posts one ``shown_lines-<row id>`` field per captioned row and loads each
     value through this schema (``routes.accounts.reconcile.
     _submitted_shown_lines``, plan step ``credit_card:CC-5-4a-5c-1``), and

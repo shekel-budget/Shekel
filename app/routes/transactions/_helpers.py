@@ -26,7 +26,6 @@ from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.schemas.validation import (
-    CreditPressSchema,
     MarkDoneSchema,
     TransactionDeleteSchema,
     TransactionItemUpdateSchema,
@@ -107,10 +106,6 @@ _mark_done_schema = MarkDoneSchema()
 # purchases its dialog named (plan step ``credit_card:CC-5-4a-5``, rulings
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
-
-# Credit's own door (task#3056): the day, the card, and the bank lines a press
-# named for a kept payment it puts on the card (ruling **R-CC127**).
-_credit_press_schema = CreditPressSchema()
 
 
 def _mark_done_success_response(txn, target):

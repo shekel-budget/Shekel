@@ -196,8 +196,8 @@ def _fallback_day(transfer: Transfer) -> date:
     """Return the day a pair with no day on either side borrows.
 
     **The one derivation every door that states no day reaches** -- the
-    grid's Paid, which the popover's Paid, the keyboard and the palette post,
-    the phone's Mark Paid, the popover's Status dropdown -- for a pair
+    grid's Paid, which the keyboard and the palette post, the phone's Mark
+    Paid, the popover's Paid and its Status dropdown -- for a pair
     entering the band: the day Paid was pressed, the owner's today, save for
     the two below, each its transfer's DUE DATE but **never a day after
     today** (ruling R-EJ: a day ahead is refused):

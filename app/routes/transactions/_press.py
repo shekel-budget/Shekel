@@ -7,10 +7,10 @@ package's call of the ONE decision both route packages share
 (:func:`app.routes._refused_press.answer_refused_press`): only what differs
 here is spelled here -- the transaction popover's redraw
 (:func:`~app.routes.transactions.forms.redraw_full_edit`) and the designed
-error fragment of the cell or card the press targeted
+error fragment of the cell the press targeted
 (:func:`~app.routes.transactions._helpers._error_transaction_response`) --
 and Mark Paid's declaration, the one door a companion presses
-(:func:`_mark_paid_posted`), the sentence a popup press on a deleted row
+(:func:`_mark_paid_shown`), the sentence a popup press on a deleted row
 is refused with (:func:`_popup_press_on_a_gone_row`), and what the popup's
 Credit asks for (:func:`take_credit`).
 """
@@ -24,10 +24,10 @@ from flask_login import current_user
 from app.exceptions import NotFoundError
 from app.routes._popup_act import pressed_a_payment
 from app.routes._refused_press import answer_refused_press
-from app.routes._shown_lines import Posted, read_posted
+from app.routes._shown_lines import Posted
 from app.schemas.validation import PopupAct
 from app.services import status_seam
-from app.services.match_press import MARK_PAID, OwnerOnly
+from app.services.match_press import MARK_PAID, OwnerOnly, Silent
 from app.routes.transactions._helpers import (
     _deleted_row_change_refusal,
     _error_transaction_response,
@@ -35,10 +35,10 @@ from app.routes.transactions._helpers import (
 from app.routes.transactions.forms import redraw_full_edit
 
 
-def _refused(txn_id, exc, posted: Posted, target=None):
+def _refused(txn_id, exc, posted: Posted):
     """Answer a press a service refused, on the surface the press came from.
 
-    The transaction doors' call of the one decision
+    The popover's doors' call of the one decision
     (:func:`app.routes._refused_press.answer_refused_press`): a popover out
     of date is redrawn (ruling **R-CC128**), and every other refusal is the
     designed error fragment it always was -- the 404 for a "Paid from"
@@ -49,9 +49,6 @@ def _refused(txn_id, exc, posted: Posted, target=None):
         txn_id: The row the press named.
         exc: What the service raised.
         posted: What the request said about its page.
-        target: The
-            :class:`~app.routes._mobile_card.RenderTarget`, or
-            ``None`` for the desktop cell.
 
     Returns:
         A Flask response tuple.
@@ -60,7 +57,7 @@ def _refused(txn_id, exc, posted: Posted, target=None):
         exc, posted,
         redraw=partial(redraw_full_edit, txn_id),
         refuse=lambda: _error_transaction_response(
-            txn_id, str(exc), target,
+            txn_id, str(exc),
             status=404 if isinstance(exc, NotFoundError) else 400,
         ),
     )
@@ -85,42 +82,34 @@ def _popup_press_on_a_gone_row(gone):
     return _deleted_row_change_refusal(gone)
 
 
-def _mark_paid_posted(txn, data):
-    """Return what a Mark Paid request declares about the bank lines it frees.
+def _mark_paid_shown(txn) -> Silent | OwnerOnly:
+    """Return what a Mark Paid press declares about the bank lines it frees.
 
-    Three presses reach the door.  The popover's Paid / Received posts the
-    lines its caption named; the OWNER's one-click -- the grid's cell and its
-    phone card -- posts nothing and withdraws silently (ruling **R-CC56**);
-    and a COMPANION's (ruling **R-CC11**: a companion settles the owner's
-    row) may free no line at all, refused with its own sentence when it would
-    (ruling **R-CC130**, developer 2026-10-04, "Companion refuses").  Who
+    Two one-clicks reach the door, and no page names a line beside either.  The
+    OWNER's -- the grid's cell and its phone card -- withdraws silently (ruling
+    **R-CC56**); a COMPANION's (ruling **R-CC11**: a companion settles the
+    owner's row) may free no line at all, refused with its own sentence when it
+    would (ruling **R-CC130**, developer 2026-10-04, "Companion refuses").  Who
     pressed is the request's, so it is read here; what a press that frees a
     line it may not means is the removal act's
-    (:class:`~app.services.match_press.OwnerOnly`).
-
-    **A companion's posted field is dropped, not read**: no companion surface
-    renders it, so a request carrying one is crafted, and the owner's
-    statement is never the companion's to name.
+    (:class:`~app.services.match_press.OwnerOnly`).  The popover's Paid, which
+    names its lines, is the PATCH door's since step#5160.
 
     Args:
         txn: The row pressed, on a request the door has already admitted.
-        data: The schema-loaded payload; its ``shown_lines`` is taken out.
 
     Returns:
-        The :class:`~app.routes._shown_lines.Posted`.
+        :data:`~app.services.match_press.MARK_PAID`, or the companion's
+        :class:`~app.services.match_press.OwnerOnly`.
     """
-    posted = read_posted(data, absent=MARK_PAID)
     if txn.user_id == current_user.id:
-        return posted
+        return MARK_PAID
     act = "received" if txn.is_income else "paid"
-    return Posted(
-        shown=OwnerOnly(
-            refusal=(
-                f"{txn.name} is matched to a line on the bank statement, so "
-                f"only the account owner can mark it {act}."
-            ),
+    return OwnerOnly(
+        refusal=(
+            f"{txn.name} is matched to a line on the bank statement, so "
+            f"only the account owner can mark it {act}."
         ),
-        from_popover=False,
     )
 
 

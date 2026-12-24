@@ -26,12 +26,11 @@ bank lines the page's withdrawal captions named, or the ruling that lets a
 button stay silent.  The popover posts those lines back as ``shown_lines`` --
 EMPTY when its captions name none, and that emptiness is itself a statement:
 *"A button with no warning sends nothing"*.  A request WITHOUT the field came
-from a surface that renders no caption at all, and what that means is the
-DOOR's to say: Mark Paid's is silence under ruling **R-CC56** for the owner's
-one-click (the grid's cell and its phone card) and, for a companion's, a press
-that may free no line (ruling **R-CC130**,
-``routes.transactions._press._mark_paid_posted``); every other door's is that
-it named nothing.
+from a surface that renders no caption at all, and it named nothing.  **The two
+Mark Paid doors and Credit's own read no field** since step#5160 made the
+popovers' buttons submits of their forms: only a one-click reaches them, and
+each door says for itself what its silence means (Mark Paid's in
+``routes.transactions._press._mark_paid_shown``).
 
 **At the transaction and transfer doors only a full-edit popover posts the
 field, so there its presence also says WHERE a refusal is answered**: a
@@ -48,7 +47,7 @@ reads are about the FORM, the shape of :mod:`app.routes._typed_figure`.
 
 from typing import NamedTuple
 
-from app.services.match_press import Shown, Silent
+from app.services.match_press import NOTHING_SHOWN, Shown
 
 #: The form field a full-edit popover posts its captions' bank lines under,
 #: declared on every schema those presses load
@@ -61,19 +60,18 @@ class Posted(NamedTuple):
 
     Attributes:
         shown: What the removal act is told the page named
-            (:class:`~app.services.match_press.Shown`), or what lets the
-            door stay silent.
+            (:class:`~app.services.match_press.Shown`).
         from_popover: Whether the request posted the field -- which, of the
             transaction and transfer doors' surfaces, only a full-edit popover
             renders -- so a refusal as out of date redraws that popover
             (ruling **R-CC128**).  The purchase list's doors do not read it.
     """
 
-    shown: Shown | Silent
+    shown: Shown
     from_popover: bool
 
 
-def read_posted(data: dict, *, absent: Shown | Silent) -> Posted:
+def read_posted(data: dict) -> Posted:
     """Return what the press's page named, taking the field out of *data*.
 
     Args:
@@ -81,17 +79,15 @@ def read_posted(data: dict, *, absent: Shown | Silent) -> Posted:
             because it names no column: the transaction PATCH ``setattr``s
             every key it does not recognise, and the transfer door hands its
             payload to the service as keywords.
-        absent: What the door means when its request carries no field --
-            :data:`~app.services.match_press.MARK_PAID` at Mark Paid,
-            :data:`~app.services.match_press.NOTHING_SHOWN` elsewhere.
 
     Returns:
         The :class:`Posted`: ``Shown`` over the posted ids -- none, for the
         empty value ``ShownIds`` loads as ``None`` -- from a page that posts
-        the field, or *absent* from any other surface.
+        the field, or :data:`~app.services.match_press.NOTHING_SHOWN` from any
+        other surface.
     """
     if SHOWN_LINES_FIELD not in data:
-        return Posted(shown=absent, from_popover=False)
+        return Posted(shown=NOTHING_SHOWN, from_popover=False)
     return Posted(
         shown=Shown(data.pop(SHOWN_LINES_FIELD) or frozenset()),
         from_popover=True,

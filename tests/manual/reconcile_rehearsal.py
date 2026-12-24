@@ -36,8 +36,8 @@ presses, in the order the doors force:
    day typed back ends exactly where a DELETE of the line alone does, but for an envelope a
    balance check closed, whose day then reads as typed with no link (ruling#2892).
    **A Projected row's
-   card shows those two doors as BUTTONS**, and its Status selector only under "More options"
-   (:func:`_press_on_card`), so the run presses the buttons the owner sees.
+   card shows Cancel and Paid as BUTTONS**, and its Status selector only under "More options",
+   so the run presses the buttons the owner sees (:func:`_press_cancel`, :func:`_press_paid`).
 
 The CARD items, and the act ruling#2433 holds back, are named on the sheet, and no act
 touches them: their state is read into the snapshot before the first act and graded after
@@ -143,6 +143,7 @@ from app.models.statement_match import (
 )
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.schemas.validation import PopupAct
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import Tab, Verb
 
@@ -458,37 +459,51 @@ def _save_status(run: Run, txn_id: int, status: StatusEnum) -> None:
 
     Only from a LOCKED row (Paid, among others), whose card renders the
     Status selector open; a Projected row's card folds it under "More
-    options" and shows the status doors as buttons (:func:`_press_on_card`).
+    options" and shows Cancel and Paid as buttons (:func:`_press_cancel`,
+    :func:`_press_paid`).
     """
     run.sheet.typed("Status", status.value)
     _save_full_edit(run, txn_id, "status_id", str(ref_cache.status_id(status)))
 
 
-def _press_on_card(run: Run, txn_id: int, door: str, words: str) -> None:
-    """Press the button on row *txn_id*'s card that posts to its *door*.
+def _press_cancel(run: Run, txn_id: int, words: str) -> None:
+    """Press the red Cancel on row *txn_id*'s card, a door of its own.
 
     **What a Projected row's card shows is the button, not the Status
     selector**: the selector sits under the collapsed "More options", which
     renders open only on a locked row, and the card's top row carries the
-    green Paid (``transactions.mark_done``) and the red Cancel
+    green Paid (:func:`_press_paid`) and the red Cancel
     (``transactions.cancel_transaction``) instead
     (``grid/_transaction_full_edit.html``, measured 2026-10-31 at the
     deployed ``fc9dcfba7``).  Cancel answers ``gridRefresh``, so the grid
     reloads without the cancelled row, where a Status save by PATCH answers
-    ``balanceChanged`` and leaves its cell drawn until a reload; Paid
-    answers ``balanceChanged`` and swaps the settled cell in place
-    (``transactions._helpers._mark_done_success_response``).
+    ``balanceChanged`` and leaves its cell drawn until a reload.
 
     Args:
         run: The run.
         txn_id: The row.
-        door: The door's last path segment, ``cancel`` or ``mark-done``.
         words: The button as the sheet names it.
     """
     run.sheet.say(f"- PRESS {words}")
     run.operator.press(run.operator.button(
-        f"/transactions/{txn_id}/full-edit", "post", f"/transactions/{txn_id}/{door}",
+        f"/transactions/{txn_id}/full-edit", "post", f"/transactions/{txn_id}/cancel",
     ))
+
+
+def _press_paid(run: Run, txn_id: int, words: str) -> None:
+    """Press the green Paid on row *txn_id*'s card, with nothing typed in its boxes.
+
+    A submit of the card's form that names its act (``routes._popup_act``), so
+    it sends every box beside it; it was a button posting to Mark Paid's door
+    until step#5160.
+
+    Args:
+        run: The run.
+        txn_id: The row.
+        words: The button as the sheet names it.
+    """
+    run.sheet.say(f"- PRESS {words}")
+    _save_full_edit(run, txn_id, "act", PopupAct.PAID.value)
 
 
 def _grid_column(run: Run, txn_id: int) -> "tuple[date, int]":
@@ -546,9 +561,9 @@ def _cancel(run: Run, number: int, row: dict) -> None:
                   f"{page} (the row's full edit: Status, then its Cancel button)")
     _say_where_on_the_grid(run, txn_id)
     _save_status(run, txn_id, StatusEnum.PROJECTED)
-    _press_on_card(run, txn_id, "cancel",
-                   "the red Cancel on the reopened card's top row, NOT the green Paid "
-                   "beside it")
+    _press_cancel(run, txn_id,
+                  "the red Cancel on the reopened card's top row, NOT the green Paid "
+                  "beside it")
     run.read(_cancelled, run, txn_id)
 
 
@@ -597,8 +612,8 @@ def _delete(run: Run, number: int, row: dict, gone: "frozenset[int]") -> None:
                   "with its X icon, and confirm")
     run.operator.press(button)
     if closed_on is not None:
-        _press_on_card(run, txn_id, "mark-done",
-                       "the green Paid on the card's top row, NOT the red Cancel beside it")
+        _press_paid(run, txn_id,
+                    "the green Paid on the card's top row, NOT the red Cancel beside it")
         run.sheet.typed("Money moved on", closed_on.isoformat())
         _save_full_edit(run, txn_id, "settled_on", closed_on.isoformat())
     problems = run.read(delete_problems, txn_id, entry_id, gone, before)

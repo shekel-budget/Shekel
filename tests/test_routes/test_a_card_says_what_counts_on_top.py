@@ -275,16 +275,14 @@ class TestTheCardsList:
 class TestARowCreditPutOnTheCard:
     """A $55.00 pharmacy bill planned on checking and put on the card, dated Jan 18."""
 
-    def _put_there(self, client, seed_user, seed_periods, card):
-        """Press Credit on it as the grid does; return its row."""
+    def _put_there(self, client, seed_user, seed_periods):
+        """Press Credit on it as the grid's C key does, on the one card; return its row."""
         row = add_txn(
             db.session, seed_user, seed_periods[1], "Pharmacy", Decimal("55.00"),
             due_date=_JAN_18,
         )
         db.session.commit()
-        pressed = client.post(
-            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
-        )
+        pressed = client.post(f"/transactions/{row.id}/mark-credit")
         assert pressed.status_code == 200
         return row
 
@@ -297,7 +295,7 @@ class TestARowCreditPutOnTheCard:
         of one.
         """
         card = _card(seed_user)
-        self._put_there(auth_client, seed_user, seed_periods, card)
+        self._put_there(auth_client, seed_user, seed_periods)
         _true_up(card, "250.00", _JAN_20)
 
         response = _list(auth_client, card)
@@ -323,7 +321,7 @@ class TestARowCreditPutOnTheCard:
 
         The cell carries the refusal in its title, so the page is read with its tags.
         """
-        card = create_account_via_service(
+        create_account_via_service(
             seed_user, db.session, "Credit Card", "Visa", Decimal("-250.00"), _JAN_22,
         )
         row = add_txn(
@@ -332,9 +330,7 @@ class TestARowCreditPutOnTheCard:
         )
         db.session.commit()
 
-        refused = auth_client.post(
-            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
-        )
+        refused = auth_client.post(f"/transactions/{row.id}/mark-credit")
 
         assert refused.status_code == 400
         assert (

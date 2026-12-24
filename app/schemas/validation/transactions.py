@@ -372,49 +372,6 @@ class MarkDoneSchema(BaseSchema):
         places=2, as_string=True, allow_none=True,
         validate=_NON_NEGATIVE_MONETARY,
     )
-    # The TENDER -- which account the money moved through (plan step
-    # ``credit_card:CC-5-3``, ruling **R-CC15**), posted by the popover's
-    # Paid / Received buttons, which include its "Paid from" picker; absent
-    # when the surface carries no picker (the cell's checkmark, the mobile
-    # card, a one-account owner: ruling **R-CC34**), and then the settle
-    # verb's seam books on its default -- the kept record's account, else the
-    # row's (ruling **R-CC42**).  Gated by the verb against the ROW's owner.
-    tender_account_id = RowId()
-    # The bank lines the popover's captions NAMED, posted by its Paid /
-    # Received buttons (plan step ``credit_card:CC-5-4a-5``, ruling
-    # **R-CC127**); ABSENT from the grid's one-click Mark Paid and the phone
-    # card -- the owner's withdraw silently by ruling **R-CC56**, and a
-    # companion's may free no line (ruling **R-CC130**) -- and from the
-    # reconcile panel, which loads only ``settled_amount`` here.
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
-
-
-class CreditPressSchema(BaseSchema):
-    """What Credit's own door takes: the day, the card, the lines the press named.
-
-    task#3056.  The day the row goes on the card; the card, when the owner has
-    two or more; and the bank lines the press named (ruling **R-CC127**).  Each
-    is absent from the presses that reach this door, the C key's and the
-    palette's Credit, which post nothing, and the door then reads the row's own
-    day and its one card.  The popover's Credit posts its boxes to the PATCH
-    door since step#5160 (:class:`TransactionUpdateSchema`).  An empty box is
-    absent too, never a cleared day.
-    """
-
-    @pre_load
-    def strip_empty_strings(self, data, **kwargs):
-        """Drop an empty box: a press that named no day or no card."""
-        return _normalize_empty_inputs(self, data)
-
-    # The day the money went on the card, posted under the name the popover's
-    # "Money moved on" box posts, because it is that fact (ruling R-ED).  Not
-    # ``allow_none``: an empty box loads as absent, as the box does there.
-    settled_on = fields.Date()
-    # The card named; gated by the verb as "Paid from" gates one.
-    card_account_id = RowId()
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
 
 
 class TransactionDeleteSchema(BaseSchema):

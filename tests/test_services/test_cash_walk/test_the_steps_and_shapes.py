@@ -74,7 +74,7 @@ class TestDegenerateShapes:
         db.session.commit()
 
         walk = walk_cash_ledger(account.id, scenario.id)
-        assert walk.source_facts == []
+        assert walk.moved == []
         assert walk.anchor_facts == []
         assert dated_deltas(walk) == []
 
@@ -214,9 +214,9 @@ class TestTheStepsReconstructTheReplay:
         ] == [Decimal("-30.00")]
         # The assertion's correction on the same day: 5000.00 - 970.00.
         assert [
-            (correction.observed_on, correction.delta)
+            (correction.observed_on.civil, correction.delta)
             for correction in assertion_corrections(walk, None)
-            if correction.observed_on == shared
+            if correction.observed_on.civil == shared
         ] == [(shared, Decimal("4030.00"))]
         # And the day closes on what the user asserted, which is the property
         # the within-day ordering existed to protect.

@@ -108,7 +108,7 @@ walk needs no fence (plan step D-fold).
   **N-432**), and its two consumers went first: the schedule replay at
   task#3385 and the priced payment list at task#3388.  Which of a
   loan's payments have happened is
-  :func:`app.services.loan_loaders.income_legs`' partition, and the day each
+  :func:`app.services.loan_loaders.settled_payments`' list, and the day each
   counts from is :func:`payment_visible_on`'s.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes, no commits, and
@@ -117,8 +117,8 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes, no commits, and
 C2-d deleted it.  *That is narrower than "the package is pure", and the
 narrower claim is the true one*: :func:`walk_loan_ledger` still takes ids and
 reaches :mod:`app.services.loan_loaders`, which holds the session, and
-:func:`payment_visible_on` still takes an ORM row.  What changed is that no
-name here OWNS a query and no public name returns an ORM
+:func:`payment_visible_on` takes a payment whose leg holds the transfer's row.
+What changed is that no name here OWNS a query and no public name returns an ORM
 :class:`~app.models.pay_period.PayPeriod` -- which is what retires the fence
 caveat :mod:`._visible` records.  All money is
 :class:`~decimal.Decimal`.  Depends on the models, the money and date utilities

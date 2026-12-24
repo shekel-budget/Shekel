@@ -29,7 +29,7 @@ would inherit the write with none of the seam's refusals.
 
 **The movement IS the money** (plan step ``balance:X-bi-4a``, ruling
 **R-BAL80**).  The fold's fact producer reads every dated movement and no row
-(``cash_ledger._events.settled_cash_facts``), the ledger books each one and
+(``money_moved.moved_on``), the ledger books each one and
 nothing for the row (``ledger_lines.purchase_target``, over the owner's
 movements), and the statement matcher offers a settled row AS
 its covering movement, priced at what it moves
@@ -177,12 +177,8 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import match_withdrawal, movement_removal
 from app.services.match_press import Press
 from app.services.movement_account import re_point_movement
-from app.services.settle_day import (
-    SettleDay,
-    is_evidence,
-    record_settle_day,
-    recorded_settle_day,
-)
+from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.status_seam._record import (
     Settlement,
     booked_tender_id,

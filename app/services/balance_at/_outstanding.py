@@ -273,7 +273,7 @@ def cash_outstanding_difference(
     samples the leaf's :func:`~app.services.cash_ledger.dated_deltas` through
     the shared :func:`~._fold.sample_cumulative` -- the same re-key the posting
     writer consumed until task#3133 and the same sampling core every
-    other balance in this package is read off.  Summing ``walk.source_facts``
+    other balance in this package is read off.  Summing ``walk.moved``
     here instead would be a third statement of "which day does this event count
     from, and for how much", which is precisely how two balances drift apart.
 
@@ -343,16 +343,16 @@ def cash_outstanding_difference(
     # this reads that order rather than restating it (see above).
     governing = folded.walk.anchor_facts[-1]
     on_top = on_top_by(
-        folded.walk, folded.card_lines, governing.observed_on,
+        folded.walk, folded.card_lines, governing.observed_on.civil,
     )
     purchases, payments = round_money(on_top.purchases), round_money(on_top.payments)
     return CashOutstandingDifference(
         opened_on=folded.walk.opening.opened_on,
         opening_equity=round_money(folded.walk.opening.opening_equity),
-        asserted_on=governing.observed_on,
+        asserted_on=governing.observed_on.civil,
         asserted=round_money(governing.anchor_balance),
         books=(
-            _books_balance_at(folded, governing.observed_on) - purchases - payments
+            _books_balance_at(folded, governing.observed_on.civil) - purchases - payments
         ),
         on_top=purchases,
         paid_since=payments,

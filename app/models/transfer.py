@@ -482,7 +482,7 @@ class Transfer(
     # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one
     # that showed it.  A balance closes its own day, so a day cannot say that a
     # payment was made after the balance typed that same day; this does, and only
-    # a later balance can then hold the payment (``StatementCoverage.first_after``).
+    # a later balance can then hold the payment (``StatementCoverage.anchor_holding``).
     # Written as a payment into a card is marked paid
     # (``transfer_service._card_dates``), or as its owner says so
     # (``transfer_service._balance_question``), and kept across a correction and a

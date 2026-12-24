@@ -1,0 +1,222 @@
+"""What a test says about money that moved: plain values, in the event model's words.
+
+The words are those of ``docs/design/event_model.md``: an *event* is one real thing that
+happened (a purchase, a bill's payment, a transfer); a *side* is one account its money moved
+through; a *share* is how much of it was for which plan.  Nothing here names a table or a
+column, so nothing here changes when the tables do (step#6237).
+
+**An event has two days, and today's tables do not always hold both.**  A purchase has a
+column for the day it happened and one for the day the bank took it.  A payment has one
+column for the two, and what made the day says which it is (the Decision on step#6463).
+Asking for the day the tables do not hold raises :class:`WrongDay`, which names the other
+word: a check that means the wrong day fails where it is written, and not in the step that
+stops Paid from writing the bank's day (step#6238).
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import Enum
+
+
+class HowKnown(Enum):
+    """How the day the bank took the money is known."""
+
+    #: A bank line showed it.
+    BANK = "bank"
+    #: It was inside a balance the owner entered, so it moved on or before that day.  On a
+    #: credit card the day is the item's own date, and not the balance's.
+    BALANCE = "balance"
+    #: The owner said so.
+    OWNER = "owner"
+    #: Nothing of the side's own says so: it is worked out from the transfer's other side,
+    #: or from the day the transfer happened.
+    WORKED_OUT = "worked out"
+
+
+class WhoSaid(Enum):
+    """Who stated how much moved."""
+
+    PLAN = "plan"
+    OWNER = "owner"
+    BANK = "bank"
+
+
+class Kind(Enum):
+    """What sort of event it is."""
+
+    PURCHASE = "purchase"
+    PAYMENT = "payment"
+    TRANSFER = "transfer"
+
+
+class WrongDay(AssertionError):
+    """A check asked for a day the tables do not hold for that event.
+
+    An ``AssertionError``, so the test FAILS on it: the check says something untrue about
+    what is stored, which is a wrong assertion and not a broken fixture.
+    """
+
+
+@dataclass(frozen=True)
+class BankDay:
+    """The day the bank took or gave a side's money, and how that is known."""
+
+    day: date
+    known: HowKnown
+
+
+@dataclass(frozen=True)
+class NotHeld:
+    """In place of a day the tables do not hold: what to ask instead."""
+
+    why: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The plan a share is for: a row of the budget, or a transfer.
+
+    Attributes:
+        id: The row's id, or the transfer's.
+        is_transfer: Which of the two *id* names.
+    """
+
+    id: int
+    is_transfer: bool = False
+
+
+@dataclass(frozen=True)
+class Side:
+    """One account an event's money moved through.
+
+    Attributes:
+        account_id: The account.
+        in_balance_id: The balance the owner said the money was in, or ``None``.
+        held_bank_day: What the tables hold for :attr:`bank_day`.
+    """
+
+    account_id: int
+    in_balance_id: int | None
+    held_bank_day: BankDay | NotHeld | None
+
+    @property
+    def bank_day(self) -> BankDay | None:
+        """The day the bank took the money, or ``None`` while it has not.
+
+        Raises:
+            WrongDay: The day stored is the day the payment happened.
+        """
+        if isinstance(self.held_bank_day, NotHeld):
+            raise WrongDay(self.held_bank_day.why)
+        return self.held_bank_day
+
+
+@dataclass(frozen=True)
+class Share:
+    """How much of an event was for one plan.
+
+    Attributes:
+        plan: The plan.
+        amount: How much, in the plan's direction: a refund is negative.
+        said_by: Who stated the amount.
+    """
+
+    plan: Plan
+    amount: Decimal
+    said_by: WhoSaid
+
+
+@dataclass(frozen=True)
+class Record:
+    """What the app keeps about an event beside the money: whose, by whom, and its handle.
+
+    Attributes:
+        ref: What the app's doors and pages name a purchase or a payment by, or ``None``
+            for a transfer, which they name by the transfer itself.
+        version: The counter a stale form is caught by, or ``None`` for a transfer, whose
+            counter is the transfer's own.
+        owner_id: Whose money moved.
+        recorded_by_id: Who recorded it: the owner, or a companion.
+    """
+
+    ref: int | None
+    version: int | None
+    owner_id: int
+    recorded_by_id: int
+
+
+@dataclass(frozen=True)
+class Event:
+    """One real thing that happened to the owner's money.
+
+    Attributes:
+        record: What the app keeps about it beside the money.
+        kind: What sort of event it is.
+        description: What it is called.
+        sides: One for a purchase or a payment.  For a transfer, the account the money left
+            and then the one it reached.
+        shares: The plans it was for, and how much was for each.
+        held_happened_on: What the tables hold for :attr:`happened_on`.
+    """
+
+    record: Record
+    kind: Kind
+    description: str
+    sides: tuple[Side, ...]
+    shares: tuple[Share, ...]
+    held_happened_on: date | NotHeld
+
+    @property
+    def ref(self) -> int | None:
+        """What a door or a page names it by: :attr:`Record.ref`."""
+        return self.record.ref
+
+    @property
+    def happened_on(self) -> date:
+        """The day it happened.
+
+        **A purchase's may be a bank line's and not the owner's word**: a line that shows it
+        earlier than the owner said moves it, and a purchase made from a line starts on the
+        line's day.  Nothing stored says which, and the new tables work out the same day
+        (the Decision on step#6463).
+
+        Raises:
+            WrongDay: The tables hold only the bank's day for it, or no day.
+        """
+        if isinstance(self.held_happened_on, NotHeld):
+            raise WrongDay(self.held_happened_on.why)
+        return self.held_happened_on
+
+    @property
+    def side(self) -> Side:
+        """The one side of a purchase or a payment."""
+        assert len(self.sides) == 1, (
+            f"a {self.kind.value} with {len(self.sides)} sides has no one side: "
+            "ask side_on(event, account)"
+        )
+        return self.sides[0]
+
+    @property
+    def amount(self) -> Decimal:
+        """How much moved: every share of it together."""
+        return sum((share.amount for share in self.shares), Decimal("0.00"))
+
+
+@dataclass(frozen=True)
+class Match:
+    """The owner's word, or an import's, that bank lines and events are the same money.
+
+    Attributes:
+        account_id: The account whose lines they are.
+        line_ids: The bank lines.
+        event_refs: The purchases and payments, by :attr:`Event.ref`.
+        transfer_ids: The transfers whose side on the account it is.
+        filed_at_import: Whether an import made the match with no press.
+    """
+
+    account_id: int
+    line_ids: frozenset[int]
+    event_refs: frozenset[int]
+    transfer_ids: frozenset[int]
+    filed_at_import: bool

@@ -401,8 +401,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
         ``balanceChanged`` refreshes the balance row and the subtotals in
         place; the row itself would stay on screen with an emptied cell.
-        ``gridRefresh`` is what ``cancel_transaction`` and ``unmark_credit``
-        already return for the same reason -- they add or remove rows -- and
+        ``gridRefresh`` is what ``cancel_transaction``
+        already returned for the same reason -- it adds or removes rows -- and
         this route returned ``balanceChanged`` for as long as it had no caller
         to be wrong for (finding **N-344**, plan step ``bank_import:X-gb``).
         """

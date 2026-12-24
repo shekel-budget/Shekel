@@ -12,6 +12,7 @@ from marshmallow import (
 from app.schemas.validation._helpers import (
     _EFFECTIVE_DATE_RANGE,
     BaseSchema,
+    PopupAct,
     RowId,
     ShownIds,
     _NON_NEGATIVE_MONETARY,
@@ -352,6 +353,13 @@ class TransferUpdateSchema(BaseSchema):
     # Save, empty when they name none.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
+
+    # Which button was pressed (step#5160):
+    # ``TransactionUpdateSchema.act``'s twin.  Paid alone: a transfer goes on no
+    # card, so its popover draws no Credit.
+    act = fields.Enum(
+        PopupAct, by_value=True, validate=validate.Equal(PopupAct.PAID),
+    )
 
     # Optimistic-locking pin (commit C-18).
     version_id = RowId(validate=validate.Range(min=1))

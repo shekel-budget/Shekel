@@ -76,10 +76,10 @@
    `put_on_the_card`, the route's `takes_off_the_card`, which the door's
    refusal asks too), and only where the settle verb would HONOUR it
    (`correctable`: a row whose record is its purchases has no ONE payment to
-   book anywhere).  Stated once here because two controls read it: the picker
-   itself and the Paid / Received buttons, which `hx-include` it so a one-click
-   settle from this card names the account shown.  The default keeps legacy
-   render sites without the context picker-less. #}
+   book anywhere).  Stated once here because two readers ask it: the picker
+   itself and `tender_caption` below.  Paid / Received are submits of the
+   form the picker is in, so a settle from this card names the account shown.
+   The default keeps legacy render sites without the context picker-less. #}
 {% set put_on_the_card = takes_off_the_card is defined and takes_off_the_card %}
 {% set tender_picker = tender_accounts is defined and tender_accounts|length > 1
    and correctable and not put_on_the_card
@@ -149,14 +149,18 @@
     R-CC127). -#}
 {% set credit_presses = credit_offered and credit_cards and not paid_records_nothing %}
 {% set credit_frees = credit_presses and credit_frees_a_line %}
-{#- What the card NAMED, the one value every press on it posts back as
-    `shown_lines`: the Save's hidden field, Paid / Received's, Credit's and
-    Undo CC's `hx-vals` (the delete dialog names its own lines, below).  One
-    read names them, the row's payment's. -#}
+{#- What the card NAMED, the one value every press of its form posts back as
+    `shown_lines`, its hidden field (the delete dialog names its own lines,
+    below).  One read names them, the row's payment's. -#}
 {% set named_lines = shown_line_ids(payment_withdraws)
    if paid_caption or estimate_caption or zero_caption or tender_caption
       or off_card_frees or credit_frees
    else '' %}
+{#- **The card is ONE form, and a button that saves what is typed in it is a
+    submit of that form** (step#5160), wherever on the card it is drawn: it
+    names the form by this id and its act in a field of its own, so no button
+    lists the boxes it sends and none can leave one out. -#}
+{% set form_id = "txn-edit-" ~ txn.id %}
 {#- The card's root carries an id because a press refused as out of date
     REDRAWS it whole, retargeted here (ruling R-CC128, "Redraw all");
     `card_id` is the route's one spelling of it. -#}
@@ -181,37 +185,42 @@
     Due {{ txn.due_date.strftime('%-m/%-d') }}
   </div>
 
+  {#- **Enter in a box means Save.**  A browser answers Enter by pressing the
+      first submit of the form in the page, which would be Paid below, so this
+      one stands before it and names no act.  Clipped rather than
+      `display: none`, so that it is drawn for every engine: one that passes
+      over a submit it does not draw would press Paid. -#}
+  <button type="submit" form="{{ form_id }}" class="visually-hidden"
+          tabindex="-1" aria-hidden="true"></button>
+
   {# Frequent status actions first -- these target the cell by ID #}
   <div class="d-flex gap-1 flex-wrap mb-2">
     {# Paid renders ONLY from Projected -- the exact precondition of the
        projected -> done transition (grid audit D2, ruled 2026-07-11).
        The previous not-is_settled check left Paid showing on Cancelled
        rows, where mark_done is an invalid transition (route 400).  Mirrors
-       _mobile_card_actions.html and the cell's paybtn. #}
+       _mobile_card_actions.html and the cell's paybtn.
+
+       **It saves the boxes, then settles the row**, in one press: a submit of
+       the form below, whose act outranks the Status box
+       (`routes/_popup_act.py`).  It posted a hand-picked list to Mark Paid's
+       own door until step#5160, which dropped a typed amount. #}
     {% if txn.is_expense and txn.status_id == STATUS_PROJECTED %}
-    <button type="button" class="btn btn-xs btn-success flex-grow-1"
-            hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            {%- if tender_picker %} hx-include="#tender-{{ txn.id }}"{% endif %}
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
+    <button type="submit" form="{{ form_id }}" name="act" value="paid"
+            class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as paid">
       <i class="bi bi-check-circle"></i> Paid
     </button>
     {% endif %}
 
-    {#- Credit posts its day and card (`#credit-press-<id>`, below) and the
-        lines the card named; with no card in the app, or nothing to put on
-        one, it is drawn disabled beside the sentence saying why
-        (task#3056). -#}
+    {#- Credit saves the boxes, then puts the row on the card, on the day and
+        the card of its own two boxes (`#credit-press-<id>`, below); with no
+        card in the app, or nothing to put on one, it is drawn disabled beside
+        the sentence saying why (task#3056). -#}
     {% if credit_offered %}
-    <button type="button" class="btn btn-xs btn-warning flex-grow-1"
-            hx-post="{{ url_for('transactions.mark_credit', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
+    <button type="submit" form="{{ form_id }}" name="act" value="credit"
+            class="btn btn-xs btn-warning flex-grow-1"
             {%- if credit_presses %}
-            hx-include="#credit-press-{{ txn.id }}"
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
             aria-describedby="credit-says-{{ txn.id }}"
             {%- else %}
             disabled aria-describedby="credit-press-{{ txn.id }}"
@@ -221,13 +230,15 @@
     </button>
     {#- Undo CC on a row DRAWN as Credit: a row on the card (task#3054),
         whose press sets it back to Projected with its payment on the row's
-        own account (task#3055). -#}
+        own account (task#3055), as Status set to Projected and Save do, then
+        saves the boxes.  `formnovalidate`: a box out of its bounds is no reason
+        to hold a press that only takes the row off the card.  "Money moved on"
+        is drawn out of its own on a row put on the card on a day before the
+        pay schedule starts, and the press drops that day anyway. -#}
     {% elif drawn and drawn.on_card %}
-    <button type="button" class="btn btn-xs btn-outline-warning flex-grow-1"
-            hx-delete="{{ url_for('transactions.unmark_credit', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
+    <button type="submit" form="{{ form_id }}" name="act" value="undo_credit"
+            formnovalidate
+            class="btn btn-xs btn-outline-warning flex-grow-1"
             aria-label="Undo credit card">
       <i class="bi bi-x-circle"></i> Undo CC
     </button>
@@ -244,12 +255,8 @@
     {% endif %}
 
     {% if txn.is_income and txn.status_id == STATUS_PROJECTED %}
-    <button type="button" class="btn btn-xs btn-success flex-grow-1"
-            hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
-            hx-disabled-elt="this"
-            {%- if tender_picker %} hx-include="#tender-{{ txn.id }}"{% endif %}
-            hx-vals='{"shown_lines": "{{ named_lines }}"}'
+    <button type="submit" form="{{ form_id }}" name="act" value="paid"
+            class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as received">
       <i class="bi bi-check-circle"></i> Received
     </button>
@@ -258,13 +265,28 @@
   {#- **The Credit press's day and card, said before the press**
       (task#3056, the trace's S10: 15 of the 21 Credit rows on the 2026-11-04
       dump were dated their paycheck's first day, not the day he bought it).
-      The "Money moved on" box, the name and bounds the settled row's own box
-      uses, shows the day the press puts the row on the card (`credit_on`,
-      `transaction_service.credit_day`) for him to correct; with two or more
-      cards he picks one, and none is preselected, so a press that picks none
-      is told to (the door's sentence).  With no card the press asks him to
-      add one, and on a $0.00 row it says there is nothing to put on the
-      card.  Outside the form, so a Save does not post them. -#}
+      The "Money moved on" box shows the day the press puts the row on the
+      card (`credit_on`, `transaction_service.credit_day`) for him to correct;
+      with two or more cards he picks one, and none is preselected, so a press
+      that picks none is told to (the door's sentence).  With no card the
+      press asks him to add one, and on a $0.00 row it says there is nothing
+      to put on the card.
+
+      **Both boxes are the form's, under names of their own** (step#5160):
+      every press posts them, and the day drawn is posted beside the day in the
+      box, so a press can tell one nobody touched.  Credit reads both boxes; any
+      other press reads a day that was CHANGED and nothing else, where an
+      untouched one under the settled row's `settled_on` would date a payment
+      from checking by the bill's due date.
+      `min` is never later than the day drawn: a browser holds every button of
+      a form whose box is out of its bounds, so a day before the pay schedule
+      starts, which the press allows untouched, would have stopped Save and
+      Paid too.
+
+      **A changed day holds a Save that leaves the bill unpaid**, which has no
+      payment to date by it: `grid_edit.js` marks the box with
+      `data-unpaid-says` and the browser keeps the popup open, every box as
+      typed.  The Status options that mark it paid carry `data-settles`. -#}
   {%- if credit_offered %}
   <div class="mb-2" id="credit-press-{{ txn.id }}">
     {%- if credit_presses %}
@@ -272,7 +294,8 @@
       {%- if credit_cards | length > 1 %}
       <div class="col">
         <label class="form-label mb-0 small" for="credit-card-{{ txn.id }}">Which card</label>
-        <select name="card_account_id" id="credit-card-{{ txn.id }}"
+        <select name="credit_card_account_id" id="credit-card-{{ txn.id }}"
+                form="{{ form_id }}"
                 class="form-select form-select-sm">
           <option value="" selected>Pick one</option>
           {% for card in credit_cards|sort(attribute='name') %}
@@ -283,12 +306,16 @@
       {%- endif %}
       <div class="col">
         <label class="form-label mb-0 small" for="credit-on-{{ txn.id }}">Money moved on</label>
-        <input type="date" name="settled_on" id="credit-on-{{ txn.id }}"
+        <input type="date" name="credit_on" id="credit-on-{{ txn.id }}"
+               form="{{ form_id }}"
                value="{{ credit_on.isoformat() }}"
-               min="{{ settle_day_min.isoformat() }}"
+               min="{{ ([settle_day_min, credit_on]|min).isoformat() }}"
                max="{{ today.isoformat() }}"
+               data-unpaid-says="{{ changed_day_records_nothing }}"
                class="form-control form-control-sm"
                title="The day this went on the card. Change it to the day you bought it if that was another day.">
+        <input type="hidden" name="credit_on_as_rendered" form="{{ form_id }}"
+               value="{{ credit_on.isoformat() }}">
       </div>
     </div>
     <div class="form-text" id="credit-says-{{ txn.id }}">
@@ -327,10 +354,13 @@
   </div>
   {%- endif %}
 
+  {#- One press at a time: every submit of the form goes quiet while one is in
+      flight, the ones drawn outside it included. -#}
   <form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
+        id="{{ form_id }}"
         hx-target="#txn-cell-{{ txn.id }}"
         hx-swap="innerHTML"
-        hx-disabled-elt="find button[type=submit]">
+        hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 
     {# Optimistic-locking pin: handler compares against
        txn.version_id and short-circuits with 409 when the form is
@@ -338,9 +368,9 @@
     <input type="hidden" name="version_id" value="{{ txn.version_id }}">
     {#- **What this card's captions NAMED** (plan step
         credit_card:CC-5-4a-5, rulings R-CC81 / R-CC127): `named_lines`,
-        posted on every Save.  ALWAYS rendered: a card that named nothing says
-        so, where a surface with no caption (the grid's one-click Mark Paid)
-        posts no field at all. -#}
+        posted on every press of the form.  ALWAYS rendered: a
+        card that named nothing says so, where a surface with no caption (the
+        grid's one-click Mark Paid) posts no field at all. -#}
     <input type="hidden" name="shown_lines" value="{{ named_lines }}">
     {# The DEFINITION's pin too, for a placed row: its price, name, category
        and flags are edited here and live there, so a save that touches only
@@ -499,8 +529,8 @@
          -- the seam's one default, ruling R-CC42), so an untouched Save posts
          an echo the door drops, and a bill reverted out of a settle from
          another account shows that account (one put on the card is home
-         again, ruling#3104).  On a Projected row the value rides the Paid /
-         Received buttons (`hx-include`) and a Save that sets Status to Paid;
+         again, ruling#3104).  On a Projected row the value rides Paid /
+         Received and a Save that sets Status to Paid;
          on a settled row a different pick re-points the payment.  The render
          predicate is `tender_picker`, stated once at the top of this card. #}
       {%- if tender_picker %}
@@ -598,15 +628,16 @@
       {# Each status with the word its line draws, so the lines sort by it. #}
       {% set status_lines = [] %}
       {% for s in statuses %}
-        {% if status_lines.append((s.id, drawn.name if drawn and s.id == txn.status_id else s.name)) %}{% endif %}
+        {% if status_lines.append((s.id, drawn.name if drawn and s.id == txn.status_id else s.name, s.is_settled)) %}{% endif %}
       {% endfor %}
       <div class="mb-2">
         <label class="form-label mb-0 small">Status</label>
         <select name="status_id" class="form-select form-select-sm">
-          {% for status_id, word in status_lines|sort(attribute=1) %}
+          {% for status_id, word, settles in status_lines|sort(attribute=1) %}
           {% set illegal = allowed_ids is not none and status_id not in allowed_ids %}
           <option value="{{ status_id }}"
                   {{ 'selected' if status_id == txn.status_id else '' }}
+                  {{ 'data-settles' if settles else '' }}
                   {% if illegal %}disabled
                   title="Not reachable from {{ drawn.name if drawn else 'the current status' }}"{% endif %}>
             {{ word }}

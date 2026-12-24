@@ -31,7 +31,6 @@ Every figure here is a made-up example.
 
 from __future__ import annotations
 
-import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -52,6 +51,7 @@ from app.utils.dates import display_today
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match import _candidates
 from tests._cards import add_savings
+from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -100,29 +100,15 @@ def _press(auth_client, account_id, page, line_id):
 def _press_paid(auth_client, txn_id, paid_from_id):
     """Press the full-edit popover's Paid button with 'Paid from' set to *paid_from_id*.
 
-    Posts what the button sends: the picker it ``hx-include``s, set to an
-    option the picker RENDERS, and its own ``shown_lines`` value, both
-    scraped from the popover.
+    Posts what the button sends: the popover's boxes as drawn, the picker set
+    to an option it RENDERS (:func:`tests._form_controls.press` refuses
+    another).
     """
     popover = auth_client.get(f"/transactions/{txn_id}/full-edit")
     assert popover.status_code == 200
-    html = popover.data.decode()
-    # Bounded to the 'Paid from' list: an unbounded ``.*?`` matched the
-    # Status list's option of the same id (the leaf's delta review).
-    assert re.search(
-        rf'<select name="tender_account_id" id="tender-{txn_id}"'
-        rf'(?:(?!</select>).)*?<option value="{paid_from_id}"',
-        html, re.S,
-    ), "the popover offers no such 'Paid from' account to press"
-    (shown_lines,) = re.findall(
-        r'hx-post="[^"]*/mark-done"[^>]*?'
-        r'hx-vals=\'\{"shown_lines": "([^"]*)"\}\'',
-        html, re.S,
-    )
-    return auth_client.post(
-        f"/transactions/{txn_id}/mark-done",
-        data={"tender_account_id": str(paid_from_id), "shown_lines": shown_lines},
-    )
+    return press(
+        popover.data.decode(), "Paid", tender_account_id=str(paid_from_id),
+    ).send(auth_client)
 
 
 def _card(seed_user):

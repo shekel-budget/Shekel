@@ -864,7 +864,7 @@ def _move_home(row: Transaction, press: Press | None) -> None:
     keeps its payment there.
 
     **The move is logged here** (``credit_unmarked``, naming the card), the
-    one place both doors reach -- Undo CC and Status set back to Projected --
+    one place both presses reach -- Undo CC and Status set back to Projected --
     as an old Credit row's payback deletion was logged where both doors
     reached it, until step#1034 deleted it.  Owed to the *press*, which logs
     it only once the save is not refused.

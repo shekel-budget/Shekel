@@ -27,6 +27,7 @@ from app.services import status_seam
 from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card
+from tests._form_controls import press
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import _popover, _the_save
 
@@ -92,12 +93,8 @@ class TestEveryPaidDoor:
         assert f'<option value="{card.id}" selected>Visa</option>' in html, (
             "precondition: Paid from shows the Visa"
         )
-        assert f'hx-include="#tender-{row.id}"' in html, "precondition: Paid posts the box"
 
-        response = auth_client.post(
-            f"/transactions/{row.id}/mark-done",
-            data={"tender_account_id": str(card.id), "shown_lines": ""},
-        )
+        response = press(html, "Paid").send(auth_client)
 
         assert response.status_code == 200
         assert _payment(row.id)[1] == (card.id, _JAN_3)
@@ -110,10 +107,9 @@ class TestEveryPaidDoor:
         checking = seed_user["account"]
         row = _bill(seed_user, seed_periods[0], card)
 
-        response = auth_client.post(
-            f"/transactions/{row.id}/mark-done",
-            data={"tender_account_id": str(checking.id), "shown_lines": ""},
-        )
+        response = press(
+            _popover(auth_client, row.id), "Paid", tender_account_id=str(checking.id),
+        ).send(auth_client)
 
         assert response.status_code == 200
         row, payment = _payment(row.id)

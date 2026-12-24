@@ -33,6 +33,9 @@
 #}
 {% set locked = xfer.status and xfer.status.is_immutable %}
 {% set target_id = leg_dom_id(xfer.id, leg_account_id) if leg_account_id else "xfer-cell-" ~ xfer.id %}
+{#- **One form, and Paid is a submit of it** (step#5160): the bill card,
+    `grid/_transaction_full_edit.html`, states the rule. -#}
+{% set form_id = "xfer-edit-" ~ xfer.id %}
 {#- **The card's one payment caption, its predicate stated ONCE** (plan step
     credit_card:CC-5-4a-5, rulings R-CC59 / R-CC127): a $0.00 typed in Actual
     names the lines `payment_withdraws` frees -- the route's one read of what
@@ -66,9 +69,10 @@
   {% if page_refusal %}{{ page_refusal_banner(page_refusal) }}{% endif %}
 
   <form hx-patch="{{ url_for('transfers.update_transfer', xfer_id=xfer.id) }}"
+        id="{{ form_id }}"
         hx-target="#{{ target_id }}"
         hx-swap="innerHTML"
-        hx-disabled-elt="find button[type=submit]">
+        hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 
     {# Optimistic-locking pin: handler compares against
        xfer.version_id and short-circuits with 409 when the form is
@@ -77,10 +81,10 @@
     {#- **What this card's caption NAMED** (plan step
         credit_card:CC-5-4a-5, ruling R-CC127): the lines `payment_withdraws`
         frees when the $0.00 caption rendered, else nothing -- posted on every
-        Save and, through `hx-include`, by Paid.  ALWAYS rendered: a card that
+        Save and Paid.  ALWAYS rendered: a card that
         named nothing says so, where the grid leg's one-click Mark Paid posts
         no field at all (R-CC56). -#}
-    <input type="hidden" name="shown_lines" id="xfer-shown-lines-{{ xfer.id }}"
+    <input type="hidden" name="shown_lines"
            value="{{ shown_line_ids(payment_withdraws) if zero_caption else '' }}">
 
     {# Pass leg_account_id so the transfer route handler renders the
@@ -457,15 +461,13 @@
     </div>
   </form>
 
-  {# Quick status actions #}
+  {# Quick status actions.  Paid saves the boxes, then settles the transfer.
+     It stands AFTER Save, so Enter in a box, which presses the first submit of
+     the form in the page, still means Save. #}
   <div class="d-flex gap-1 flex-wrap">
     {% if xfer.status_id == STATUS_PROJECTED %}
-    <button type="button" class="btn btn-xs btn-success flex-grow-1"
-            hx-post="{{ url_for('transfers.mark_done', xfer_id=xfer.id) }}"
-            hx-target="#{{ target_id }}" hx-swap="innerHTML"
-            {% if leg_account_id %}hx-vals='{"leg_account_id": "{{ leg_account_id }}"}'{% endif %}
-            hx-include="#xfer-shown-lines-{{ xfer.id }}"
-            hx-disabled-elt="this"
+    <button type="submit" form="{{ form_id }}" name="act" value="paid"
+            class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as paid">
       <i class="bi bi-check-circle"></i> Paid
     </button>

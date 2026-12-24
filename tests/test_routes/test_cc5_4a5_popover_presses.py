@@ -39,6 +39,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import (
     transaction_service,
+    transfer_legs,
     transfer_service,
 )
 from app.services.settle_day import SettleDay
@@ -48,6 +49,8 @@ from app.services.statement_match import (
     release_match,
 )
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._cards import payoffs_around_a_charge, undo_cc
+from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
     side_records_by_key,
@@ -91,11 +94,6 @@ def _vals(html, method, path):
     assert tag is not None, f"the card renders no {method} button for {path}"
     found = re.search(r"hx-vals='([^']*)'", tag.group(0))
     return json.loads(found.group(1)) if found else {}
-
-
-def _paid_vals(html, txn_id):
-    """What the card's Paid / Received button sends beside its request."""
-    return _vals(html, "post", f"/transactions/{txn_id}/mark-done")
 
 
 def _delete_vals(html, txn_id):
@@ -199,7 +197,7 @@ def _mark_paid_form(html, txn_id):
 
 
 class TestThePopoversPaidPostsWhatItsCaptionNamed:
-    """Paid / Received on the card: the button's own ``hx-vals``."""
+    """Paid / Received on the card: a submit of its form, whose hidden field names the lines."""
 
     def test_purchases_replacing_the_payment_post_its_line_and_withdraw(
         self, app, auth_client, seed_user,
@@ -211,14 +209,10 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
         """
         with app.app_context():
             txn, line = _reverted_envelope(seed_user, with_purchase=True)
-            vals = _paid_vals(_popover(auth_client, txn.id), txn.id)
-            assert vals == {"shown_lines": str(line.id)}
+            paid = press(_popover(auth_client, txn.id), "Paid")
+            assert paid.posted["shown_lines"] == [str(line.id)]
 
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done", data=vals,
-            )
-
-            assert response.status_code == 200
+            assert paid.send(auth_client).status_code == 200
             _committed()
             assert db.session.query(StatementMatch).count() == 0
             assert not _claimed(seed_user, line)
@@ -234,14 +228,10 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
                 f"Marking this paid records $0.00 and {_frees(seed_user)}"
                 in html
             )
-            vals = _paid_vals(html, txn.id)
-            assert vals == {"shown_lines": str(line.id)}
+            paid = press(html, "Paid")
+            assert paid.posted["shown_lines"] == [str(line.id)]
 
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done", data=vals,
-            )
-
-            assert response.status_code == 200
+            assert paid.send(auth_client).status_code == 200
             _committed()
             assert db.session.query(StatementMatch).count() == 0
             assert not _claimed(seed_user, line)
@@ -282,14 +272,10 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
                 "Marking this received records $0.00 and withdraws 1 accepted "
                 "match" in html
             )
-            vals = _vals(html, "post", f"/transactions/{txn.id}/mark-done")
-            assert vals == {"shown_lines": str(line.id)}
+            received = press(html, "Received")
+            assert received.posted["shown_lines"] == [str(line.id)]
 
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done", data=vals,
-            )
-
-            assert response.status_code == 200
+            assert received.send(auth_client).status_code == 200
             _committed()
             assert line.id not in matched_subjects(seed_user["account"].id).lines
             settled = db.session.get(Transaction, txn.id)
@@ -302,13 +288,11 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
         """Drawn while matched; the match undone in another tab; Paid pressed."""
         with app.app_context():
             txn, line = _reverted_envelope(seed_user, with_purchase=True)
-            stale = _paid_vals(_popover(auth_client, txn.id), txn.id)
-            assert stale == {"shown_lines": str(line.id)}
+            stale = press(_popover(auth_client, txn.id), "Paid")
+            assert stale.posted["shown_lines"] == [str(line.id)]
             _undo_elsewhere(seed_user, line)
 
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done", data=stale,
-            )
+            response = stale.send(auth_client)
 
             html = _redrawn(response, f"txn-full-edit-{txn.id}")
             assert "purchases-withdraws-" not in html, "nothing is matched now"
@@ -317,12 +301,7 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
             assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert len(row.covering_movements) == 1, "the kept payment stays"
 
-            again = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data=_paid_vals(html, txn.id),
-            )
-
-            assert again.status_code == 200
+            assert press(html, "Paid").send(auth_client).status_code == 200
             _committed()
             row = db.session.get(Transaction, txn.id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
@@ -382,15 +361,10 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
             assert f'id="tender-withdraws-{txn.id}"' in html
             assert f'id="estimate-withdraws-{txn.id}"' not in html
             assert f'id="purchases-withdraws-{txn.id}"' not in html
-            vals = _paid_vals(html, txn.id)
-            assert vals == {"shown_lines": str(line.id)}
+            paid = press(html, "Paid", tender_account_id=str(savings.id))
+            assert paid.posted["shown_lines"] == [str(line.id)]
 
-            response = auth_client.post(
-                f"/transactions/{txn.id}/mark-done",
-                data={**vals, "tender_account_id": str(savings.id)},
-            )
-
-            assert response.status_code == 200
+            assert paid.send(auth_client).status_code == 200
             _committed()
             assert not _claimed(seed_user, line)
             (movement,) = db.session.get(Transaction, txn.id).covering_movements
@@ -463,7 +437,8 @@ class TestACompanionsMarkPaidMayFreeNoLine:
         The owner's statement is never the companion's to name.
 
         The card's own controls plus a crafted ``shown_lines`` naming the very
-        line the press frees -- what passes for a popover's Paid.
+        line the press frees -- what the popover's Paid posted here until
+        step#5160.  The door reads no line from anybody.
         """
         with app.app_context():
             txn, line = _reverted_envelope(
@@ -624,13 +599,10 @@ class TestTheEstimateCaption:
             assert db.session.get(Transaction, txn.id).notes == "checked the folio"
             assert _claimed(seed_user, line)
 
-            vals = _paid_vals(_popover(auth_client, txn.id), txn.id)
-            assert vals == {"shown_lines": str(line.id)}
-            paid = auth_client.post(
-                f"/transactions/{txn.id}/mark-done", data=vals,
-            )
+            paid = press(_popover(auth_client, txn.id), "Paid")
+            assert paid.posted["shown_lines"] == [str(line.id)]
 
-            assert paid.status_code == 200
+            assert paid.send(auth_client).status_code == 200
             _committed()
             row = db.session.get(Transaction, txn.id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
@@ -697,7 +669,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
 
 
 class TestTheTransferPopover:
-    """The transfer card: its Save's and its Paid's ``shown_lines``."""
+    """The transfer card: its Save's and its Paid's ``shown_lines``; and the cell's one click."""
 
     def test_a_stale_transfer_zero_save_is_redrawn_and_the_second_press_goes_ahead(
         self, app, auth_client, seed_user,
@@ -748,27 +720,67 @@ class TestTheTransferPopover:
         with app.app_context():
             xfer, _lines = _matched_transfer(seed_user, legs=())
             transfer_service_revert(seed_user, xfer.id)
-            html = _transfer_popover(auth_client, xfer.id)
-            fields = _form_fields(html)
-            assert fields["shown_lines"] == ""
-            paid = re.search(
-                rf'<button[^>]*hx-post="/transfers/instance/{xfer.id}/mark-done"[^>]*>',
-                html, re.S,
-            )
-            assert paid is not None
-            assert f'hx-include="#xfer-shown-lines-{xfer.id}"' in paid.group(0)
-            assert f'id="xfer-shown-lines-{xfer.id}"' in html
+            paid = press(_transfer_popover(auth_client, xfer.id), "Paid")
+            assert paid.posted["shown_lines"] == [""]
 
-            response = auth_client.post(
-                f"/transfers/instance/{xfer.id}/mark-done",
-                data={"shown_lines": fields["shown_lines"]},
-            )
-
-            assert response.status_code == 200
+            assert paid.send(auth_client).status_code == 200
             _committed()
             assert db.session.get(Transfer, xfer.id).status_id == (
                 ref_cache.status_id(StatusEnum.DONE)
             )
+
+    def test_the_cells_one_click_withdraws_silently(
+        self, app, auth_client, seed_user, seed_periods_today, caplog,
+    ):
+        """R-CC56 on a transfer's leg: a card payment that has come to $0.00.
+
+        The next paycheck's payment of the Visa asks the $75.00 Restaurant put on it.
+        Paid, matched to the bank's -$75.00 and set back to Projected, it keeps its
+        payment and the match.  Undo CC on Restaurant leaves the Visa owing nothing, so
+        the payment asks $0.00 and Paid takes the kept $75.00 off the books: the tick
+        posts no line, goes ahead, frees the line and logs the ruling that lets it.
+        """
+        with app.app_context():
+            _card, rows = payoffs_around_a_charge(
+                auth_client, seed_user, seed_periods_today,
+            )
+            xfer = rows[1]
+            transfer_service.update_transfer(
+                xfer.id, seed_user["user"].id,
+                status_id=ref_cache.status_id(StatusEnum.DONE),
+            )
+            db.session.commit()
+            assert xfer.settled_figure == Decimal("75.00")
+            line = a_bank_line(
+                seed_user, an_import(seed_user, seed_user["account"]), amount="-75.00",
+                posted_on=transfer_legs.transfer_side_leg(
+                    xfer, is_income=False,
+                ).record.settled_on,
+                description="VISA PAYMENT",
+            )
+            db.session.commit()
+            scope = a_scope(seed_user, seed_user["account"])
+            accept_match(a_submission(scope, lines=[line], transfers=[xfer]), scope)
+            db.session.commit()
+            transfer_service_revert(seed_user, xfer.id)
+            undo_cc(db.session.query(Transaction).filter_by(name="Restaurant").one())
+            db.session.commit()
+            assert _claimed(seed_user, line), "a revert keeps the payment and its match"
+
+            with caplog.at_level(logging.INFO):
+                response = auth_client.post(f"/transfers/instance/{xfer.id}/mark-done")
+
+            assert response.status_code == 200
+            _committed()
+            paid = db.session.get(Transfer, xfer.id)
+            assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
+            assert side_records_by_key(paid) == {}, "$0.00 moves nothing on either side"
+            assert not _claimed(seed_user, line)
+            (record,) = [
+                record for record in caplog.records
+                if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN
+            ]
+            assert record.silent_by == "R-CC56"
 
 
 class TestARefusedPressWithNoCardToDraw:

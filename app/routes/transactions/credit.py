@@ -1,42 +1,33 @@
 """
-Shekel Budget App -- Transaction route package: the two Credit doors.
+Shekel Budget App -- Transaction route package: Credit's own door.
 
 Credit puts a row on the credit card (``transaction_service.mark_as_credit``,
-task#2929) and Undo CC takes it off again
-(``transaction_service.undo_credit``, task#3055).  **Moved out of
-:mod:`.mutations` at task#3056**, a pure move, because the press's
-own day and card would take that module (997 lines) past this project's
-1,000-line bound (ruling **balance:R-IR**: the session that breaks a module
-splits it).  The two doors
-are one concern -- the press and its undo, each posting what its caption
-named about the bank lines it frees -- and share nothing with the PATCH save
-or Mark Paid beyond the package helpers they already import.
+task#2929).  **Moved out of :mod:`.mutations` at task#3056**, a pure move,
+because the press's own day and card would take that module (997 lines) past this
+project's 1,000-line bound (ruling **balance:R-IR**: the session that breaks a
+module splits it).  It is the C key's and the palette's press.  The popover's
+Credit is the PATCH save's since step#5160, because it saves what is typed in it,
+and so is its Undo CC, whose own door stood here until then.
 """
 
 import logging
 
-from flask import request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
-from app.exceptions import NotFoundError, ValidationError
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.routes._render_helpers import render_transaction_cell
-from app.routes._shown_lines import read_posted
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _INVALID_REFERENCE_MSG,
-    _credit_press_schema,
     _error_transaction_response,
     _get_owned_transaction,
     _stale_transaction_response,
-    _undo_credit_schema,
 )
-from app.routes.transactions._press import _refused
 from app.services import transaction_service
 from app.services.match_press import NOTHING_SHOWN, Press
 from app.utils.auth_helpers import require_owner
-from app.utils.error_fragments import flatten_schema_errors
 
 logger = logging.getLogger(__name__)
 
@@ -48,87 +39,33 @@ def mark_credit(txn_id):
 
     The HTTP shape of ``transaction_service.mark_as_credit``
     (task#2929, ruling#2887 / ruling#2888).
-    Putting a reverted row's kept payment on the card takes it
-    out of a match naming it, and a press naming no line frees none (ruling
-    **R-CC127**; only Mark Paid's one-click is silent, **R-CC56**).  The door
-    is the owner's, so a companion's press is a 404.
+    The door is the owner's, so a companion's press is a 404.
     Optimistic locking (commit C-18 / F-010): ``StaleDataError`` -> 409.
 
-    **The popover's press posts its day and its card** (task#3056):
-    the day under its "Money moved on" box, as shown or as typed, and the
-    card picked when the owner has two or more; the C key and the palette
-    post neither, and the verb then reads the row's own day and its one card.
+    **The C key's and the palette's press, which post nothing**: the popover's
+    Credit is a submit of its form, the PATCH door's (step#5160,
+    :func:`~app.routes.transactions.mutations.update_transaction`).  So this one
+    names no day and no card, and the verb reads the row's own day and its one
+    card.  It names no bank line either, so it frees none: putting a reverted
+    row's kept payment on the card takes it out of a match naming it, and that
+    is refused (ruling **R-CC127**; only Mark Paid's one-click is silent,
+    **R-CC56**).  The key and the palette open the popover on such a row
+    (``transaction_service.credit_opens_the_popover_by_key``), so a press
+    reaches that refusal from a page drawn before the match was made.
     """
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         return "Not found", 404
-    errors = _credit_press_schema.validate(request.form)
-    if errors:
-        return _error_transaction_response(
-            txn_id, flatten_schema_errors(errors), status=422,
-        )
-    press_data = _credit_press_schema.load(request.form)
-    posted = read_posted(press_data, absent=NOTHING_SHOWN)
     try:
-        with Press(posted.shown) as one_save:
-            transaction_service.mark_as_credit(
-                txn,
-                card_account_id=press_data.get("card_account_id"),
-                day=press_data.get("settled_on"),
-                press=one_save,
-            )
+        with Press(NOTHING_SHOWN) as one_save:
+            transaction_service.mark_as_credit(txn, press=one_save)
         db.session.commit()
     except StaleDataError:
         logger.info("Stale-data conflict on mark_credit id=%d", txn_id)
         return _stale_transaction_response(txn_id)
     except IntegrityError:
         return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
-    except (NotFoundError, ValidationError) as exc:
-        return _refused(txn_id, exc, posted)
-    response = render_transaction_cell(txn)
-    return response, 200, {"HX-Trigger": "gridRefresh"}
-
-
-@transactions_bp.route("/transactions/<int:txn_id>/unmark-credit", methods=["DELETE"])
-@require_owner
-def unmark_credit(txn_id):
-    """Undo CC: take a row off the card (task#3055).
-
-    ``transaction_service.undo_credit``.  Optimistic locking: see
-    :func:`mark_credit`.  The button posts the bank lines its caption named
-    (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**),
-    and a card out of date is redrawn (**R-CC128**).
-    """
-    txn = _get_owned_transaction(txn_id)
-    if txn is None:
-        return "Not found", 404
-    errors = _undo_credit_schema.validate(request.args)
-    if errors:
-        return _error_transaction_response(
-            txn_id, flatten_schema_errors(errors), status=422,
-        )
-    posted = read_posted(
-        _undo_credit_schema.load(request.args), absent=NOTHING_SHOWN,
-    )
-
-    try:
-        with Press(posted.shown) as one_save:
-            transaction_service.undo_credit(txn, press=one_save)
-        db.session.commit()
-    except StaleDataError:
-        logger.info(
-            "Stale-data conflict on unmark_credit id=%d", txn_id,
-        )
-        return _stale_transaction_response(txn_id)
     except ValidationError as exc:
-        # Raised when ``undo_credit`` refuses the request -- a row not on a
-        # card, e.g. a Paid row on checking, or the books holding the
-        # revert.  The fragment names the offending status so the user
-        # understands why; a card out of date is redrawn instead (ruling
-        # **R-CC128**).  No ``NotFoundError`` reaches here: the press names
-        # no account, and the row was proven the owner's above.  The old
-        # Undo CC re-loaded it by owner and could raise one, until step#1034
-        # deleted it.
-        return _refused(txn_id, exc, posted)
+        return _error_transaction_response(txn_id, str(exc))
     response = render_transaction_cell(txn)
     return response, 200, {"HX-Trigger": "gridRefresh"}

@@ -26,9 +26,7 @@ from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.schemas.validation import (
-    CreditPressSchema,
     MarkDoneSchema,
-    ShownLinesSchema,
     TransactionDeleteSchema,
     TransactionItemUpdateSchema,
     TransactionUpdateSchema,
@@ -109,16 +107,6 @@ _mark_done_schema = MarkDoneSchema()
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
 
-# The Credit press's form (task#3056): the day and the card the
-# popover shows, and the bank lines its caption named for a kept payment the
-# press puts on the card (ruling **R-CC127**).
-_credit_press_schema = CreditPressSchema()
-
-# Undo CC's: the bank lines the page named for what it frees, the payment it
-# takes off the card -- a DELETE's query string (plan step
-# ``credit_card:CC-5-4a-5``, ruling **R-CC80**; task#3055).
-_undo_credit_schema = ShownLinesSchema()
-
 
 def _mark_done_success_response(txn, target):
     """Build the success response tuple for a mark_done request.
@@ -144,7 +132,7 @@ def _mark_done_success_response(txn, target):
         (``routes/transfers/_helpers._render_post_mutation_cell``), which
         keeps ``gridRefresh`` because the far leg's cell may change too and
         only a full reload re-renders it today;
-        ``mark_credit`` / ``cancel_transaction`` / ``unmark_credit``
+        ``mark_credit`` / ``cancel_transaction``
         likewise keep ``gridRefresh`` because they add or remove grid
         rows, which an in-place cell swap cannot express.
 
@@ -323,6 +311,29 @@ def _row_gone_is_not_found(_exc):
         ``("Not found", 404)``.
     """
     return "Not found", 404
+
+
+def _changed_day_records_nothing(txn):
+    """Return the sentence for a day changed beside Credit that no payment takes.
+
+    step#5160's Decision: a day changed under "Money moved on" is the
+    payment's, and a Save that leaves the bill unpaid records none.  Said in
+    two places from here, so they cannot come to differ: on the popup's day
+    box, where ``static/js/grid_edit.js`` holds the press with the popup open,
+    and in the door's refusal of one that was sent all the same
+    (:func:`._gates._place_a_day_changed_beside_credit`).
+
+    Args:
+        txn: The bill the popup is open on.
+
+    Returns:
+        The sentence, naming the bill and what to press.
+    """
+    return (
+        f'{txn.name} is not being marked paid, so the new day under "Money '
+        'moved on" has nothing to record. Press Paid or Credit to record the '
+        "payment on that day, or put the day back as it was and press Save."
+    )
 
 
 def _deleted_row_change_refusal(gone):

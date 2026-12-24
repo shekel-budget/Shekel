@@ -25,6 +25,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_legs
 from app.services.status_seam import undo_act, undo_refusal
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
 
@@ -122,6 +123,27 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
     )
 
 
+def cancelled_purchase_refusal(txn: Transaction) -> "str | None":
+    """Return why a cancelled *txn* takes no new purchase, or ``None`` where it is not one.
+
+    It expects no spending, so a purchase belongs under a live item.  An add's
+    alone: a purchase already there counts whatever became of its item
+    (step#6230), and may be corrected or removed.
+
+    Args:
+        txn: The row a purchase would be added to.
+
+    Returns:
+        The refusal, naming the row and what to do first, or ``None``.
+    """
+    if not is_cancelled(txn):
+        return None
+    return (
+        f"{txn.name} is cancelled, so it takes no new purchase. Undo the "
+        "cancel first."
+    )
+
+
 def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | None":
     """Return why the owner may add no purchase to *txn* by hand, or ``None``.
 
@@ -136,6 +158,10 @@ def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | Non
     redemption (``card_cash_back.place_redemption``) adds through the same
     door and is not refused.
 
+    Then a cancelled row (:func:`cancelled_purchase_refusal`, step#6583),
+    last, because its sentence sends the owner to undo the cancel, and a
+    Cash back row takes no purchase by hand once that is done.
+
     Args:
         txn: The row a purchase would be added to.
         is_cash_back: Whether it is a row of its card's Cash back item
@@ -146,12 +172,14 @@ def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | Non
         The refusal, naming the row, or ``None``.
     """
     closed = closed_purchases_refusal(txn)
-    if closed is not None or not is_cash_back:
+    if closed is not None:
         return closed
-    return (
-        f"{txn.name} lists the cash back your card has redeemed.  Record a "
-        f"redemption with Redeem on the card's page."
-    )
+    if is_cash_back:
+        return (
+            f"{txn.name} lists the cash back your card has redeemed.  Record a "
+            f"redemption with Redeem on the card's page."
+        )
+    return cancelled_purchase_refusal(txn)
 
 
 def _reject_closed_purchases(txn: Transaction) -> None:

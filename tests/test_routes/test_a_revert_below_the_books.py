@@ -16,6 +16,7 @@ Every door runs through its ROUTE, and every refusal is graded by re-reading
 the rows after the request ended, so a write the route staged and a rollback
 did not undo cannot pass for a refusal.
 """
+import html as html_lib
 from decimal import Decimal
 
 from app import ref_cache
@@ -262,6 +263,68 @@ def _refused_in_place(client, page, door, item):
 
     assert response.status_code == 400
     assert b"so it cannot be planned as unpaid." in response.data
+    _db.session.expire_all()
+
+
+class TestTheCancelledCardSaysSo:
+    """The reason stands where Undo cancel would (step#6583), a bill's card and a transfer's."""
+
+    def test_a_cancelled_bill_on_its_books(self, app, auth_client, seed_user, seed_periods):
+        """No button, no word of one, and a locked change is told why and not to undo."""
+        with app.app_context():
+            account, first_id, first_due = _first_rent_row(seed_user, seed_periods)
+            door = f"/transactions/{first_id}"
+            assert auth_client.post(f"{door}/cancel").status_code == 200
+            _offers_its_undo_until(auth_client, f"{door}/full-edit", account, first_due)
+
+            _locked_change_says_why(auth_client, door, {
+                "estimated_amount": "11.00", "estimated_amount_as_rendered": "10.00",
+            })
+
+    def test_a_cancelled_transfer_on_its_books(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The transfer's card the same."""
+        with app.app_context():
+            savings = _account_opened_early(seed_user, name="Revert savings")
+            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
+            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            first_id, first_due = first.id, first.due_date
+            door = f"/transfers/instance/{first_id}"
+            assert auth_client.post(f"{door}/cancel").status_code == 200
+            _offers_its_undo_until(
+                auth_client, f"/transfers/{first_id}/full-edit", savings, first_due,
+            )
+
+            _locked_change_says_why(auth_client, door, {
+                "amount": "51.00", "amount_as_rendered": "50.00",
+            })
+
+
+def _offers_its_undo_until(client, page, account, books_open):
+    """The cancelled card at *page* offers its undo until *account*'s books open on *books_open*."""
+    assert "Undo cancel plans it again. " in said(
+        client.get(page).get_data(as_text=True),
+    ), "CONTROL: before its books reach it"
+    _restate_directly(account, books_open)
+    _db.session.expire_all()
+
+    html = client.get(page).get_data(as_text=True)
+
+    assert "so it cannot be planned as unpaid." in said(html)
+    assert "is cancelled, so it counts for nothing." in said(html)
+    assert "Undo cancel" not in html
+
+
+def _locked_change_says_why(client, door, change):
+    """*change*, posted by hand, is refused with the reason, and never told to undo first."""
+    response = client.patch(door, data=change)
+
+    assert response.status_code == 400
+    refused = html_lib.unescape(response.get_data(as_text=True))
+    assert "is cancelled, so its planned amount is locked." in refused
+    assert "so it cannot be planned as unpaid." in refused
+    assert "undo the cancel first" not in refused
     _db.session.expire_all()
 
 

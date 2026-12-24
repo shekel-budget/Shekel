@@ -1,4 +1,5 @@
 {% from "_balance_question.html" import balance_question_fields %}
+{% from "_cancelled_item_macros.html" import cancelled_card %}
 {% from "_withdrawal_macros.html" import page_refusal_banner %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
@@ -18,17 +19,14 @@
    transfers page's #xfer-cell-<xfer.id>, and post the id back so the
    route renders the leg's cell.
 
-   **A PAID transfer's body is another file** (step#6229, ruling#6495):
-   ``transfers/_transfer_full_edit_paid.html``, drawn when the route found
-   something to undo (``undo``).  This one is the body of a transfer still
-   planned, and of a Cancelled one: that one locks the BUDGET DECISIONS -- the
-   amount, the period, the due date, the category -- by disabling those inputs,
-   so they neither accept nor submit a value (matching the route guard #26 -- a
-   disabled input is omitted from the POST, so a notes-only save still
-   succeeds).  The Status dropdown and Notes stay editable; set Status to
-   Projected to unlock the rest.
+   **Three bodies, one for each state a transfer is in**, as a bill's card
+   (``grid/_transaction_full_edit.html``) has: a PAID one's is
+   ``transfers/_transfer_full_edit_paid.html`` (step#6229, ruling#6495), drawn
+   when the route found something to undo (``undo``); a CANCELLED one's is
+   ``cancelled_card`` (step#6583, ruling#6686); the one written out here is a
+   planned one's.
 #}
-{% set locked = xfer.status and xfer.status.is_immutable %}
+{% set cancelled = xfer.status_id == STATUS_CANCELLED %}
 {% set target_id = leg_dom_id(xfer.id, leg_account_id) if leg_account_id else "xfer-cell-" ~ xfer.id %}
 {#- **One form, and Paid is a submit of it** (step#5160): the bill card,
     `grid/_transaction_full_edit.html`, states the rule. -#}
@@ -36,7 +34,7 @@
 {#- The root's id is what a press refused as out of date redraws (ruling
     R-CC128, "Redraw all"); `card_id` is the route's one spelling of it. -#}
 <div class="txn-full-edit-content" id="{{ card_id }}">
-  <div class="d-flex justify-content-between align-items-center{{ '' if undo else ' mb-2' }}">
+  <div class="d-flex justify-content-between align-items-center{{ '' if undo or cancelled else ' mb-2' }}">
     <small class="fw-semibold text-truncate mw-px-200" title="{{ xfer.name or 'Transfer' }}">
       {{ xfer.name or 'Transfer' }}
     </small>
@@ -49,6 +47,18 @@
 
   {% if undo %}
   {% include "transfers/_transfer_full_edit_paid.html" %}
+  {% elif cancelled %}
+  {#- Which transfer it is, as the paid body's context line says it; its due
+      date is one of the facts below. -#}
+  <div class="txn-card-meta mb-2">
+    {{ xfer.from_account.name }} to {{ xfer.to_account.name }} &middot;
+    {{ period.label }} &middot; {{ xfer.status.name }}
+  </div>
+  {{ cancelled_card(
+       xfer, "transfer", set_back_refusal,
+       url_for('transfers.update_transfer', xfer_id=xfer.id),
+       target_id, form_id, budgets[xfer.id], period.label,
+       leg_account_id=leg_account_id) }}
   {% else %}
   <form hx-patch="{{ url_for('transfers.update_transfer', xfer_id=xfer.id) }}"
         id="{{ form_id }}"
@@ -72,16 +82,6 @@
       <input type="hidden" name="leg_account_id" value="{{ leg_account_id }}">
     {% endif %}
 
-    {# Cancelled notice (#26): the plan below is locked until the transfer is
-       set back to Projected via the Status dropdown. #}
-    {% if locked %}
-    <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
-      <i class="bi bi-lock-fill"></i> This transfer is cancelled. Set
-      <strong>Status</strong> to Projected to change its amount, paycheck, due
-      date or category.
-    </div>
-    {% endif %}
-
     <div class="row g-2 mb-2">
       <div class="col">
         <label class="form-label mb-0 small">Amount</label>
@@ -95,8 +95,7 @@
                id="transfer-amount-{{ xfer.id }}"
                value="{{ budgets[xfer.id] }}"
                class="form-control form-control-sm"
-               placeholder="Amount"
-               {{ 'disabled' if locked else '' }}>
+               placeholder="Amount">
         {# WHAT WE SHOWED, posted back beside whatever comes out of the box
            above (ruling R-JR, plan step X-au-h).  The transaction popover's
            twin of this states the argument in full.
@@ -162,17 +161,16 @@
        ``static/js/pay_period_caption.js`` only picks which.  Empty for any
        other transfer, so no caption renders. #}
     {% if periods %}
-    <div class="mb-2"{{ ' data-pay-period-captions' if payoff_moves and not locked else '' }}>
+    <div class="mb-2"{{ ' data-pay-period-captions' if payoff_moves else '' }}>
       <label class="form-label mb-0 small">Pay Period</label>
-      <select name="pay_period_id" class="form-select form-select-sm"
-              {{ 'disabled' if locked else '' }}>
+      <select name="pay_period_id" class="form-select form-select-sm">
         {% for p in periods %}
         <option value="{{ p.period_id }}" {{ 'selected' if xfer.pay_period_id == p.period_id else '' }}>
           {{ p.label }}
         </option>
         {% endfor %}
       </select>
-      {% if payoff_moves and not locked %}
+      {% if payoff_moves %}
       <div aria-live="polite">
         {% for period_id, move in payoff_moves.items() %}
         <div class="form-text small{{ ' text-danger' if move.refused else '' }}"
@@ -233,8 +231,7 @@
       <input type="date" name="due_date"
              value="{{ xfer.due_date.isoformat() if xfer.due_date is not none else '' }}"
              class="form-control form-control-sm"
-             {{ 'required' if xfer.is_placed or date_left_by_a_move else '' }}
-             {{ 'disabled' if locked else '' }}>
+             {{ 'required' if xfer.is_placed or date_left_by_a_move else '' }}>
       {% else %}
       <div class="form-control form-control-sm bg-body-secondary">
         {{ xfer.due_date.strftime('%b %d, %Y') if xfer.due_date is not none else '--' }}
@@ -246,23 +243,23 @@
       {% endif %}
     </div>
 
-    {# Save / Cancel buttons #}
+    {# Save / Close buttons #}
     <div class="d-flex gap-1 mb-2">
       <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
         <i class="bi bi-check"></i> Save
       </button>
       <button type="button" class="btn btn-sm btn-outline-secondary"
               data-action="close-popover">
-        <i class="bi bi-x"></i> Cancel
+        <i class="bi bi-x"></i> Close
       </button>
     </div>
   </form>
 
   {# Quick status actions.  Paid saves the boxes, then settles the transfer.
      It stands AFTER Save, so Enter in a box, which presses the first submit of
-     the form in the page, still means Save. #}
+     the form in the page, still means Save.  Cancel says what it cancels and
+     asks nothing first, as the bill card's does (ruling#6685). #}
   <div class="d-flex gap-1 flex-wrap">
-    {% if xfer.status_id == STATUS_PROJECTED %}
     <button type="submit" form="{{ form_id }}" name="act" value="paid"
             class="btn btn-xs btn-success flex-grow-1"
             aria-label="Mark as paid">
@@ -272,11 +269,9 @@
             hx-post="{{ url_for('transfers.cancel_transfer', xfer_id=xfer.id) }}"
             hx-target="#{{ target_id }}" hx-swap="innerHTML"
             {% if leg_account_id %}hx-vals='{"leg_account_id": "{{ leg_account_id }}"}'{% endif %}
-            hx-disabled-elt="this"
-            aria-label="Cancel transfer">
-      <i class="bi bi-x-octagon"></i> Cancel
+            hx-disabled-elt="this">
+      <i class="bi bi-x-octagon"></i> Cancel this transfer
     </button>
-    {% endif %}
   </div>
   {% endif %}
 </div>

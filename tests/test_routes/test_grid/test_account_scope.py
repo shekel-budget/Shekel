@@ -524,14 +524,13 @@ class TestAccountScopedGrid:
 
     # --- Cancelled and deleted transaction edge cases ---
 
-    def test_cancelled_transactions_excluded_from_account_grid(
+    def test_cancelled_transactions_keep_their_cell_on_the_account_grid(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """Cancelled transactions on the viewed account do not render as cells.
+        """A cancelled row on the viewed account draws its cell beside the live one.
 
-        The grid template filters out cancelled transactions at the cell
-        level (txn.status.name != 'cancelled').  The cancelled transaction
-        is still loaded by the query (is_deleted is False) but not rendered.
+        **ruling#6683** and **ruling#6684**: the grid left it out until then,
+        so nothing on it could bring the row back.
         """
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
@@ -548,8 +547,7 @@ class TestAccountScopedGrid:
         html = resp.data.decode()
         # The active transaction's cell should be rendered with its ID.
         assert f"txn-cell-{active.id}" in html
-        # The cancelled transaction should NOT have a rendered cell.
-        assert f"txn-cell-{cancelled.id}" not in html
+        assert f'<div id="txn-cell-{cancelled.id}">' in html
 
     def test_soft_deleted_transactions_excluded_from_account_grid(
         self, app, db, auth_client, seed_user, seed_periods_today

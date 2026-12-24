@@ -17,16 +17,21 @@ def day_of(seed_user, after=0):
     return seed_user["bootstrap_period"].start_date + timedelta(days=after)
 
 
-def a_plan(seed_user, name, amount, *, is_envelope=False, is_income=False):
-    """An open plan on checking in the bootstrap paycheck: a bill unless said otherwise."""
+def a_plan(  # pylint: disable=too-many-arguments
+    seed_user, name, amount, *, is_envelope=False, is_income=False, account=None, due_date=None,
+):
+    """An open plan in the bootstrap paycheck: a bill on checking unless said otherwise.
+
+    Pylint: ``too-many-arguments`` (7/5) -- each is one thing a plan says.
+    """
     return one_off_row_of(
         seed_user["bootstrap_period"], name=name, amount=amount,
-        user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+        user_id=seed_user["user"].id, account_id=(account or seed_user["account"]).id,
         scenario_id=seed_user["scenario"].id,
         transaction_type_id=ref_cache.txn_type_id(
             TxnTypeEnum.INCOME if is_income else TxnTypeEnum.EXPENSE,
         ),
-        is_envelope=is_envelope,
+        is_envelope=is_envelope, due_date=due_date,
     )
 
 

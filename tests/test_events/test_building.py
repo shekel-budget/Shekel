@@ -23,6 +23,7 @@ from tests._events import (
     Share,
     Side,
     WhoSaid,
+    WrongDay,
     all_events,
     bought,
     event_of,
@@ -58,10 +59,10 @@ def _transfer(seed_user, to_account, *, due_date=None):
     )
 
 
-def _line(seed_user, amount, posted_on):
-    """A bank line on checking."""
+def _line(seed_user, amount, posted_on, account=None):
+    """A bank line on *account*, checking unless said otherwise."""
     return a_bank_line(
-        seed_user, an_import(seed_user), amount=amount, posted_on=posted_on,
+        seed_user, an_import(seed_user, account), amount=amount, posted_on=posted_on,
         description="THE BANK'S WORDS",
     )
 
@@ -325,6 +326,31 @@ class TestMatched:
         )
         assert side_on(moved, savings).bank_day.known is HowKnown.WORKED_OUT
 
+    def test_a_transfer_is_its_side_on_the_account_it_reached(self, app, seed_user):
+        """Savings' line is savings' side, and says nothing of when it left checking."""
+        del app
+        savings = savings_of(seed_user)
+        transfer = _transfer(seed_user, savings)
+        what = transferred(transfer, on=day_of(seed_user, 2))
+
+        made = matched(_line(seed_user, "500.00", day_of(seed_user, 4), savings), what)
+
+        assert (made.account_id, made.transfer_ids) == (savings.id, {transfer.id})
+        moved = event_of(transfer)
+        assert side_on(moved, savings).bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
+        assert side_on(moved, seed_user["account"]).bank_day.known is HowKnown.WORKED_OUT
+
+    def test_a_line_before_the_owners_day_moves_the_purchase(self, app, seed_user):
+        """The owner said day 5 and the bank posted it on day 3, so it was made by day 3."""
+        del app
+        envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+        purchase = bought(envelope, Decimal("40.25"), day_of(seed_user, 5))
+
+        matched(_line(seed_user, "-40.25", day_of(seed_user, 3)), purchase)
+
+        assert event_of(envelope).happened_on == day_of(seed_user, 3)
+        assert event_of(envelope).side.bank_day == BankDay(day_of(seed_user, 3), HowKnown.BANK)
+
 
 class TestInBalance:
     """``in_balance`` ticks something on the list a typed balance opens."""
@@ -379,6 +405,27 @@ class TestInBalance:
         assert side_on(made, savings) == Side(
             savings.id, None, BankDay(day_of(seed_user, 5), HowKnown.WORKED_OUT),
         )
+
+    @pytest.mark.parametrize("what", ["a bill", "a payment into it"])
+    def test_on_a_card_it_keeps_its_own_day(self, app, seed_user, what):
+        """Dated day 2 and ticked on today's balance: the card had it on day 2, and the
+        balance is how that is known.  The owner gave no day it was paid."""
+        del app
+        card = add_card(seed_user)
+        if what == "a bill":
+            plan = a_plan(seed_user, "Gym", "45.00", account=card, due_date=day_of(seed_user, 2))
+        else:
+            plan = _transfer(seed_user, card, due_date=day_of(seed_user, 2))
+        balance = an_assertion(seed_user, observed_on=display_today(), account=card)
+
+        made = in_balance(balance, plan)
+
+        assert made == event_of(plan)
+        assert side_on(made, card) == Side(
+            card.id, balance.id, BankDay(day_of(seed_user, 2), HowKnown.BALANCE),
+        )
+        with pytest.raises(WrongDay, match="ask the side's bank_day"):
+            _ = made.happened_on
 
     def test_what_its_list_does_not_offer_is_refused(self, app, seed_user):
         """A purchase the bank had taken, and any older balance's list."""

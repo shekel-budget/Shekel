@@ -24,7 +24,8 @@ class HowKnown(Enum):
 
     #: A bank line showed it.
     BANK = "bank"
-    #: It was inside a balance the owner entered, so it moved on or before that day.
+    #: It was inside a balance the owner entered, so it moved on or before that day.  On a
+    #: credit card the day is the item's own date, and not the balance's.
     BALANCE = "balance"
     #: The owner said so.
     OWNER = "owner"
@@ -174,6 +175,11 @@ class Event:
     @property
     def happened_on(self) -> date:
         """The day it happened.
+
+        **A purchase's may be a bank line's and not the owner's word**: a line that shows it
+        earlier than the owner said moves it, and a purchase made from a line starts on the
+        line's day.  Nothing stored says which, and the new tables work out the same day
+        (the Decision on step#6463).
 
         Raises:
             WrongDay: The tables hold only the bank's day for it, or no day.

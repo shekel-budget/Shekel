@@ -279,14 +279,14 @@ refund raises what remains. Paying more than planned is allowed and shows as ove
 
 A plan closed for nothing is a closed plan with no event. There is no $0.00 share.
 
-**Three plan facts hide real money today, and none of them may.** The reader of money that moved
-asks about none of the three:
+**Three plan facts could hide real money, and none of them may.** The reader of money that moved
+asks about neither of the first two since step#6230. Until then it asked about all three:
 
 | plan fact | today | here |
 |---|---|---|
-| cancelled | the purchases of a cancelled envelope stop counting (`app/utils/balance_predicates.py`, `balance_contributing_clause`) | they count. Cancelling a plan that holds money is refused, in words, in the one status door (R-BAL378). No trigger stands behind it: if it were ever passed, the balance would still be right |
-| `is_deleted` | the same clause drops a deleted plan's money. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | it would count. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
-| `scenario_id` | money is read only in the plan's scenario (`app/services/cash_ledger/_movement_scope.py`) | real money belongs to no scenario, so it counts in every one. A scenario says what is planned |
+| cancelled | the purchases count, whatever became of their envelope (step#6230: `app/services/cash_ledger/_movement_scope.py`). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed | the same |
+| `is_deleted` | the money would count. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | the same. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
+| `scenario_id` | money is read only in the plan's scenario (`app/services/cash_ledger/_movement_scope.py`). Only a baseline is ever made, so nothing is hidden | real money belongs to no scenario, so it counts in every one. A scenario says what is planned. step#6231 decides this again: while a purchase uses up a budget only under its own plan, a what-if copy that counted it would show the $40.00 of a $400.00 envelope twice |
 
 All three still decide what a plan is **expected** to do.
 

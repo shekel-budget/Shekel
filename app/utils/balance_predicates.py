@@ -281,6 +281,27 @@ def enters_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool
     return row.status_id not in settled and new_status_id in settled
 
 
+def enters_cancelled(row: Transaction, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* CANCELS it.
+
+    Entering Cancelled from any other status.  A row that is Cancelled already
+    and is saved as it stands is not cancelled again, so what a cancel is
+    refused for (``status_seam._refusals.reject_cancelling_held_purchases``)
+    never stops that save.
+
+    Args:
+        row: The row, read for its CURRENT ``status_id``.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when the move crosses into Cancelled from outside it.
+    """
+    return (
+        new_status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+        and not is_cancelled(row)
+    )
+
+
 def touches_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool:
     """Return whether moving *row* to *new_status_id* starts or ends in the settled band.
 

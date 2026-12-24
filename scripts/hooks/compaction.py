@@ -63,9 +63,12 @@ tracker's own repository is in the clone made for the card, on its branch \
 `card-N`, read there the same way against `origin/main`. For a release or a \
 planner's run: the folder its skill keeps.
 3. Each item in the summary's "{_UNRECORDED}" section goes into that record now \
-if it is not there. On a card, a decision goes by `quill decide step#N` and the \
-rest by `quill comment step#N --body-file TEXT`; `quill note` is a stop's note, \
-not this. Work with no record keeps the section as it is.
+if it is not there. On a card, Josh's answer to a question of CLAUDE.md rule 8's \
+four kinds goes by `quill file ruling` (/design-forks item 8), a decision by \
+`quill decide step#N`, and the rest by `quill comment step#N --body-file TEXT`; \
+`quill note` is a stop's note, not this. An approval of Josh's that a release's \
+folder lacks is asked again, never written in from the summary. Work with no \
+record keeps the section as it is.
 4. A file is read again before it is edited (CLAUDE.md rule 2), and a figure in \
 the summary is measured again before anything rests on it."""
 

@@ -164,7 +164,8 @@ what `main` holds beyond production:
   `current.sh` back.
 - The start block refused with `an unfinished run`: a run that never reached step 13 (a lost
   session, say) still holds `current.sh`. Read its record folder, `answers.txt` first, then
-  resume it at its next step, or end it by step 13. Never delete the file.
+  resume it at its next step, or end it by step 13. A "Logged out, deploy now" given to the lost
+  session is spent, since he may have logged in again: step 10 asks anew. Never delete the file.
 - A release whose deploy rolled back or refused (step 11): STOP and tell Josh; it is never re-run
   from here.
 

@@ -65,5 +65,6 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
    with what does not rest on the answer. His answer to a filed question is filed from it (`quill
    file ruling --from-question question#Q --answer-file TEXT`): the question becomes the ruling,
    which lifts the block, where a ruling filed fresh leaves the step blocked. When every task left
-   waits on the answer, the lane posts its stop's note, then releases the claim (`quill release
-   step#N`), so the board says what the card waits on. Never a question no step holds.
+   waits on the answer, the lane waits for it where it is; one to be closed before it comes posts
+   its stop's note, then releases the claim (`quill release step#N`), so the board says what the
+   card waits on. Never a question no step holds.

@@ -68,10 +68,11 @@ session has not. Then hold the work to this brief:
    above the finishing tasks the claim filed ("Release kit" for a card that moves money,
    "Adversarial review", "Full suite and pull request"), or above `--before task#T`. A card
    labelled moves-money after its claim gets its "Release kit" from `quill claim step#N` run
-   again on `card/N`. Then each piece in turn: `quill start task#T` begins it
-   (the commit hook refuses a commit while no task is in progress, and stamps each with the one
-   that is), build it, and finish it with its file, `quill task-file task#T`, in its last commit,
-   and a push. Re-plan on the card, never in a file: a piece added or split is filed where it is
+   again on `card/N`. Then each piece in turn: `dev`'s newer rules are merged in, as item 0 merges
+   them, and Josh's comments read (item 8); `quill start task#T` begins it (the commit hook refuses
+   a commit while no task is in progress, and stamps each with the one that is), build it, and
+   finish it with its file, `quill task-file task#T`, in its last commit, and a push. Re-plan on the
+   card, never in a file: a piece added or split is filed where it is
    built (`--before`), and one not wanted is dropped (`quill drop task#T --why REASON`). A claim made
    before its tree held the commit hook takes it in by a merge of `dev`, never a rebase onto it:
    a rebase remakes every older commit on a tree holding the hook, and CI then refuses each that
@@ -129,12 +130,13 @@ session has not. Then hold the work to this brief:
    Who wrote a comment is the door it came through, which its heading in `quill show` names: his
    come through the web door, the board he signs in to (`(web door)`), and a session's through the
    local door (`(local door)`), under its worktree and session. Read the card's comments (`quill
-   show step#N`) when you claim it, at each fresh session start, and before each leaf's pull
-   request. His comments through the web door after the card's newest answer (`: an answer` after
-   its heading) are unanswered. Act on each of his, then answer them with `quill answer step#N
-   --through C --body-file TEXT`, C the number `quill show` heads the newest of them with, saying
-   what you did: the answer quotes them and mentions no one. One whose C a newer comment of his
-   follows is refused with each newer one, to act on and answer too. A plain `quill comment` answers
+   show step#N`) when you claim it, at each fresh session start, before each piece, and before each
+   leaf's pull request. His comments through the web door after the card's newest answer (`: an
+   answer` after its heading) are unanswered. Act on each of his, then answer them with `quill
+   answer step#N --through C --body-file TEXT`, C the number `quill show` heads the newest of them
+   with, saying what you did: the answer quotes them and mentions no one. One whose C a newer
+   comment of his follows is refused with each newer one, to act on and answer too. A plain `quill
+   comment` answers
    nothing. A comment through the local door is a session's: an answer, a drop's reason, a decision
    (item 5), a root-cause check's record (item 2) or a stop's note (`: a stop's note` after its
    heading); item 0 reads the record and the note. The ci door's is a workflow's, and the github

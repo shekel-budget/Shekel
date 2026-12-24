@@ -6,8 +6,7 @@ description: >
   against git and the card, post it with `quill note` on the task the next session starts, then
   alert Josh that the session can be closed and `lane` typed. A stop writes no status into memory;
   once the card lands, the lane retires its memory file. Invoke when CLAUDE.md's Multi-session
-  operation says a session stops, and once its card has landed; a piece's end, a filling context
-  and a compaction are none of them a stop.
+  operation says to hand off, and once the card has landed.
 ---
 
 # /handoff: stop clean
@@ -22,6 +21,9 @@ none of the card's tasks is left to build), the line `quill note` prints; nobody
 separate one (R-BAL282). It resumes from three things (`/charter` item 0): the card, whose spec and
 tasks in order are the plan; git, which says where the work stands and which tasks are done; and
 this note, which says only what neither can.
+
+**A card that has landed** has no work to leave clean and no note to write: go straight to the last
+paragraph of section 5, then sections 6 and 7.
 
 ## 1. Leave the work clean
 
@@ -119,8 +121,7 @@ in full.
 Once the card's pull request has landed, the card has shipped and `dev` holds its branch's tip, so
 `quill note` refuses and no session resumes the card. Then nothing is posted: remove what the
 session and the note it resumed from left standing, say in the session's last output what could
-not be removed and the check's items, retire the lane's memory file (step 6), and the alert
-(step 7) says the card landed.
+not be removed, retire the lane's memory file (step 6), and the alert (step 7) says the card landed.
 
 ## 6. Memory
 

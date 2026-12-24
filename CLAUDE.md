@@ -99,9 +99,10 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
   itself, and a compaction is not a stop; nor is a filling context, or a piece's end, which is its
   commit with its task's file, a push, and the start of the next. What no record holds (a decision,
   a trap, a thing made outside git) goes into the work's record as it is learned, since a compaction
-  keeps a summary alone. A session stops sooner only when every task left waits, on Josh's answer to
-  a question of rule 8's four kinds or on another card; on his word; or when one problem still fails
-  after repeated fixes.
+  keeps a summary alone. A session that needs Josh's answer (rule 8) asks and waits for it where it
+  is. It hands off before its work's end only when every task left waits on another card, when one
+  problem still fails after repeated fixes, or on his word. Where its skill says STOP, it stops
+  there and says why.
 - **The tracker says what to do next.** All live work is cards in the plan server, Shekel's tracker
   on this machine, read and written only through its client, the installed `quill` (Commands), and
   the next step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's

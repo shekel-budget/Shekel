@@ -92,23 +92,31 @@ class TestEverySessionIsCarriedThrough:
     @pytest.mark.parametrize("event, words", [
         (BEFORE, "listing only what no record holds: not git, not the card the "
                  "session is building, not the folder a release or a planner's run keeps"),
+        (BEFORE, "This session goes on with its work from this summary"),
         (BEFORE, "each decision made, and why"),
         (BEFORE, "each trap met"),
         (BEFORE, "what of the piece in progress is not built yet"),
-        (BEFORE, "each worktree, branch, database clone, background job and file"),
+        (BEFORE, "each worktree, branch, database clone, background job and file made "
+                 "outside the checkout, and whether it still stands"),
         (BEFORE, "each claim not yet measured"),
         (BEFORE, "each question still waiting on Josh, and what waits on his answer"),
         (BEFORE, "anything Josh said that is not recorded, word for word"),
         (BEFORE, 'Write "None" in it when there is nothing'),
-        (AFTER, "a compaction is not a stop"),
+        (AFTER, "a compaction is not a stop, so the session goes on with its work here"),
         (AFTER, "a question still waiting on Josh still waits"),
-        (AFTER, "is invoked again when its text is missing from the context or cut short"),
+        (AFTER, "The skill the session is following (/charter, /release, /planner) is "
+                "invoked again when its text is missing from the context or cut short"),
         (AFTER, "`quill show step#N`"),
         (AFTER, "`git status`, `git diff` and `git log origin/dev..HEAD`"),
         (AFTER, "on its branch `card-N`, read there the same way against `origin/main`"),
         (AFTER, "For a release or a planner's run: the folder its skill keeps"),
-        (AFTER, "a decision goes by `quill decide step#N`"),
+        (AFTER, "section goes into that record now if it is not there"),
+        (AFTER, "Josh's answer to a question of CLAUDE.md rule 8's four kinds goes by "
+                "`quill file ruling` (/design-forks item 8)"),
+        (AFTER, "a decision by `quill decide step#N`"),
         (AFTER, "the rest by `quill comment step#N --body-file TEXT`"),
+        (AFTER, "An approval of Josh's that a release's folder lacks is asked again, never "
+                "written in from the summary"),
         (AFTER, "`quill note` is a stop's note, not this"),
         (AFTER, "Work with no record keeps the section as it is"),
         (AFTER, "A file is read again before it is edited"),

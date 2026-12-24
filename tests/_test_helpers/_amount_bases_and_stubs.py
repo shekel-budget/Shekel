@@ -180,6 +180,11 @@ def match_two_lines(db_session, account, owner_id, early, late):
     a group whose earliest line posts strictly before the row explaining it
     settles, which is every multi-day match.
 
+    **No door makes a match that names no money.**  With a payment in it, the
+    older bound, on the payment's own day, would refuse first, and each case
+    here would pass with the line's bound deleted.  Step#6237's tables cannot
+    hold it: a line is matched there by the money that names it.
+
     Args:
         db_session: The test ``db.session``.
         account: The :class:`~app.models.account.Account` to match on.

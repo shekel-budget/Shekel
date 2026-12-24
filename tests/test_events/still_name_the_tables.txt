@@ -341,7 +341,6 @@ tests/test_services/test_spending_report_service/_helpers.py
 tests/test_services/test_spending_report_service/test_the_breakdown.py
 tests/test_services/test_spending_report_service/test_the_scope_and_the_cash_flow_set.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_spending_report_service/test_the_surprises.py
-tests/test_services/test_statement_import/test_reads.py
 tests/test_services/test_statement_import/test_record/test_the_ordinary_import.py
 tests/test_services/test_statement_import/test_remove_line.py
 tests/test_services/test_statement_import/test_undo.py

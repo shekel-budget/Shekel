@@ -3,7 +3,7 @@
 The one writer of a stored item's setting: its first answer, a column of the item,
 and each later change, a row of ``budget.leftover_answer_changes``.  What a setting
 means is :class:`app.utils.leftover.LeftoverSetting`'s; this module decides what a
-save makes of it, refuses the one that would hide purchases, and stores the rest.
+save makes of it, refuses the one a paycheck's row cannot follow, and stores the rest.
 The recurring form and a one-time item's card on the grid both save through
 :func:`save_answer`, so neither can answer differently about the same item.
 
@@ -13,10 +13,12 @@ Where it has none, there is nothing for a change to come after: the answer is pu
 right in place, and the history shows no change nobody made (a Decision on
 step#6530).
 
-**An item that holds purchases stays an envelope in that paycheck** (finding#6570,
-a Decision on step#6530).  "Unpaid until paid" is a bill, which takes none: its row
-would go on holding them where no screen shows them.  Asked where an answer is
-saved, and where a row is moved to another paycheck (:func:`move_refusal`).
+**A row holding purchases, or money carried into it, stays an envelope in its
+paycheck** (finding#6570 and two Decisions on step#6530).  "Unpaid until paid" is a
+bill: it takes no purchases, so its row would go on holding them where no screen shows
+them, and Paid would record the carried money as part of what the bill cost
+(:func:`what_only_an_envelope_holds`).  Asked where an answer is saved, and where a row
+is moved to another paycheck (:func:`move_refusal`).
 
 **The rows an answer turns, from an envelope into a bill or back, are dated here**, by
 the save that turns them (:func:`_turned_rows`): a card counts a bill from its date and
@@ -31,6 +33,7 @@ out, no Flask import.  It MUTATES and does not commit.
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from sqlalchemy import or_
 from sqlalchemy.orm import contains_eager
 
 from app import ref_cache
@@ -42,10 +45,11 @@ from app.models.pay_period import PayPeriod
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services import status_seam
+from app.services._occurrence_claims import plans_nothing
 from app.services.card_row_dates import RowDates, dates_once_turned
 from app.services.one_off import state_due_date
 from app.services.pay_calendar import calendar_for
+from app.utils.archive_helpers import holds_a_carry, holds_a_movement
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import day_with_year_if_not_this
 from app.utils.effective_dated import history_status, in_effect_on
@@ -116,13 +120,14 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
         save: The answer, its type, and the paycheck it starts from.
 
     Raises:
-        ValidationError: Where the save would hide purchases a row holds, naming
-            the paycheck and the first one the answer can start from; and where it
+        ValidationError: Where the save would make a bill of a row that must stay an
+            envelope, naming the paycheck and the first one the answer can start
+            from; and where it
             would leave a one-time item due twice on one day.
     """
     before = definition.leftover_setting
     after = setting_after(definition, save)
-    _refuse_hiding_purchases(definition, before, after, save)
+    _refuse_a_bill_where_an_envelope_holds(definition, before, after, save)
     turned = _turned_rows(definition, before, after, save)
     _refuse_two_on_one_day(definition, turned)
     with db.session.no_autoflush:
@@ -286,36 +291,49 @@ def _has_a_row_before(definition: TransactionTemplate, payday: date) -> bool:
     ).scalar()
 
 
-def _paydays_holding_purchases(definition: TransactionTemplate) -> list[date]:
-    """Return the first day of each paycheck where a row of *definition* holds a purchase.
+@dataclass(frozen=True)
+class HeldByAnEnvelope:
+    """What a row holds that only an envelope can, in a refusal's words.
 
-    Every row not deleted, paid ones included: a paid envelope's purchases are what
-    it cost.  A row's own payment record is no purchase
-    (:func:`~app.services.status_seam.covering_clause`).
+    Attributes:
+        by_the_row: Said of the row alone, which is being moved.
+        in_the_paycheck: Said before "the Dec 17 paycheck".
+    """
+
+    by_the_row: str
+    in_the_paycheck: str
+
+
+_PURCHASES = HeldByAnEnvelope("holds purchases", "holds purchases in")
+_CARRIED_MONEY = HeldByAnEnvelope("holds money carried into it", "holds money carried into")
+
+
+def what_only_an_envelope_holds(row: Transaction) -> HeldByAnEnvelope | None:
+    """Return what *row* holds that a bill cannot, or ``None``.
+
+    Args:
+        row: A row of an expense, paid or not: a paid envelope's purchases are what it
+            cost, and an undo makes it unpaid with all it holds.
 
     Returns:
-        The days, oldest first.
+        Its purchases, else the money carried into it.  A line that only holds carried
+        money (:func:`~app.services._occurrence_claims.plans_nothing`) holds neither:
+        it plans nothing of its own, so beside a bill it is the line that money waits on.
     """
-    return [
-        payday for (payday,) in db.session.query(PayPeriod.start_date)
-        .join(Transaction, Transaction.pay_period_id == PayPeriod.id)
-        .filter(
-            Transaction.template_id == definition.id,
-            Transaction.is_deleted.is_(False),
-            Transaction.entries.any(~status_seam.covering_clause()),
-        )
-        .distinct()
-        .order_by(PayPeriod.start_date)
-    ]
+    if row.purchases:
+        return _PURCHASES
+    if row.carried_from and not plans_nothing(row):
+        return _CARRIED_MONEY
+    return None
 
 
-def _refuse_hiding_purchases(
+def _refuse_a_bill_where_an_envelope_holds(
     definition: TransactionTemplate,
     before: LeftoverSetting,
     after: LeftoverSetting,
     save: AnswerSave,
 ) -> None:
-    """Refuse a save that makes a paycheck holding purchases stop taking them.
+    """Refuse a save that makes a bill of a paycheck whose row must stay an envelope.
 
     **Only a paycheck the save itself changes**: one that already reads "Unpaid
     until paid" is not made worse, and refusing it would hold up every later save
@@ -332,45 +350,58 @@ def _refuse_hiding_purchases(
     """
     if ref_cache.leftover_answer_is_pooled(save.answer_id):
         return
-    hidden = [
-        payday for payday in _paydays_holding_purchases(definition)
-        if before.is_envelope_on(payday) and not after.is_envelope_on(payday)
-    ]
-    if not hidden:
-        return
-    holds = (
-        f'"{definition.name}" holds purchases in the '
-        f"{day_with_year_if_not_this(hidden[-1])} paycheck"
-    )
-    if ref_cache.transaction_type_is_income(save.type_id):
-        raise ValidationError(
-            f"{holds}, so it can't become income. Add the income as an item of "
-            f"its own."
+    latest_first = (
+        db.session.query(Transaction)
+        .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
+        .options(contains_eager(Transaction.pay_period))
+        .filter(
+            Transaction.template_id == definition.id,
+            Transaction.is_deleted.is_(False),
+            or_(holds_a_movement(), holds_a_carry()),
         )
-    paycheck = calendar_for(definition.user_id).period_containing(hidden[-1])
-    after_it = paycheck.end_date + timedelta(days=1)
-    raise ValidationError(
-        f'{holds}, so it can be "{LeftoverAnswerEnum.UNPAID_UNTIL_PAID.value}" '
-        f"from the {day_with_year_if_not_this(after_it)} paycheck on, not before."
+        .order_by(PayPeriod.start_date.desc(), Transaction.id)
     )
+    for row in latest_first:
+        payday = row.payday
+        if not before.is_envelope_on(payday) or after.is_envelope_on(payday):
+            continue
+        held = what_only_an_envelope_holds(row)
+        if held is None:
+            continue
+        holds = (
+            f'"{definition.name}" {held.in_the_paycheck} the '
+            f"{day_with_year_if_not_this(payday)} paycheck"
+        )
+        if ref_cache.transaction_type_is_income(save.type_id):
+            raise ValidationError(
+                f"{holds}, so it can't become income. Add the income as an item of "
+                f"its own."
+            )
+        paycheck = calendar_for(definition.user_id).period_containing(payday)
+        after_it = paycheck.end_date + timedelta(days=1)
+        raise ValidationError(
+            f'{holds}, so it can be "{LeftoverAnswerEnum.UNPAID_UNTIL_PAID.value}" '
+            f"from the {day_with_year_if_not_this(after_it)} paycheck on, not before."
+        )
 
 
-def move_refusal(row: Transaction, payday: date) -> str | None:
+def move_refusal(row: Transaction, held: HeldByAnEnvelope, payday: date) -> str | None:
     """Return why *row* may not be moved into the paycheck starting *payday*, or ``None``.
 
     Args:
-        row: The row being moved, an envelope holding purchases where it was: a
-            door reads that before the move and asks this only then.
+        row: The row being moved, an envelope where it was.
+        held: What it held there (:func:`what_only_an_envelope_holds`): a door reads
+            that before the move and asks this only of a row that held something.
         payday: The first day of the paycheck it moves to.  Asked of the item's
             setting as this save leaves it.
 
     Returns:
-        The sentence, where its item takes no purchases in that paycheck.
+        The sentence, where its item is a bill in that paycheck.
     """
     if row.template.leftover_setting.is_envelope_on(payday):
         return None
     return (
-        f'"{row.name}" holds purchases, and it is '
+        f'"{row.name}" {held.by_the_row}, and it is '
         f'"{LeftoverAnswerEnum.UNPAID_UNTIL_PAID.value}" in the '
         f"{day_with_year_if_not_this(payday)} paycheck, so it can't move there. "
         f"To move it, first change what happens to its money left over from "
@@ -443,8 +474,10 @@ def build_answer_history(
 __all__ = [
     "AnswerHistoryRow",
     "AnswerSave",
+    "HeldByAnEnvelope",
     "build_answer_history",
     "move_refusal",
     "save_answer",
     "setting_after",
+    "what_only_an_envelope_holds",
 ]

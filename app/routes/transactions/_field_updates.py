@@ -52,8 +52,10 @@ from app.services.one_off import (
 )
 from app.services.leftover_setting_service import (
     AnswerSave,
+    HeldByAnEnvelope,
     move_refusal,
     save_answer,
+    what_only_an_envelope_holds,
 )
 from app.services.pay_calendar import DerivedPeriod
 from app.services.paycheck_leftover_service import choose_for_the_paycheck
@@ -398,9 +400,9 @@ def _row_to_move(
 
 def _save_the_answer(
     txn: Transaction, answered: AnswerSave | None, *,
-    held: bool, target_period: DerivedPeriod | None,
+    held: HeldByAnEnvelope | None, target_period: DerivedPeriod | None,
 ):
-    """Store a placed row's new answer, and refuse a move that would hide purchases.
+    """Store a placed row's new answer, and refuse a move only an envelope could make.
 
     The end of act 2 of :func:`_apply_field_updates`, the row where the save
     leaves it.
@@ -408,20 +410,20 @@ def _save_the_answer(
     Args:
         txn: The row being edited.
         answered: What the save states of its item's money left over, if anything.
-        held: Whether the save MOVES an envelope holding purchases.
-        target_period: The paycheck it moves to.  Never ``None`` when *held*.
+        held: What an envelope the save MOVES holds that a bill cannot, if anything.
+        target_period: The paycheck it moves to.  Never ``None`` beside *held*.
 
     Returns:
         A designed 400 response tuple, or ``None``.
 
     Raises:
-        ValidationError: Where the answer itself would hide them.
+        ValidationError: Where the answer itself would make a bill of such a row.
     """
     if answered is not None:
         save_answer(txn.template, answered)
-    if not held:
+    if held is None:
         return None
-    refusal = move_refusal(txn, target_period.start_date)
+    refusal = move_refusal(txn, held, target_period.start_date)
     return None if refusal is None else _error_transaction_response(txn.id, refusal)
 
 
@@ -454,7 +456,8 @@ def _apply_field_updates(
        the handler's posting pre-filter see a ``category_id`` the propagation
        had already reconciled).  Its answer for money left over is taken out
        beside them (:func:`_take_the_answer`, step#6530), and whether a move
-       takes an envelope holding purchases is read here, before it.  What the
+       takes an envelope holding purchases or carried money is read here, before
+       it.  What the
        save chose for this paycheck alone is taken out too, on any row
        (:func:`_take_the_choice`).
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
@@ -488,10 +491,9 @@ def _apply_field_updates(
        be where the save leaves it, and before the item's price and fields, so
        the item's counter advances once.  It dates again each row it turns from
        an envelope into a bill or back, this one too unless the save typed its day
-       or moved it.  It raises where the answer would
-       hide purchases, and a move into a paycheck whose answer would is
-       refused beside it (``move_refusal``, finding#6570), for a repeating
-       row too.
+       or moved it.  It raises where the answer would make a bill of a row holding
+       purchases or carried money, and a move that would is refused beside it
+       (``move_refusal``, finding#6570), for a repeating row too.
     3. **NEW -- a placed row's typed figure, the ONLY-row half**
        (rulings **R-BAL21** / **R-BAL29**; the fork is **R-BAL43**'s):
        ``one_off.restate_price`` corrects the version the row's due date
@@ -642,7 +644,10 @@ def _apply_field_updates(
         _take_the_answer(txn, data, target_period, moves=period_changed)
         if placed else None
     )
-    held = period_changed and txn.tracks_purchases and bool(txn.purchases)
+    held = (
+        what_only_an_envelope_holds(txn)
+        if period_changed and txn.tracks_purchases else None
+    )
     moving = (
         _row_to_move(txn, data, target_period, answered)
         if placed and period_changed else None

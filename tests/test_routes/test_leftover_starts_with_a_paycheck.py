@@ -16,6 +16,8 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.routes.templates._leftover import NOT_ONE_OF_YOUR_PAYCHECKS
+from app.services import carry_forward_service
+from app.services.balance_at import BalanceContext
 from app.utils.dates import day_with_year_if_not_this
 from tests import _events
 from tests._seed_owner_fixtures import build_periods_today
@@ -457,7 +459,7 @@ class TestAOneTimeItemsCard:
             assert row.template.name == "Party"
 
 
-class TestMovingARowThatHoldsPurchases:
+class TestMovingARowOnlyAnEnvelopeCanBe:
     """finding#6570: a move into a paycheck where the item is a bill."""
 
     def test_a_repeating_row_is_refused_and_stays(
@@ -480,6 +482,35 @@ class TestMovingARowThatHoldsPurchases:
             assert "so it can&#39;t move there" in resp.data.decode()
             db.session.expire_all()
             assert rows[0].pay_period_id == now.id
+
+    def test_one_holding_carried_money_is_refused_and_stays(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """$555.00 carried into index 4; the item is a bill from 6; moving to 6: refused."""
+        with app.app_context():
+            template, rows = _groceries(seed_user, seed_periods_today[_NOW - 1:6])
+            now, target = seed_periods_today[_NOW], seed_periods_today[6]
+            _events.bought(rows[0], Decimal("45.00"), rows[0].payday)
+            db.session.commit()
+            carry_forward_service.carry_forward_unpaid(
+                rows[0].pay_period_id, now.id, seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+            db.session.commit()
+            assert rows[0].rolled_into is rows[1]
+            _save(
+                auth_client, template, leftover_answer_id=_id(_UNPAID),
+                leftover_start_period_id=str(target.id),
+            )
+
+            resp = _submit(auth_client, rows[1], pay_period_id=str(target.id))
+
+            assert resp.status_code == 400
+            page = resp.data.decode()
+            assert "holds money carried into it, and it is" in page
+            assert "so it can&#39;t move there" in page
+            db.session.expire_all()
+            assert rows[1].pay_period_id == now.id
 
     def test_one_holding_none_moves(
         self, app, auth_client, seed_user, seed_periods_today,

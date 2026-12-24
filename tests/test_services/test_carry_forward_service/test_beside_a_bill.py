@@ -1,6 +1,7 @@
 """Money carried into a paycheck where its item is a bill waits beside it (step#6530).
 
-Two of its Decisions, which are step#1101's Decision 14: what a paycheck does with an
+And money carried into an envelope keeps it one: made a bill it would add the money to
+what the bill cost.  Two of the step's Decisions on the first, which are step#1101's Decision 14: what a paycheck does with an
 expense is dated, so an envelope can carry into a paycheck where its item is a bill.  The
 money left over waits there on a line of its own and is never added to the bill, or
 pressing Paid would record more than the bill cost.  A one-time item holds one row a
@@ -13,7 +14,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import LeftoverAnswerEnum, StatusEnum
+from app.enums import LeftoverAnswerEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import RecurrenceConflict, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -29,6 +30,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.one_off import place_row_of
 from app.services.row_valuation import settled_figure
+from app.utils.dates import day_with_year_if_not_this
 from tests import _events
 from tests._test_helpers import (
     bare_expense_template,
@@ -506,3 +508,104 @@ class TestAOneTimeItem:
             assert source.rolled_into_id is None
             assert bill.tracks_purchases is False
             assert _plan_of(bill) == Decimal("80.00")
+
+
+class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
+    """$80.00 of Gas, $12.10 spent: $67.90 carried into the next paycheck's envelope."""
+
+    @staticmethod
+    def _carried(seed_user, here, there, *, spent="12.10"):
+        """Return the item and its two rows, *here*'s left over carried into *there*'s."""
+        template = make_expense_template(
+            db.session, seed_user, name="Gas", amount="80.00",
+            category_key="Groceries", is_envelope=True,
+        )
+        source, target = (generate_row_of(template, period) for period in (here, there))
+        db.session.commit()
+        _spend(source, spent)
+        _carry(seed_user, here, there)
+        assert source.rolled_into is target
+        return template, source, target
+
+    def test_it_is_refused_there_and_named_the_next_paycheck(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Paid would record 80.00 + 67.90 = $147.90 for an $80.00 bill."""
+        with app.app_context():
+            template, source, target = self._carried(seed_user, *seed_periods[:2])
+
+            with pytest.raises(ValidationError) as refused:
+                _set(template, _UNPAID, seed_periods[1])
+
+            assert str(refused.value) == (
+                f'"Gas" holds money carried into the '
+                f"{day_with_year_if_not_this(date(2026, 1, 16))} paycheck, so it can be "
+                f'"Unpaid until paid" from the '
+                f"{day_with_year_if_not_this(date(2026, 1, 30))} paycheck on, not before."
+            )
+            assert target.tracks_purchases is True
+            _assert_rolled_into(target, "147.90", source)
+
+    def test_it_is_taken_from_the_paycheck_the_refusal_names(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The envelope keeps its $147.90, and the next paycheck's Gas is a bill."""
+        with app.app_context():
+            template, source, target = self._carried(seed_user, *seed_periods[:2])
+            bill = generate_row_of(template, seed_periods[2])
+
+            _set(template, _UNPAID, seed_periods[2])
+            db.session.commit()
+
+            _assert_rolled_into(target, "147.90", source)
+            assert [row.tracks_purchases for row in (target, bill)] == [True, False]
+            assert _plan_of(bill) == Decimal("80.00")
+
+    def test_a_fully_spent_envelope_carried_into_it_is_refused_too(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """$0.00 today, but a purchase of it lowered later would reach the bill."""
+        with app.app_context():
+            template, _source, target = self._carried(
+                seed_user, *seed_periods[:2], spent="80.00",
+            )
+            assert _plan_of(target) == Decimal("80.00")
+
+            with pytest.raises(ValidationError, match="holds money carried into the"):
+                _set(template, _UNPAID, seed_periods[1])
+
+    def test_it_can_not_become_income_either(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Income holds no money left over."""
+        with app.app_context():
+            template, _source, _target = self._carried(seed_user, *seed_periods[:2])
+
+            # The last such paycheck is named: Jan 2's holds the $12.10 purchase.
+            with pytest.raises(
+                ValidationError,
+                match="money carried into the Jan 16.* so it can't become income",
+            ):
+                save_answer(template, AnswerSave(
+                    answer_id=ref_cache.leftover_answer_id(_UNPAID),
+                    type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                    payday=seed_periods[1].start_date,
+                ))
+
+    def test_the_line_beside_a_bill_holds_nobody_back(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A wrong press put right: the bill is $80.00 again and the line still $67.90."""
+        with app.app_context():
+            here, there = seed_periods[:2]
+            template, (source, bill) = _gas(seed_user, [here, there], there)
+            _spend(source, "12.10")
+            _carry(seed_user, here, there)
+
+            _set(template, _BACK, there)
+            _set(template, _UNPAID, there)
+            db.session.commit()
+
+            assert bill.tracks_purchases is False
+            assert _plan_of(bill) == Decimal("80.00")
+            _assert_rolled_into(source.rolled_into, "67.90", source, own="0.00")

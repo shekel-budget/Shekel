@@ -23,6 +23,7 @@ from app.services.leftover_setting_service import (
     build_answer_history,
     move_refusal,
     save_answer,
+    what_only_an_envelope_holds,
 )
 from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
 from tests import _events
@@ -349,13 +350,16 @@ class TestMovingARow:
         """Unpaid from Jan 30; Jan 16's row holds some, so Jan 30's is refused."""
         with app.app_context():
             template, rows = _groceries(seed_user, seed_periods[:3])
+            _spent_in(rows[1], seed_periods[1])
             _save(template, _UNPAID, seed_periods[2])
+            held = what_only_an_envelope_holds(rows[1])
 
-            refusal = move_refusal(rows[1], seed_periods[2].start_date)
+            refusal = move_refusal(rows[1], held, seed_periods[2].start_date)
 
-            assert refusal is not None
-            assert '"Unpaid until paid" in the Jan 30' in refusal
-            assert move_refusal(rows[1], seed_periods[0].start_date) is None
+            assert refusal.startswith(
+                '"Groceries" holds purchases, and it is "Unpaid until paid" in the Jan 30',
+            )
+            assert move_refusal(rows[1], held, seed_periods[0].start_date) is None
 
 
 class TestTheHistory:

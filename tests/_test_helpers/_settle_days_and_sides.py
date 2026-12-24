@@ -314,8 +314,7 @@ def settle_day_columns(settled_on, basis=None):
     ``IntegrityError`` at flush rather than a row.  (Its twin for the RECORD,
     ``settlement_columns``, laid the row's own ``settled_amount`` /
     ``settled_basis_id`` until plan step ``balance:X-bi-4b-2`` deleted those
-    columns; the record is the covering movement
-    :func:`cover_bare_settled_row` writes.)
+    columns; the record is the payment :func:`tests._events.paid` makes.)
 
     Every bare builder goes through this rather than spelling the pair, for the
     reason the app has ONE writer for it

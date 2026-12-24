@@ -107,46 +107,6 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     return txn
 
 
-def cover_bare_settled_row(db_session, txn, amount, submitted=None):
-    """Write the covering movement a bare-built settled row owes (R-BAL80).
-
-    **The one door a bare-built settled row's RECORD goes through** (plan
-    step ``balance:X-bi-4a``; the record's only home since ``X-bi-4b-2``
-    deleted the row's own figure columns): the seam's own writer, over the
-    record a settle would make, the plan's figure ``resolved`` when nobody
-    typed one, else the typed figure ``typed`` (the same two arms
-    ``Settlement.from_settle`` takes for a live settle).  A ``$0.00`` figure
-    writes none, as the seam writes none -- the row's entries are its record
-    (ruling **R-BAL82**).  A suite that lays a settled row bare
-    itself calls it after its flush, or every reader values the row as a close
-    of nothing.
-
-    Args:
-        db_session: The test session; flushed after the write.
-        txn: The settled row, flushed, its settle day laid.
-        amount: The row's plan figure.
-        submitted: The figure a fixture recorded as a human's correction, or
-            ``None``.
-    """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
-    from app.enums import MovementFigureSourceEnum
-    from app.services.status_seam import Settlement
-    from app.services.status_seam._covering import sync_covering_movement
-
-    if submitted is None:
-        settlement = Settlement(
-            amount=Decimal(str(amount)),
-            source=MovementFigureSourceEnum.RESOLVED,
-        )
-    else:
-        settlement = Settlement(
-            amount=Decimal(str(submitted)),
-            source=MovementFigureSourceEnum.TYPED,
-        )
-    sync_covering_movement(txn, now_settled=True, settlement=settlement)
-    db_session.flush()
-
-
 def generate_row_of(template, period):
     """Generate the ONE row of *template* in *period* through the engine.
 

@@ -64,7 +64,6 @@ _INSTEAD = {
     "income_movements": _WHAT_MOVED,
     "expense_transfer_id": _WHAT_MOVED,
     "income_transfer_id": _WHAT_MOVED,
-    "cover_bare_settled_row": _WHAT_MOVED,
     "purchase_row": _WHAT_MOVED,
     ".settled_on": _WHICH_DAY,
     ".purchased_on": _WHICH_DAY,

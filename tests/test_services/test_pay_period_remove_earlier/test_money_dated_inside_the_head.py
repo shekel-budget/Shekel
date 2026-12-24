@@ -15,13 +15,13 @@ from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
+from tests._events import shown
 from tests._test_helpers import (
     add_entry,
     add_txn,
     create_loan_account,
     create_loan_with_trueup,
     an_entered_day,
-    an_observed_day,
     create_savings_account,
     create_transfer,
     on_both_sides,
@@ -131,17 +131,15 @@ class TestMoneyDatedInsideTheHead:
             user_id = seed_user["user"].id
             _added_head(user_id, 2)
             xfer = self._transfer_to_savings(seed_user, seed_periods)
-            transfer_service.settle_transfer(
+            shown(
+                xfer, Decimal("-300.00"), seed_periods[0].start_date,
+                account=seed_user["account"],
+            )
+            transfer_service.update_transfer(
                 xfer.id, user_id,
-                side_days=(
-                    transfer_service.SideDay(
-                        xfer.from_account_id,
-                        an_observed_day(seed_periods[0].start_date),
-                    ),
-                    transfer_service.SideDay(
-                        xfer.to_account_id, an_entered_day(self.DAY),
-                    ),
-                ),
+                side_days=(transfer_service.SideDay(
+                    xfer.to_account_id, an_entered_day(self.DAY),
+                ),),
             )
             db.session.commit()
             paydays, eras = _paydays(user_id), _stored_eras(user_id)

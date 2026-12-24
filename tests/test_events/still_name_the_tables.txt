@@ -117,7 +117,6 @@ tests/test_routes/test_a_card_says_what_counts_on_top.py
 tests/test_routes/test_a_cards_cash_back_is_a_rebate.py
 tests/test_routes/test_a_carry_when_a_row_leaves.py
 tests/test_routes/test_a_paid_envelopes_purchase_list.py
-tests/test_routes/test_a_payment_marked_the_day_its_balance_was_typed.py
 tests/test_routes/test_a_purchase_on_the_card_reads_as_on_the_card.py
 tests/test_routes/test_a_redemption_left_short.py
 tests/test_routes/test_a_revert_below_the_books.py

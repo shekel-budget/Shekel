@@ -29,14 +29,13 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services import cash_ledger, transfer_service
-from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
-from app.services.transfer_service import BalanceAnswer, SideDay
+from app.services import cash_ledger
+from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
+from tests._events import shown
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._test_helpers import append_balance_assertion
 from tests.test_routes._statement_forms import form_fields, reconcile_offerable
@@ -336,14 +335,9 @@ class TestItAsksOnlyWhereItCannotTell:
         _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
         with _held_at(_JAN_20):
-            transfer_service.settle_transfer(
-                row.id, row.user_id,
-                submitted=StatedFigure(
-                    Decimal("300.00"), MovementFigureSourceEnum.OBSERVED,
-                ),
-                side_days=(SideDay(
-                    card.id, SettleDay(_JAN_20, SettledDayBasisEnum.OBSERVED),
-                ),),
+            shown(
+                row, Decimal("300.00"), _JAN_20, account=card,
+                difference=Decimal("-500.00"),
             )
             db.session.commit()
         assert "Is this payment already in" not in _words(_popup(client, row))
@@ -616,12 +610,9 @@ def test_a_bank_line_asks_nobody(seed_user, card, payoff):
     """Checking's $300.00 line, no person typing: inside the balance, by its date."""
     _typed(card, "800.00")
     row = _row_of(payoff, _JAN_16)
-    transfer_service.settle_transfer(
-        row.id, row.user_id,
-        submitted=StatedFigure(Decimal("300.00"), MovementFigureSourceEnum.OBSERVED),
-        side_days=(SideDay(
-            row.from_account_id, SettleDay(_JAN_17, SettledDayBasisEnum.OBSERVED),
-        ),),
+    shown(
+        row, Decimal("-300.00"), _JAN_17, account=seed_user["account"],
+        difference=Decimal("500.00"),
     )
     db.session.commit()
 

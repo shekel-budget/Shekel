@@ -1,0 +1,66 @@
+{% from "_paid_item_macros.html" import plan_list, way_back %}
+{#- **A cancelled item's card, under its header: a bill's and a transfer's**
+    (step#6583, the card of ruling#6686).
+
+    One button, alone at the top, takes the cancel back, or the reason stands
+    where it would; then what cancelled means, the plan it keeps as text, its
+    note, Save and Close.  There is no Status box and no other box: the plan is
+    changed once the cancel is undone.
+
+    **It says the item is planned again, never "as it was"**: a repeating
+    item's price is its schedule's, so one changed since the cancel is what it
+    is planned at, and what the card shows under the button when it is opened.
+
+    **Undo cancel is the card's own Save, asking for Projected**, so it keeps
+    a note typed beside it.  It is not the paid card's undo act, which a
+    cancelled item refuses (``status_seam.reject_an_undo_of_nothing``).  The
+    ``version_id`` it posts is what keeps an old page from taking a payment
+    away: an item undone and paid in another tab is another version, and the
+    press is refused.  It asks nothing first, since Cancel undoes it. -#}
+
+{#- `item`: the transaction or the transfer.  `noun`: what the card calls it, "bill".
+    `refusal`: why it may not be planned again, or none
+    (`planned_rows_books.revert_refusal`).  `planned`: its own amount, and
+    `carried` what an earlier envelope adds to it.  `leg_account_id`: the
+    transfer side the card was opened from, or none. -#}
+{% macro cancelled_card(item, noun, refusal, url, target_id, form_id, planned, period_label, carried=none, leg_account_id=none) %}
+{{ way_back(refusal, "Undo cancel", "status_id", STATUS_PROJECTED, url, target_id, form_id) }}
+<p class="small mb-2">
+  This {{ noun }} is cancelled, so it counts for nothing.
+  {%- if refusal is none %} Undo cancel plans it again.{% endif %}
+</p>
+<form hx-patch="{{ url }}"
+      id="{{ form_id }}"
+      hx-target="#{{ target_id }}"
+      hx-swap="innerHTML"
+      hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
+  {#- The optimistic-locking pin, then that this card names no bank line, since
+      a cancelled item holds no payment: the planned card's two. -#}
+  <input type="hidden" name="version_id" value="{{ item.version_id }}">
+  <input type="hidden" name="shown_lines" value="">
+  {% if leg_account_id %}
+  <input type="hidden" name="leg_account_id" value="{{ leg_account_id }}">
+  {% endif %}
+  <div class="small text-body-secondary mb-2">
+    {{ plan_list(planned, item.due_date, period_label, carried) }}
+  </div>
+  <div class="mb-2">
+    <label class="form-label mb-0 small" for="{{ form_id }}-notes">Notes</label>
+    <input type="text" name="notes" id="{{ form_id }}-notes"
+           value="{{ item.notes or '' }}"
+           class="form-control form-control-sm"
+           placeholder="Notes">
+  </div>
+  <div class="popover-action-footer">
+    <div class="d-flex gap-1 mb-2">
+      <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
+        <i class="bi bi-check"></i> Save
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary"
+              data-action="close-popover">
+        <i class="bi bi-x"></i> Close
+      </button>
+    </div>
+  </div>
+</form>
+{% endmacro %}

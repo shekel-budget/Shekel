@@ -501,8 +501,8 @@ def reject_cancelling_held_purchases(
     **ruling#2033**, step#6230.  Cancelling says that nothing will be spent on
     a plan, and a purchase under it says that something was.  Worked: Groceries
     plans `$100.00` and holds one `$40.00` purchase, with `$960.00` left in
-    checking of `$1,000.00`.  Cancelled, the `$40.00` would sit under a plan no
-    screen draws.
+    checking of `$1,000.00`.  Cancelled, the `$40.00` would sit under a plan
+    the grid says counts for nothing (ruling#6683).
 
     **The words name only what the owner can do today** (**ruling#6721**, in
     place of ruling#2033's own): remove the purchase, where

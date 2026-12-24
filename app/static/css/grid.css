@@ -251,6 +251,21 @@ thead .sticky-col {
   padding: 0;
 }
 
+/* A cancelled item's one word, in its cell and on its phone card
+   (ruling#6683): grey, since it counts for nothing.  Hover outlines it,
+   as it does a projected amount, since it opens a card too. */
+.cancelled-word {
+  color: var(--shekel-text-muted);
+  font-size: 0.75rem;
+}
+
+.grid-table td:hover .txn-chip.st-cancelled,
+.grid-table td:focus-within .txn-chip.st-cancelled,
+.grid-table td.cell-focused .txn-chip.st-cancelled {
+  border-color: var(--shekel-border-strong);
+  border-style: dashed;
+}
+
 /* One-click mark-paid: hidden at rest, revealed on the hovered (or
    keyboard-focused) cell only.  The dashed outline previews the chip
    the click will complete. */

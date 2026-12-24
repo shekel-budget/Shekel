@@ -255,8 +255,7 @@ class TestARowCancelledByHand:
         cancelled_by_hand(db.session, groceries)
 
         response = press(
-            bills_popup(auth_client, groceries), "Save",
-            status_id=str(ref_cache.status_id(StatusEnum.PROJECTED)),
+            bills_popup(auth_client, groceries), "Undo cancel",
         ).send(auth_client)
 
         assert response.status_code == 200

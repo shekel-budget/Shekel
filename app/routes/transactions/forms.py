@@ -26,6 +26,7 @@ from app.services import (
     definition_delete,
     movement_account,
     pay_period_service,
+    planned_rows_books,
     status_seam,
     transaction_service,
 )
@@ -44,6 +45,7 @@ from app.services.pay_calendar import FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.auth_helpers import require_owner
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.routes._period_options import period_move_options
@@ -227,6 +229,12 @@ def render_full_edit(txn, *, page_refusal):
         # where it would.  ``None`` for a row that is not paid, whose body is
         # the planned one.
         undo=row_undo(txn, amounts.budgets[txn.id]),
+        # **Why a cancelled row may not be planned again**, or ``None``: the
+        # reason its card gives where Undo cancel would stand (ruling#6686),
+        # and what the save's status door would refuse the press with.
+        set_back_refusal=(
+            planned_rows_books.revert_refusal(txn) if is_cancelled(txn) else None
+        ),
         # **What the row's payment leaving its matches would WITHDRAW** -- one
         # read, for the caption under a paid row's boxes and for its Undo's
         # question.  Undoing takes the payment away (step#6229), a different

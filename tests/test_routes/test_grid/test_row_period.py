@@ -166,14 +166,14 @@ class TestGridMatchedByRowPeriod:
           (b) a one-off in Groceries -- must match via the name arm
               (its definition does not recur, so its key carries no
               template_id although the row has one).
-          (c) a cancelled expense in Groceries -- must NOT appear (the
-              ``status_id != STATUS_CANCELLED`` guard).
+          (c) a cancelled expense in Groceries -- must match like any
+              other (ruling#6683: its cell is where a cancel is undone).
           (d) a soft-deleted expense in Groceries -- must NOT appear
               (the ``not is_deleted`` guard).
 
         Asserts: matched_by_row_period contains the expected keys for
-        (a) and (b); the matched lists include only the correct txn;
-        (c) and (d) do not appear in any matched list.
+        (a), (b) and (c); the matched lists include only the correct txn;
+        (d) does not appear in any matched list.
         """
         from app import ref_cache  # pylint: disable=import-outside-toplevel
         from app.enums import StatusEnum, TxnTypeEnum  # pylint: disable=import-outside-toplevel
@@ -271,19 +271,16 @@ class TestGridMatchedByRowPeriod:
                 f"{[t.id for t in matched[key_b]]!r}"
             )
 
-            # (c) Cancelled: must not appear in any matched list.  Also
-            # row-key for "Cancelled Groceries" should be absent because
-            # _build_row_keys filters cancelled txns at row-key time.
+            # (c) Cancelled: the name arm, a row key of its own.
+            key_c = (
+                groceries_cat.id, None, "Cancelled Groceries", current.id,
+            )
+            assert [t.id for t in matched.get(key_c, [])] == [txn_c_id]
+
+            # (d) Soft-deleted: must not appear in any matched list.
             all_matched_ids = {
                 t.id for v in matched.values() for t in v
             }
-            assert txn_c_id not in all_matched_ids, (
-                f"Cancelled txn (id={txn_c_id}) must not appear in "
-                "matched_by_row_period (status_id != STATUS_CANCELLED "
-                "guard)"
-            )
-
-            # (d) Soft-deleted: must not appear in any matched list.
             assert txn_d_id not in all_matched_ids, (
                 f"Soft-deleted txn (id={txn_d_id}) must not appear in "
                 "matched_by_row_period (not is_deleted guard)"

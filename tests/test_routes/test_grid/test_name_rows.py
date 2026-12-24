@@ -695,8 +695,10 @@ class TestTransactionNameRows:
     def test_grid_cancelled_transaction_handling(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Cancelled transactions are excluded from the grid -- they do not
-        generate row keys and do not appear as cells.
+        """A row holding nothing but a cancelled item is drawn (ruling#6684).
+
+        In the compact view, with no "All Rows": a one-time item cancelled by
+        mistake stays where it was.
         """
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -728,4 +730,4 @@ class TestTransactionNameRows:
                 r'<th[^>]*class="[^"]*row-label[^"]*"[^>]*>\s*(\S[^<]*?)\s*</th>',
                 html,
             )
-            assert "Cancelled Item" not in th_labels
+            assert "Cancelled Item" in th_labels

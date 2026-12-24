@@ -37,6 +37,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.scenario_resolver import require_baseline_scenario
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
@@ -250,7 +251,12 @@ def get_visible_transactions(
     )
     # The ONE spelling of what a companion may see, asked of each row (plan
     # step balance:X-bi-1b).  The order is the query's: a filter keeps it.
-    transactions = [txn for txn in period_rows if txn.visible_to_companion]
+    # A cancelled row is left out: only the owner can undo a cancel, on the
+    # grid, which draws it (ruling#6683).
+    transactions = [
+        txn for txn in period_rows
+        if txn.visible_to_companion and not is_cancelled(txn)
+    ]
 
     # The two navigation searches, resolved HERE off the calendar this
     # function already derived rather than handed out for the route to search.

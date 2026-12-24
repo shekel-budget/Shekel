@@ -15,7 +15,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import AccountType, TransactionType
-from app.services import account_service, status_seam, transfer_service
+from app.services import account_service, transfer_service
 from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import one_off_row_of
 
@@ -60,48 +60,14 @@ def _option_tag(html, status_id):
 class TestTransactionCardPreHint:
     """The transaction card's dropdown disables illegal transitions."""
 
-    def test_cancelled_disables_paid_enables_projected(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """From Cancelled: Paid is disabled, Projected stays selectable.
-
-        The pre-hint's two halves on one card -- a move the state machine
-        refuses renders ``disabled`` with the reason in its ``title``, and the
-        revert beside it does not.
-
-        It was written from PROJECTED, where ``Settled`` was the one disabled
-        option.  Plan step **balance:X-am** deleted that status, which left a
-        from-Projected card no refused move to assert (Credit is one again
-        since task#3057), and the case moved to a Paid row, which had one, until
-        ruling#6495 took the Status box off a paid row's page.
-        ``test_projected_offers_every_status_but_credit`` below is the other half.
-        """
-        with app.app_context():
-            txn = _create_expense(seed_user, seed_periods_today)
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.CANCELLED),
-            )
-            db.session.commit()
-
-            resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
-            assert resp.status_code == 200
-            html = resp.data.decode()
-
-            paid_tag = _option_tag(html, ref_cache.status_id(StatusEnum.DONE))
-            assert "disabled" in paid_tag
-            assert "Not reachable from Cancelled" in paid_tag
-
-            projected_tag = _option_tag(
-                html, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
-            assert "disabled" not in projected_tag
-
     def test_projected_offers_every_status_but_credit(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """From Projected, no option is disabled but the type mismatch.
+        """From Projected, no option is disabled but the type mismatch, whose title says why.
 
-        The other half of the pre-hint, and it is the assertion plan step
+        A planned row is the only one whose card draws a Status box: a paid
+        one's shows its payment (ruling#6495) and a cancelled one's offers
+        Undo cancel (ruling#6686).  The assertion is the one plan step
         **balance:X-am** makes possible: Projected reaches every status, so
         what is greyed on an EXPENSE card is ``Received`` -- which the state
         machine allows and ``transaction_service.offerable_status_ids``
@@ -128,6 +94,9 @@ class TestTransactionCardPreHint:
                 f"expense card disables {sorted(disabled)}; expected only the "
                 "type-mismatched settled status"
             )
+            assert "Not reachable from Projected" in _option_tag(
+                html, ref_cache.status_id(StatusEnum.RECEIVED),
+            ), "a disabled option says why"
 
 
 class TestTransferCardPreHint:

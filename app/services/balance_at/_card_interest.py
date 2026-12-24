@@ -9,9 +9,11 @@ each day of it, handed to the one walk of those days
 date (:attr:`~._statements_due.StatementToFallDue.grace_kept`): the one the cycle
 opened on, and the last to fall due by the day it opened, which says whether
 grace was already lost.  With ``old`` what is left at a day's end of what the
-cycle opened on, the figure that answer reads too
+cycle opened on, worked out as that answer works it out
 (:meth:`~._card_payment.CardPayments.left_of_statement`), and ``new`` what has
-been charged since (step#1246's Decisions 10 and 12):
+been charged since (step#1246's Decisions 10 and 12).  The two part only where a
+change of terms makes two statements fall due on one day, as that answer is asked by
+the due date and this by the close (step#6611):
 
 * **both paid**: nothing accrues, and the charge is ``0.00``;
 * **the first missed**: ``new``, and ``old`` as it stood at the end of the missed

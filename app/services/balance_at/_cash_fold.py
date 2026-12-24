@@ -788,7 +788,8 @@ def _payments_over(
 
     One function for the real fold and for the same books with no automatic
     redemption (:func:`_payments_unredeemed`): a redemption in the books moves the
-    corrections and the total together, so neither can be taken out alone.
+    total and the step each true-up makes in it together, so the total without
+    one is worked out over again, never by taking the redemption out of it.
 
     Args:
         terms: The card's terms.

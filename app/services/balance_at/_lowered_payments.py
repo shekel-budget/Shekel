@@ -6,8 +6,8 @@ with nothing on the grid to say so.  This names each such payment: how much less
 it asks, and the redemptions that lower it.
 
 **By how much is the card's own payments priced twice.**  Once as they are, and
-once over the same books holding no automatic redemption, the card's true-ups
-measured again without one (:func:`~._cash_fold._payments_unredeemed`), by the
+once over the same books holding no automatic redemption, the card's balance still
+the one typed at each true-up (:func:`~._cash_fold._payments_unredeemed`), by the
 one rule, compared row by row.  So the figure is exact in every amount: $25.00
 off a payment of everything owed, and $0.50 off a 2% minimum of a statement $25.00
 lower.  A payment the redemptions leave as it was is not named, and nor is one

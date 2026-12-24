@@ -46,9 +46,12 @@ so checking's leg, the card's leg, the grid cell and the popover read one figure
 
 **A later charge is no part of the ceiling**: it is a later row's to pay, because
 each purchase has its own due date (ruling#2888).  For everything on the card that
-is a charge made after B's day, and for a statement one made after its close,
-recorded or known only by a true-up that raised the card.  So a later charge
-cannot lift a row back up to its statement.
+is a charge made after B's day, and for a statement one recorded after its close.
+**One nobody recorded is known only by a true-up that raised the card**, and the
+true-ups are added up (ruling#4178), since a rise can be a typo put right.  Alone it
+is no part of the statement either; after a drop it takes back as much of it: $100
+typed Jan 20 in the example above and $150 on Jan 25 leave $50 of the statement,
+until the payment the drop was is recorded (step#6609).
 
 **An unmarked row dated by that true-up is inside it, in the fold itself**, because
 a balance read off the website already holds money sent and not yet marked
@@ -306,7 +309,10 @@ class CardPayments:
         calendar: The owner's pay calendar.
         corrections: Its true-ups' corrections, the fold's own
             (:func:`~._assertions.assertion_corrections`).  The running total
-            holds them already; what is left of a statement reads them apart
+            is reset to each balance typed already, over the books with no
+            automatic redemption too, whose own measure of them this is not
+            (:func:`~._cash_fold._payments_unredeemed`); what is left of a
+            statement reads them apart
             (:meth:`~._card_owed._CardOwed.left_of_statement`), and so does what
             a statement says true-ups lowered the card by
             (:class:`~._statements_due.TrueUpDrop`).

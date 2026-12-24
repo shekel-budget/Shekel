@@ -166,7 +166,7 @@ class _CardOwed:
         paid_through: date,
         stated_through: date,
     ) -> Decimal:
-        """Return what is left of the statement closing on *closes*, and nothing bought since.
+        """Return what is left of the statement closing on *closes*.
 
         ``held - money in since, dated by paid_through + min(0, moved)``, where
         ``moved`` is what the true-ups dated after the close, by
@@ -175,7 +175,9 @@ class _CardOwed:
         its minimum and the interest a cycle is charged read this.  A purchase
         recorded since the close is in none of its terms, being a later
         statement's to pay (ruling#2888); and a net rise by the true-ups is one
-        nobody recorded, so it counts for nothing here.
+        nobody recorded, so it counts for nothing here.  A rise after a drop
+        takes back as much of the drop, a typo put right and a purchase nobody
+        recorded reading alike (:mod:`._card_payment`'s docstring).
 
         Args:
             held: What the statement held (:meth:`owed_by_date` on its close).

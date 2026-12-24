@@ -46,6 +46,7 @@ from tests.test_services.test_card_payment_price import (
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
 _JAN_5 = date(2026, 1, 5)
+_JAN_9 = date(2026, 1, 9)
 _JAN_10 = date(2026, 1, 10)
 _JAN_12 = date(2026, 1, 12)
 _JAN_16 = date(2026, 1, 16)
@@ -258,6 +259,43 @@ class TestAnUpdateThatRaisesTheCard:
         assert statement.still_to_pay == {
             _MINIMUM: _ZERO, _STATEMENT: _ZERO, _CARD: Decimal("150.00"),
         }
+
+
+class TestUpdatesAddedUp:
+    """ruling#4178: a rise after a drop takes back as much of it."""
+
+    @pytest.mark.parametrize(("then", "left"), [("800.00", "800.00"), ("400.00", "400.00")])
+    def test_its_first_and_third_examples(self, seed_user, seed_periods, then, left):
+        """$800 owed, $300.00 typed Jan 10, then a second balance on Jan 20.
+
+        $800.00 puts the first right, a typo: 800 + (-500 + 500), all of it left.
+        $400.00 is a $500 payment and a $100 purchase, neither recorded: 800 +
+        (-500 + 100) = $400.00, too much by the purchase until the payment is
+        recorded, since nothing tells it from a typo put half right.
+        """
+        card = _bought(seed_user, seed_periods, since=None)
+        template = _scheduled(seed_user, card)
+        _true_up(card, "300.00", _JAN_10)
+        _true_up(card, then, _JAN_20)
+
+        assert _price(template, _JAN_27, _JAN_21) == Decimal(left)
+
+    def test_the_payment_recorded_the_purchase_is_the_next_statements(
+        self, seed_user, seed_periods,
+    ):
+        """The third example with the $500 recorded Jan 9: 800 - 500 = $300.00, and $100.00 in Feb.
+
+        The records owe $300.00 on Jan 10, so that update moves nothing, and Jan 20's
+        is a net rise of $100.00.
+        """
+        card = _bought(seed_user, seed_periods, since=None)
+        template = _scheduled(seed_user, card)
+        _settle(_one_off(seed_user, card, seed_periods[0], "500.00", _JAN_9), _JAN_9)
+        _true_up(card, "300.00", _JAN_10)
+        _true_up(card, "400.00", _JAN_20)
+
+        assert _price(template, _JAN_27, _JAN_21) == Decimal("300.00")
+        assert _price(template, _FEB_27, _JAN_21) == Decimal("100.00")
 
 
 class TestTheInterestReadsTheSameFigure:

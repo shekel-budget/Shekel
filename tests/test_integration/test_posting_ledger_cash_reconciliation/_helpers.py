@@ -25,7 +25,7 @@ from app.services.ledger_lines import category_key, transit_key
 # two under different columns); a family filter reads them by name so the fact
 # keeps one spelling.
 from app.services.ledger_lines._chart import _ACCOUNT_COUNTER_KINDS
-from app.utils.balance_predicates import balance_excluded_status_ids, settled_status_ids
+from app.utils.balance_predicates import settled_status_ids
 from app.services import cash_ledger
 from tests._ledger_reads import account_net, scenario_lines, trial_balance
 
@@ -122,10 +122,11 @@ def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
     own, so every cash leg the ledger holds for an ordinary transaction's
     family is a movement's.  Over every ``transaction_entries`` row
     carrying a ``settled_on`` ON THIS ACCOUNT (``TransactionEntry.account_id``,
-    the movement's own -- ruling **R-BAL75**) whose parent is a non-deleted,
-    balance-contributing, NON-transfer transaction in *scenario_id*, sum the
+    the movement's own -- ruling **R-BAL75**) whose parent is a
+    NON-transfer transaction in *scenario_id*, sum the
     amount signed by the PARENT's type (``+`` income / ``-`` expense; plan
-    step X-bi-3b, ruling **R-BAL35**), whatever the parent's STATUS: a dated
+    step X-bi-3b, ruling **R-BAL35**), whatever the parent's STATE, cancelled
+    and deleted included (step#6230): a dated
     purchase under an open envelope and a settled bill's covering movement
     are one kind of fact.  Asserting it equal to the worked-out read reconciles
     what the read books against the source of truth.
@@ -155,8 +156,6 @@ def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
         .filter(
             TransactionEntry.account_id == account_id,
             Transaction.scenario_id == scenario_id,
-            Transaction.is_deleted.is_(False),
-            Transaction.status_id.notin_(balance_excluded_status_ids()),
             TransactionEntry.settled_on.isnot(None),
         )
         .scalar()
@@ -186,21 +185,16 @@ def _signed_cash_effect(txn: Transaction) -> Decimal:
 
     The per-row independent computation used by the per-counter sweep: the
     sum of the row's DATED movements, signed ``+`` for income / ``-``
-    for an expense, whatever the row's status WITHIN the contributing gate --
+    for an expense, whatever the row's state --
     a plan row posts nothing of its own since plan step ``balance:X-bi-4a``
-    (ruling **R-BAL80**), so its family's whole effect is its movements'; and
-    a soft-deleted or balance-excluded parent's family is worth ``0`` whatever
-    it holds, as the worked-out ledger books nothing for it
-    (``cash_ledger``'s one movement scope, ruling **R-FM**).  The gate
-    is restated here from the same primitive the SQL twin filters on, not
-    imported from the ledger.  (It was ``settled_contribution - Sigma(credit)``
+    (ruling **R-BAL80**), so its family's whole effect is its movements', and
+    what became of the plan changes none of it (step#6230).
+    (It was ``settled_contribution - Sigma(credit)``
     for a settled row through ``X-bi-3e``.)  Independent of ``ledger_lines``
     and ``cash_ledger`` (it calls neither producer); the counter leg the
     ledger should hold for
     *txn* is the negation of this.
     """
-    if txn.is_deleted or txn.status_id in balance_excluded_status_ids():
-        return Decimal("0")
     effect = sum(
         (
             entry.amount for entry in txn.entries
@@ -276,8 +270,6 @@ def _expected_counter_lines(scenario_id: int) -> Counter:
         .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
         .filter(
             Transaction.scenario_id == scenario_id,
-            Transaction.is_deleted.is_(False),
-            Transaction.status_id.notin_(balance_excluded_status_ids()),
             TransactionEntry.settled_on.isnot(None),
         )
     ):
@@ -300,7 +292,6 @@ def _expected_counter_lines(scenario_id: int) -> Counter:
         )
         .filter(
             Transfer.scenario_id == scenario_id,
-            Transfer.is_deleted.is_(False),
             TransactionEntry.settled_on.isnot(None),
         )
     ):

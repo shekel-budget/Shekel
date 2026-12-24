@@ -362,8 +362,8 @@ def leg_settlement_candidate(
     **a SETTLEMENT whose parent is a transfer's leg rather than a row** --
     the member names the movement (``row_id``), the figure is what the
     movement moves on its account (``cash_ledger.movement_cash_leg``, which
-    takes a leg as a parent: its direction and contributing gate are the
-    transfer's and side's), the window is the transfer's paycheck, the door
+    takes a leg as a parent: its direction is the
+    side's), the window is the transfer's paycheck, the door
     is the transfer's (``transfer_id``; no ``parent_id``, since it pays no
     row), and the REVISION is the movement's counter plus the TRANSFER's,
     for :func:`settlement_candidate`'s reason one row over.  Until this leaf

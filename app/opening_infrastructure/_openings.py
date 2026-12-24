@@ -51,6 +51,12 @@ _MATCHED_LINES_PREDICATE_FUNCTION = (
 #: ruling#5810).  The body keeps the words because it is what every database
 #: already has installed: only a migration re-installs it, and the predicate is
 #: the same with either.
+#: **And one sentence of it is older than the fold**: the balance has not asked
+#: ``balance_contributing_clause`` of a movement's plan since step#6230, so a
+#: movement under a deleted or Cancelled plan is in both row sets.  This one is
+#: still the wider, for the body's own reason: a deleted row keeps its settled
+#: day once its payment is taken off, with no movement for the fold to read.
+#: The body's words are left as installed for the same reason.
 _CREATE_OPENING_PREDICATE_SQL = f"""
 CREATE OR REPLACE FUNCTION {_OPENING_PREDICATE_FUNCTION}(p_account_id INTEGER)
 RETURNS VOID AS $$

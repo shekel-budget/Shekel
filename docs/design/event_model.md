@@ -280,17 +280,28 @@ refund raises what remains. Paying more than planned is allowed and shows as ove
 A plan closed for nothing is a closed plan with no event. There is no $0.00 share.
 
 **Three plan facts could hide real money, and none of them may.** The reader of money that moved
-asks about neither of the first two since step#6230. Until then it asked about all three. A loan's
-own loader still asks both of the transfers it starts from, which hides nothing, and step#6231 ends
-it:
+(`app/services/money_moved/`) asks about neither of the first two since step#6230, and a loan and an
+investment take their payments from it since step#6231. One thing they still ask of the plan: which
+transfers were closed at $0.00, since those moved no money and the month they answer must not be
+forecast again (`_closed_at_nothing` in `app/services/loan_loaders/_legs.py`):
 
 | plan fact | today | here |
 |---|---|---|
-| cancelled | the purchases count, whatever became of their envelope (step#6230: `app/services/cash_ledger/_movement_scope.py`). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed | the same |
+| cancelled | the purchases count, whatever became of their envelope (step#6230). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed | the same |
 | `is_deleted` | the money would count. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | the same. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
-| `scenario_id` | money is read only in the plan's scenario (`app/services/cash_ledger/_movement_scope.py`). Only a baseline is ever made, so nothing is hidden | real money belongs to no scenario, so it counts in every one. A scenario says what is planned. step#6231 decides this again: while a purchase uses up a budget only under its own plan, a what-if copy that counted it would show the $40.00 of a $400.00 envelope twice |
+| `scenario_id` | balances, the ledger and loans read money only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Matching and reconciling ask no scenario yet (step#6233 moves them). Only a baseline is ever made, so nothing is hidden | the same, until someone designs what a what-if budget copies (decided on step#6231) |
 
 All three still decide what a plan is **expected** to do.
+
+**Why money is not counted in every scenario.** Real money belongs to none, so it should count in
+all of them, and this file said so until step#6231. It cannot while a purchase uses up a budget only
+under its own plan. Take checking at $1,000.00, Groceries at $400.00 holding one
+$40.00 purchase, and a what-if budget that copies the plans alone. The right end is $600.00. Read in
+its plan's scenario, the purchase is not in the copy, and the copy ends at
+$600.00. Read in every scenario, it comes off beside the whole $400.00, and the copy ends at
+$560.00. Counting it everywhere becomes right once a copy holds plans and never money, a copied
+envelope is used up by the original's purchases, and each copied plan names the one it came from.
+The reader then drops one clause.
 
 **A one-off has a definition.** The 2026-10-23 draft let a plan have none. ruling#489 rules that
 every plan item has exactly one definition, a one-off being a definition with no repeat rule, and
@@ -398,6 +409,20 @@ payment under another name.
   places, and here nothing says it but the plan's state.
 
 Of `docs/design/from_scratch_architecture.md`, it overrides the parts of section 3.1 marked there.
+
+**One reader already speaks this model's words over those tables** (step#6231):
+`app/services/money_moved/`. Balances, the worked-out ledger, loans and contributions ask it, and
+none of them can tell which table answered. It answers in shares, each holding the side its money
+moved through and the plan it was for. The day the bank took a side's money, and the day the event
+happened, are each worked out by one function (`_days.py`), with how each is known. So step#6237
+changes the tables behind this reader and no caller of it. step#6232 and step#6233 move the readers
+that still name the columns.
+
+There is no value for the event itself yet, since nothing reads one: its day and its name are on the
+share. And the day money moved and the day a typed balance was true are two types that refuse to be
+compared (`app/utils/kinds_of_day.py`), so balances, the ledger and a card's plan ask the one rule
+which balance holds which money (`StatementCoverage`). Saving a card payment does not yet: it
+compares plain dates itself until step#6237 stops storing guessed days (finding#6793).
 
 ## 10. What is proved, and what step#6237 must prove first
 

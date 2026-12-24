@@ -12,7 +12,7 @@ from app.services import entry_service
 from app.exceptions import ValidationError
 from app import ref_cache
 from app.enums import StatusEnum
-from app.services import cash_ledger, status_seam, transaction_service
+from app.services import cash_ledger, money_moved, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._test_helpers import (
@@ -140,12 +140,12 @@ class TestASettledRowMayStillGAINAPurchase:
             account_id, scenario_id = txn.account_id, txn.scenario_id
             assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0.00")
             assert [
-                (item.entry_id, item.delta)
-                for item in cash_ledger.in_flight_movements(account_id, scenario_id)
+                (item.side.id, item.amount)
+                for item in money_moved.on_its_way(account_id, scenario_id)
             ] == [(held.id, Decimal("-50.00"))]
             dated_before = [
-                (fact.settled_on, fact.delta)
-                for fact in cash_ledger.settled_cash_facts(account_id, scenario_id)
+                (fact.side.bank_day.civil, fact.amount)
+                for fact in money_moved.moved_on(account_id, scenario_id)
             ]
 
             entry_service.create_entry(
@@ -163,12 +163,12 @@ class TestASettledRowMayStillGAINAPurchase:
 
             assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0.00")
             assert [
-                (item.entry_id, item.delta)
-                for item in cash_ledger.in_flight_movements(account_id, scenario_id)
+                (item.side.id, item.amount)
+                for item in money_moved.on_its_way(account_id, scenario_id)
             ] == [(held.id, Decimal("-50.00"))]
             assert [
-                (fact.settled_on, fact.delta)
-                for fact in cash_ledger.settled_cash_facts(account_id, scenario_id)
+                (fact.side.bank_day.civil, fact.amount)
+                for fact in money_moved.moved_on(account_id, scenario_id)
             ] == dated_before + [(display_today(), Decimal("-30.00"))]
             assert cash_ledger.posted_purchase_sum(txn) == Decimal("30.00")
 
@@ -231,7 +231,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert settled_figure(txn) == Decimal("0")
             account_id, scenario_id = txn.account_id, txn.scenario_id
             facts_before = sum(
-                (fact.delta for fact in cash_ledger.settled_cash_facts(account_id, scenario_id)),
+                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
                 Decimal("0.00"),
             )
 
@@ -250,7 +250,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert purchases_of(txn.id) == [entry]
             assert settled_figure(txn) == Decimal("12.00")
             assert sum(
-                (fact.delta for fact in cash_ledger.settled_cash_facts(account_id, scenario_id)),
+                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
                 Decimal("0.00"),
             ) == facts_before - Decimal("12.00")
             assert entry_service.closed_purchases_refusal(txn) is None
@@ -272,7 +272,7 @@ class TestASettledRowMayStillGAINAPurchase:
         covering movement carries the whole close and the illegal purchase's
         own movement is counted BESIDE it (ruling **R-BAL80**), `$600.00` of
         spending the close never held.  Every reader of the family -- the fold
-        (``settled_cash_facts``) and the worked-out ledger -- sees the double
+        (``money_moved.moved_on``) and the worked-out ledger -- sees the double
         count; the row's own valuation does not move (ruling **R-BAL81**: it
         is worth its covering movement, still `-500.00`), which is why the
         matcher alone would be blind to it.
@@ -296,7 +296,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 Decimal("0.00"),
             ) == Decimal("-500.00")
             facts_before = sum(
-                (fact.delta for fact in cash_ledger.settled_cash_facts(account_id, scenario_id)),
+                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
                 Decimal("0.00"),
             )
 
@@ -320,7 +320,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 Decimal("0.00"),
             ) == Decimal("-1100.00")
             assert sum(
-                (fact.delta for fact in cash_ledger.settled_cash_facts(account_id, scenario_id)),
+                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
                 Decimal("0.00"),
             ) == facts_before - Decimal("600.00")
             # ...while the row's own valuation is untouched, so only a reader
@@ -366,14 +366,14 @@ class TestASettledRowMayStillGAINAPurchase:
 
             # Nothing dated on the row, so the settled stream holds nothing of
             # it; both purchases are in flight at their own figures.
-            facts = cash_ledger.settled_cash_facts(txn.account_id, txn.scenario_id)
-            assert [fact for fact in facts if fact.transaction_id == txn.id] == []
+            facts = money_moved.moved_on(txn.account_id, txn.scenario_id)
+            assert [fact for fact in facts if fact.plan is txn] == []
             in_flight = {
-                item.delta
-                for item in cash_ledger.in_flight_movements(
+                item.amount
+                for item in money_moved.on_its_way(
                     txn.account_id, txn.scenario_id,
                 )
-                if item.transaction_id == txn.id
+                if item.plan is txn
             }
             assert in_flight == {Decimal("-50.00"), Decimal("-30.00")}
 

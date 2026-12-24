@@ -50,7 +50,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 from tests._test_helpers import (
     an_entered_day,
     constraint_name_from,

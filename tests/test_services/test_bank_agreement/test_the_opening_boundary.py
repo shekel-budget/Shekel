@@ -37,7 +37,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            before = walk.anchor_facts[0].observed_on - timedelta(days=5)
+            before = walk.anchor_facts[0].observed_on.civil - timedelta(days=5)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
                 effective_on=before, proved=True,
@@ -79,7 +79,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            begins = walk.anchor_facts[0].observed_on
+            begins = walk.anchor_facts[0].observed_on.civil
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
                 effective_on=begins - timedelta(days=10),

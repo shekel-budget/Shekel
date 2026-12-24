@@ -29,7 +29,9 @@ it", whatever kind of payment it is (:func:`_paid_by`).
 **The answer is the stored key's** (:attr:`~app.models.transfer.Transfer.after_balance_id`,
 task#5093): "not in it" names that balance, and every reader, the plan before the
 payment is marked included, already reads it.  "Already in it" names none, so the
-balance holds the payment by its date.  So nothing here is a second home of the answer.
+balance holds the payment by its date.  What the person said has this one home.  What the
+page shows of a PAID payment does not: :func:`_its_day_is_by` compares the days itself, and can
+part from the clearing rule until step#6237 (finding#6793).
 Undoing the payment takes its records and figure away (step#6229) and leaves this key: it
 says what a balance the owner typed held, which the undo does not change.
 
@@ -144,7 +146,7 @@ class BalanceQuestion:
     @property
     def unanswered(self) -> str:
         """Return what a save with another amount and no answer is told."""
-        day = self.balance.observed_on
+        day = self.balance.observed_on.civil
         return (
             "Nothing was saved. When you type another amount for this payment, say "
             "whether it is already in the balance you typed for this card for "
@@ -177,7 +179,7 @@ def balance_question(transfer: Transfer) -> BalanceQuestion | None:
     if not is_payoff_row(transfer):
         return None
     last = cash_anchor_facts(transfer.to_account_id)[-1]
-    if transfer.due_date > last.observed_on:
+    if transfer.due_date > last.observed_on.civil:
         return None
     settled = transfer.status_id in settled_status_ids()
     if settled and not _its_day_is_by(transfer, last):
@@ -202,7 +204,7 @@ def _its_day_is_by(transfer: Transfer, balance: CashAnchorFact) -> bool:
     legs = transfer_sides(transfer)
     if all(leg.record is None for leg in legs):
         return False
-    return days_by_date(legs).income.day <= balance.observed_on
+    return days_by_date(legs).income.day <= balance.observed_on.civil
 
 
 def balance_after_this_save(
@@ -326,7 +328,7 @@ def _typed_before(
     if (
         typed is None
         or typed.basis is not SettledDayBasisEnum.ENTERED
-        or typed.day >= named.observed_on
+        or typed.day >= named.observed_on.civil
     ):
         return False
     return typed is stated.income or not _has_a_day_of_its_own(transfer)

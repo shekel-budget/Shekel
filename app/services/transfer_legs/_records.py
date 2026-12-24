@@ -25,6 +25,12 @@ plan step ``balance:X-bi-6-5``'s third leaf: a still-Projected transfer's side
 holds no record (the status-band rule, :mod:`app.side_band_infrastructure`), so
 they read the transfer alone.
 
+**This module names the movement table's columns because it stands below the one
+reader of money that moved** (:mod:`app.services.money_moved`, step#6231), which
+loads a transfer's sides through :func:`recorded_transfer_legs`, and below the doors
+that write a side's record.  What a balance, the ledger or a loan asks of that money
+it asks the reader.
+
 **"The module docstring" in the definitions below means the PACKAGE's**
 (:mod:`app.services.transfer_legs`): they were written when this was one
 module.
@@ -335,7 +341,7 @@ def transfer_movement_rows(*filters):
     )
 
 
-def recorded_transfer_legs(*filters) -> list[TransferLeg]:
+def recorded_transfer_legs(*filters, options=()) -> list[TransferLeg]:
     """Return a :class:`TransferLeg` per matching covering movement, its record held.
 
     :func:`transfer_movement_rows` as legs: the value the grid and the plan
@@ -347,6 +353,7 @@ def recorded_transfer_legs(*filters) -> list[TransferLeg]:
 
     Args:
         *filters: As :func:`transfer_movement_rows`.
+        options: Loads the caller's own reads of the transfers cost.
 
     Each side's list is marked loaded with the movement the row carries
     (:func:`_hold_side_record`), so a reader of :attr:`~TransferLeg.record`
@@ -356,7 +363,9 @@ def recorded_transfer_legs(*filters) -> list[TransferLeg]:
         The legs in movement-id order; ``[]`` when none match.
     """
     legs = []
-    for movement, transfer, is_income in transfer_movement_rows(*filters):
+    for movement, transfer, is_income in (
+        transfer_movement_rows(*filters).options(*options)
+    ):
         _hold_side_record(transfer, is_income=is_income, movement=movement)
         legs.append(transfer_side_leg(transfer, is_income=is_income))
     return legs
@@ -413,8 +422,7 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
     relationships is two, and it takes transfers the caller has ALREADY
     loaded, which a loader option cannot: the Spending report's settled items
     are loaded by the plan-item loader's query
-    (``cash_flow_set.load_plan_items``) and the loan's settled payments by
-    their reader's own.
+    (``cash_flow_set.load_plan_items``).
     It replaced ``covering_movements_by_leg``, a ``{(transfer id, account
     id): record}`` map built beside the transfer's own lists, statement for
     statement.
@@ -422,9 +430,7 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
     **Called by a reader that READS records, and by no other**
     (**ruling#2136**): the plan-item loader for a screen that asks
     (``cash_flow_set.load_plan_items``' ``side_records``, which the Spending
-    report's settled items in ``spending_analysis`` ask for), the loan's
-    settled payments
-    (``loan_loaders.settled_income_legs``), the reconcile
+    report's settled items in ``spending_analysis`` ask for), the reconcile
     writer's ticked transfers, whose settles read them
     (``reconcile_service._transfers``), the transfer popover and its PATCH
     (``routes/transfers``) and, for one transfer's two sides,
@@ -641,12 +647,11 @@ def grid_transfer_legs(
     and a leg's fragments draw a leg off its transfer, and the only records
     they meet are the cash fold's, which fills its own
     (:func:`recorded_transfer_legs`).  It pre-loaded every side's list until
-    that ruling, one statement per render that nothing read.  The two readers
-    that DO read a record have theirs pre-loaded by the loader they reach
-    this through: the Spending report's settled items by
+    that ruling, one statement per render that nothing read.  The one reader
+    that DOES read a record has it pre-loaded by the loader it reaches this
+    through: the Spending report's settled items by
     ``cash_flow_set.load_plan_items``' ``side_records``, which
-    ``spending_analysis`` asks for, and the loan's settled payments by
-    ``loan_loaders.settled_income_legs``.
+    ``spending_analysis`` asks for.
 
     Args:
         transfers: The parents in the window, loaded by the caller with the

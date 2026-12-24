@@ -83,8 +83,8 @@ def rows_known_by(
     """
     typed_on = min(
         (
-            correction.observed_on for correction in corrections
-            if correction.observed_on >= day
+            correction.observed_on.civil for correction in corrections
+            if correction.observed_on.civil >= day
         ),
         default=None,
     )

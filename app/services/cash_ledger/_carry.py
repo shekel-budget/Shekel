@@ -30,6 +30,12 @@ and no cache can disagree with a link or purchase written in the same request.
 A first build held the owner's links in a per-request snapshot on the
 :class:`~._amount_basis.AmountBasis`; the developer ruled it a fence.
 
+**This package reads a plan's own list of what was recorded against it in three
+places**: here, :mod:`._amounts` and :mod:`._own_amounts`.  Each asks how much of
+a BUDGET is used, a question about the plan, and names no account and no day.
+Money by account and by day is :mod:`app.services.money_moved`'s; "what is left on
+a plan" gets the one producer it needs at step#6232.
+
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain data and ORM
 rows in, ``Decimal`` out; no Flask import, no writes.
 """
@@ -92,7 +98,7 @@ def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
     -- exact for EVERY sign of ``U`` (a refund is a negative purchase, ruling
     **bank_import:R-II**), checked exhaustively over the four terms.  The
     first term, ``U``, is now the account's movements IN FLIGHT
-    (:func:`~._events.in_flight_movements`), one plan item per un-dated
+    (:func:`app.services.money_moved.on_its_way`), one plan item per un-dated
     purchase whatever its parent's status; the second is this function.  So
     an envelope budgeting `$100.00` with a `$120.00` posted purchase and a
     `$40.00` refund not yet posted holds back ``max(100 - 80, 0) = 20.00``

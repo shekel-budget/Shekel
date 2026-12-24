@@ -39,7 +39,7 @@ def check_data_consistency(session):
         ledger hooks (step#2914 stops every write of the stored
         ledger): the ledger every screen reads is worked out from the
         movements, where an un-dated movement books nothing
-        (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so the
+        (``money_moved.moved_for_owner`` loads the dated ones), so the
         state it graded is no money any reader can see.  DC-04 ("credit
         payback chains longer than 1 level") was removed at step#1034's
         task#5586: the cutover's migration deleted every CC Payback row and

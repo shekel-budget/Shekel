@@ -322,7 +322,7 @@ def governing_statement(account: Account) -> "cash_ledger.AnchorPoint | None":
     # declared" is a legitimate empty state for this panel where it is a broken
     # invariant for a reader.  Nothing here asks whether a movement is inside a
     # balance -- that question has one implementation
-    # (``StatementCoverage.clearing_anchor_id``) and none of these is a second
+    # (``StatementCoverage.anchor_holding``) and none of these is a second
     # one.
     return cash_ledger.governing_anchor(account.id)
 

@@ -183,7 +183,7 @@ class TestEachWalkIsItsLoansOwn:
         The statements equal ``load_loan_anchor_facts``', the rate feed
         ``rate_change_records``' (the first loan's two rates, newest first),
         the escrow lines ``load_escrow_lines``' (the first loan's two, the
-        second's none) and the settled payments ``settled_income_legs``'
+        second's none) and the settled payments ``settled_payments``'
         (three and one).  The doors are bodies over one loan's id, so a
         slice that took rows of another loan differs from them.
         """
@@ -211,7 +211,7 @@ class TestEachWalkIsItsLoansOwn:
                     loan_loaders.load_escrow_lines(loan_id)
                 )
                 assert records[loan_id].settled == (
-                    loan_loaders.settled_income_legs(
+                    loan_loaders.settled_payments(
                         loan_id, scenario_id,
                     )
                 )

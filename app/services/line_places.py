@@ -432,6 +432,30 @@ def rows_by_place(
     }
 
 
+def dated_rows(
+    template: TransactionTemplate | TransferTemplate,
+) -> list[Transaction | Transfer]:
+    """Return *template*'s rows that answer a date, in any state and in every scenario.
+
+    Args:
+        template: The definition, owner-checked by the caller.
+
+    Returns:
+        The rows, in the order they were written, those that hold no place in its line
+        among them.
+    """
+    model, definition_id = (
+        (Transfer, Transfer.transfer_template_id)
+        if isinstance(template, TransferTemplate)
+        else (Transaction, Transaction.template_id)
+    )
+    return db.session.query(model).filter(
+        definition_id == template.id,
+        model.user_id == template.user_id,
+        model.occurs_on.isnot(None),
+    ).order_by(model.id).all()
+
+
 def days_deleted(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> frozenset[date]:
@@ -569,6 +593,7 @@ __all__ = [
     "DefinitionLine",
     "LinePlace",
     "apart",
+    "dated_rows",
     "day_nearest",
     "days_deleted",
     "reading_on",

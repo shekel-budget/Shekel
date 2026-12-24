@@ -20,7 +20,13 @@ Two answers are read off the stretches:
 A loan's own payment starts on one of the loan's installments, never a date its owner names:
 :mod:`app.services.loan_next_due` reads the same stretches for it.
 
-**The old rhythm's rows from that place on leave the line** (:func:`end_the_old_line`),
+**Which old bills it replaces is asked of the day each is due** (:class:`TakesOver`,
+step#5216's task#6710).  An unpaid one due on or after the new rhythm's first date goes,
+whatever else was paid and whichever rhythm it is of: with April's $1,200.00 paid ahead,
+March's is still what $600.00 every paycheck from Feb 6 replaces.  One due before that date
+stays, but for the one whose stretch the date falls in.
+
+**The old rhythm's rows it replaces leave the line** (:func:`end_the_old_line`),
 because what an owner did to one of them was done to an amount and a day the new rhythm
 does not have: a February rent typed as $1,250.00 is not the second paycheck's $600.00.
 The new line then takes in the one that answers each of its dates
@@ -42,14 +48,15 @@ from functools import cached_property
 from itertools import pairwise
 
 from app.enums import RecurrenceUnitEnum
-from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
 from app.services.line_places import (
     DefinitionLine,
     LinePlace,
+    dated_rows,
     days_deleted,
     reading_on,
 )
@@ -101,6 +108,38 @@ def is_a_new_rhythm(line: DefinitionLine, spec: RecurrenceSpec) -> bool:
 
 
 @dataclass(frozen=True)
+class TakesOver:
+    """Where a new rhythm takes a line over, and so which of its bills it replaces.
+
+    Attributes:
+        from_place: The first place it takes.
+        starts_on: Its first date.
+    """
+
+    from_place: int
+    starts_on: date
+
+    def replaces(self, place_in_line: int, day: date, *, is_paid: bool) -> bool:
+        """Whether the old bill at *place_in_line*, due *day*, leaves the line.
+
+        Args:
+            place_in_line: Its place in the line as it stands.
+            day: The date it answers.
+            is_paid: Whether it is paid, credited or cancelled.
+
+        Returns:
+            ``True`` for every one from :attr:`from_place` on, and for one before it still
+            to be paid on :attr:`starts_on` or later: with April's paid ahead, March's holds
+            an earlier place than the new rhythm's and is replaced all the same.  A paid one
+            due later leaves too, so it can answer the new date on its own day; one paid on
+            the first date stays, as that date is still to be paid.
+        """
+        if place_in_line >= self.from_place:
+            return True
+        return day > self.starts_on or (day == self.starts_on and not is_paid)
+
+
+@dataclass(frozen=True)
 class _Stretch:
     """A place of the old line and the days it covers: *begins* up to *until*."""
 
@@ -142,13 +181,20 @@ class NewRhythm:
             self.definition,
         )
 
-    def _still_open(self) -> Iterator[_Stretch]:
-        """Yield the old rhythm's places after the line's last paid one, without end.
+    def _still_open(self, day: date) -> Iterator[_Stretch]:
+        """Yield the line's places a rhythm starting on *day* could start with, without end.
 
-        A paid one is never one the new rhythm takes: what follows it would be owed at a
-        place already paid.  **Nor is one left from a rhythm before the old one**: it stays
-        due as it is however many changes follow.  Rent of $1,200.00 due Dec 15, made
+        **One paid ahead closes no place but its own** (task#6710): an unpaid one before it
+        is as open as if the later one were not paid.  One its owner deleted, or never
+        planned, is closed by a later one paid by *day*, since what follows it was paid for.
+
+        **One left from a rhythm before the old one, due before** *day*, **is never open**: it
+        stays due as it is however many changes follow.  Rent of $1,200.00 due Dec 15, made
         $600.00 every paycheck and then every 2 paychecks, still owes the $1,200.00.
+
+        Args:
+            day: The new rhythm's first date; :data:`date.max` where it is still to be
+                worked out, so everything paid is behind it.
 
         Yields:
             Each with the days it covers.  In months, from the first of its own to the
@@ -157,16 +203,20 @@ class NewRhythm:
             its calendar month where the new rhythm counts by the month, which is the only
             stretch the two then share.
         """
-        last_paid = max(self._paid(), key=lambda row: row.number, default=None)
-        for place, following in pairwise(self.line.of_this_rhythm(self.line.places())):
-            if last_paid is None or place.number > last_paid.number:
-                if has_day_of_month_coordinate(self.line.resolved.unit):
-                    until = following.day.replace(day=1)
-                elif self._counts_in_months:
-                    until = add_months(place.day.replace(day=1), 1)
-                else:
-                    until = following.day
-                yield _Stretch(place, self._begins(place), until)
+        last_older = max((
+            number for number, row in self.line.rows.items()
+            if number < self.line.rhythm_starts_at and row.day < day
+        ), default=0)
+        last_paid = max((row.number for row in self._paid() if row.day <= day), default=0)
+        for place, following in pairwise(self.line.places()):
+            is_owed = place.is_unpaid and place.number in self.line.rows
+            if (
+                place.number <= last_older
+                or place.is_held and not place.is_unpaid
+                or place.number < last_paid and not is_owed
+            ):
+                continue
+            yield _Stretch(place, self._begins(place), self._until(place, following))
 
     def _paid(self) -> tuple[LinePlace, ...]:
         """Return the old line's paid places: the settled ones a live row holds."""
@@ -186,6 +236,28 @@ class NewRhythm:
         """Return the first day *place* covers."""
         return place.day.replace(day=1) if self._counts_in_months else place.day
 
+    def _until(self, place: LinePlace, following: LinePlace) -> date:
+        """Return the first day after those *place* covers.
+
+        Args:
+            place: A place of the line.
+            following: The one after it.  Paid or deleted, it counts on the day the schedule
+                gives it: February's rent paid, and January's then put off to Mar 10, leaves
+                January's covering March, though the one after it was due Feb 25.
+
+        Returns:
+            See :meth:`_still_open`.
+        """
+        if self._counts_in_months and not has_day_of_month_coordinate(
+            self.line.resolved.unit,
+        ):
+            return add_months(place.day.replace(day=1), 1)
+        next_one = (
+            following.day if following.is_unpaid or following.scheduled is None
+            else following.scheduled
+        )
+        return next_one.replace(day=1) if self._counts_in_months else next_one
+
     def has_begun(self) -> bool:
         """Whether anything of the old line is paid, or came due before today."""
         return bool(self._paid()) or next(self.line.places()).day < self.line.today
@@ -203,7 +275,7 @@ class NewRhythm:
         """
         covered = max((self.line.today, *(self._begins(row) for row in self._paid())))
         opens = next(
-            old.begins for old in self._still_open()
+            old.begins for old in self._still_open(date.max)
             if old.begins > covered or self.line.is_not_planned_yet(old.place)
         )
         return max(opens, self.line.today)
@@ -310,7 +382,7 @@ class NewRhythm:
             day: The date, one of the new rhythm's.
 
         Returns:
-            The first open place after the last that stays as it is.  An unpaid one due
+            The first open place after the last unpaid one that stays as it is.  One due
             before *day* stays, unless *day* is the first date the new rhythm can have
             among the days it covers: *day* is then what pays for them.  One left over
             from an ended paycheck stays whatever *day* is (**ruling#4960**).  A paid one
@@ -366,14 +438,14 @@ class NewRhythm:
         far_enough = max(day, self.line.today)
         last_row = max(self.line.rows, default=0)
         found = []
-        for old in self._still_open():
+        for old in self._still_open(day):
             found.append(old)
             if old.place.number > last_row and old.place.day >= far_enough:
                 break
         return tuple(found)
 
     def open_through(self, day: date) -> tuple[LinePlace, ...]:
-        """Return the old line's places after its last paid one, far enough for *day*.
+        """Return the line's open places (:meth:`_still_open`), far enough for *day*.
 
         Args:
             day: A date the new rhythm may start on.
@@ -384,7 +456,7 @@ class NewRhythm:
         return tuple(old.place for old in self._open_until(day))
 
     def first_open_from(self, day: date) -> LinePlace:
-        """Return the first of the old line's places after its last paid one due from *day*.
+        """Return the first of the line's open places (:meth:`_still_open`) due from *day*.
 
         Where no day from *day* on is paid for already:
 
@@ -399,7 +471,7 @@ class NewRhythm:
         Returns:
             The place.
         """
-        return next(old.place for old in self._still_open() if old.place.day >= day)
+        return next(old.place for old in self._still_open(day) if old.place.day >= day)
 
     def may_start_on(self) -> tuple[LinePlace, ...]:
         """Return the places the new rhythm may start at where the owner names no date.
@@ -457,35 +529,57 @@ class NewRhythm:
         return day, reading_on(self.resolved, day)
 
 
-def end_the_old_line(
-    template: TransactionTemplate | TransferTemplate, from_place: int,
-) -> frozenset[int]:
-    """Take *template*'s rows at *from_place* and after out of its line.
-
-    The act of writing a new rhythm, beside the rule's own: the new dates hold those
-    places from now on, and :func:`~app.services.line_start.begin_the_line`, called next,
-    says which row answers each.  Every row there leaves, in any state and in every scenario,
-    two on one date among them, and goes on reading the price series it names.  None of the
-    baseline's is paid, since a new rhythm never starts at or before a place paid there.
+def rows_replaced(
+    template: TransactionTemplate | TransferTemplate, takes_over: TakesOver,
+) -> list[Transaction | Transfer]:
+    """Return *template*'s rows a new rhythm that takes its line over replaces.
 
     Args:
-        template: The definition, its rule being rewritten.  Its rows are written through
-            the ORM; nothing is flushed here.
-        from_place: The place the new rhythm starts at.
+        template: The definition, owner-checked by the caller.
+        takes_over: Where the new rhythm does.
+
+    Returns:
+        Those of :meth:`TakesOver.replaces`, in any state and in every scenario, two on one
+        date among them.
+    """
+    return [
+        row for row in dated_rows(template)
+        if row.place_in_line is not None and takes_over.replaces(
+            row.place_in_line, row.occurs_on, is_paid=row.status.is_immutable,
+        )
+    ]
+
+
+def end_the_old_line(template: TransactionTemplate | TransferTemplate) -> frozenset[int]:
+    """Take out of *template*'s line the rows the rhythm its rule now has replaces.
+
+    The act of writing a new rhythm, called beside the rule's own write: the new dates hold
+    those places from now on, and :func:`~app.services.line_start.begin_the_line`, called
+    next, says which row answers each.  A row that leaves goes on reading the price series
+    it names.  The amount paid on one is stored on it, and does not change.
+
+    Args:
+        template: The definition, its rule written, which says where the new rhythm takes
+            over.  Its rows are written through the ORM; nothing is flushed here.
 
     Returns:
         The ids of the rows that left, in every scenario.
     """
+    rule = template.recurrence_rule
+    leaving = rows_replaced(template, TakesOver(rule.starts_at_place, rule.starts_on))
     if isinstance(template, TransferTemplate):
-        return transfer_service.take_the_places_away(template, from_place=from_place)
-    leaving = db.session.query(Transaction).filter(
-        Transaction.template_id == template.id,
-        Transaction.user_id == template.user_id,
-        Transaction.place_in_line >= from_place,
-    ).all()
-    for row in leaving:
-        row.place_in_line = None
+        transfer_service.take_out_of_the_line(leaving)
+    else:
+        for row in leaving:
+            row.place_in_line = None
     return frozenset(row.id for row in leaving)
 
 
-__all__ = ["NewRhythm", "end_the_old_line", "is_a_new_rhythm", "rhythm_of"]
+__all__ = [
+    "NewRhythm",
+    "TakesOver",
+    "end_the_old_line",
+    "is_a_new_rhythm",
+    "rhythm_of",
+    "rows_replaced",
+]

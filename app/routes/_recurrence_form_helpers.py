@@ -403,7 +403,7 @@ def resolve_recurrence_rule_for_update(
             begin_the_line(
                 template, pass_ctx, pays_into=pays_into,
                 typed_place=submission.typed_place,
-                left=end_the_old_line(template, reauthored.starts_at_place),
+                left=end_the_old_line(template),
             )
         return None
 

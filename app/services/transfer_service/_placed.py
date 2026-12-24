@@ -84,6 +84,7 @@ caller runs this before the first write.  **The owner's day is read here**
 so that no door, present or future, can move a transfer into a card without it.
 """
 
+from collections.abc import Iterable
 from datetime import date
 
 from app.enums import AmountSourceEnum
@@ -98,7 +99,6 @@ from app.services.card_today import today_on_a_card
 from app.services.one_off import RowToMove, due_date_after_move
 from app.services.pay_calendar import DerivedPeriod
 from app.services.repeating_row_move import repeating_date_after_move
-from app.services.recurrence import FIRST_PLACE_IN_LINE
 
 
 def date_after_move(
@@ -195,10 +195,8 @@ def re_place_the_date(
     return "due_date" in updates and updates["due_date"] != xfer.due_date
 
 
-def take_the_places_away(
-    template: TransferTemplate, *, from_place: int = FIRST_PLACE_IN_LINE,
-) -> frozenset[int]:
-    """Take *template*'s transfers out of the line its schedule kept, from one place on.
+def take_the_places_away(template: TransferTemplate) -> None:
+    """Take every one of *template*'s transfers out of the line its schedule kept.
 
     **A definition with no schedule holds no place** (step#5216, decided on its
     card in "What a row with no place answers, and a cleared schedule's rows"):
@@ -228,26 +226,29 @@ def take_the_places_away(
     hand or holding its owner's records stays on its date.
 
     **A change of how often it repeats ends the line part way**
-    (:func:`app.services.new_rhythm.end_the_old_line`, **ruling#5684**): the transfers
-    from the new rhythm's first place on leave it, and those before keep their places.
+    (:func:`app.services.new_rhythm.end_the_old_line`, **ruling#5684**), which says which
+    transfers leave it and hands them to :func:`take_out_of_the_line`.
 
     Args:
-        template: The transfer template whose schedule is being cleared or replaced.
-            Its transfers are written through the ORM, each its own UPDATE under its
-            version counter; nothing is flushed here.
-        from_place: The first place to leave; every one by default.
-
-    Returns:
-        The ids of the transfers that left, in every scenario.
+        template: The transfer template whose schedule is being cleared.
     """
-    leaving = db.session.query(Transfer).filter(
+    take_out_of_the_line(db.session.query(Transfer).filter(
         Transfer.transfer_template_id == template.id,
         Transfer.user_id == template.user_id,
-        Transfer.place_in_line >= from_place,
-    ).all()
-    for xfer in leaving:
+        Transfer.place_in_line.isnot(None),
+    ))
+
+
+def take_out_of_the_line(xfers: Iterable[Transfer]) -> None:
+    """Take *xfers* out of the line their schedule kept, each then answering its date alone.
+
+    Args:
+        xfers: Transfers of one definition, owner-checked by the caller, in any state
+            (:func:`take_the_places_away`).  Written through the ORM, each its own UPDATE
+            under its version counter; nothing is flushed here.
+    """
+    for xfer in xfers:
         xfer.place_in_line = None
-    return frozenset(xfer.id for xfer in leaving)
 
 
 def take_into_the_line(

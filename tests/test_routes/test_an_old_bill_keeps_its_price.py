@@ -22,11 +22,15 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services import template_amount_service
-from app.services.new_rhythm import end_the_old_line
 from tests._test_helpers import rebuild_calendar, state_template_price
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _still_to_pay
+from tests.test_routes.test_a_change_of_rhythm import (
+    _made,
+    _repeats,
+    _still_to_pay,
+    _taken_over,
+)
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_a_schedule_takes_its_rows_into_its_line import (
     _added_again,
@@ -284,7 +288,7 @@ class TestWhichPriceABillTheLineTakesInReads:
         _row_of(rent, _MAR_1).occurs_on = _FEB_1
         db.session.commit()
 
-        end_the_old_line(rent, 3)
+        _taken_over(rent, 3, _FEB_1)
         db.session.commit()
 
         assert template_amount_service.current_series(rent) == 1

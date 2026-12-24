@@ -33,7 +33,7 @@ from operator import attrgetter
 
 from app.services._line_dates import stays_from_before, takes_its_new_day
 from app.services.line_places import DefinitionLine, LinePlace
-from app.services.line_start import once_it_begins
+from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.next_due import SettledNextDue, settle_on_line
 from app.services.off_schedule import (
@@ -216,7 +216,7 @@ def coming_dates(
     held = line.rows if begins is None else {
         number: line.place_taken_by(row, number) for number, row in begins.rows.items()
     }
-    lines = _on_their_own(line, saved, off, changes_the_end=changes_the_end)
+    lines = _on_their_own(line, saved, off, begins, changes_the_end=changes_the_end)
     on_its_dates = _on_its_dates(line, saved, held, typed_place=typed_place)
     planned = _still_to_be_planned(
         line, saved, held, is_a_new_rhythm=settled.starts_a_new_rhythm,
@@ -241,8 +241,8 @@ def coming_dates(
 
 
 def _on_their_own(
-    line: DefinitionLine, saved: ResolvedRecurrence, off: OffSchedule, *,
-    changes_the_end: bool,
+    line: DefinitionLine, saved: ResolvedRecurrence, off: OffSchedule,
+    begins: BeginningLine | None, *, changes_the_end: bool,
 ) -> list[ComingDate]:
     """Return the rows that stay due though *saved* gives them no date.
 
@@ -250,13 +250,14 @@ def _on_their_own(
         line: The line as it stood.
         saved: What the save leaves.
         off: What the save takes off the schedule.
+        begins: The line a new repeat begins, or ``None``.
         changes_the_end: See :func:`_changes_the_end`.
 
     Returns:
         Those from before its dates, and those a save never removes unasked, in any order.
     """
     return [
-        *_from_before(line, saved, changes_the_end=changes_the_end),
+        *_from_before(line, saved, begins, changes_the_end=changes_the_end),
         *(
             ComingDate(
                 place_in_line=row.place_in_line, due_now=row.day, due_after=row.day,
@@ -459,13 +460,15 @@ def _staying(line: DefinitionLine, row: LinePlace) -> ComingDate:
 
 
 def _from_before(
-    line: DefinitionLine, saved: ResolvedRecurrence, *, changes_the_end: bool,
+    line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None, *,
+    changes_the_end: bool,
 ) -> list[ComingDate]:
     """Return the unpaid rows from before *saved*'s dates start, each on its own day.
 
     Args:
         line: The line as it stood.
         saved: What the save leaves (:func:`_as_saved`).
+        begins: The line a new repeat begins, which takes some of them out, or ``None``.
         changes_the_end: See :func:`_changes_the_end`.
 
     Returns:
@@ -474,7 +477,12 @@ def _from_before(
     """
     return [
         _staying(line, row) for row in line.rows.values()
-        if row.number < saved.starts_at_place and row.is_unpaid and stays_from_before(
+        if row.number < saved.starts_at_place and row.is_unpaid
+        and not (
+            begins is not None
+            and begins.takes_over.replaces(row.number, row.day, is_paid=False)
+        )
+        and stays_from_before(
             saved, row.number, row.day, changes_the_end=changes_the_end,
         )
     ]

@@ -105,6 +105,7 @@ from app.services.transfer_service._placed import (
     follow_its_paycheck,
     re_date,
     take_into_the_line,
+    take_out_of_the_line,
     take_the_places_away,
 )
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
@@ -143,6 +144,7 @@ __all__ = [
     "reject_unmodeled_source",
     "settle_transfer",
     "take_into_the_line",
+    "take_out_of_the_line",
     "take_the_places_away",
     "undo_transfer",
     "unmodeled_source_refusal",

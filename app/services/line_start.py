@@ -56,9 +56,6 @@ from dataclasses import dataclass
 from datetime import date
 from typing import NamedTuple
 
-from sqlalchemy import or_
-
-from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
@@ -66,7 +63,8 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence, transfer_service
 from app.services._line_dates import endless
 from app.services.balance_at import BalanceContext
-from app.services.line_places import DefinitionLine
+from app.services.line_places import DefinitionLine, dated_rows
+from app.services.new_rhythm import TakesOver, rows_replaced
 from app.services.recurrence import ResolvedRecurrence, occurrences, recurrence_spec
 from app.services.recurring_definition import UnsavedDefinition
 from app.services.template_amount_service import current_series, open_next_series
@@ -84,11 +82,11 @@ class BeginningLine:
     """The rows of a line a save would begin, worked out before it is made.
 
     Attributes:
-        starts_at_place: The new line's first place.  A row at it or after leaves the old one.
+        takes_over: Where the new line does, which says which rows leave the old one.
         rows: ``{place: row}`` for each date of the new line a row there is now will answer.
     """
 
-    starts_at_place: int
+    takes_over: TakesOver
     rows: Mapping[int, Transaction | Transfer]
 
     def place_of(self, row: Transaction | Transfer) -> int | None:
@@ -104,8 +102,11 @@ class BeginningLine:
         for place, taken in self.rows.items():
             if taken.id == row.id:
                 return place
-        stays = row.place_in_line is not None and row.place_in_line < self.starts_at_place
-        return row.place_in_line if stays else None
+        if row.place_in_line is None or self.takes_over.replaces(
+            row.place_in_line, row.occurs_on, is_paid=row.status.is_immutable,
+        ):
+            return None
+        return row.place_in_line
 
 
 def owner_records_among(
@@ -130,30 +131,18 @@ def owner_records_among(
     return engine.rows_holding_owner_records(rows)
 
 
-def _rows_a_line_could_take(
-    template: TransactionTemplate | TransferTemplate, from_place: int,
+def _off_any_line(
+    template: TransactionTemplate | TransferTemplate,
 ) -> list[Transaction | Transfer]:
-    """Return *template*'s dated rows that hold no place before *from_place*.
+    """Return *template*'s dated rows that hold no place, which a line that begins could take.
 
     Args:
         template: The definition, owner-checked by the caller.
-        from_place: The first place of the line that begins.
 
     Returns:
-        Those with no place, and those the change of rhythm takes out of the old line where
-        it has not yet, in any state and in every scenario.
+        The rows, in any state and in every scenario.
     """
-    model, definition_id = (
-        (Transfer, Transfer.transfer_template_id)
-        if isinstance(template, TransferTemplate)
-        else (Transaction, Transaction.template_id)
-    )
-    return db.session.query(model).filter(
-        definition_id == template.id,
-        model.user_id == template.user_id,
-        model.occurs_on.isnot(None),
-        or_(model.place_in_line.is_(None), model.place_in_line >= from_place),
-    ).all()
+    return [row for row in dated_rows(template) if row.place_in_line is None]
 
 
 def _answering(
@@ -165,7 +154,7 @@ def _answering(
 
     Args:
         template: The definition.
-        rows: What :func:`_rows_a_line_could_take` read.
+        rows: The rows it could take, which hold no place in the new line.
         place_on: The line's dates and their places, as far as *rows* reach
             (:func:`_places_by_date`).
         leaving: The ids of those of *rows* that leave the old line in this save.
@@ -237,15 +226,16 @@ def once_it_begins(
         with no baseline scenario.
     """
     template, ctx = line.template, line.ctx
+    takes_over = TakesOver(saved.starts_at_place, saved.starts_on)
     if ctx.scenario is None:
-        return BeginningLine(saved.starts_at_place, {})
-    rows = _rows_a_line_could_take(template, saved.starts_at_place)
+        return BeginningLine(takes_over, {})
+    leaving = rows_replaced(template, takes_over)
+    rows = [*_off_any_line(template), *leaving]
     taken = _answering(
         template, rows, _places_by_date(saved, ctx, rows),
-        leaving={row.id for row in rows if row.place_in_line is not None},
-        typed_place=typed_place,
+        leaving={row.id for row in leaving}, typed_place=typed_place,
     )
-    return BeginningLine(saved.starts_at_place, {
+    return BeginningLine(takes_over, {
         place: row for row, place in taken if row.scenario_id == ctx.scenario_id
     })
 
@@ -286,7 +276,7 @@ def begin_the_line(
     )
     if resolved is None:
         return frozenset()
-    rows = _rows_a_line_could_take(template, rule.starts_at_place)
+    rows = _off_any_line(template)
     taken = _answering(
         template, rows, _places_by_date(resolved, ctx, rows),
         leaving=left, typed_place=typed_place,
@@ -318,10 +308,10 @@ def price_those_taken_from(
     """
     series_number = current_series(template)
     begins = template.recurrence_rule.rhythm_starts_at_place
-    for row in _rows_a_line_could_take(template, begins):
+    for row in dated_rows(template):
         if (
-            row.place_in_line is not None and row.due_date >= typed_from
-            and row.series_number != series_number
+            row.place_in_line is not None and row.place_in_line >= begins
+            and row.due_date >= typed_from and row.series_number != series_number
         ):
             _take_in(row, row.place_in_line, series_number)
 

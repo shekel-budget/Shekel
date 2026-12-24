@@ -121,6 +121,13 @@ def _repeats(unit, interval_n=1):
     }
 
 
+def _taken_over(definition, place, day):
+    """End *definition*'s line where a rule written to start at *place*, on *day*, does."""
+    rule = definition.recurrence_rule
+    rule.starts_at_place, rule.starts_on = place, day
+    end_the_old_line(definition)
+
+
 def _still_to_pay(definition):
     """The date of each live unpaid row of *definition*, in order."""
     return sorted(
@@ -410,7 +417,7 @@ class TestTheOldBillsLeaveTheLine:
             } == {Decimal("600.00")}
 
     def test_one_kept_stays_beside_the_new_ones(self, auth_client, seed_user, kind):
-        """The same edit answered "keep": Feb 1 stays at $1,250.00 and takes no paycheck's place."""
+        """The same edit answered "keep": Feb 1 stays, $1,250.00, and takes no paycheck's place."""
         rent = _made(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
         with _later(auth_client, _DEC_10):
             _pay(auth_client, _row_of(rent, _DEC_1))
@@ -437,7 +444,7 @@ class TestTheOldBillsLeaveTheLine:
         march.occurs_on = _FEB_1
         db.session.commit()
 
-        end_the_old_line(rent, 3)
+        _taken_over(rent, 3, _FEB_1)
         db.session.commit()
 
         assert [

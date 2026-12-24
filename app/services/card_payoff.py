@@ -486,7 +486,7 @@ def switch_payment(
     reauthor_rule(rule, spec, ctx.calendar())
     if line is None:
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())
-    left = end_the_old_line(template, spec.starts_at_place)
+    left = end_the_old_line(template)
     taken = begin_the_line(
         template, ctx, pays_into=template.to_account_id, typed_place=None, left=left,
     )

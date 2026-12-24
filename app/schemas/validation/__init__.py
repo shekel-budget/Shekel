@@ -184,6 +184,7 @@ from app.schemas.validation.savings import (
 from app.schemas.validation.settings import UserSettingsSchema
 from app.schemas.validation.templates import (
     TemplateCreateSchema,
+    TemplateLeftoverSchema,
     TemplateUpdateSchema,
 )
 from app.schemas.validation.transactions import (
@@ -289,6 +290,7 @@ __all__ = [
     "SavingsGoalUpdateSchema",
     "ShownLinesSchema",
     "TemplateCreateSchema",
+    "TemplateLeftoverSchema",
     "TemplateUpdateSchema",
     "TransactionCreateSchema",
     "TransactionDeleteSchema",

@@ -235,6 +235,13 @@ _LEFTOVER_SAYS: dict[Enum, str] = {
     ),
 }
 
+#: The Bootstrap icon drawn beside an answer's name, never without it.
+_LEFTOVER_ICONS: dict[Enum, str] = {
+    LeftoverAnswerEnum.BACK_TO_CHECKING: "bi-arrow-return-left",
+    LeftoverAnswerEnum.CARRIES_OVER: "bi-arrow-right",
+    LeftoverAnswerEnum.UNPAID_UNTIL_PAID: "bi-hourglass-split",
+}
+
 
 class LeftoverChoice(NamedTuple):
     """One answer for money left over, as ``_leftover_macros.html`` offers it.
@@ -243,11 +250,13 @@ class LeftoverChoice(NamedTuple):
         id: The ``ref.leftover_answers`` id the form posts.
         name: What the choice is called.
         says: What it does, in the owner's words.
+        icon: The Bootstrap icon class that goes with its name.
     """
 
     id: int
     name: str
     says: str
+    icon: str
 
 
 def register_ref_id_globals(app: Flask) -> None:
@@ -291,7 +300,10 @@ def register_ref_id_globals(app: Flask) -> None:
     # The choices for money left over, for the controls in
     # ``_leftover_macros.html``.
     globals_map["LEFTOVER_CHOICES"] = tuple(
-        LeftoverChoice(ref_cache.leftover_answer_id(member), member.value, says)
+        LeftoverChoice(
+            ref_cache.leftover_answer_id(member), member.value, says,
+            _LEFTOVER_ICONS[member],
+        )
         for member, says in _LEFTOVER_SAYS.items()
     )
 

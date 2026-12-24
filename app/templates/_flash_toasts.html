@@ -1,0 +1,15 @@
+{# What this request flashed, one toast a message.  The page draws them as it loads
+   (`base.html`); an answer swapped in by HTMX appends them to the page's own
+   container with `auto_show`, which `app.js` shows once they land. #}
+{% macro flash_toasts(auto_show=false) %}
+{% for category, message in get_flashed_messages(with_categories=true) %}
+<div class="toast text-bg-{{ category }}" role="alert" aria-atomic="true"
+     data-bs-delay="5000"{{ ' data-toast-auto-show' if auto_show else '' }}>
+  <div class="d-flex">
+    <div class="toast-body">{{ message }}</div>
+    <button type="button" class="btn-close btn-close-white me-2 m-auto"
+            data-bs-dismiss="toast" aria-label="Close"></button>
+  </div>
+</div>
+{% endfor %}
+{% endmacro %}

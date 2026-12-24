@@ -121,12 +121,14 @@ document.body.addEventListener("htmx:beforeSwap", function(event) {
   }
   // ``.collapse`` is the COLLAPSIBLE element (Bootstrap's data-api puts the
   // instance there, never on the button that toggles it); the two
-  // ``data-bs-toggle`` selectors are the popover / tooltip anchors, which DO
-  // carry their own.
+  // ``data-bs-toggle`` selectors are the popover / tooltip / dropdown anchors,
+  // which DO carry their own.
   target.querySelectorAll(
-    '.collapse, [data-bs-toggle="popover"], [data-bs-toggle="tooltip"]',
+    '.collapse, [data-bs-toggle="popover"], [data-bs-toggle="tooltip"], '
+    + '[data-bs-toggle="dropdown"]',
   ).forEach(function(el) {
-    [bootstrap.Collapse, bootstrap.Popover, bootstrap.Tooltip].forEach(
+    [bootstrap.Collapse, bootstrap.Popover, bootstrap.Tooltip,
+      bootstrap.Dropdown].forEach(
       function(Component) {
         const instance = Component.getInstance(el);
         if (instance) {

@@ -11,7 +11,7 @@ an account, a definition or a row the item is not goes through.
 * the account edit door re-typing a card holding its item
   (:data:`app.utils.account_validation.CASH_BACK_ITEM_KEEPS_ITS_CARD`);
 * the definition's own edit form, its save, its archive and its delete
-  (:data:`app.routes.templates.crud.CASH_BACK_ITEM_HAS_NO_FORM`);
+  (:data:`app.routes.templates._edit.CASH_BACK_ITEM_HAS_NO_FORM`);
 * the grid's full-edit card offers no *Make this repeat* for one of its rows;
 * the doors of a row holding a redemption: its Status stays Paid, it goes on
   tracking its entries, it takes no typed amount and no purchase added by hand,
@@ -36,7 +36,7 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.routes.templates.crud import CASH_BACK_ITEM_HAS_NO_FORM
+from app.routes.templates._edit import CASH_BACK_ITEM_HAS_NO_FORM
 from app.services import template_amount_service, transaction_service
 from app.services.card_cash_back import NO_PRICE, cash_back_item_for
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of

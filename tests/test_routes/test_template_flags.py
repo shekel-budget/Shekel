@@ -702,10 +702,14 @@ class TestEditFormFlagDisplay:
 
 
 class TestListBadges:
-    """Tests for badge indicators on the template list page."""
+    """The eye beside a name a companion may see, and no cart beside any (ruling#6635).
+
+    What an item says of its money left over is in words, graded in
+    ``test_leftover_on_the_recurring_page``.
+    """
 
     def test_badge_track_only(self, app, auth_client, seed_user):
-        """Template with track=True shows tracking badge, not companion badge."""
+        """An envelope no companion sees has no badge at all."""
         with app.app_context():
             _make_template(
                 seed_user, recurs=True, name="Track Badge", track=True, companion=False,
@@ -714,13 +718,12 @@ class TestListBadges:
             assert resp.status_code == 200
 
             html = resp.data.decode()
-            assert "bi bi-cart" in html
-            assert "Tracks purchases" in html
-            # Companion badge should not appear.
+            assert "Track Badge" in html
+            assert "bi-cart" not in html
             assert "bi bi-eye" not in html
 
     def test_badge_companion_only(self, app, auth_client, seed_user):
-        """Template with companion=True shows companion badge, not tracking badge."""
+        """A bill a companion sees has the eye."""
         with app.app_context():
             _make_template(
                 seed_user, recurs=True, name="Companion Badge", track=False, companion=True,
@@ -731,11 +734,10 @@ class TestListBadges:
             html = resp.data.decode()
             assert "bi bi-eye" in html
             assert "Companion visible" in html
-            # Tracking badge should not appear.
-            assert "bi bi-cart" not in html
+            assert "bi-cart" not in html
 
     def test_badge_both(self, app, auth_client, seed_user):
-        """Template with both flags shows both badges."""
+        """An envelope a companion sees has the eye and nothing else."""
         with app.app_context():
             _make_template(
                 seed_user, recurs=True, name="Both Badges", track=True, companion=True,
@@ -744,7 +746,7 @@ class TestListBadges:
             assert resp.status_code == 200
 
             html = resp.data.decode()
-            assert "bi bi-cart" in html
+            assert "bi-cart" not in html
             assert "bi bi-eye" in html
 
     def test_badge_neither(self, app, auth_client, seed_user):
@@ -757,11 +759,11 @@ class TestListBadges:
             assert resp.status_code == 200
 
             html = resp.data.decode()
-            assert "bi bi-cart" not in html
+            assert "bi-cart" not in html
             assert "bi bi-eye" not in html
 
     def test_template_list_shows_badges(self, app, auth_client, seed_user):
-        """Multiple templates with mixed flags show correct badges per template.
+        """Three templates with mixed flags show one badge between them.
 
         Creates three templates: one tracked, one companion-visible, one plain.
         Verifies correct badges appear for each.
@@ -788,9 +790,9 @@ class TestListBadges:
             assert "Tracked Groceries" in html
             assert "Visible Bill" in html
             assert "Plain Rent" in html
-            # At least one tracking and one companion badge.
-            assert "bi bi-cart" in html
-            assert "bi bi-eye" in html
+            # One of the three is companion-visible, so one eye.
+            assert "bi-cart" not in html
+            assert html.count("bi bi-eye") == 1
 
 
 # ── Schema Tests ─────────────────────────────────────────────────────

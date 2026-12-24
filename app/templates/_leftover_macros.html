@@ -133,3 +133,42 @@
   {% endif %}
 {% endcall %}
 {% endmacro %}
+
+{# The Recurring page's: the answer the current paycheck reads, in words under the
+   expense's name, pressed to change it there (ruling#6635, "3C").  `payday` is that
+   paycheck's first day.
+
+   Each answer is a button that saves at once and draws the page's body again, so it
+   needs no form; app.js sends the CSRF token and shows the cell as busy.
+   recurring.js gives the words the focus back (`data-focus-after`) once the row they
+   were in has been replaced.  The menu is placed `fixed` because the table around it
+   scrolls sideways and would cut it off. #}
+{% macro leftover_words(item, payday) %}
+{% set answer_id = item.leftover_setting.answer_on(payday) %}
+{% set words_id = 'leftover-words-' ~ item.id %}
+{% for now in LEFTOVER_CHOICES if now.id == answer_id %}
+<div class="dropdown">
+  <button type="button" class="leftover-words" id="{{ words_id }}"
+          data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
+          aria-expanded="false"
+          aria-label="{{ now.name }}: money left over from {{ item.name }}. Change it">
+    <i class="bi {{ now.icon }}" aria-hidden="true"></i>
+    <span>{{ now.name }}</span>
+  </button>
+  <ul class="dropdown-menu" hx-target="#recurring-body" hx-swap="innerHTML"
+      data-focus-after="{{ words_id }}">
+    <li><h6 class="dropdown-header">Money left over, from this paycheck on</h6></li>
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    <li>
+      <button type="button" name="leftover_answer_id" value="{{ choice.id }}"
+              class="dropdown-item{{ ' active' if choice.id == answer_id else '' }}"
+              {%- if choice.id == answer_id %} aria-current="true"{% endif %}
+              hx-post="{{ url_for('templates.set_leftover_answer', template_id=item.id) }}">
+        {{- choice.name -}}
+      </button>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endfor %}
+{% endmacro %}

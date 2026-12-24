@@ -15,8 +15,13 @@ from app.schemas.validation._helpers import (
     RowId,
     _normalize_empty_inputs,
 )
-from app.schemas.validation._leftover import LeftoverAnswerFieldsMixin
+from app.schemas.validation._leftover import (
+    LEFTOVER_ANSWER_KEY,
+    LeftoverAnswerField,
+    LeftoverAnswerFieldsMixin,
+)
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
+from app.utils.leftover import CHOOSE_WHAT_HAPPENS
 
 
 #: The sentence a transaction template stated with no cadence meets (ruling
@@ -195,3 +200,19 @@ class TemplateUpdateSchema(TemplateCreateSchema):
 
     # Optimistic-locking pin (commit C-18).
     version_id = RowId(validate=validate.Range(min=1))
+
+
+class TemplateLeftoverSchema(TemplateUpdateSchema):
+    """What a press of the words on the Recurring page states: the answer, and only that.
+
+    The edit form's own schema read for one field, so the save it goes to is handed
+    the same payload the form hands it.
+    """
+
+    leftover_answer_id = LeftoverAnswerField(
+        required=True, error_messages={"required": CHOOSE_WHAT_HAPPENS},
+    )
+
+    def __init__(self, **kwargs):
+        """Build the schema over the answer alone; a field beside it is not read."""
+        super().__init__(only=(LEFTOVER_ANSWER_KEY,), **kwargs)

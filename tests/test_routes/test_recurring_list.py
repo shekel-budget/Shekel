@@ -387,10 +387,11 @@ class TestTheRenderedRecurrenceCell:
         """Return the markup of the row whose definition is *name*.
 
         Scoped to the row rather than the document: a page-wide substring
-        would pass on any other cell that happened to say the same thing.
+        would pass on any other cell that happened to say the same thing.  To the
+        row's own end, which the next row's cells are past.
         """
         assert name in html, f"{name} is not on the page"
-        return html[html.index(name):][:1200]
+        return html[html.index(name):].split("</tr>", 1)[0]
 
     def test_an_every_paycheck_definition_reads_every_paycheck(
         self, auth_client, seed_user, db, seed_periods_today,

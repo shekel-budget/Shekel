@@ -10,8 +10,6 @@ posts, and that no earlier paycheck moves.  The current paycheck is
 import re
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
 from app.extensions import db
@@ -352,26 +350,6 @@ class TestTheHistory:
                 ("Current", now.start_date.strftime("%b %-d, %Y"), "Back to checking"),
                 ("Earliest", "From the start", "Carries over"),
             ]
-
-
-class TestTheRecurringPagesIcon:
-    """The cart beside a name follows the current paycheck's answer."""
-
-    @pytest.mark.parametrize("start, shown", [(_NOW, False), (6, True)])
-    def test_the_current_paychecks_answer_is_the_one_drawn(  # pylint: disable=too-many-arguments
-        self, app, auth_client, seed_user, seed_periods_today, *, start, shown,
-    ):
-        """Unpaid until paid from today: no cart.  From index 6: still one."""
-        with app.app_context():
-            template, _rows = _groceries(seed_user, seed_periods_today)
-            _save(
-                auth_client, template, leftover_answer_id=_id(_UNPAID),
-                leftover_start_period_id=str(seed_periods_today[start].id),
-            )
-
-            html = auth_client.get("/templates").data.decode()
-
-            assert ("Tracks purchases" in html) is shown
 
 
 class TestAOneTimeItemsCard:

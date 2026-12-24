@@ -1,3 +1,4 @@
+{% from "_flash_toasts.html" import flash_toasts %}
 {# Nav link macro (polyglot audit TPLA/TPL-08): renders one offcanvas nav
    item and evaluates its active predicate ONCE -- the hand-written items
    previously repeated each request.path predicate twice (class + aria),
@@ -256,18 +257,7 @@
   <div id="anchor-ack-mount"
        class="toast-container position-fixed top-0 end-0 p-3"
        aria-live="polite">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-    {% if messages %}
-    {% for category, message in messages %}
-    <div class="toast text-bg-{{ category }}" role="alert" aria-atomic="true" data-bs-delay="5000">
-      <div class="d-flex">
-        <div class="toast-body">{{ message }}</div>
-        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
-      </div>
-    </div>
-    {% endfor %}
-    {% endif %}
-    {% endwith %}
+    {{ flash_toasts() }}
     {# The ONE body-level swap target for a toast an HTMX response raises,
        and the toast twin of ``#modal-mount`` below (plan step X-f1e3).
        A flash message above is a property of a FULL page render and cannot

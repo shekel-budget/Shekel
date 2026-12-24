@@ -56,7 +56,50 @@
   width: 96px;
 }
 
-/* Row flags (envelope / companion) render via the shared .flag-chip in
+/* The six columns above take 936px between them and the names what is left, which
+   was nothing on a phone or a tablet: one letter to a line (finding#6567).  Below
+   this width the table scrolls sideways, as its .table-responsive is there to do. */
+.recurring-table {
+  min-width: 1128px;
+}
+
+/* =============================================
+   MONEY LEFT OVER, UNDER AN EXPENSE'S NAME (step#6530)
+   The answer in words, pressed to change it there
+   (_leftover_macros.html, leftover_words).
+   ============================================= */
+.leftover-words {
+  padding: 0.15rem 0.3rem;
+  margin-left: -0.3rem;
+  border: 0;
+  border-radius: 0.3rem;
+  background: none;
+  color: var(--shekel-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.leftover-words span {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.leftover-words + .dropdown-menu {
+  --bs-dropdown-link-active-bg: var(--shekel-accent);
+}
+
+.leftover-words:hover,
+.leftover-words:focus-visible {
+  color: var(--shekel-accent);
+}
+
+@media (max-width: 767.98px) {
+  .leftover-words,
+  .leftover-words + .dropdown-menu .dropdown-item {
+    min-height: 44px;
+  }
+}
+
+/* The companion flag renders via the shared .flag-chip in
    components.css -- extracted there when the settings retheme adopted
    the same chip (polish audit S11), the .section-banner precedent. */
 

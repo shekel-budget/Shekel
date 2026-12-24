@@ -144,6 +144,11 @@ missing door needs no vigilance.
 
 ### P-4. Envelopes FILL from the bank (new ruling; touches the balance/grid core)
 
+**ANSWERED by `docs/design/envelopes.md` (step#1101, 2026-12-23)**, the design loop this section asks
+for, and that document governs. Filling stands as ruled below. "Closes when coverage is complete"
+does not: it is now the rule only for money going back to checking, and nothing is written closed.
+Money that carries over passes on at payday, and an unpaid item waits until it is paid.
+
 **The fork:** what is an envelope once the bank is the source of swipes?
 
 | option | what it means | consequence |
@@ -246,6 +251,8 @@ Estimated size: 4-6 leaf sessions. The consent boundary (which acts auto-apply) 
 right; everything else is plumbing that mostly exists.
 
 ### Phase 3 -- Envelope semantics (P-4; after Phase 2, and after its own design loop)
+
+**The loop is run: `docs/design/envelopes.md`.** Its build steps are the tracker's.
 
 The design loop first (worked examples over the owner's real envelopes, the carry-forward
 interaction, the grid chip language), then the build: open-through-period envelopes, rule-filled

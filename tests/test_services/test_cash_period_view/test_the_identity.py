@@ -19,7 +19,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_settled_cash_transaction,
     derived_span,
-    freeze_today,
+    today_is,
     last_covered_day,
     period_window,
     read_pass,
@@ -39,7 +39,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
     carrying all four components at once.
     """
 
-    def _rich_shape(self, seed_user, seed_periods, monkeypatch):
+    def _rich_shape(self, seed_user, seed_periods):
         """Build a shape triggering every component the remainder can hold.
 
         A record dated between the books and the first ASSERTION (which is
@@ -50,54 +50,54 @@ class TestTheIdentityHoldsOnEveryPeriod:
         and ordinary future rows.
 
         Returns:
-            The ``as_of`` the caller reads at, today from here on.
+            The ``as_of`` the caller reads at, today while the shape is made.
         """
         account = seed_user["account"]
         as_of = date(2026, 4, 2)
-        freeze_today(monkeypatch, as_of)
-        restate_account_opening(db.session, account, _BOOKS_OPEN_ON)
-        # The FIRST assertion of the shape, on 2026-01-05 -- written rather
-        # than re-stamped onto the origination (plan step X-f3c-2c).  Its own
-        # correction is what makes period 0's ``book_vs_bank`` non-zero, which
-        # is half of what this shape exists to exercise.
-        reassert_balance_on(db.session, account, _instant(2026, 1, 5))
-        create_settled_cash_transaction(
-            seed_user, seed_periods[0], Decimal("400.00"),
-            settled_on=date(2026, 1, 3), name="pre-assertion spend",
-        )
-        create_settled_cash_transaction(
-            seed_user, seed_periods[2], Decimal("1800.00"),
-            is_income=True, settled_on=date(2026, 2, 3), name="paycheck",
-        )
-        create_settled_cash_transaction(
-            seed_user, seed_periods[3], Decimal("300.00"),
-            settled_on=date(2026, 3, 20), name="late rent",
-        )
-        append_balance_assertion(
-            db.session, account, Decimal("1500.00"),
-            _instant(2026, 3, 1),
-        )
-        envelope = create_envelope_txn(
-            seed_user, db.session, seed_periods[6], "Groceries",
-            Decimal("200.00"),
-        )
-        envelope.due_date = date(2026, 4, 5)
-        add_entry(
-            db.session, seed_user, envelope, Decimal("60.00"), date(2026, 4, 1),
-        )
-        add_txn(
-            db.session, seed_user, seed_periods[5], "overdue bill", "50.00",
-            due_date=date(2026, 3, 20),
-        )
-        add_txn(
-            db.session, seed_user, seed_periods[8], "future paycheck", "1500.00",
-            is_income=True, due_date=date(2026, 4, 24),
-        )
-        db.session.commit()
+        with today_is(as_of):
+            restate_account_opening(db.session, account, _BOOKS_OPEN_ON)
+            # The FIRST assertion of the shape, on 2026-01-05 -- written rather
+            # than re-stamped onto the origination (plan step X-f3c-2c).  Its own
+            # correction is what makes period 0's ``book_vs_bank`` non-zero, which
+            # is half of what this shape exists to exercise.
+            reassert_balance_on(db.session, account, _instant(2026, 1, 5))
+            create_settled_cash_transaction(
+                seed_user, seed_periods[0], Decimal("400.00"),
+                settled_on=date(2026, 1, 3), name="pre-assertion spend",
+            )
+            create_settled_cash_transaction(
+                seed_user, seed_periods[2], Decimal("1800.00"),
+                is_income=True, settled_on=date(2026, 2, 3), name="paycheck",
+            )
+            create_settled_cash_transaction(
+                seed_user, seed_periods[3], Decimal("300.00"),
+                settled_on=date(2026, 3, 20), name="late rent",
+            )
+            append_balance_assertion(
+                db.session, account, Decimal("1500.00"),
+                _instant(2026, 3, 1),
+            )
+            envelope = create_envelope_txn(
+                seed_user, db.session, seed_periods[6], "Groceries",
+                Decimal("200.00"),
+            )
+            envelope.due_date = date(2026, 4, 5)
+            add_entry(
+                db.session, seed_user, envelope, Decimal("60.00"), date(2026, 4, 1),
+            )
+            add_txn(
+                db.session, seed_user, seed_periods[5], "overdue bill", "50.00",
+                due_date=date(2026, 3, 20),
+            )
+            add_txn(
+                db.session, seed_user, seed_periods[8], "future paycheck", "1500.00",
+                is_income=True, due_date=date(2026, 4, 24),
+            )
+            db.session.commit()
         return as_of
 
     def test_every_period_reconciles_against_the_independent_fold(
-        self, db, seed_user, seed_periods, monkeypatch,
+        self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """All ten periods, not a sample of them.
 
@@ -107,7 +107,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         component can carry the whole run.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        as_of = self._rich_shape(seed_user, seed_periods, monkeypatch)
+        as_of = self._rich_shape(seed_user, seed_periods)
 
         rows = _identity_holds(account, scenario, seed_periods, as_of=as_of)
         assert len(rows) == 10  # the loop is not vacuous
@@ -119,7 +119,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
             )
 
     def test_the_shape_actually_exercises_the_remainder(
-        self, db, seed_user, seed_periods, monkeypatch,
+        self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Non-vacuity: the identity above is not ten copies of ``0 == 0``.
 
@@ -154,7 +154,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
           contributes nothing to either remainder.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        as_of = self._rich_shape(seed_user, seed_periods, monkeypatch)
+        as_of = self._rich_shape(seed_user, seed_periods)
 
         figures = _view(account, scenario, seed_periods, as_of=as_of)
         timing = {

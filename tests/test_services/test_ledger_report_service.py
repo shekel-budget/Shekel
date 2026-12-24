@@ -41,8 +41,8 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
-    freeze_today,
     last_covered_day,
+    today_is,
 )
 
 # A far-future as-of that folds every posted source into the balance sheet,
@@ -161,7 +161,7 @@ class TestIncomeStatementCalendarWindow:
             assert report.net_income == Decimal("1650.00")
 
     def test_window_bounds_month_excludes_year_includes(
-        self, app, db, seed_user, monkeypatch,
+        self, app, db, seed_user,
     ):
         """A March expense and an April expense: month sees one, year sees both.
 
@@ -171,25 +171,25 @@ class TestIncomeStatementCalendarWindow:
         lines by their day.
         """
         # Paid and read by this day: each statement stops at its reader's day
-        # (ruling#4580), and this package's clock stands at 2026-03-20.
+        # (ruling#4580).  Its rows made, this package's clock is at 2026-03-20.
         read_on = date(2026, 12, 31)
-        freeze_today(monkeypatch, read_on)
         with app.app_context():
             user_id = seed_user["user"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
-            create_settled_cash_transaction(
-                seed_user, period, Decimal("300.00"),
-                account=checking,
-                category=seed_user["categories"]["Groceries"],
-                settled_on=date(2026, 3, 15),
-            )
-            create_settled_cash_transaction(
-                seed_user, period, Decimal("800.00"),
-                account=checking, category=seed_user["categories"]["Rent"],
-                settled_on=date(2026, 4, 15),
-            )
-            db.session.commit()
+            with today_is(read_on):
+                create_settled_cash_transaction(
+                    seed_user, period, Decimal("300.00"),
+                    account=checking,
+                    category=seed_user["categories"]["Groceries"],
+                    settled_on=date(2026, 3, 15),
+                )
+                create_settled_cash_transaction(
+                    seed_user, period, Decimal("800.00"),
+                    account=checking, category=seed_user["categories"]["Rent"],
+                    settled_on=date(2026, 4, 15),
+                )
+                db.session.commit()
 
             march = ledger_report_service.compute_income_statement(
                 route_pass(user_id, read_on), StatementWindow("month", month=3, year=2026),
@@ -306,7 +306,7 @@ class TestDisplayTimezoneAttribution:
     """A late-evening-Eastern settle attributes to the wall-clock civil day."""
 
     def test_dec31_evening_et_attributes_to_prior_year(
-        self, app, db, seed_user, monkeypatch,
+        self, app, db, seed_user,
     ):
         """An 8:05pm-ET Dec-31 settle lands in that year, not the UTC Jan-1.
 
@@ -317,18 +317,18 @@ class TestDisplayTimezoneAttribution:
         2027 window is empty.
         """
         # Paid and read by this day: each statement stops at its reader's day
-        # (ruling#4580), and this package's clock stands at 2026-03-20.
+        # (ruling#4580).  Its rows made, this package's clock is at 2026-03-20.
         read_on = date(2027, 1, 1)
-        freeze_today(monkeypatch, read_on)
         with app.app_context():
             user_id = seed_user["user"].id
-            create_settled_cash_transaction(
-                seed_user, seed_user["bootstrap_period"],
-                Decimal("500.00"), account=seed_user["account"],
-                category=seed_user["categories"]["Groceries"],
-                settled_on=date(2026, 12, 31),
-            )
-            db.session.commit()
+            with today_is(read_on):
+                create_settled_cash_transaction(
+                    seed_user, seed_user["bootstrap_period"],
+                    Decimal("500.00"), account=seed_user["account"],
+                    category=seed_user["categories"]["Groceries"],
+                    settled_on=date(2026, 12, 31),
+                )
+                db.session.commit()
 
             in_2026 = ledger_report_service.compute_income_statement(
                 route_pass(user_id, read_on), StatementWindow("year", year=2026),

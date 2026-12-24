@@ -9,7 +9,7 @@ from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.statement_match._hero import hero as statement_hero
-from tests._test_helpers import append_balance_assertion, freeze_today
+from tests._test_helpers import append_balance_assertion, today_is
 from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
@@ -467,7 +467,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.standing_gap == Decimal("450.00")
 
     def test_a_record_past_the_last_line_moves_NO_compared_day(
-        self, app, seed_user, seed_periods, db, monkeypatch,
+        self, app, seed_user, seed_periods, db,
     ):
         """ruling#2399, past two years: the window counts back from the bank's end.
 
@@ -478,15 +478,14 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         last record instead it started 2024-04-19, and thirty compared days
         fell off the start of the summary.
         """
-        # The day the comparison is read, after the row has settled.
-        freeze_today(monkeypatch, date(2026, 5, 1))
         with app.app_context():
             self._statement(
                 db, seed_user, (date(2024, 1, 10), "-10.00"),
                 (date(2026, 3, 20), "-20.00"),
             )
-            _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
-            db.session.commit()
+            with today_is(date(2026, 4, 19)):
+                _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
+                db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))
 
@@ -496,7 +495,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.span.starts_late is True
 
     def test_the_days_past_the_last_line_are_BOUNDED_apart(
-        self, app, seed_user, seed_periods, db, monkeypatch,
+        self, app, seed_user, seed_periods, db,
     ):
         """The two-year bound's own reason holds for the tail.
 
@@ -505,12 +504,11 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         days after it: 2024-01-10 plus 366 days (2024 is a leap year) is
         2025-01-10, plus 365 is 2026-01-10.
         """
-        # The day the comparison is read, after the row has settled.
-        freeze_today(monkeypatch, date(2026, 5, 1))
         with app.app_context():
             self._statement(db, seed_user, (date(2024, 1, 10), "-10.00"))
-            _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
-            db.session.commit()
+            with today_is(date(2026, 4, 19)):
+                _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
+                db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))
 

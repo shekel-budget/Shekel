@@ -118,8 +118,15 @@
    the `.paybtn` check is the one-click mark-paid that posts to the
    existing mark-done endpoint, whose desktop response is this same
    cell partial re-rendered plus a gridRefresh trigger. #}
-{% set chip_state = 'done' if (drawn and drawn.is_settled)
-   else ('credit' if (drawn and drawn.on_card) else 'projected') %}
+{#- **A cancelled item draws the grey word where its amount was**
+    (ruling#6683), with no figure, badge or due date, since it counts for
+    nothing.  What it was
+    planned at stays in its label, and the word opens its card, where the
+    cancel is undone. -#}
+{% set cancelled = t.status_id == STATUS_CANCELLED %}
+{% set chip_state = 'cancelled' if cancelled
+   else ('done' if (drawn and drawn.is_settled)
+   else ('credit' if (drawn and drawn.on_card) else 'projected')) %}
 {% if wrap_div is defined and wrap_div %}<div id="{{ dom_id }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %}>{% endif %}
 <div class="txn-chip st-{{ chip_state }}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
   {# Clicking the amount opens the anchored action card (rebuild
@@ -151,7 +158,7 @@
         data-cell="{{ dom_id }}"
         {% if is_leg %}data-xfer-id="{{ t.transfer.id }}" data-leg-account-id="{{ t.account_id }}"{% else %}data-txn-id="{{ t.id }}"{% endif %}
         {% if opens_popover is not none %}data-can-credit="1"{% if opens_popover %} data-credit-opens-popover="1"{% endif %}{% endif %}
-        {% if not is_leg and t.tracks_purchases %}data-envelope="1"{% endif %}
+        {% if not is_leg and t.tracks_purchases and not cancelled %}data-envelope="1"{% endif %}
         role="button"
         tabindex="0"
         aria-label="{% if error_msg %}{{ error_msg }} {% elif is_conflict %}This transaction was changed by another action; click to retry. {% endif %}{{ t.name }}: {{ detail }}"
@@ -180,7 +187,9 @@
        currency mark the rest of the app carries, which is the same agreement
        with its mobile twin the final arm below already records making over
        zeros. #}
-    {% if show_progress %}
+    {% if cancelled %}
+      <span class="cancelled-word">{{ drawn.name }}</span>
+    {% elif show_progress %}
       <span class="font-mono{% if over_budget %} text-danger fw-semibold{% endif %}">
         {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
       </span>
@@ -231,12 +240,12 @@
     {% endif %}
 
     {# Transfer indicator, beside a figure #}
-    {% if is_leg and not blank %}
+    {% if is_leg and not blank and not cancelled %}
       <i class="bi bi-arrow-left-right text-muted ms-1 small" title="Transfer" aria-label="Transfer"></i>
     {% endif %}
 
     {# Override indicator #}
-    {% if t.is_override %}
+    {% if t.is_override and not cancelled %}
       <i class="bi bi-pencil text-info ms-1 small" title="Overridden"></i>
     {% endif %}
   </span>
@@ -244,7 +253,7 @@
   {#- Why a card payment asks for less (ruling#5805).  Beside the opener, not
       in it, so a tap reads the tip and opens no edit card; on a blank cell
       too, where it says why there is nothing to pay. -#}
-  {% if is_leg %}{{ redemption_marker(redemption_notes[key]) }}{% endif %}
+  {% if is_leg and not cancelled %}{{ redemption_marker(redemption_notes[key]) }}{% endif %}
 
   {# One-click mark-paid (rebuild decision 1, audit A1): revealed on
      cell hover via CSS for projected transactions only -- the exact
@@ -269,7 +278,7 @@
    `grid_view_service.due_captions_by_key`).  Indexed, not guarded: a missing
    map raises where a missing variable would silently caption every row. #}
 {% set due_caption = due_captions[key] %}
-{% if due_caption and not blank %}
+{% if due_caption and not blank and not cancelled %}
   <small class="cell-caption d-block fs-mini">Due: {{ due_caption.strftime('%-m/%-d') }}</small>
 {% endif %}
 

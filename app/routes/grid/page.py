@@ -42,6 +42,7 @@ from app.services.transaction_service import credit_opens_the_popover_by_key
 from app.services.transfer_legs import PlanItem
 from app.services.pay_calendar import DerivedPeriod, PayCadence, PeriodWindow
 from app.utils.auth_helpers import require_owner
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.utils.period_projections import (
@@ -618,8 +619,11 @@ def _build_plan_view(ctx, all_transactions, grid_view, all_categories):
         ctx.current_period.period_index, plan_window,
     )
 
+    # The tab opens no card, so a cancelled item drawn here could not be
+    # brought back from it: This Period draws it (ruling#6683).
     row_data = _build_grid_row_data(
-        all_transactions, plan_periods, False, all_categories,
+        [item for item in all_transactions if not is_cancelled(item)],
+        plan_periods, False, all_categories,
     )
 
     return {

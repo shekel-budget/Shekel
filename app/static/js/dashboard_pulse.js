@@ -7,18 +7,17 @@
  *      JSON ``data-chart`` attribute -- floats exist only at that
  *      serialization boundary; this script never computes money, it
  *      only formats axis/tooltip labels from the provided numbers.
- *   2. Street-band event positioning: the CSP forbids inline style
- *      attributes, so day offsets arrive as ``data-day`` and this
- *      script applies ``left: <pct>%`` via the CSSOM (the same bridge
- *      pattern as progress_bar.js).
- *   3. Track rail marker positioning from ``data-rail-pct``.
- *   4. Keyboard activation (Enter / Space) for the click-to-edit
+ *   2. Track rail marker positioning from ``data-rail-pct``: the CSP
+ *      forbids inline style attributes, so this script applies
+ *      ``left: <pct>%`` via the CSSOM (the same bridge pattern as
+ *      progress_bar.js).
+ *   3. Keyboard activation (Enter / Space) for the click-to-edit
  *      balance control (``role="button"`` without a key handler was a
  *      recorded accessibility gap).
  *
  * Re-initializes after every ``htmx:afterSwap`` so the
  * ``balanceChanged``-driven pulse refresh rebuilds the chart and
- * re-positions the swapped-in street/rails.
+ * re-positions the swapped-in rails.
  */
 
 (function () {
@@ -205,39 +204,6 @@
   }
 
   /**
-   * Position street-band children: each ``[data-day]`` element inside a
-   * ``[data-street-days]`` container gets ``left`` as a percentage of
-   * the period's day span. Pure layout math on integers the server
-   * provided -- no money involved.
-   * @param {Element|Document} root - Subtree to position.
-   */
-  function positionStreet(root) {
-    var scope = root && root.querySelectorAll ? root : document;
-    var streets = scope.querySelectorAll("[data-street-days]");
-    for (let s = 0; s < streets.length; s++) {
-      const days = parseFloat(streets[s].getAttribute("data-street-days"));
-      if (!Number.isFinite(days) || days <= 0) continue;
-      const nodes = streets[s].querySelectorAll("[data-day]");
-      for (let i = 0; i < nodes.length; i++) {
-        const day = parseFloat(nodes[i].getAttribute("data-day"));
-        if (!Number.isFinite(day)) continue;
-        let pct = (day / days) * 100;
-        if (pct < 0) pct = 0;
-        if (pct > 100) pct = 100;
-        nodes[i].style.left = pct + "%";
-        // Near the band's edges a centered label would clip outside the
-        // street; flag the node so the CSS re-anchors its label inward.
-        nodes[i].classList.remove("street__edge-left", "street__edge-right");
-        if (pct < 8) {
-          nodes[i].classList.add("street__edge-left");
-        } else if (pct > 92) {
-          nodes[i].classList.add("street__edge-right");
-        }
-      }
-    }
-  }
-
-  /**
    * Position track rail markers/labels from ``data-rail-pct``.
    * @param {Element|Document} root - Subtree to position.
    */
@@ -259,7 +225,6 @@
    */
   function init(root) {
     initChart(root);
-    positionStreet(root);
     positionRails(root);
   }
 

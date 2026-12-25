@@ -135,12 +135,12 @@ def _snapshot_user(user_id: int, today: date) -> dict:
     section = dashboard_service.resolve_section(BalanceContext.build(user_id))
     pulse = dashboard_service.compute_pulse_section(section)
     if pulse is not None:
-        # The hero, chart, trough, peak and street are the balance seam's
-        # and the calendar's; the two bill surfaces are this leaf's.
+        # The hero, chart, trough and peak are the balance seam's; the bill
+        # surfaces are this leaf's.
         out["pulse"] = _plain({
             "still_due": pulse["still_due"],
             "due_soon": pulse["due_soon"],
-            "due_soon_stations": pulse["due_soon_stations"],
+            "street": pulse["street"],
         })
 
     for account_id in account_ids:

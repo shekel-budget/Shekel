@@ -155,8 +155,9 @@
    STREET (current period, magnified)
    ============================================= */
 .street {
+  --street-ground: color-mix(in srgb, var(--shekel-accent) 5%, var(--shekel-surface));
   margin-top: 1.25rem;
-  background: color-mix(in srgb, var(--shekel-accent) 5%, var(--shekel-surface));
+  background: var(--street-ground);
   border: 1px solid var(--shekel-border-subtle);
   border-radius: 0.75rem;
   padding: 0.625rem 1.125rem 0.375rem;
@@ -182,171 +183,96 @@
   font-weight: 400;
 }
 
-/* The day axis: a relative strip; events are absolutely positioned by
-   dashboard_pulse.js from data-day / data-street-days (CSP forbids
-   inline style attributes; see progress_bar.js for the pattern).
-   The bottom margin reserves the lane the "Today" label hangs into
-   (it extends ~1rem past the axis; without the reserve it overlapped
-   the "Anytime this period" shelf -- polish audit P-DB1). */
-.street__axis {
-  position: relative;
-  height: 8rem;
-  margin: 0.375rem 0.5rem 1.25rem;
-}
-
-.street__axis::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 2px;
-  background: var(--shekel-border-strong);
-}
-
-.street__event,
-.street__today,
-.street__end {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.street__event::before {
-  content: "";
-  display: block;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  margin: 0 auto;
-  background: var(--shekel-text-muted);
-}
-
-.street__event--overdue::before { background: var(--shekel-danger); }
-.street__event--soon::before { background: var(--shekel-warning); }
-
-/* A bill due on the period-end date shares the terminus point; the
-   terminus ring marks it, so this station drops its duplicate dot and its
-   label is pinned below the line (the terminus label sits above). */
-.street__event--at-end::before { display: none; }
-
-.street__event-label {
-  position: absolute;
-  bottom: calc(50% + 0.875rem);
-  left: 50%;
-  transform: translateX(-50%);
-  text-align: center;
-  white-space: nowrap;
-  font-size: 0.75rem;
-  color: var(--shekel-text-secondary);
-}
-
-.street__event--below .street__event-label {
-  bottom: auto;
-  top: calc(50% + 0.875rem);
-}
-
-/* Edge clamping (classes applied by dashboard_pulse.js): labels near
-   the band's ends re-anchor inward instead of centering on the point,
-   so day-0 / period-end text never clips outside the street. */
-.street__edge-left .street__event-label {
-  left: 0;
-  transform: translateX(0);
-  text-align: left;
-}
-
-.street__edge-right .street__event-label {
-  left: auto;
-  right: 0;
-  transform: translateX(0);
-  text-align: right;
-}
-
-.street__event-amt {
-  display: block;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-/* Street stations: each dated day is one dot whose label stacks that
-   day's bills as compact name + amount rows, so bills sharing a due date
-   never overlap on a single point. The label block is anchored above or
-   below the line by .street__event(--below) and grows away from it. */
-.street__station-item {
+/* One box a day, sharing the width; a day that holds something takes more of
+   it.  The rules between the boxes are the list's own ground showing through
+   the gaps, so they are right however the boxes wrap. */
+.street__days {
   display: flex;
-  justify-content: space-between;
-  gap: 0.625rem;
-  line-height: 1.2;
+  flex-wrap: wrap;
+  gap: 1px;
+  margin: 0.5rem 0 0.625rem;
+  border: 1px solid var(--shekel-border-subtle);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--shekel-border-subtle);
 }
 
-.street__station-amt {
+.street__day {
+  flex: 1 1 0;
+  min-width: min-content;
+  padding: 0.375rem 0.4375rem 0.5rem;
+  background: var(--street-ground);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  color: var(--shekel-text-secondary);
+  overflow-wrap: break-word;
+}
+
+.street__day--holds {
+  flex-grow: 2.2;
+}
+
+.street__day--today {
+  background: color-mix(in srgb, var(--shekel-accent) 14%, var(--street-ground));
+  box-shadow: inset 0 3px 0 var(--shekel-accent);
+}
+
+.street__date {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.6875rem;
+  color: var(--shekel-text-muted);
+}
+
+.street__day--today .street__date {
+  color: var(--shekel-accent);
   font-weight: 600;
 }
 
-.street__event--overdue .street__station-amt { color: var(--shekel-danger); }
-.street__event--soon .street__station-amt { color: var(--shekel-warning); }
+.street__bill {
+  display: block;
+  margin-bottom: 0.3125rem;
+}
+
+.street__amount {
+  display: block;
+  font-weight: 600;
+  color: var(--shekel-number-ink);
+}
+
+.street__due--overdue .street__amount { color: var(--shekel-danger); }
+.street__due--soon .street__amount { color: var(--shekel-warning); }
 
 /* Over-budget envelope keeps the red dual-amount signal (color pairs with
    the dual amount, not color alone). */
-.street__station-item--over .street__station-amt {
+.street__bill--over .street__amount {
   color: var(--shekel-danger);
   font-weight: 700;
 }
 
-/* Day-state header: the overdue tag heads the station's stack -- it
-   belongs to the whole day, not the item it used to trail (polish
-   audit P-DB6). The "+N more" overflow stays a footer line. */
-.street__station-overdue {
+.street__overdue,
+.street__own-date {
   display: block;
   font-size: 0.6875rem;
-  line-height: 1.2;
+}
+
+.street__overdue {
   color: var(--shekel-danger);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-weight: 600;
 }
 
-.street__station-more {
-  display: block;
-  font-size: 0.6875rem;
-  line-height: 1.2;
-  color: var(--shekel-text-muted);
-}
+/* Two rows of seven where one row would leave no room for a name. */
+@media (max-width: 1099.98px) {
+  .street__days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
 
-.street__today {
-  height: 100%;
-  width: 2px;
-}
-
-.street__today::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  border-left: 2px dashed var(--shekel-accent);
-}
-
-.street__today-label {
-  position: absolute;
-  top: calc(100% + 0.125rem);
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 0.71875rem;
-  font-weight: 600;
-  color: var(--shekel-accent);
-  white-space: nowrap;
-}
-
-.street__end::before {
-  content: "";
-  display: block;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  margin: 0 auto;
-  background: var(--shekel-surface);
-  border: 3px solid var(--shekel-accent);
+  .street__day {
+    min-width: 0;
+  }
 }
 
 .street__shelf {

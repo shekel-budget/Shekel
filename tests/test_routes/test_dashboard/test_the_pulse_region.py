@@ -1,8 +1,9 @@
 """The page's pulse region: the hero's figure, the still-due totals, the chart's JSON, the STREET
-band's events, the peak chip, the next period's caption link, and the hero's captions
+band's boxes, the peak chip, the next period's caption link, and the hero's captions
 (staleness, a negative balance's sign).
 """
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -21,6 +22,16 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from app.models.amount_ownership import AmountOwnership
+from app.utils.dates import display_today
+
+
+def _street_boxes(client):
+    """What each box of the street says, first day to last, each as one line of words."""
+    page = client.get("/dashboard").data.decode()
+    return [
+        " ".join(re.sub(r"<[^>]+>", " ", box).split())
+        for box in re.findall(r'<li class="street__day.*?>(.*?)</li>', page, flags=re.DOTALL)
+    ]
 
 
 # ── Page rendering: the pulse region ────────────────────────────────
@@ -189,7 +200,6 @@ class TestDashboardPulseRendering:
         # pylint: disable=import-outside-toplevel
         import html as html_mod
         import json
-        import re
 
         with app.app_context():
             resp = auth_client.get("/dashboard")
@@ -211,14 +221,14 @@ class TestDashboardPulseRendering:
     def test_due_soon_rows_render_with_dual_entry_amount(
         self, app, auth_client, seed_user, seed_periods_today, db,
     ):
-        """Dated rows render as STREET events; a tracked row shows dual amount.
+        """Dated rows render in the STREET's boxes; a tracked row shows dual amount.
 
         A tracked envelope ($500 budget, $200 entries) renders its dual
         ``$200.00 / $500.00`` amount, and a plain bill renders its single
         amount.  Re-pointed off the removed Due Soon list (audit "Rebuild
         decisions" anatomy item 3) to the STREET band, which now carries
         the per-bill rows via the SAME money-macro output: both bills are
-        dated, so both render as street events.
+        dated, so both render in it.
         """
         # pylint: disable=import-outside-toplevel
 
@@ -229,8 +239,8 @@ class TestDashboardPulseRendering:
                 due_date=cur.start_date + timedelta(days=1),
             )
             # The tracked definition's own row (the engine's, plan step
-            # balance:X-cf-4): dated on the paycheck's start, so a STREET
-            # event like the Rent beside it.
+            # balance:X-cf-4): dated on the paycheck's start, so in a box of
+            # the STREET like the Rent beside it.
             template = make_expense_template(
                 db.session, seed_user, amount="500.00", name="Groceries",
                 category_key="Groceries", is_envelope=True,
@@ -245,14 +255,14 @@ class TestDashboardPulseRendering:
             assert "Rent" in html
             assert "Groceries" in html
             # Plain bill single amount; tracked bill dual amount -- both in
-            # the STREET event labels.
+            # the STREET.
             assert "$1,200.00" in html
             assert "$200.00 / $500.00" in html
 
     def test_due_soon_excludes_settled_bill(
         self, app, auth_client, seed_user, seed_periods_today, db,
     ):
-        """A settled (done) expense renders no STREET event -- it is paid.
+        """A settled (done) expense is not drawn in the STREET -- it is paid.
 
         Re-pointed off the removed Due Soon list (audit "Rebuild decisions"
         anatomy item 3): a paid row drops out of the unpaid-rows query that
@@ -274,16 +284,15 @@ class TestDashboardPulseRendering:
     def test_due_soon_empty_state(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """No current-period bills -> page renders, $0.00 totals, no events.
+        """No current-period bills -> page renders, $0.00 totals, empty boxes.
 
         Re-pointed under the audit's "Rebuild decisions" anatomy item 3:
         the removed Due Soon list took its "No upcoming bills" empty-state
         copy with it.  What is true now is asserted instead -- the page
         renders, the still-due total floors to $0.00 (sky chip + street
-        head), and the STREET renders NO per-bill events (the state-suffixed
-        ``street__event--`` class is the discriminator; the always-present
-        Today marker and period-end station use other classes) and no
-        "anytime this period" shelf.
+        head), and the STREET draws its days with no bill in any (the
+        ``street__due`` group is the discriminator; the last box's period end
+        is outside one) and no "anytime this period" shelf.
         """
         with app.app_context():
             resp = auth_client.get("/dashboard")
@@ -291,8 +300,9 @@ class TestDashboardPulseRendering:
             html = resp.data.decode()
             assert "Still due this period" in html
             assert "$0.00" in html
-            # No dated bill events and no undated shelf with zero due rows.
-            assert "street__event--" not in html
+            # No bill in any box and no undated shelf with zero due rows.
+            assert html.count('<li class="street__day') == 14
+            assert "street__due" not in html
             assert "Anytime this period" not in html
 
     def test_an_undated_transfer_sits_on_the_shelf(
@@ -300,7 +310,7 @@ class TestDashboardPulseRendering:
     ):
         """A $50.00 transfer to savings with no due date: on the shelf at $50.00.
 
-        It has no day to be drawn on, so the axis draws no bill for it.
+        It has no day to be drawn on, so no box holds it.
         """
         with app.app_context():
             savings = create_savings_account(
@@ -320,7 +330,7 @@ class TestDashboardPulseRendering:
             shelf = " ".join(shelf[:shelf.index("</div>")].split())
             assert "Transfer to Rainy Day" in shelf
             assert '<span class="font-mono">$50.00</span>' in shelf
-            assert "street__station-name" not in html
+            assert "street__due" not in html
 
     def test_peak_chip_renders_highest_point_ahead(
         self, app, auth_client, seed_user, seed_periods_today, db,
@@ -413,16 +423,13 @@ class TestDashboardPulseRendering:
             # The next-period bill's ROW is NOT on the dashboard (grid only).
             assert "Next Period Bill" not in html
 
-    def test_bill_due_on_period_end_does_not_overlap_terminus(
+    def test_a_bill_due_on_the_last_day_shares_its_box_with_the_periods_end(
         self, app, auth_client, seed_user, seed_periods_today, db,
     ):
-        """A bill due on the period-end date is pinned clear of the terminus.
+        """$250.00 due the last day: the bill, then what the period ends with, $750.00.
 
-        Such a bill's day_offset equals days_total, so its station sits on
-        the exact point as the "period ends / end balance" terminus marker.
-        The street pins that station below the line and drops its duplicate
-        dot (the ``street__event--at-end`` modifier), so the bill and the
-        terminus no longer print on top of each other.
+        $1,000.00 less the $250.00.  Both were pinned to one point of the line, the
+        bill below it and the end above, so that neither printed over the other.
         """
         with app.app_context():
             cur = current_pay_period(seed_user["user"].id)
@@ -432,15 +439,53 @@ class TestDashboardPulseRendering:
             )
             db.session.commit()
 
-            resp = auth_client.get("/dashboard")
-            assert resp.status_code == 200
-            html = resp.data.decode()
-            # The end-date bill renders with the at-end modifier that pins it
-            # below the line and drops its duplicate dot.
-            assert "street__event--at-end" in html
-            assert "End Day Bill" in html
-            # The terminus marker is still present (now clear of the bill).
-            assert "period ends" in html
+            boxes = _street_boxes(auth_client)
+
+            day = last_covered_day(cur).strftime("%a %-d")
+            assert boxes[-1].endswith("End Day Bill $250.00 Period ends $750.00")
+            assert day in boxes[-1]
+            assert not any("Period ends" in box for box in boxes[:-1])
+
+    def test_a_late_bill_says_its_own_date_and_no_other_bill_does(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """Due twelve days before the paycheck, beside one due the day after payday.
+
+        In the first box, "overdue" and its own due date over it alone: the box's date
+        is not the bill's.  Drawn at the end of the line until ruling#7060, with nothing
+        saying when it was due.
+        """
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+            late = cur.start_date - timedelta(days=12)
+            _add_txn(db.session, seed_user, cur, "Late Bill", "80.00", due_date=late)
+            _add_txn(
+                db.session, seed_user, cur, "Next Day", "20.00",
+                due_date=cur.start_date + timedelta(days=1),
+            )
+            db.session.commit()
+
+            boxes = _street_boxes(auth_client)
+
+            assert boxes[0].endswith(
+                f"overdue due {late.strftime('%b %-d')} Late Bill $80.00"
+            )
+            assert "Next Day $20.00" in boxes[1]
+            assert "due " not in boxes[1].replace("overdue", "")
+
+    def test_one_box_is_today_and_it_says_so(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """In words and to a screen reader, not by its shade alone."""
+        with app.app_context():
+            boxes = _street_boxes(auth_client)
+            today = display_today()
+
+            assert [box for box in boxes if "Today," in box] == [
+                f"Today, {today.strftime('%a %-d')}"
+            ]
+            page = auth_client.get("/dashboard").data.decode()
+            assert page.count('aria-current="date"') == 1
 
 
 # ── Hero captions: staleness, money-macro negative formatting ───────

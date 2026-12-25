@@ -741,6 +741,11 @@ this section is the durable anatomy Loop B builds.
    figure as the hero (the reservation-semantics identity drawn); undated rows on an
    "anytime this period" shelf. MOBILE RULE: the street does not scale below ~760 px; it
    collapses and the due-soon list (item 3) is the mobile representation.
+   **One box a day since 2026-12-25** (ruling#7060, step#4602): the street is no longer an axis
+   with events pinned along it, whose labels printed over one another (finding#5447). Each day of
+   the period is a box holding all of its unpaid bills, today's is shaded and says "Today", the
+   last also says what the period ends with, and a bill dated outside the period is in the first
+   or last box with its own due date. One row from 1100 px, two rows of seven below.
 3. **Due-soon list: REMOVED entirely (developer ruling 2026-06-12, during the B-4 acceptance
    drive).** "It just clutters the page and it's all information that is better handled on
    the grid." This supersedes the R glass-panel placement and lands the page on the P

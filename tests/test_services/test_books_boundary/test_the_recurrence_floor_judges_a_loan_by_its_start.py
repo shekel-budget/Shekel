@@ -33,6 +33,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact, books_start
 from app.services.recurring_definition import resolved_rule_of
+from app.utils.by_day import ByDay
 from tests._test_helpers import (
     create_loan_account,
     create_loan_with_a_late_opening_record,
@@ -103,7 +104,7 @@ class TestTheFloorIsTheLoansStart:
             resolved = resolved_rule_of(
                 template, BalanceContext.build(seed_user["user"].id),
             )
-            assert resolved.books_opened_on == _ORIGINATED
+            assert resolved.books_opened == ByDay(_ORIGINATED)
             assert _due_days(_transfers(template.id, deleted=False)) == [
                 period.start_date for period in seed_periods
             ]

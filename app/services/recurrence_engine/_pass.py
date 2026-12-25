@@ -44,6 +44,7 @@ do), and it does not commit.
 """
 
 import logging
+from datetime import date
 from typing import NamedTuple
 
 from app.exceptions import RecurrenceConflict
@@ -67,6 +68,7 @@ from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import owns_its_amount
 from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._plan import resolve_generation_plan
+from app.utils.due_days import day_before_its_card
 from app.utils.log_events import BUSINESS, log_event
 
 
@@ -122,10 +124,10 @@ class MaintainActs(NamedTuple):
         reporting: This engine's :class:`PassReporting` -- WHO is performing
             the pass.  First because it names the engine, so a reader meets the
             identity before the four acts it carries out.
-        derive_for: ``(template, dates, place_in_line) -> <derived fields>`` -- the
-            ONE statement of what a generated row takes from its definition, given
-            the row's :class:`~app.services.card_row_dates.RowDates` and the place it
-            answers, whose accounts it takes.
+        derive_for: ``(template, dates) -> <derived fields>`` -- the ONE statement of
+            what a generated row takes from its definition, given the row's
+            :class:`~app.services.card_row_dates.RowDates`, one of which says whose
+            accounts it takes.
         owner_records: ``(existing) -> set[int]`` -- the rows carrying the
             owner's own records, which is a question about this engine's tables.
         reattributed: ``(existing, template) -> set[int]`` -- the rows whose
@@ -191,13 +193,16 @@ class RowAsLeft(NamedTuple):
 
     Attributes:
         due_date: The day it is due once the pass has run.
+        day_off_a_card: The day it would be due then off a card, which says which account
+            its item gives it (:attr:`~app.models._due_date.DueDatedMixin.day_off_a_card`).
         pay_period_id: The paycheck it is in then: another one where its line moved it.
         account_id: A transaction's account, else ``None``.
         from_account_id: A transfer's source, else ``None``.
         to_account_id: A transfer's destination, else ``None``.
     """
 
-    due_date: object
+    due_date: date
+    day_off_a_card: date
     pay_period_id: int
     account_id: "int | None"
     from_account_id: "int | None"
@@ -210,7 +215,7 @@ class RowAsLeft(NamedTuple):
         Args:
             on: What carries its accounts: the derived fields the pass writes onto it,
                 or the row itself where the pass moves it and writes nothing else.
-            dates: What carries its due date: the same fields, or a moved row's
+            dates: What carries its dates: the same fields, or a moved row's
                 :class:`~app.services.card_row_dates.RowDates`.
             pay_period_id: The paycheck the pass leaves it in.
 
@@ -219,6 +224,9 @@ class RowAsLeft(NamedTuple):
         """
         return cls(
             due_date=dates.due_date,
+            day_off_a_card=day_before_its_card(
+                dates.due_date, given=dates.first_due_on, on_card_from=dates.on_card_from,
+            ),
             pay_period_id=pay_period_id,
             account_id=getattr(on, "account_id", None),
             from_account_id=getattr(on, "from_account_id", None),
@@ -341,7 +349,6 @@ def _derived_rows(
             template,
             re_dated[row.id] if row.id in re_dated
             else dating.of_a_kept_row(row, named.kept[row.id], row.place_in_line),
-            row.place_in_line,
         ))
         for row in work.update
     }
@@ -351,7 +358,6 @@ def _derived_rows(
         added={
             create.place_in_line: acts.derive_for(
                 template, dating.of_an_added_row(placed_at[create.place_in_line]),
-                create.place_in_line,
             )
             for create in work.create_in
         },

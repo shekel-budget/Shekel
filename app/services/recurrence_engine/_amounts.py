@@ -167,10 +167,8 @@ class DerivedRowFields(NamedTuple):
         return columns
 
 
-def _derive_row_fields(
-    template, dates: RowDates, place_in_line: int | None,
-) -> DerivedRowFields:
-    """Resolve what *template* derives on the row at *place_in_line*, dated *dates*.
+def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
+    """Resolve what *template* derives on a row dated *dates*.
 
     The ONE producer of :class:`DerivedRowFields`, for a definition with a rule and
     without one, so the create path, the maintain path and a one-off's placing cannot
@@ -184,21 +182,19 @@ def _derive_row_fields(
     occurrence, so the pass settles it
     (:class:`~app.services.card_row_dates.RowDating`) and this states the rest.
 
-    **The account is the occurrence's** (step#5218): a bill moved to Savings from its third
-    keeps its first two on Checking, whenever a pass writes them.
+    **The account is the one its item is on that day** (step#5218): rent moved to Savings
+    from Mar 1 has February's on Checking, whenever a pass writes it.
 
     Args:
         template: The :class:`~app.models.transaction_template.TransactionTemplate`
             being generated from.
         dates: The row's :class:`~app.services.card_row_dates.RowDates`.
-        place_in_line: Its place in the schedule's line, or ``None`` for a row no schedule
-            places.
 
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
     return DerivedRowFields(
-        account_id=accounts_of(template).at(place_in_line).account_id,
+        account_id=accounts_of(template).on(dates.off_a_card).account_id,
         name=template.name,
         category_id=template.category_id,
         transaction_type_id=template.transaction_type_id,
@@ -220,12 +216,13 @@ def unruled_row_fields(template, dates: RowDates) -> DerivedRowFields:
         template: The rule-less
             :class:`~app.models.transaction_template.TransactionTemplate`.
         dates: The day somebody gave the row and the day it came onto its card, each
-            ``None`` where there is none.  No repeat gave it a first day.
+            ``None`` where there is none, and the day it would be due off a card.  No
+            repeat gave it a first day.
 
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
-    return _derive_row_fields(template, dates, None)
+    return _derive_row_fields(template, dates)
 
 
 def _derive_unruled_fields(template, row) -> DerivedRowFields:
@@ -251,4 +248,4 @@ def _derive_unruled_fields(template, row) -> DerivedRowFields:
     Returns:
         The :class:`DerivedRowFields` this definition says about *row*.
     """
-    return _derive_row_fields(template, RowDates.of(row), None)
+    return _derive_row_fields(template, RowDates.of(row))

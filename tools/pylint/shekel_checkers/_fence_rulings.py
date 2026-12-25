@@ -907,6 +907,9 @@ _FENCED_MODULE_RULINGS = {
         # oldest of them.  Rows, not figures.
         "active_recurring_transfer_templates",
         "active_recurring_transfer_template",
+        # The same rows with those that have LEFT the account beside them
+        # (step#5218), for a loan's forward plan.  Rows, not figures.
+        "transfers_into",
         # The definitions repeating on a card's statement due dates (plan step
         # credit_card:CC-6): the account-type door's refusal and the terms
         # doors' re-placing of their rows.  Rows, not figures.
@@ -921,6 +924,11 @@ _FENCED_MODULE_RULINGS = {
         # at plan step R16-b-2 (ruling R-R70) so the balance seam's identity
         # reader can reach it; it loads no loan and answers no figure.
         "destination_account",
+        # The same read by the accounts themselves, for a definition that was on
+        # others up to a day (step#5218): the one they pay into, and a transfer's
+        # two.  Account rows by id, no figure.
+        "account_paid_into",
+        "endpoints",
         # Two BOOLEAN-and-a-Decimal settings off a transfer template: does this
         # payment's cash derive from the loan, and what standing extra rides on
         # it.  Public since plan step X-au-b, whose amount resolver has to know

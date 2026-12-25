@@ -104,7 +104,8 @@ from datetime import date
 from app.extensions import db
 from app.services._line_dates import day_put_by_hand
 from app.services._template_rows import row_selector_for
-from app.services.loan_recurrence_sync import loan_payment_window
+from app.services.definition_accounts import EndedSet
+from app.services.loan_recurrence_sync import loan_payment_window, windows_of_loans_left
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
     AuthoredLine,
@@ -176,12 +177,16 @@ class UnsavedDefinition:
             which dates saving would generate.  Named as the template names it,
             for the reason the accounts are.  No answer on the transfer form,
             which asks for none, and on an expense nothing is picked for yet.
+        ended_accounts: The accounts the form would leave the definition on up to a day,
+            each with that day (step#5218,
+            :func:`~app.services.definition_accounts.moved`); none for one not made yet.
     """
 
     newest_to_account_id: int | None
     newest_account_id: int | None = None
     newest_from_account_id: int | None = None
     leftover_setting: LeftoverSetting = NO_SETTING
+    ended_accounts: tuple[EndedSet, ...] = ()
 
 
 def resolved_rule_of(
@@ -421,16 +426,16 @@ def _narrowed(
 
     Args:
         definition: What is being read -- a stored template or an
-            :class:`UnsavedDefinition`; only its ``to_account_id`` is read,
-            through :func:`~app.services.recurring_transfer_query
-            .destination_account`.
+            :class:`UnsavedDefinition`; only the accounts it pays into are read,
+            the one it pays now and any it paid up to a day.
         resolved: The rule's or spec's resolution, whose authored closing the
             caller has already read and may have replaced.
         authored: The closing bound the OWNER stated, as the caller reads it.
         ctx: The read pass.
 
     Returns:
-        *resolved* with ``closing`` holding both halves.
+        *resolved* with ``closing`` holding both halves, and the stop of each
+        account it has left.
     """
     return replace(
         resolved,
@@ -440,6 +445,7 @@ def _narrowed(
             stops_from=resolved.closing.stops_from,
             derived_from=resolved.newest.from_place,
         ),
+        earlier_stops=windows_of_loans_left(definition, resolved, ctx),
     )
 
 

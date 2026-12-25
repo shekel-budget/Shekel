@@ -10,6 +10,7 @@ from app.models.pay_period import PayPeriod
 from app.services import balance_at
 from app.services.recurrence import build_transient_rule, reauthor_rule, recurrence_spec
 from app.services.balance_at import BalanceContext
+from app.utils.by_day import ByDay
 from tests._test_helpers import all_periods, make_expense_template
 
 
@@ -214,11 +215,11 @@ class TestTheReadPassResolvesARuleByWhatItSays:
 
             resolved = ctx.resolved_recurrence_of(first.recurrence_rule)
             assert ctx.resolved_recurrence_of(second.recurrence_rule) is resolved
-            assert resolved.books_opened_on is not None, (
+            assert resolved.books_opened != ByDay(None), (
                 "precondition: the owned rules carry their account's books"
             )
             assert ctx.resolved_recurrence_of(transient) == replace(
-                resolved, books_opened_on=None,
+                resolved, books_opened=ByDay(None),
             )
 
 

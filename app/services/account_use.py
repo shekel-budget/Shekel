@@ -19,19 +19,13 @@ definitions out; no write, no Flask symbol.
 
 from datetime import date
 
-from sqlalchemy import or_
-
 from app.extensions import db
-from app.models.ended_accounts import BillEndedAccount, TransferEndedAccounts
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
-from app.services.definition_accounts import (
-    accounts_of,
-    newest_account_columns,
-    row_account_columns,
-)
-from app.services.line_places import DefinitionLine
+from app.services.definition_accounts import accounts_of, moves_money_in
+from app.services.recurrence import projected_occurrence_placements, stored_cadence
+from app.services.recurring_definition import resolved_definition
 
 
 def bills_using(
@@ -47,10 +41,7 @@ def bills_using(
     Returns:
         Bills and income, active and archived, one that does not repeat included, by id.
     """
-    return _using(
-        TransactionTemplate, BillEndedAccount.transaction_template_id,
-        account_id, ctx, today,
-    )
+    return _using(TransactionTemplate, account_id, ctx, today)
 
 
 def transfers_using(
@@ -66,36 +57,23 @@ def transfers_using(
     Returns:
         The transfer definitions, active and archived, a card's own payment included, by id.
     """
-    return _using(
-        TransferTemplate, TransferEndedAccounts.transfer_template_id,
-        account_id, ctx, today,
-    )
+    return _using(TransferTemplate, account_id, ctx, today)
 
 
 def _using(
-    model: type, ended_owner, account_id: int, ctx: BalanceContext, today: date,
+    model: type, account_id: int, ctx: BalanceContext, today: date,
 ) -> list:
     """Return the owner's *model* rows that move money in *account_id*, by id.
 
     Args:
         model: ``TransactionTemplate`` or ``TransferTemplate``.
-        ended_owner: The column by which its ended accounts name it.
         account_id: The account.
         ctx: The door's read pass.
         today: The owner's day.
     """
-    was_on_it = db.session.query(ended_owner).filter(or_(*(
-        column == account_id for column in row_account_columns(ended_owner.class_)
-    )))
     named = (
         db.session.query(model)
-        .filter(
-            model.user_id == ctx.user_id,
-            or_(
-                *(column == account_id for column in newest_account_columns(model)),
-                model.id.in_(was_on_it),
-            ),
-        )
+        .filter(model.user_id == ctx.user_id, moves_money_in(model, account_id))
         .order_by(model.id)
         .all()
     )
@@ -111,18 +89,33 @@ def _is_on_it_from_now(
 ) -> bool:
     """Whether *definition* is on *account_id*, or has an occurrence still to come there.
 
-    Still to come is in a paycheck that has not ended
-    (:meth:`~app.services.line_places.DefinitionLine.end_may_stop_from`).  An item whose
-    dates cannot be worked out is taken to have one: a door refuses what it cannot read.
+    Still to come is in a paycheck that has not ended.  One that does not repeat has none.
+    An item whose dates cannot be worked out is taken to have one: a door refuses what it
+    cannot read.
     """
     accounts = accounts_of(definition)
     if account_id in accounts.newest.ids:
         return True
-    last_there = max(
-        until_place for until_place, ended in accounts.ended if account_id in ended.ids
+    rule = definition.recurrence_rule
+    if rule is None:
+        return False
+    resolved = (
+        None if stored_cadence(rule) is None else resolved_definition(definition, ctx)
     )
-    line = DefinitionLine.of(definition, ctx, today)
-    return line is None or last_there >= line.end_may_stop_from()
+    if resolved is None:
+        return True
+    calendar = ctx.calendar()
+    last_there = max(
+        until_day for until_day, ended in accounts.ended if account_id in ended.ids
+    )
+    return any(
+        placement.period.end_date >= today
+        and account_id in accounts.on(resolved.day_off_a_card(placement)).ids
+        for placement in projected_occurrence_placements(
+            resolved, calendar, through=calendar.span_containing(last_there).end_date,
+        )
+        if placement.period is not None
+    )
 
 
 __all__ = ["bills_using", "transfers_using"]

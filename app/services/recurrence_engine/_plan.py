@@ -306,7 +306,7 @@ def resolve_generation_plan(
     ``pay_calendar:C18-a``** (rulings **R-PC85**, **R-PC86**): the rule's own
     first occurrence, and the day after the books open on every account it
     moves money in.  The second rides on the resolved value the composed door
-    returns (``ResolvedRecurrence.books_opened_on``, attached by the read pass)
+    returns (``ResolvedRecurrence.books_opened``, attached by the read pass)
     and the walk drops an occurrence whose row would land on or before it, so
     a paycheck recorded below an account's books is not filled with rows whose
     money is already inside that account's opening equity -- measured on a

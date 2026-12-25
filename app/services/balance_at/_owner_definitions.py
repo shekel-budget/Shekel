@@ -52,6 +52,7 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import load_definition_inputs
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import definition_recurs
 from app.services.recurring_transfer_query import (
     owners_active_recurring_transfer_templates,
@@ -116,7 +117,10 @@ class OwnerDefinitions:
     def on_account(
         self, account_id: int,
     ) -> "tuple[list[TransactionTemplate], list[TransferTemplate]]":
-        """Return the definitions that move money in *account_id*.
+        """Return the definitions that move money in *account_id*, now or up to a day.
+
+        **Which of their occurrences do is each one's own answer**
+        (:attr:`~._definition_walk.UnwrittenOccurrence.accounts`, step#5218).
 
         Args:
             account_id: The account.
@@ -126,15 +130,18 @@ class OwnerDefinitions:
             or to it)``, each ascending by id.
         """
         return (
-            [
-                template for template in self.transactions
-                if template.newest_account_id == account_id
-            ],
-            [
-                template for template in self.transfers
-                if account_id in (template.newest_from_account_id, template.newest_to_account_id)
-            ],
+            [one for one in self.transactions if _is_ever_on(one, account_id)],
+            [one for one in self.transfers if _is_ever_on(one, account_id)],
         )
+
+
+def _is_ever_on(
+    template: "TransactionTemplate | TransferTemplate", account_id: int,
+) -> bool:
+    """Return whether any occurrence of *template* can move money in *account_id*."""
+    return any(
+        account_id in accounts.ids for accounts in accounts_of(template).answers
+    )
 
 
 def owner_definitions(ctx: BalanceContext) -> OwnerDefinitions:

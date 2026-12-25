@@ -13,7 +13,7 @@ from sqlalchemy.orm import MappedSQLExpression, column_property, declared_attr
 
 from app.extensions import db
 from app.models.pay_period import PayPeriod
-from app.utils.due_days import day_a_row_shows
+from app.utils.due_days import day_a_row_shows, day_before_its_card
 
 
 class DueDatedMixin:
@@ -89,6 +89,25 @@ class DueDatedMixin:
                 getattr(cls, cls._definition_key).is_not(None),
                 func.greatest(cls.payday, cls.on_card_from),
             )),
+        )
+
+    @property
+    def day_off_a_card(self) -> date | None:
+        """The day this row would be due with no card dating it later.
+
+        **The day that says which account it is on** (step#5218): an item moved to a card
+        from Mar 1 has Feb 25's bill on the account it left, and the card's own later date
+        cannot be asked first, since whether the row is on the card is what the answer says.
+
+        :func:`~app.utils.due_days.day_before_its_card`'s answer.  A row nobody gave a day
+        is asked by its paycheck's first day; ``None`` where :attr:`due_date` is.
+        """
+        if self.due_date is None:
+            return None
+        if self.stated_due_date is None:
+            return self.payday
+        return day_before_its_card(
+            self.due_date, given=self.first_due_on, on_card_from=self.on_card_from,
         )
 
     @hybrid_property

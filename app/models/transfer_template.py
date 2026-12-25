@@ -105,6 +105,16 @@ class TransferTemplate(
         cascade="all, delete-orphan",
         back_populates="transfer_template",
     )
+    # The two accounts its transfers due up to a day are between: see the transaction
+    # template's (step#5218).
+    ended_accounts = db.relationship(
+        "TransferEndedAccounts",
+        back_populates="template",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="joined",
+        order_by="TransferEndedAccounts.until_day",
+    )
     category = db.relationship("Category", lazy="joined")
     transfers = db.relationship(
         "Transfer", back_populates="template", lazy="select"

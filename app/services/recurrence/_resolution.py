@@ -110,7 +110,7 @@ from typing import TYPE_CHECKING
 from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum
 from app.services.card_statement import DueDateSchedule
 from app.services.pay_calendar import PayCalendar, paydays_from
-from app.services.recurrence._closing import Closing
+from app.services.recurrence._closing import Closing, DerivedStop
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
     canonical_cadence,
@@ -123,6 +123,7 @@ from app.services.recurrence._card_days import CardDays
 from app.services.recurrence._spec import AuthoredLine, DueOn, RecurrenceSpec
 from app.services.recurrence._stretch import ResolvedStretch, terms_in_force
 from app.utils.books_boundary import BooksDay, row_books_day
+from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.due_days import day_on_a_card
 from app.utils.leftover import EnvelopePaychecks
@@ -190,9 +191,12 @@ class ResolvedRecurrence:
             A consumer never has to know which of the two it holds: the walk
             asks :meth:`~app.services.recurrence.Closing.admits` and the
             describer words the whole value.
-        books_opened_on: The latest day the books start across every
-            account the definition moves money in, or ``None`` for no
-            floor (ruling **R-PC85**, plan step ``pay_calendar:C18-a``).  **The
+        books_opened: The latest day the books start across every
+            account an occurrence moves money in, or ``None`` for no
+            floor (ruling **R-PC85**, plan step ``pay_calendar:C18-a``), by the day
+            that occurrence is due off a card (:meth:`day_off_a_card`): an item
+            moved from Mar 1 is bounded by the books of the account it left until
+            then (step#5218).  **The
             opening end's mirror of :attr:`closing`**: the rule says when it
             fires and the ACCOUNT says where the app keeps books, so the walk
             names no occurrence whose row would land on or before this day
@@ -226,7 +230,7 @@ class ResolvedRecurrence:
             walk compares
             that paycheck's LAST day with the books rather than the due day
             (ruling **R-PC89**, plan step ``pay_calendar:C18-a``;
-            :meth:`books_day`).  Attached beside :attr:`books_opened_on` by the
+            :meth:`books_day`).  Attached beside :attr:`books_opened` by the
             same composition (``balance_at.resolved_with_books``) and for the
             same reason :func:`resolve` leaves it unset: it is a fact about the
             DEFINITION, not the rule.  A transfer's is never one.
@@ -244,7 +248,8 @@ class ResolvedRecurrence:
             with no dates, which would read as a payment that never falls
             due.
         card_days: The days the definition's rows came onto the card it is
-            on (:class:`~app.services.recurrence.CardDays`, task#4849),
+            on (:class:`~app.services.recurrence.CardDays`, task#4849), by the
+            same day as :attr:`books_opened`,
             which :meth:`row_date` dates a row no earlier than; ``None``
             where no card counts its rows from their dates (off a card, an
             envelope, the card's own worked-out payment) and where no books
@@ -252,14 +257,21 @@ class ResolvedRecurrence:
             the ROWS', read from the database
             (``balance_at.definition_card_days``) and attached by the same
             composition.
+        earlier_stops: When each loan the definition paid before it moved was paid off,
+            by the same day (step#5218): one due while it still paid that loan stops where
+            the loan did.  The account it pays now stops it through :attr:`closing`.
+            **:func:`resolve` leaves it empty**: a payoff is a fold of the loan's balance,
+            attached where the closing's derived half is
+            (``recurring_definition.resolved_definition``).
     """
 
     stretches: tuple[ResolvedStretch, ...]
     closing: Closing
-    books_opened_on: date | None = None
+    books_opened: ByDay[date | None] = ByDay(None)
     envelopes: EnvelopePaychecks = EnvelopePaychecks()
     due_dates: DueDateSchedule | None = None
-    card_days: CardDays | None = None
+    card_days: ByDay[CardDays | None] = ByDay(None)
+    earlier_stops: ByDay[DerivedStop | None] = ByDay(None)
 
     def __post_init__(self) -> None:
         """Refuse a line its walk could not follow.
@@ -389,10 +401,45 @@ class ResolvedRecurrence:
         Returns:
             The due day.
         """
+        day = self.day_off_a_card(placement)
+        card_days = self.card_days.on(day)
         return day_on_a_card(
-            self.day_off_a_card(placement),
-            None if self.card_days is None else self.card_days.since(placement),
+            day, None if card_days is None else card_days.since(placement),
         )
+
+    def is_owed_there(self, placement: OccurrencePlacement) -> bool:
+        """Whether the account *placement* pays, one its definition has left, still takes it.
+
+        Args:
+            placement: As :meth:`books_day` takes it.
+
+        Returns:
+            ``False`` for one past the stop of an account left since
+            (:attr:`earlier_stops`); the account the definition pays now is asked by
+            :attr:`closing`.
+        """
+        if not self.earlier_stops.ended:
+            return True
+        stop = self.earlier_stops.on(self.day_off_a_card(placement))
+        return stop is None or stop.admits(placement.occurrence)
+
+    @property
+    def has_a_books_floor(self) -> bool:
+        """Whether the books of any account bound this at all."""
+        return any(day is not None for day in self.books_opened.answers)
+
+    def books_floor(self, placement: OccurrencePlacement) -> date | None:
+        """Return the day the books *placement*'s money moves in open, or ``None`` for none.
+
+        Args:
+            placement: As :meth:`books_day` takes it.
+
+        Returns:
+            :attr:`books_opened`'s answer for the day its row is due off a card.
+        """
+        if not self.books_opened.ended:
+            return self.books_opened.newest
+        return self.books_opened.on(self.day_off_a_card(placement))
 
     def books_day(self, placement: OccurrencePlacement) -> BooksDay:
         """Return the day of the row for *placement* that the books are compared with.
@@ -732,8 +779,8 @@ def resolve_line(line: AuthoredLine, calendar: PayCalendar) -> ResolvedRecurrenc
         closing=Closing(
             authored=line.newest.end_bound, stops_from=line.newest.end_from_place,
         ),
-        # ``books_opened_on`` and ``card_days`` stay ``None`` and
-        # ``envelopes`` unset:
+        # ``books_opened`` and ``card_days`` answer ``None`` for every day and
+        # ``envelopes`` is unset:
         # facts about the DEFINITION, its ACCOUNTS and its ROWS, read by the
         # read pass that attaches them (``BalanceContext.resolved_for``), for the
         # reason the closing's derived half is left empty above.

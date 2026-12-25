@@ -41,7 +41,7 @@ such a row "can only be one its owner deleted by hand".  So no argument about
 which writers can leave one is made here.
 
 **A row a walk names is judged by the WALK for what its schedule drops**
-(the round-1 review's finding H1): :func:`books_reading` asks
+(the round-1 review's finding H1): :func:`dropped_by_the_books` asks
 :func:`~app.services.recurrence.occurrence_walk` which occurrences the books
 drop, and a row is matched to one by its date, ``occurs_on`` -- the same
 question, of the same producer, the refusals ask.  By its date and not by its
@@ -147,10 +147,9 @@ class UnarchiveScope:
         definition: The
             :class:`~app.models.transaction_template.TransactionTemplate` or
             :class:`~app.models.transfer_template.TransferTemplate`.
-        inside_the_books: Every occurrence its books drop, mapped to the
-            :class:`~app.utils.books_boundary.BooksDay` they are compared with
-            for its placement (:attr:`BooksReading.inside`): the hidden rows
-            answering one stay deleted.
+        inside_the_books: Every occurrence its books drop
+            (:func:`dropped_by_the_books`): the hidden rows answering one stay
+            deleted, and the notice names those books.
         own_day_inside: Every hidden row whose OWN compared day the books
             of the account it sits on hold (:func:`own_day_held`, rulings
             **R-PC96**, **R-PC98** and **R-PC99**), by row id, mapped to
@@ -158,9 +157,6 @@ class UnarchiveScope:
         held_by: The same rows' ids mapped to the opening day of the books
             holding each -- the books the notice names for it, which after
             its definition's account move are not the definition's.
-        books_opened_on: The definition's books floor, which the notice
-            quotes for a row only its WALK drops; ``None`` when it has none,
-            and then the walk drops nothing.
         among: The ids of the hidden rows the scope speaks for, or ``None``
             for every one.  The conflict chooser asks about the rows its
             owner picked alone
@@ -171,10 +167,9 @@ class UnarchiveScope:
     """
 
     definition: TransactionTemplate | TransferTemplate
-    inside_the_books: dict
+    inside_the_books: "dict[date, DroppedByBooks]"
     own_day_inside: dict
     held_by: dict
-    books_opened_on: date | None
     among: frozenset | None = None
 
     def _hidden(self) -> tuple:
@@ -266,24 +261,27 @@ def _hidden_rows(definition) -> tuple:
     )
 
 
-@dataclass(frozen=True)
-class BooksReading:
-    """What one walk of a recurring definition says about its books.
+class DroppedByBooks(NamedTuple):
+    """One occurrence a definition's books drop, and the books that do.
 
     Attributes:
-        inside: ``{occurrence: compared day}`` for every occurrence the
-            definition's books drop (the rows answering one are judged by
-            the WALK's :class:`~app.utils.books_boundary.BooksDay` for its
-            placement).
+        compared: The day compared with them: the WALK's
+            :class:`~app.utils.books_boundary.BooksDay` for its placement, which
+            judges the rows answering it.
+        opened_on: The day those books open.
+        accounts: The accounts that occurrence moves money in, by id (step#5218: an item
+            moved from a day on has two answers).
     """
 
-    inside: dict
+    compared: BooksDay
+    opened_on: date
+    accounts: tuple[int, ...]
 
 
-def books_reading(
-    resolved: ResolvedRecurrence | None, calendar: PayCalendar,
-) -> BooksReading:
-    """Return what *resolved*'s books drop, from ONE walk.
+def dropped_by_the_books(
+    definition: object, resolved: ResolvedRecurrence | None, calendar: PayCalendar,
+) -> dict[date, DroppedByBooks]:
+    """Return the occurrences *definition*'s books drop, from ONE walk of *resolved*.
 
     **The one reading of what a definition's books drop**, taken by the
     unarchive here and by the refusals in ``app.services.planned_rows_books``
@@ -296,13 +294,15 @@ def books_reading(
     could read, where no answer depended on the walk).
 
     Args:
-        resolved: The definition's recurrence with its books floor attached,
+        definition: What moves the money, as
+            :func:`~app.services.definition_accounts.accounts_of` takes it.
+        resolved: Its recurrence with its books floor attached,
             or ``None`` -- a definition with no rule, or an owner with no pay
             periods -- which drops nothing.
         calendar: The owner's pay calendar.
 
     Returns:
-        The :class:`BooksReading`: every dropped occurrence mapped to
+        ``{occurrence: DroppedByBooks}``, compared on
         :meth:`~app.services.recurrence.ResolvedRecurrence.books_day` for its
         placement (the due day for a bill, ruling **R-PC86**; the paycheck's
         last day for an envelope, ruling **R-PC89**).
@@ -311,13 +311,17 @@ def books_reading(
         RecurrenceGenerationError: See
             :func:`~app.services.recurrence.occurrence_walk`.
     """
-    if resolved is None or resolved.books_opened_on is None:
-        return BooksReading(inside={})
-    walk = occurrence_walk(resolved, calendar)
-    return BooksReading(inside={
-        placement.occurrence: resolved.books_day(placement)
-        for placement in walk.below_the_books
-    })
+    if resolved is None or not resolved.has_a_books_floor:
+        return {}
+    accounts = accounts_of(definition)
+    return {
+        placement.occurrence: DroppedByBooks(
+            compared=resolved.books_day(placement),
+            opened_on=resolved.books_floor(placement),
+            accounts=accounts.on(resolved.day_off_a_card(placement)).ids,
+        )
+        for placement in occurrence_walk(resolved, calendar).below_the_books
+    }
 
 
 def own_books_day(
@@ -531,10 +535,8 @@ def unarchive_scope(
     """Return what unarchiving *definition* would restore and leave deleted.
 
     A recurring definition's floor is the one its resolution carries -- the
-    composition its walk took.  A rule-less definition has no resolution, so
-    it is read off it through the SAME producer that composition reads
-    (:func:`~app.services.balance_at.definition_books`).  Every hidden row is
-    judged on its own day too, against the books of the account it sits on
+    composition its walk took.  Every hidden row, a rule-less definition's too, is
+    judged on its own day as well, against the books of the account it sits on
     (:func:`own_day_held`, rulings **R-PC96** and **R-PC99**), the governing
     ones: an unarchive restores rows as they stand.
 
@@ -551,19 +553,14 @@ def unarchive_scope(
         The :class:`UnarchiveScope`.
 
     Raises:
-        RecurrenceGenerationError: See :func:`books_reading`.
+        RecurrenceGenerationError: See :func:`dropped_by_the_books`.
     """
-    books_opened_on = (
-        definition_books(definition, {}).opened_on if resolved is None
-        else resolved.books_opened_on
-    )
     own_day_inside, held_by = _own_day_inside(definition, calendar)
     return UnarchiveScope(
         definition=definition,
-        inside_the_books=books_reading(resolved, calendar).inside,
+        inside_the_books=dropped_by_the_books(definition, resolved, calendar),
         own_day_inside=own_day_inside,
         held_by=held_by,
-        books_opened_on=books_opened_on,
     )
 
 
@@ -587,7 +584,6 @@ def scope_holding_nothing_back(definition) -> UnarchiveScope:
         inside_the_books={},
         own_day_inside={},
         held_by={},
-        books_opened_on=None,
     )
 
 
@@ -639,7 +635,7 @@ def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
     Raises:
         RecurrenceResolutionError: The stored rule cannot be resolved
             (:func:`~app.services.recurring_definition.resolved_rule_of`).
-        RecurrenceGenerationError: See :func:`books_reading`.
+        RecurrenceGenerationError: See :func:`dropped_by_the_books`.
     """
     return unarchive_scope(
         definition, resolved_rule_of(definition, ctx), ctx.calendar(),
@@ -676,11 +672,9 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
             compared = scope.own_day_inside[row.id]
             key = (True, accounts_on(row).ids, scope.held_by[row.id])
         else:
-            compared = scope.inside_the_books[row.occurs_on]
-            key = (
-                False, accounts_of(scope.definition).newest.ids,
-                scope.books_opened_on,
-            )
+            dropped = scope.inside_the_books[row.occurs_on]
+            compared = dropped.compared
+            key = (False, dropped.accounts, dropped.opened_on)
         groups.setdefault((*key, compared.ends_a_paycheck), []).append(
             compared.day,
         )
@@ -784,11 +778,11 @@ def _opened_on(account_id: int) -> date | None:
 
 
 __all__ = [
-    "BooksReading",
+    "DroppedByBooks",
     "OwnDayHeld",
     "UnarchiveScope",
     "books_named",
-    "books_reading",
+    "dropped_by_the_books",
     "own_books_day",
     "own_day_held",
     "rows_held_where_they_sit",

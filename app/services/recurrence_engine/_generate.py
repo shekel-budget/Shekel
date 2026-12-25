@@ -99,9 +99,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         """
         txn = Transaction(
             **_derive_row_fields(
-                template,
-                dating.of_an_added_row(placement),
-                placement.place_in_line,
+                template, dating.of_an_added_row(placement),
             ).columns(),
             # The OWNER sits here beside the other four rather than inside
             # ``DerivedRowFields`` (plan step ``pay_calendar:C13-a``), for the
@@ -243,11 +241,7 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
         return ()
     dating = RowDating.of(template, comes_on=schedule.comes_on)
     return tuple(
-        _derive_row_fields(
-            template,
-            dating.of_an_added_row(placement),
-            placement.place_in_line,
-        )
+        _derive_row_fields(template, dating.of_an_added_row(placement))
         for placement in occurrences_to_write(
             row_selector_for(template, scenario_id), plan.placements,
         )

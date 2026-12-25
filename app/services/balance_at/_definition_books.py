@@ -24,7 +24,9 @@ anchor and, for a rule that begins in the future, its start -- and it is
 authored.  "Not before my account's books" is where the account's books
 START (``cash_ledger.books_starts``; card step#2436, **ruling#3954**): a
 configured loan's origination, from its terms, and every other account's
-governing ``budget.account_openings`` row, which is RESTATED.  A copy of
+governing ``budget.account_openings`` row, which is RESTATED.  **An item moved
+from a day on is on two accounts**, each for its own bills, so the floor is
+asked by the day a bill is due (step#5218).  A copy of
 either on the rule would be a second home needing a reconciler
 (``CLAUDE.md`` rule 14); reading it here, on every pass, is what makes the
 bound follow a restatement with nothing to keep in step.  Until
@@ -60,7 +62,9 @@ from app.services.recurrence import (
     ResolvedRecurrence,
     resolved_line,
 )
+from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
+
 
 @dataclass(frozen=True)
 class DefinitionBooks:
@@ -72,9 +76,9 @@ class DefinitionBooks:
     stating one cadence share a resolution only when BOTH agree.
 
     Attributes:
-        opened_on: The latest books start among the accounts the
-            definition moves money in (:func:`definition_books_opened_on`),
-            or ``None`` for no floor.
+        opened: The latest books start among the accounts the definition
+            moves money in (:func:`definition_books_opened_on`), or ``None``
+            for no floor, by the day a bill of it is due.
         envelopes: For each paycheck, whether the row there is an envelope, by
             what the definition says happens to money left over (step#6530): one
             is compared on its paycheck's LAST day (ruling **R-PC89**).  Never
@@ -82,13 +86,13 @@ class DefinitionBooks:
             payroll line's rule.
     """
 
-    opened_on: date | None
+    opened: ByDay[date | None]
     envelopes: EnvelopePaychecks
 
 
 def resolved_with_books(
     line: AuthoredLine, calendar: PayCalendar, books: DefinitionBooks,
-    due_dates: DueDateSchedule | None, card_days: CardDays | None,
+    due_dates: DueDateSchedule | None, card_days: ByDay[CardDays | None],
 ) -> ResolvedRecurrence | None:
     """Return what *line* MEANS on *calendar*, with what its definition decides attached.
 
@@ -122,12 +126,12 @@ def resolved_with_books(
             statement's due date, ``None`` for every other unit
             (:func:`~._definition_due_dates.definition_due_dates`'s answer).
         card_days: The days its rows came onto the card they are on, ``None``
-            off a card
+            for those off a card
             (:func:`~._definition_card_days.definition_card_days`'s answer
             over *books*).
 
     Returns:
-        The resolved value with ``books_opened_on``, ``envelopes``,
+        The resolved value with ``books_opened``, ``envelopes``,
         ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
         pay periods.
 
@@ -140,7 +144,7 @@ def resolved_with_books(
         return None
     return replace(
         resolved.as_envelopes_in(books.envelopes, calendar),
-        books_opened_on=books.opened_on, due_dates=due_dates, card_days=card_days,
+        books_opened=books.opened, due_dates=due_dates, card_days=card_days,
     )
 
 
@@ -163,8 +167,8 @@ def definition_books(
         (:func:`~app.utils.leftover.leftover_setting_of`).
     """
     return DefinitionBooks(
-        opened_on=definition_books_opened_on(
-            accounts_of(definition).newest.ids, memo,
+        opened=accounts_of(definition).map(
+            lambda accounts: definition_books_opened_on(accounts.ids, memo),
         ),
         envelopes=leftover_setting_of(definition).envelope_paychecks(),
     )
@@ -201,9 +205,9 @@ def definition_books_opened_on(
 ) -> date | None:
     """Return the LATEST day the books start among *account_ids*.
 
-    The floor a definition's occurrences start above: a transfer moves money
-    in both of its accounts, so neither's books may be written below, and the
-    later start is the binding one.  Each account's day is where its books
+    The floor the occurrences a definition has on them start above: a transfer
+    moves money in both of its accounts, so neither's books may be written below,
+    and the later start is the binding one.  Each account's day is where its books
     start (:func:`~app.services.cash_ledger.books_starts`,
     **ruling#3954**): a configured loan's origination, every other account's
     governing opening record -- the day every movement into it is judged by,

@@ -348,7 +348,9 @@ class TestPlacingARowOfAnExistingDefinition:
             )
             db.session.commit()
 
-            said = unruled_row_fields(row.template, RowDates(None, None, None))
+            said = unruled_row_fields(
+                row.template, RowDates(None, None, None, off_a_card=period.start_date),
+            )
             assert row.account_id == said.account_id
             assert row.name == said.name
             assert row.category_id == said.category_id

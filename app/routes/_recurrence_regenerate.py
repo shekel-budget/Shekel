@@ -111,7 +111,7 @@ class PreEditTemplateState:
             auto-generated row, so sweeping on a rename would silently delete
             it.
         accounts: The accounts it moved money in before the edit
-            (:attr:`~app.services.definition_accounts.LineAccounts.newest`): a bill's one, a
+            (:func:`~app.services.definition_accounts.accounts_of`, the newest): a bill's one, a
             transfer's two.  The account question compares them with those the edit
             leaves (**ruling#3230**, :func:`account_question`).
         category_id: The category it was filed under before the edit.  A

@@ -252,9 +252,8 @@ def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
     edit: the rows the chooser asks about (``routes._recurrence_account_question``), the
     rows "move" moves and the deleted rows "use" brings back on the definition's accounts
     (``recurrence_engine._conflicts``), and the rows "use" leaves held where the owner kept
-    them (:attr:`UseRestore.keep_their_hold`).  The accounts are its place's
-    (:meth:`~app.services.definition_accounts.LineAccounts.at`), so one planned before the
-    item was moved is not off them where it stayed.
+    them (:attr:`UseRestore.keep_their_hold`).  The accounts are those its item is on the
+    day the row is due, so one due before the item was moved is not off them where it stayed.
 
     Args:
         row: A row of the owner's.
@@ -265,7 +264,7 @@ def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
     """
     return (
         row.template is not None
-        and accounts_on(row) != accounts_of(row.template).at(row.place_in_line)
+        and accounts_on(row) != accounts_of(row.template).on(row.day_off_a_card)
     )
 
 

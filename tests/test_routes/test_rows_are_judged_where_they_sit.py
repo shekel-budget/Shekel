@@ -38,7 +38,7 @@ from app.models.transfer import Transfer
 from app.services import definition_unarchive, planned_rows_books, status_seam
 from app.services.balance_at import BalanceContext
 from app.services.definition_unarchive import (
-    books_reading,
+    dropped_by_the_books,
     rows_held_where_they_sit,
     unarchive_scope_on,
 )
@@ -55,6 +55,7 @@ from app.services.planned_rows_books import (
 from app.services.recurrence import RecurrenceResolutionError
 from app.services.recurring_definition import resolved_rule_of
 from app.utils.books_boundary import BooksDay
+from app.utils.by_day import ByDay
 from tests.test_routes.test_a_revert_below_the_books import _projected
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _open_books_directly,
@@ -542,7 +543,7 @@ class TestEachArmOfTheDoors:
 class TestAFloorlessDefinitionIsNotWalked:
     """The round-6 review's L3: a walk with no books floor drops nothing, so none is taken."""
 
-    def test_books_reading_answers_without_walking(
+    def test_what_the_books_drop_is_answered_without_walking(
         self, app, db, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """A rule the walk could not read refuses nothing where no answer depends on it."""
@@ -557,12 +558,10 @@ class TestAFloorlessDefinitionIsNotWalked:
 
             monkeypatch.setattr(definition_unarchive, "occurrence_walk", _unwalkable)
 
-            reading = books_reading(
-                replace(resolved, books_opened_on=None),
+            assert dropped_by_the_books(
+                rows[0].template, replace(resolved, books_opened=ByDay(None)),
                 calendar_for(seed_user["user"].id),
-            )
-
-            assert not reading.inside
+            ) == {}
 
 
 class TestTheLoadersPrefilter:

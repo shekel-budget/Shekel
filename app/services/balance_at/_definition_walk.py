@@ -61,6 +61,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from app.services._occurrence_claims import ClaimAsk, occurrences_to_write_each
 from app.services._template_rows import row_selector_for
+from app.services.definition_accounts import MoneyAccounts, accounts_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     compute_due_date,
@@ -138,6 +139,10 @@ class UnwrittenOccurrence(NamedTuple):
         series_number: The price series its row would read
             (:func:`~app.services.recurrence.price_series_at`): an older one for a bill
             of an older way of repeating.
+        accounts: The accounts its row would move money in
+            (:func:`~app.services.definition_accounts.accounts_of`), by the day it is due: a
+            definition moved from a day on is on two (step#5218), and a reader of one
+            account's money counts the occurrences on it.
     """
 
     template_id: int
@@ -146,6 +151,7 @@ class UnwrittenOccurrence(NamedTuple):
     due_date: date
     place_in_line: int
     series_number: int
+    accounts: MoneyAccounts
 
 
 def unwritten_occurrences_each(
@@ -257,10 +263,13 @@ def unwritten_occurrences_each(
                 series_number=price_series_at(
                     template.recurrence_rule, placement.place_in_line,
                 ),
+                accounts=accounts_of(template).on(recurrence.day_off_a_card(placement)),
             )
             for placement in placements
         ]
-        for template, placements in zip(templates, to_write, strict=True)
+        for template, recurrence, placements in zip(
+            templates, resolved, to_write, strict=True,
+        )
     ]
 
 

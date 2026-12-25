@@ -93,6 +93,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.services import balance_at, installment_calendar, loan_loaders
+from app.services.definition_accounts import accounts_of
 from app.services.line_places import DefinitionLine
 from app.services.loan_payment_line import contract_start_in_line
 from app.services.pay_calendar import calendar_for
@@ -109,10 +110,12 @@ from app.services.recurrence import (
     stop_on_closing_date,
 )
 from app.services.recurring_transfer_query import (
+    account_paid_into,
     active_recurring_transfer_template,
     destination_account,
 )
 from app.services.balance_at import BalanceContext
+from app.utils.by_day import ByDay
 from app.utils.dates import display_today
 from app.utils.log_events import (
     BUSINESS,
@@ -318,9 +321,46 @@ def loan_payment_window(
     # The column, then a lookup -- see
     # :func:`~app.services.recurring_transfer_query.destination_account` for
     # the joined-relationship staleness that rules out ``template.newest_to_account``.
-    # ``None`` is the same early return :func:`sync_loan_payment_start`
-    # makes for an account it cannot load.
-    account = destination_account(template)
+    return _stop_of(destination_account(template), resolved, ctx)
+
+
+def windows_of_loans_left(
+    template: "RecurrenceOwner | UnsavedDefinition",
+    resolved: ResolvedRecurrence, ctx: BalanceContext,
+) -> "ByDay[DerivedStop | None]":
+    """Return what stops *template*'s payments into each loan it has left since.
+
+    A payment moved "from Mar 1" pays the loan it was on until then (step#5218), so that
+    loan's payoff still stops the ones before: $400.00 a month into a van loan paid off
+    Jan 20, sent to Savings from Mar 1, owes the van nothing on Feb 1.
+
+    Args:
+        template: See :func:`loan_payment_window`, which answers for the account it is on now.
+        resolved: See :func:`loan_payment_window`.
+        ctx: See :func:`loan_payment_window`.
+
+    Returns:
+        The stop of each earlier account by the day its payment is due, ``None`` for one
+        that is no loan and for every day since the last change.
+    """
+    return ByDay.of(None, [
+        (until_day, _stop_of(account_paid_into(accounts), resolved, ctx))
+        for until_day, accounts in accounts_of(template).ended
+    ])
+
+
+def _stop_of(
+    account: Account | None, resolved: ResolvedRecurrence, ctx: BalanceContext,
+) -> DerivedStop | None:
+    """Return the stop *account* states for the payments into it, ``None`` for no loan.
+
+    Args:
+        account: The account they pay; ``None`` for a definition that pays into none, and
+            for the same early return :func:`sync_loan_payment_start` makes for one it
+            cannot load.
+        resolved: See :func:`loan_payment_window`.
+        ctx: See :func:`loan_payment_window`.
+    """
     if account is None:
         return None
     # ``loan_figures`` is asked for the not-a-loan answer as well as for the

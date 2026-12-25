@@ -69,7 +69,9 @@ def estimated_from_definitions(
     recurring transfer into the loan
     (:attr:`~app.services.balance_at._resolution.ResolvedLoan.definitions`,
     loaded once per pass; ruling **R-R35**: every one of them is a payment
-    against it):
+    against it), and each that paid it up to a day
+    (:attr:`~app.services.balance_at._resolution.ResolvedLoan.left`, step#5218), whose
+    occurrences on other accounts are none of the loan's:
 
     1. walk it through the seam's one definition walk
        (:func:`~._definition_walk.unwritten_occurrences_each`, every one of
@@ -119,7 +121,7 @@ def estimated_from_definitions(
 
     Returns:
         One :class:`PlannedPayment` per unanswered placeable occurrence of
-        every definition (``is_estimated=True``), carrying that occurrence
+        every definition into the loan (``is_estimated=True``), carrying that occurrence
         (:attr:`~._plan_records.PlannedPayment.unwritten`), in walk order per
         definition; the caller sorts.
 
@@ -128,8 +130,9 @@ def estimated_from_definitions(
             occurrence (an empty series, a derive-mode payment whose loan will
             not resolve) -- exactly where its written row would refuse.
     """
+    definitions = [*resolved.definitions, *resolved.left]
     walked = unwritten_occurrences_each(
-        resolved.definitions, ctx,
+        definitions, ctx,
         through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
     )
     # A list, not the map the door takes: two occurrences whose rows would
@@ -150,10 +153,9 @@ def estimated_from_definitions(
                 f"{unwritten.occurrence.isoformat()}"
             ),
         )
-        for template, unwrittens in zip(
-            resolved.definitions, walked, strict=True,
-        )
+        for template, unwrittens in zip(definitions, walked, strict=True)
         for unwritten in unwrittens
+        if unwritten.accounts.to_account_id == account.id
     ]
     cash = definition_cash_by_row(
         {row: subject for _unwritten, row, subject in occurrences},

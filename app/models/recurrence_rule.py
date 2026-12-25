@@ -5,10 +5,10 @@ One repeating definition's LINE: its occurrences in order, 1st, 2nd, 3rd...
 (**ruling#5682**).  A row says whose line it is and when it ends.  What the occurrences are
 planned under -- how often, which day, which paycheck pays them -- is in its
 :class:`~app.models.recurrence_stretch.RecurrenceStretch` rows, one for each set of terms
-the line has had, from the first occurrence each governs (step#5218), and the accounts the
-earlier ones are on in :mod:`app.models.ended_accounts`'.  Until that first table
+the line has had, from the first occurrence each governs (step#5218).  Until that table
 this one held the terms, one set a rule, and every edit wrote over the last, so an older
-unpaid bill's day was on its own saved row or nowhere.
+unpaid bill's day was on its own saved row or nowhere.  Which account each is on is no word of
+the line: the item says it (:mod:`app.models.ended_accounts`).
 
 **The END is one fact of the line and not of any one stretch**, so taking it away brings
 back whatever it stopped, a bill of the older dates included.  ``end_from_place`` is the
@@ -106,26 +106,23 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         # template names at most one rule because it has no column to name a
         # second with; a rule serves at most one template because of these.
         #
-        # Each doubles as the index the reverse lookup needs, which is every
-        # read of ``rule.user_id`` and every ORM load of the owner.
-        #
-        # CONSTRAINTS on the bill's arm and the transfer's since step#5218,
-        # because a key can only name one: an item's ended accounts are held
-        # under its schedule by this column
-        # (:mod:`app.models.ended_accounts`), so a transfer's schedule cannot
-        # hold a bill's.  A NULL is never another's equal, so the rows of the
-        # other arms are not refused.
-        db.UniqueConstraint(
+        # PARTIAL for the reason the precedent table's twins are: half this
+        # table's rows carry NULL in either key, and an index over those NULLs
+        # answers no query.  Each doubles as the index the reverse lookup
+        # needs, which is every read of ``rule.user_id`` and every ORM load of
+        # the owner.
+        db.Index(
+            "uq_recurrence_rules_transaction_template_id",
             "transaction_template_id",
-            name="uq_recurrence_rules_transaction_template_id",
+            unique=True,
+            postgresql_where=db.text("transaction_template_id IS NOT NULL"),
         ),
-        db.UniqueConstraint(
+        db.Index(
+            "uq_recurrence_rules_transfer_template_id",
             "transfer_template_id",
-            name="uq_recurrence_rules_transfer_template_id",
+            unique=True,
+            postgresql_where=db.text("transfer_template_id IS NOT NULL"),
         ),
-        # The payroll line's is PARTIAL for the reason the precedent table's
-        # twins are: most of this table's rows carry NULL in it, and an index
-        # over those NULLs answers no query.
         db.Index(
             "uq_recurrence_rules_paycheck_line_id",
             "paycheck_line_id",
@@ -254,26 +251,6 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         passive_deletes=True,
         lazy="joined",
         order_by="RecurrenceStretch.from_place",
-    )
-    # The accounts its earlier occurrences are on, each with the last place it held
-    # (:mod:`app.models.ended_accounts`).  Only a bill's schedule can hold the first and
-    # only a transfer's the second.  ``lazy="joined"`` as :attr:`stretches` is and for its
-    # reason: whoever reads an item's account asks which place it is of.
-    bill_ended_accounts = db.relationship(
-        "BillEndedAccount",
-        back_populates="rule",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-        lazy="joined",
-        order_by="BillEndedAccount.until_place",
-    )
-    transfer_ended_accounts = db.relationship(
-        "TransferEndedAccounts",
-        back_populates="rule",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-        lazy="joined",
-        order_by="TransferEndedAccounts.until_place",
     )
     # The owning definition, one arm of the exclusive arc each.  MANY-TO-ONE
     # onto a primary key, so SQLAlchemy resolves each from the identity map

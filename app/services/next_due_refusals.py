@@ -22,6 +22,7 @@ from app.services.recurrence import (
     Occurrence,
     ResolvedRecurrence,
     books_admit,
+    placed,
 )
 from app.services.recurring_definition import UnsavedDefinition
 
@@ -58,19 +59,20 @@ def counted_already(
         line: The line as it stands.
         repeat: What the save leaves, its accounts' openings attached.
         day: The settled date.
-        definition: The accounts, one of which the sentence names.
+        definition: The accounts the save leaves, one of which the sentence names.
 
     Returns:
         The sentence its owner reads.
     """
-    if books_admit(
-        repeat, line.ctx.calendar(), Occurrence(repeat.newest.from_place, day),
-    ):
+    calendar, due = line.ctx.calendar(), Occurrence(repeat.newest.from_place, day)
+    if books_admit(repeat, calendar, due):
         return None
+    placement = placed(repeat, calendar, due)
+    opened_on = repeat.books_floor(placement)
+    accounts = accounts_of(definition).on(repeat.day_off_a_card(placement))
     return _COUNTED_ALREADY.format(
-        day=worded(day),
-        books=books_named(accounts_of(definition).newest.ids, repeat.books_opened_on),
-        opened=worded(repeat.books_opened_on),
+        day=worded(day), books=books_named(accounts.ids, opened_on),
+        opened=worded(opened_on),
     )
 
 

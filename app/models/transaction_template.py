@@ -166,6 +166,19 @@ class TransactionTemplate(
         cascade="all, delete-orphan",
         back_populates="transaction_template",
     )
+    # The account its bills due up to a day are on, where its owner moved it from a day
+    # typed (:mod:`app.models.ended_accounts`, step#5218).  ``lazy="joined"``, as
+    # :attr:`leftover_changes` is and for its reason: which account a bill is on is asked
+    # of nearly every row loaded.
+    # :func:`app.services.definition_accounts.write_accounts` is the only writer.
+    ended_accounts = db.relationship(
+        "BillEndedAccount",
+        back_populates="template",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="joined",
+        order_by="BillEndedAccount.until_day",
+    )
     transaction_type = db.relationship("TransactionType", lazy="joined")
     transactions = db.relationship(
         "Transaction", back_populates="template", lazy="select"

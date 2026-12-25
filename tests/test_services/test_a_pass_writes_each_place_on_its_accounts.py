@@ -1,11 +1,12 @@
-"""A pass writes each occurrence of an item on the account that occurrence is on.
+"""A pass writes each occurrence of an item on the account the item is on that day.
 
-step#5218's task#7041.  Rent of every paycheck was on Checking for its first two and is on
-Savings since; a transfer into Savings came out of Checking for its first two and comes out
-of Reserve since.  Whenever a pass makes those rows, or brings them into line, the first two
-are on Checking.
+step#5218's task#7041 and task#7044.  Rent of every paycheck was on Checking until the day
+before its third and is on Savings since; a transfer into Savings came out of Checking for
+its first two and comes out of Reserve since.  Whenever a pass makes those rows, or brings
+them into line, the first two are on Checking.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -80,17 +81,18 @@ def _put_by(seed_user, accounts, paychecks):
     return make_transfer_template(db.session, seed_user, savings)
 
 
-def _moved_from_the_third(item, accounts):
-    """Move *item* as an account change starting at its third occurrence leaves it."""
+def _moved_from_the_third(item, accounts, paychecks):
+    """Move *item* as an account change from its third paycheck's first day leaves it."""
+    until_day = paychecks[2].start_date - timedelta(days=1)
     if hasattr(item, "newest_account_id"):
         item.newest_account_id = accounts.savings
-        item.recurrence_rule.bill_ended_accounts.append(
-            BillEndedAccount(until_place=2, account_id=accounts.checking),
+        item.ended_accounts.append(
+            BillEndedAccount(until_day=until_day, account_id=accounts.checking),
         )
     else:
         item.newest_from_account_id = accounts.reserve
-        item.recurrence_rule.transfer_ended_accounts.append(TransferEndedAccounts(
-            until_place=2, from_account_id=accounts.checking,
+        item.ended_accounts.append(TransferEndedAccounts(
+            until_day=until_day, from_account_id=accounts.checking,
             to_account_id=accounts.savings,
         ))
     db.session.flush()
@@ -137,7 +139,7 @@ class TestABill:
     @_EITHER_PASS
     def test_new_rows_are_made_on_their_own(self, rent, accounts, paychecks, act):
         """A schedule planned after the move plans its older bills where they were due."""
-        _moved_from_the_third(rent, accounts)
+        _moved_from_the_third(rent, accounts, paychecks)
 
         _pass_over(rent, paychecks, recurrence_engine, act)
 
@@ -147,7 +149,7 @@ class TestABill:
         """All ten were made on Checking; the eight from the third go to Savings."""
         _pass_over(rent, paychecks, recurrence_engine, "generate_for_template")
         assert set(_rows_of_rent(rent).values()) == {(accounts.checking,)}
-        _moved_from_the_third(rent, accounts)
+        _moved_from_the_third(rent, accounts, paychecks)
 
         _pass_over(rent, paychecks, recurrence_engine, "regenerate_for_template")
 
@@ -155,7 +157,7 @@ class TestABill:
 
     def test_an_answer_of_move_puts_a_row_on_its_own(self, rent, accounts, paychecks):
         """A row its owner put on Reserve: the second goes to Checking, the sixth to Savings."""
-        _moved_from_the_third(rent, accounts)
+        _moved_from_the_third(rent, accounts, paychecks)
         _pass_over(rent, paychecks, recurrence_engine, "generate_for_template")
         moved = db.session.query(Transaction).filter(
             Transaction.template_id == rent.id, Transaction.place_in_line.in_((2, 6)),
@@ -176,7 +178,7 @@ class TestABill:
     ):
         """The first two are where they belong, and would not be asked about."""
         _pass_over(rent, paychecks, recurrence_engine, "generate_for_template")
-        _moved_from_the_third(rent, accounts)
+        _moved_from_the_third(rent, accounts, paychecks)
 
         off = {
             row.place_in_line for row in db.session.query(Transaction).filter(
@@ -202,8 +204,8 @@ class TestATransfer:
 
     @_EITHER_PASS
     def test_new_ones_are_made_between_their_own(self, put_by, accounts, paychecks, act):
-        """Both accounts are the place's, whichever of them the edit changed."""
-        _moved_from_the_third(put_by, accounts)
+        """Both accounts are the day's, whichever of them the edit changed."""
+        _moved_from_the_third(put_by, accounts, paychecks)
 
         _pass_over(put_by, paychecks, transfer_recurrence, act)
 
@@ -214,7 +216,7 @@ class TestATransfer:
     ):
         """All ten were made from Checking; the eight from the third come from Reserve."""
         _pass_over(put_by, paychecks, transfer_recurrence, "generate_for_template")
-        _moved_from_the_third(put_by, accounts)
+        _moved_from_the_third(put_by, accounts, paychecks)
 
         _pass_over(put_by, paychecks, transfer_recurrence, "regenerate_for_template")
 
@@ -224,7 +226,7 @@ class TestATransfer:
         self, put_by, accounts, paychecks,
     ):
         """Its owner turned the second and the sixth round to come from the other account."""
-        _moved_from_the_third(put_by, accounts)
+        _moved_from_the_third(put_by, accounts, paychecks)
         _pass_over(put_by, paychecks, transfer_recurrence, "generate_for_template")
         moved = db.session.query(Transfer).filter(
             Transfer.transfer_template_id == put_by.id,

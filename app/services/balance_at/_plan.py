@@ -659,7 +659,8 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     ) + _planned_from_record(record.unseen_payments, ctx.as_of)
 
     last_anchor = max(reset.on_date for reset in facts.resets)
-    if resolved.definitions:
+    estimated: list[PlannedPayment] = []
+    if resolved.definitions or resolved.left:
         # The walk's window: past the contract's last installment, or the
         # same span past the READ when the loan has outlived it -- a matured
         # loan still owing, with a live definition, is paid by that
@@ -674,12 +675,13 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
                 add_months(fwd.as_of, _PAYOFF_EXTENSION_MONTHS),
             ),
         )
-    else:
-        # No definition at all: the plan is the contract line
-        # (ruling#3982), less what a planned payment pays.  Listed AFTER the
-        # planned payments below, whose sort is stable, so one planned on the
+    if not resolved.definitions:
+        # Nothing recurring pays it from here on: the plan is the contract line
+        # (ruling#3982), less what a planned payment pays and what a definition
+        # that has left the loan still does.  Listed AFTER both, whose sort
+        # below is stable, so one planned on the
         # term's last installment pays before the closing payment sweeps up.
-        estimated = _estimated_from_contract(facts, planned, fwd)
+        estimated += _estimated_from_contract(facts, planned + estimated, fwd)
 
     # An installment due at or before the loan's latest assertion is INSIDE
     # that assertion, planned or estimated (ruling R-R72): the settled walk

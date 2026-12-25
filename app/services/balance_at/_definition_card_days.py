@@ -36,9 +36,10 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services.card_row_dates import RowDating
-from app.services.definition_accounts import accounts_of
+from app.services.card_row_dates import OnItsAccount, RowDating
+from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.recurrence import CardDays, RowsComeOn
+from app.utils.by_day import ByDay
 
 
 @dataclass(frozen=True)
@@ -60,18 +61,21 @@ class CardRowMemo:
 
 
 def definition_card_days(
-    definition: object | None, opened_on: date | None, memo: CardRowMemo,
+    definition: object | None, opened: ByDay[date | None], memo: CardRowMemo,
     comes_on: RowsComeOn | None = None,
-) -> CardDays | None:
-    """Return the days *definition*'s rows came onto its card, or ``None`` off a card.
+) -> ByDay[CardDays | None]:
+    """Return the days *definition*'s rows came onto its card, ``None`` for those off one.
+
+    **By the day a row is due**, as its account is (step#5218): a bill moved to a card from
+    Mar 1 has its card's days from Mar 1's on, and none before.
 
     Args:
         definition: What moves the money: a transaction or transfer template, the form
             preview's :class:`~app.services.recurring_definition.UnsavedDefinition`,
             which has no rows, or ``None`` (a payroll line's rule).  Assumed the pass
             owner's, as the books floor assumes its accounts are.
-        opened_on: The day the definition's books open
-            (:attr:`~._definition_books.DefinitionBooks.opened_on`); ``None`` compares
+        opened: The day the definition's books open
+            (:attr:`~._definition_books.DefinitionBooks.opened`); ``None`` compares
             nothing, so nothing is read.
         memo: The pass's :class:`CardRowMemo`, filled here.
         comes_on: What the save this pass is, or a form's preview of one, says of the
@@ -83,20 +87,51 @@ def definition_card_days(
         the rest, and nothing reads them: the walk compares an envelope on its paycheck's
         last day (:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`).
     """
-    if definition is None or opened_on is None:
-        return None
-    account_id = accounts_of(definition).newest.destination_id
-    if account_id is None:
-        return None
-    if account_id not in memo.accounts:
-        memo.accounts[account_id] = db.session.get(Account, account_id)
-    dating = RowDating.of(definition, comes_on=comes_on)
-    if dating.today is None:
+    if definition is None:
+        return ByDay(None)
+    accounts = accounts_of(definition)
+    # Read before the dating reads each again, which holds none of them.
+    asked = [
+        held.destination_id for held in accounts.answers if held.destination_id is not None
+    ]
+    if not asked or not any(opened.answers):
+        return ByDay(None)
+    for account_id in asked:
+        if account_id not in memo.accounts:
+            memo.accounts[account_id] = db.session.get(Account, account_id)
+    dating = RowDating.of(definition, comes_on=comes_on).accounts
+    # By the item's own stretches: a transfer's source can move while its card stays, and
+    # the books with it.
+    return ByDay.of(
+        _days_on(definition, dating.newest, opened.newest, memo, comes_on),
+        [
+            (until_day, _days_on(
+                definition, dating.on(until_day), opened.on(until_day), memo, comes_on,
+            ))
+            for until_day, _held in accounts.ended
+        ],
+    )
+
+
+def _days_on(
+    definition: object, on: OnItsAccount, opened_on: date | None, memo: CardRowMemo,
+    comes_on: RowsComeOn | None,
+) -> CardDays | None:
+    """Return :func:`definition_card_days`' answer for the rows on one of its accounts.
+
+    Args:
+        definition: See :func:`definition_card_days`.
+        on: The account, and the owner's day where it is a card.
+        opened_on: The day the books of the accounts they are on open.
+        memo: See :func:`definition_card_days`.
+        comes_on: See :func:`definition_card_days`.
+    """
+    if opened_on is None or on.today is None:
         return None
     answered = tuple(
-        (answers, dating.came_on(on_account, saved))
+        (answers, on.came_on(on_account, saved))
         for answers, (on_account, saved) in _rows_of(
-            definition, account_id, opened_on, memo,
+            definition, on.account_id, opened_on, memo,
         ).items()
     )
     if not answered and comes_on is None:
@@ -150,17 +185,17 @@ def _rows_on_the_card(
     """
     if model is TransferTemplate:
         row, template_id = Transfer, Transfer.transfer_template_id
-        on_card, row_account = TransferTemplate.newest_to_account_id, Transfer.to_account_id
+        row_account = Transfer.to_account_id
     else:
         row, template_id = Transaction, Transaction.template_id
-        on_card, row_account = TransactionTemplate.newest_account_id, Transaction.account_id
+        row_account = Transaction.account_id
     by_definition: dict[int, dict] = {}
     for owner_id, place, occurrence, on_account, saved in (
         db.session.query(
             template_id, row.place_in_line, row.occurs_on, row_account, row.on_card_from,
         )
         .join(model, model.id == template_id)
-        .filter(on_card == card_id, row.occurs_on <= opened_on)
+        .filter(moves_money_in(model, card_id), row.occurs_on <= opened_on)
         .order_by(row.is_deleted.desc(), row.id)
         .all()
     ):

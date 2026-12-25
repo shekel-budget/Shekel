@@ -215,7 +215,7 @@ def account_question(
     dating = RowDating.of(template)
     moved = {
         row.id: RowOnAccounts(
-            *accounts.at(row.place_in_line),
+            *accounts.on((row if left is None else left).day_off_a_card),
             # A moved row's date is the definition's, stated for its new accounts.
             dating.of_a_row_put_here(row).due_date if left is None else left.due_date,
             row.pay_period_id if left is None else left.pay_period_id,

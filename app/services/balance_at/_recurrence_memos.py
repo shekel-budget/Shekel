@@ -196,7 +196,7 @@ class RecurrenceMemosMixin:
                 occurrence by the day a row nobody wrote would have had.
 
         Returns:
-            The resolved value with ``books_opened_on``, ``envelopes``,
+            The resolved value with ``books_opened``, ``envelopes``,
             ``due_dates`` and ``card_days`` set, or ``None`` when the owner has
             no pay periods.
 
@@ -210,7 +210,7 @@ class RecurrenceMemosMixin:
         books = definition_books(definition, self._books_opened_on)
         due_dates = definition_due_dates(line, definition, self._card_due_dates)
         card_days = definition_card_days(
-            definition, books.opened_on, self._card_rows, comes_on,
+            definition, books.opened, self._card_rows, comes_on,
         )
         key = (line, books, due_dates, card_days)
         if key not in self._recurrences:
@@ -240,7 +240,8 @@ class RecurrenceMemosMixin:
             (
                 account_id
                 for definition in definitions
-                for account_id in accounts_of(definition).newest.ids
+                for accounts in accounts_of(definition).answers
+                for account_id in accounts.ids
             ),
             self._books_opened_on,
         )

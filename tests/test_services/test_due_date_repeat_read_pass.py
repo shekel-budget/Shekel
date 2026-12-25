@@ -245,8 +245,8 @@ class TestThePassAttachesTheCardsDates:
             to_amex = _payment(seed_user, amex, name="Pay the Amex")
             ctx = BalanceContext.build(seed_user["user"].id)
             # The plant: the two agree on the books, so only the dates part them.
-            assert ctx.resolved_recurrence_of(to_visa.recurrence_rule).books_opened_on == (
-                ctx.resolved_recurrence_of(to_amex.recurrence_rule).books_opened_on
+            assert ctx.resolved_recurrence_of(to_visa.recurrence_rule).books_opened == (
+                ctx.resolved_recurrence_of(to_amex.recurrence_rule).books_opened
             )
 
             assert _occurrences(to_visa, ctx) == _DUE_ON_27

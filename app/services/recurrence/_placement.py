@@ -346,6 +346,24 @@ def occurrence_placements(
     )
 
 
+def placed(
+    resolved: ResolvedRecurrence, calendar: PayCalendar, occurrence: Occurrence,
+) -> OccurrencePlacement:
+    """Return *occurrence* in the paycheck that funds it, saved or projected.
+
+    Args:
+        resolved: The recurrence.
+        calendar: The owner's pay-period schedule.
+        occurrence: One of the dates *resolved* names, with its place.
+    """
+    terms = resolved.terms_at(occurrence.place_in_line)
+    return OccurrencePlacement(
+        occurrence=occurrence.day,
+        place_in_line=occurrence.place_in_line,
+        period=_searches(calendar, terms.placement).projecting(occurrence.day),
+    )
+
+
 def books_admit(
     resolved: ResolvedRecurrence, calendar: PayCalendar, occurrence: Occurrence,
 ) -> bool:
@@ -363,12 +381,7 @@ def books_admit(
         ``True`` when both walks keep it: its row falls after the books open, or no
         paycheck holds it (:func:`_lands_inside_the_books`).
     """
-    terms = resolved.terms_at(occurrence.place_in_line)
-    return _lands_inside_the_books(resolved, OccurrencePlacement(
-        occurrence=occurrence.day,
-        place_in_line=occurrence.place_in_line,
-        period=_searches(calendar, terms.placement).projecting(occurrence.day),
-    ))
+    return _lands_inside_the_books(resolved, placed(resolved, calendar, occurrence))
 
 
 def _placements(
@@ -414,7 +427,9 @@ def _walk(
     """Return every occurrence *resolved* NAMES through *through*, placed by *seat*.
 
     Before the books: the closing and a count bound are applied by
-    :func:`occurrences`, the books by :func:`_by_the_books` over this.
+    :func:`occurrences`, the books by :func:`_by_the_books` over this.  One past the
+    stop of an account the definition has left is not named, as one past the closing is
+    not (:meth:`~._resolution.ResolvedRecurrence.is_owed_there`).
     Refuses before the empty-schedule short-circuit, so every caller refuses
     exactly what :func:`occurrences` and :func:`place` refuse.
 
@@ -442,7 +457,7 @@ def _walk(
         occurrences(resolved, calendar, through=window_end),
         key=lambda occurrence: (occurrence.day, occurrence.place_in_line),
     )
-    return tuple(
+    placements = (
         OccurrencePlacement(
             occurrence=occurrence.day,
             place_in_line=occurrence.place_in_line,
@@ -450,6 +465,7 @@ def _walk(
         )
         for occurrence in named
     )
+    return tuple(one for one in placements if resolved.is_owed_there(one))
 
 
 def _by_the_books(
@@ -488,7 +504,7 @@ def _lands_inside_the_books(
     when it fires; the ACCOUNT says where the app keeps books, and money on
     or before an account's opening day is already inside its opening equity
     (ruling **R-HG**).  So an occurrence whose row would land on or before
-    :attr:`~._resolution.ResolvedRecurrence.books_opened_on` -- the latest
+    :meth:`~._resolution.ResolvedRecurrence.books_floor` -- the latest
     opening across every account the definition moves money in -- is not a
     ROW the app models, and neither walk keeps it: generation cannot write
     it, the loan estimate cannot price it, and a screen cannot list it.  The
@@ -513,7 +529,7 @@ def _lands_inside_the_books(
     strand a still-projected row below the books
     (``app.services.planned_rows_books``) read the other half of the same
     split, :func:`occurrence_walk`'s ``below_the_books``
-    (``definition_unarchive.books_reading``) -- so each refuses exactly the
+    (``definition_unarchive.dropped_by_the_books``) -- so each refuses exactly the
     occurrences this stops keeping.
 
     **An UNPLACED occurrence is kept**, because it has no row day to compare
@@ -533,8 +549,10 @@ def _lands_inside_the_books(
     Returns:
         ``True`` when the placement stays in the walk.
     """
-    floor = resolved.books_opened_on
-    if floor is None or placement.period is None:
+    if placement.period is None:
+        return True
+    floor = resolved.books_floor(placement)
+    if floor is None:
         return True
     return books_hold(
         floor, resolved.books_day(placement).day,
@@ -556,7 +574,7 @@ def placements_below_the_books(
     (``occurs_on``), so a live row answering one of these is a row the next
     pass to reach it retires.  The doors that refuse to strand an unpaid row
     read the same half off :func:`occurrence_walk` itself
-    (``definition_unarchive.books_reading``, one walk per check since plan
+    (``definition_unarchive.dropped_by_the_books``, one walk per check since plan
     step ``pay_calendar:C18-a``'s ruling **R-PC98**) rather than the row's
     stored due day, which the save's regeneration re-dates by the NEW rule
     (funding a bill from the paycheck containing its date moves its cash day
@@ -568,7 +586,7 @@ def placements_below_the_books(
 
     Args:
         resolved: The recurrence, carrying its books floor
-            (:attr:`~._resolution.ResolvedRecurrence.books_opened_on`) --
+            (:attr:`~._resolution.ResolvedRecurrence.books_opened`) --
             the floor the save being graded would leave.
         calendar: The owner's pay-period schedule.
 
@@ -580,7 +598,7 @@ def placements_below_the_books(
     Raises:
         RecurrenceGenerationError: See :func:`occurrence_placements`.
     """
-    if resolved.books_opened_on is None:
+    if not resolved.has_a_books_floor:
         return ()
     return occurrence_walk(resolved, calendar).below_the_books
 
@@ -726,6 +744,7 @@ __all__ = [
     "occurrence_walk",
     "paydays_taken",
     "place",
+    "placed",
     "placements_below_the_books",
     "projected_occurrence_placements",
 ]

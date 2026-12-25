@@ -39,6 +39,7 @@ from app.services.balance_at import (
 from app.services.generation_schedule import GenerationSchedule
 from app.services.planned_rows_books import first_row_an_opening_strands
 from app.services.recurring_definition import read_definition
+from app.utils.by_day import ByDay
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -597,7 +598,7 @@ class TestWhichRowSpeaksForAnOccurrence:
         }))
         db.session.commit()
 
-        days = definition_card_days(bill, _JAN_20, CardRowMemo())
+        days = definition_card_days(bill, ByDay(_JAN_20), CardRowMemo()).newest
 
         assert days.answered == ((live.place_in_line, _JAN_22),)
 
@@ -619,7 +620,7 @@ class TestWhichRowSpeaksForAnOccurrence:
         later.occurs_on, later.on_card_from = _JAN_16, date(2026, 1, 18)
         db.session.commit()
 
-        days = definition_card_days(bill, _JAN_20, CardRowMemo())
+        days = definition_card_days(bill, ByDay(_JAN_20), CardRowMemo()).newest
 
         assert dict(days.answered) == {
             live.place_in_line: _JAN_22, later.place_in_line: date(2026, 1, 18),
@@ -635,7 +636,8 @@ class TestWhichRowSpeaksForAnOccurrence:
         memo = CardRowMemo()
 
         days = [
-            definition_card_days(bill, _JAN_20, memo) for bill in (first, second)
+            definition_card_days(bill, ByDay(_JAN_20), memo).newest
+            for bill in (first, second)
         ]
 
         assert [[came_on for _answers, came_on in day.answered] for day in days] == (

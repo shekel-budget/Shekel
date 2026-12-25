@@ -399,8 +399,8 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     same request -- the card-move hold in
     :func:`~app.services.use_the_template.restored_by_use` reads it -- would
     otherwise see the account the row left until the session expired it.  The
-    account is the one its definition gives its place in the line
-    (:meth:`~app.services.definition_accounts.LineAccounts.at`).
+    account is the one its definition is on the day it is due
+    (:func:`~app.services.definition_accounts.accounts_of`).
 
     **Onto a card its dates move with it** (ruling#2965, **ruling#4836**): no pass
     re-dates a row its owner holds, so it is dated here, today where its own date has
@@ -413,7 +413,7 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     """
     dates = RowDating.of(txn.template).of_a_row_put_here(txn)
     txn.account = db.session.get(
-        Account, accounts_of(txn.template).at(txn.place_in_line).account_id,
+        Account, accounts_of(txn.template).on(dates.off_a_card).account_id,
     )
     txn.stated_due_date = dates.due_date
     txn.on_card_from = dates.on_card_from

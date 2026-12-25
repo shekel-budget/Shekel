@@ -54,18 +54,19 @@ an estimate is priced through those arms now
 """
 
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.orm import joinedload
 
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
+from app.models.ended_accounts import TransferEndedAccounts
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
-from app.services.definition_accounts import accounts_of
+from app.services.definition_accounts import MoneyAccounts, accounts_of
 from app.services.recurrence import definition_recurs
 
 if TYPE_CHECKING:
@@ -120,10 +121,40 @@ def destination_account(
         is NOT NULL under an ``ON DELETE RESTRICT`` foreign key -- and a
         pending one generates nothing either way.
     """
-    account_id = accounts_of(template).newest.to_account_id
-    if account_id is None:
+    return account_paid_into(accounts_of(template).newest)
+
+
+def endpoints(accounts: MoneyAccounts) -> tuple[Account, Account]:
+    """Return the two accounts a transfer on *accounts* moves money between, source first."""
+    return (
+        db.session.get(Account, accounts.from_account_id),
+        db.session.get(Account, accounts.to_account_id),
+    )
+
+
+def account_paid_into(accounts: MoneyAccounts) -> Account | None:
+    """Return the account *accounts* pay into, or ``None`` for a bill's.
+
+    Args:
+        accounts: The ones a definition is on now, or up to a day
+            (:func:`~app.services.definition_accounts.accounts_of`).
+    """
+    if accounts.to_account_id is None:
         return None
-    return db.session.get(Account, account_id)
+    return db.session.get(Account, accounts.to_account_id)
+
+
+class TransfersInto(NamedTuple):
+    """The active recurring transfers with an occurrence into one account.
+
+    Attributes:
+        now: Those that pay into it from here on, oldest first.
+        left: Those that did up to a day and pay another account since (step#5218), oldest
+            first.  Each is asked occurrence by occurrence which account it pays.
+    """
+
+    now: list[TransferTemplate]
+    left: list[TransferTemplate]
 
 
 def _recurring_transfers(
@@ -214,8 +245,30 @@ def active_recurring_transfer_templates(
         The active recurring :class:`TransferTemplate` rows, ascending by id;
         ``[]`` when the account has no recurring funding transfer.
     """
-    return _recurring_transfers(
-        user_id, TransferTemplate.newest_to_account_id == account_id,
+    return transfers_into(account_id, user_id).now
+
+
+def transfers_into(account_id: int, user_id: int) -> TransfersInto:
+    """Return the active recurring transfers paying INTO *account_id*, now or up to a day.
+
+    :func:`active_recurring_transfer_templates`' load, with those that have left the
+    account since beside it: what a loan's forward plan walks, since $300.00 due Feb 1 of a
+    payment moved from Mar 1 is still the loan's.  One statement for the two.
+
+    Args:
+        account_id: The destination account.
+        user_id: The owning user (scopes the query -- ownership is established
+            by the caller's chokepoint).
+    """
+    ever = _recurring_transfers(user_id, or_(
+        TransferTemplate.newest_to_account_id == account_id,
+        TransferTemplate.ended_accounts.any(
+            TransferEndedAccounts.to_account_id == account_id,
+        ),
+    ))
+    return TransfersInto(
+        now=[one for one in ever if one.newest_to_account_id == account_id],
+        left=[one for one in ever if one.newest_to_account_id != account_id],
     )
 
 

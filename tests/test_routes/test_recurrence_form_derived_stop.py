@@ -497,8 +497,9 @@ class TestTheIdentityIsReadOffThePass:
         loan-destination render, which this counter could not have taken (the
         old predicate reached the query through an import alias this patch
         does not see).  What it grades is the NEW path: counted at the query's
-        own definition -- ``active_recurring_transfer_templates``, the ONE
-        query for every definition into the loan since plan step R16-b-2,
+        own definition -- ``transfers_into``, the ONE query for every definition into
+        the loan (``active_recurring_transfer_templates``, which plan step R16-b-2 made
+        it, reads it too since step#5218),
         which the pass's resolution reaches by name at call time and from
         whose first row the standing payment is read; the control is a SECOND
         pass, on which the count must move, so a counter that never fires
@@ -508,7 +509,7 @@ class TestTheIdentityIsReadOffThePass:
             loan = _loan(seed_user)
             tpl = _payment_into(seed_user, loan)
             calls = []
-            real = recurring_transfer_query.active_recurring_transfer_templates
+            real = recurring_transfer_query.transfers_into
 
             def counting(account_id, user_id):
                 calls.append(account_id)
@@ -516,7 +517,7 @@ class TestTheIdentityIsReadOffThePass:
 
             monkeypatch.setattr(
                 recurring_transfer_query,
-                "active_recurring_transfer_templates",
+                "transfers_into",
                 counting,
             )
             ctx = _ctx(seed_user)

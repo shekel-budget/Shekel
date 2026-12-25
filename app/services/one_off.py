@@ -605,7 +605,11 @@ def place_row_of(
     """
     row = Transaction(
         **unruled_row_fields(
-            definition, RowDates(due_date, on_card_from, None),
+            definition,
+            RowDates(
+                due_date, on_card_from, None,
+                off_a_card=period.start_date if due_date is None else due_date,
+            ),
         ).columns(),
         user_id=definition.user_id,
         template_id=definition.id,

@@ -298,6 +298,7 @@ from app.services.recurrence._placement import (
     occurrence_walk,
     paydays_taken,
     place,
+    placed,
     placements_below_the_books,
     projected_occurrence_placements,
 )
@@ -467,6 +468,7 @@ __all__ = [
     "occurrences",
     "picker_model",
     "place",
+    "placed",
     "placed_occurrences",
     "price_series_at",
     "placed_periods",

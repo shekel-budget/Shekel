@@ -40,6 +40,8 @@ row on checking, so that envelope counted $500.00 and its $165.00 again inside
 the card's payment.
 
 No clock, no Flask, no query of its own: every figure arrives as an argument,
+the two accounts an estimated transfer is named from are read by id
+(:func:`~app.services.recurring_transfer_query.endpoints`),
 and what an item's status is drawn as is the grid's own answer
 (:func:`~app.services.grid_view_service.drawn_status`).
 """
@@ -55,6 +57,7 @@ from app.services.balance_at import EstimatedFlow
 from app.services.calendar_infrequency import estimate_is_infrequent, is_infrequent
 from app.services.grid_view_service import drawn_status
 from app.services.pay_calendar import PayCadence
+from app.services.recurring_transfer_query import endpoints
 from app.services.transfer_legs import PlanItem, cell_key, leg_label
 
 # Day cells show at most this many named flow lines; any beyond collapse to
@@ -232,8 +235,9 @@ def build_estimated_day_entry(
     ``pay_calendar:C9``, task#3945; ruling#3930: priced as its row
     would be).  A generated row takes its definition's name and category
     (``recurrence_engine._amounts``, ``transfer_recurrence``), and a
-    transfer's is drawn as a leg named from its endpoints
-    (:func:`~app.services.transfer_legs.leg_label`).  It is never paid: no
+    transfer's is drawn as a leg named from its own endpoints
+    (:func:`~app.services.transfer_legs.leg_label`), which are not its
+    definition's where that was moved from a later day.  It is never paid: no
     row exists to settle.
 
     Args:
@@ -252,13 +256,13 @@ def build_estimated_day_entry(
         A frozen DayEntry dataclass.
     """
     template = flow.template
+    unwritten = flow.priced.unwritten
     if isinstance(template, TransferTemplate):
-        expense, income = leg_label(template.newest_from_account, template.newest_to_account)
+        expense, income = leg_label(*endpoints(unwritten.accounts))
         name = income if flow.is_income else expense
     else:
         name = template.name
     amount = flow.priced.cash
-    unwritten = flow.priced.unwritten
     return DayEntry(
         item_key=EstimateKey(
             table=type(template).__tablename__,

@@ -1,11 +1,11 @@
-"""How a pay calendar is COUNTED: how many paydays a month or a year holds.
+"""The paydays a pay calendar knows, in order, and how many a month or a year holds.
 
 The package's FOURTH shape.  :mod:`._searches` answers "which period is X",
 :mod:`._views` answers "which SLICE of this schedule does a surface report
 over", :mod:`._walks` answers "keep giving me paychecks from here".  This one
-answers **"how many times was this owner paid between these two days"** -- a
-COUNT of paydays rather than a period, a window or a stream, and the two
-questions below are the only two shapes of it anything asks.  Beside them,
+answers **"on which days is this owner paid"** -- paydays rather than a period
+or a window -- as one sequence (:func:`paydays_from`, step#1084) and as the
+two COUNTS over it the engine asks, of a month and of a year.  Beside them,
 since plan step salary:X-av-2, is the count per YEAR the rhythm in force on a
 day pays (:func:`cadence_on`) -- the era's count, where
 :attr:`~._calendar.PayCalendar.cadence` answers the latest era's -- and,
@@ -38,10 +38,12 @@ date-return is the narrower guarantee it sounds like -- nothing fabricated can
 be FILED into -- which is what keeps `filing_period` and the balance axis
 untouched while the rhythm widens.
 
-**One primitive, two questions.**  :func:`paydays_in_month_through` and
-:func:`paydays_in_year_before` differ only in the span they ask for, so the
-span search is written once (:func:`_paydays_between`) and neither caller
-states a bound the other could state differently.  That is the same argument
+**One sequence, and every question a slice of it.**
+:func:`paydays_in_month_through` and :func:`paydays_in_year_before` differ only
+in the span they ask for, and the searches :func:`payday_covering` and
+:func:`payday_on_or_after` only in the side they read, so the paydays below the
+record, in it and past it are joined once (:func:`_known_paydays`) and no
+caller states a bound another could state differently.  That is the same argument
 :mod:`._searches` makes for its bisects: six copies of "which period contains
 this day" already disagreed at the edges that matter (ledger row **P6**).
 
@@ -78,9 +80,7 @@ STATED and the backward half answers nothing**, which is the ruling's
 2026-08-31 amendment: an owner nobody has asked has made no claim, and the
 first form of the rule let the absence of a question stand in for one.
 
-The backward end does not need to be unbounded and is not: the only two readers
-of this rhythm ask over one calendar month or one calendar year, so it never
-reaches more than about twelve months below the record.  The mirror with
+The backward end does not need to be unbounded and is not.  The mirror with
 ``CALENDAR_DATE_MAX`` was aesthetic, and an adversarial review of this step
 priced what taking it literally cost -- a ``$200,000`` salary whose record
 opens mid-2026 withholding ``$1,437.91`` less Social Security tax, because a
@@ -127,6 +127,7 @@ Pure: no session, no clock, no Flask.  Every answer is a function of the
 paydays and the cadence the calendar carries.
 """
 
+from collections.abc import Iterator
 from datetime import date, timedelta
 from itertools import takewhile
 
@@ -276,49 +277,101 @@ def paydays_in_year_before(
     )
 
 
+def paydays_from(calendar: PayCalendar, day: date) -> "Iterator[date]":
+    """Yield every payday the calendar knows, from the paycheck covering *day* on.
+
+    **The one sequence of the owner's paydays** (step#1084): the paydays below
+    the record back to a stated history, the recorded ones, and the owner's
+    rhythm continued past the schedule.  A paycheck rule walks it, and the
+    bounded counts above are slices of it, so what a rule is taken on and what
+    the paycheck engine counts cannot be two sets.
+
+    **Dates and never periods**, by the decision on step#1084 that departs
+    from ruling#446's wording: a period below the record would carry
+    ``period_id=None``, which already means "past the saved schedule", and a
+    reader could then take a past paycheck for a coming one.  A date cannot be
+    filed into.
+
+    Args:
+        calendar: The owner's schedule.
+        day: Where to start.  The payday of the paycheck covering it is yielded
+            first (:func:`payday_covering`), so that one may be before *day*; a
+            *day* below every payday the calendar knows starts at the first of
+            them.
+
+    Yields:
+        Paydays, ascending, through :data:`~app.utils.dates.CALENDAR_DATE_MAX`.
+        None for a calendar holding no payday.
+    """
+    covering = payday_covering(calendar, day)
+    yield from _known_paydays(calendar, day if covering is None else covering)
+
+
+def payday_covering(calendar: PayCalendar, day: date) -> "date | None":
+    """Return the payday of the paycheck covering *day*: the latest known one on or before it.
+
+    :meth:`~._calendar.PayCalendar.span_containing` from the first recorded
+    payday on, and the same question asked of a stated history below it, where
+    the calendar holds no period to answer with.
+
+    Args:
+        calendar: The owner's schedule.
+        day: Any calendar day.
+
+    Returns:
+        The payday, or ``None`` when *day* is before every payday the calendar
+        knows, or it knows none.
+    """
+    span = calendar.span_containing(day)
+    if span is not None:
+        return span.start_date
+    floor_day = calendar.history_opens_on
+    if not calendar.periods or floor_day is None or day < floor_day:
+        return None
+    era, top_step = grid_below_record(calendar.eras, calendar.periods[0].start_date)
+    # The first grid day past *day* can be paid on or before it (a holiday
+    # moves it earlier) and the last one at or before *day* can be paid after
+    # it, so the search starts one step above and reads down.  A displacement
+    # is shorter than a cadence, so it ends within three steps.
+    step = min(cadence_steps_to(era.effective_from, era.rhythm.cadence, day) + 1, top_step)
+    payday = projected_payday(era.effective_from, era.rhythm, step)
+    while payday > day:
+        step -= 1
+        payday = projected_payday(era.effective_from, era.rhythm, step)
+    return payday if payday >= floor_day else None
+
+
+def payday_on_or_after(calendar: PayCalendar, day: date) -> "date | None":
+    """Return the first payday the calendar knows on or after *day*.
+
+    **The first one it KNOWS**: for a *day* before the owner's stated history,
+    or before the record of an owner who has stated none, that is the first
+    payday there is, however much later.  It answers which paycheck a payroll
+    line is taken on; which SAVED paycheck funds a row's date is
+    :mod:`app.services.recurrence`'s placement, which has an edge of its own.
+
+    Args:
+        calendar: The owner's schedule.
+        day: Any calendar day.
+
+    Returns:
+        The payday, or ``None`` for a calendar holding none and for a *day*
+        after the last payday this application's calendar can name.
+    """
+    return next(_known_paydays(calendar, day), None)
+
+
 def _paydays_between(
     calendar: PayCalendar, first_day: date, last_day: date,
 ) -> "tuple[date, ...]":
     """Return every payday in ``[first_day, last_day]``: back, saved, forward.
 
-    The one span search both public questions above are asked through.  Stepped
-    backward below the record's opening payday, read off the schedule where it
-    reaches, and projected at the owner's cadence beyond it -- three segments of
-    ONE rhythm, in that order, each ascending and none overlapping the next.
-
-    **It COMPOSES producers and states only where the span stops.**  The saved
-    half is :func:`~._searches.paydays_between`, which owns the bisect pair and
-    the empty-span disposition; the forward continuation is
-    :func:`~._views.projected_paychecks`, the ONE loop that steps it (ledger row
-    **P6**), told where to START so its cost is the size of the answer rather
-    than the distance from the horizon -- an adversarial review of plan step
-    balance:X-bh-1 measured **442 ms** on one year-overview render before that
-    argument existed, against **0.6 ms** after (2026-08-30).  The backward
-    continuation is :func:`_backdated_paydays` below.
-
-    **The two continuations do not share a producer, and that asymmetry is
-    deliberate.**  The forward one must yield :class:`~._derive.DerivedPeriod`
-    values because :func:`~._views.axis_window` and :mod:`._walks` consume the
-    same sequence, so a second forward walk here would be the duplicate row P6
-    counts.  Nothing else asks for the backward one, and it must NOT produce
-    periods at all -- a fabricated period is a thing a consumer could try to
-    file into, which is exactly what ruling ``pay_calendar:R-PC14`` refuses.
-    What the two DO share is the arithmetic: both step the progression through
-    :func:`~._grid.cadence_steps_to`, so there is one statement of where a
-    paycheck lands at a cadence and two directions of reading it.  *That
-    function moved out of* :mod:`._derive` *at plan step ``C14-d``, which split
-    the NOMINAL grid from the projection that displaces it; the arithmetic is
-    unchanged and this module reads the grid, which is what it always read.*
-
-    **It reads every payday the calendar HOLDS, saved or not**, where the
-    producers it replaced read :meth:`~._calendar.PayCalendar.saved`.  For a
-    calendar built by :func:`~._loader.calendar_for` the two sets are equal --
-    it reads saved rows and nothing else -- so nothing moves today.  The
-    difference is deliberate rather than incidental: an unsaved candidate
-    payday is still a day the owner is paid on, which is what a COUNT asks,
-    and :meth:`~._calendar.PayCalendar.saved` additionally REFUSES a gapped
-    schedule, so routing a count through it would make "how many paydays does
-    this month hold" raise for a state that has an answer.
+    The slice of :func:`_known_paydays` both counting questions above are asked
+    through.  That sequence is lazy and starts at *first_day*, so the cost is
+    the size of the answer rather than the distance from the record: an
+    adversarial review of plan step balance:X-bh-1 measured **442 ms** on one
+    year-overview render that stepped from the horizon, against **0.6 ms** when
+    it started where the span does (2026-08-30).
 
     Args:
         calendar: The owner's schedule.
@@ -330,36 +383,62 @@ def _paydays_between(
     Returns:
         The paydays, ascending, as plain ``date`` values.
     """
-    if last_day < first_day or not calendar.periods:
-        return ()
+    return tuple(
+        takewhile(lambda payday: payday <= last_day, _known_paydays(calendar, first_day))
+    )
+
+
+def _known_paydays(calendar: PayCalendar, first_day: date) -> "Iterator[date]":
+    """Yield every payday the calendar knows on or after *first_day*, ascending.
+
+    **The one place the three segments are joined**: stepped backward below the
+    record's opening payday (:func:`_backdated_paydays`), read off the schedule
+    where it reaches, and projected at the owner's cadence beyond it
+    (:func:`~._views.projected_paychecks`, the ONE loop that steps it, ledger
+    row **P6**).  They are segments of ONE rhythm, each ascending and none
+    overlapping the next.
+
+    **The two continuations do not share a producer, and that asymmetry is
+    deliberate.**  The forward one yields :class:`~._derive.DerivedPeriod`
+    values because :func:`~._views.axis_window` and :mod:`._walks` consume the
+    same sequence.  The backward one must NOT produce periods at all: a
+    fabricated period is a thing a consumer could try to file into, which is
+    what ruling ``pay_calendar:R-PC14`` refuses.  What the two DO share is the
+    arithmetic of where a paycheck lands (:func:`~._eras.projected_payday`).
+
+    **It reads every payday the calendar HOLDS, saved or not**: an unsaved
+    candidate payday is still a day the owner is paid on, and
+    :meth:`~._calendar.PayCalendar.saved` additionally REFUSES a gapped
+    schedule, so reading through it would make "how many paydays does this
+    month hold" raise for a state that has an answer.  For a calendar built by
+    :func:`~._loader.calendar_for` the two sets are equal.
+
+    Args:
+        calendar: The owner's schedule.
+        first_day: Inclusive lower bound, anywhere on the calendar.
+
+    Yields:
+        The paydays, ascending, as plain ``date`` values, through
+        :data:`~app.utils.dates.CALENDAR_DATE_MAX`.  None for a calendar
+        holding no payday.
+    """
     periods = calendar.periods
-    backdated = ()
+    if not periods:
+        return
     if first_day < periods[0].start_date:
-        backdated = _backdated_paydays(calendar, first_day, last_day)
-    saved = paydays_between(periods, first_day, last_day)
-    projected = ()
-    if last_day > periods[-1].end_date:
-        # ``takewhile`` rather than a hand-rolled loop so the stop condition is
-        # the whole of what this adds.  The filter keeps the paydays that OPEN
-        # in the span rather than the periods that overlap it -- this counts
-        # paychecks, not coverage -- and it is what absorbs the one period
-        # ``from_day`` may yield from before the span, which that argument
-        # documents as deliberate.
-        projected = tuple(
-            period.start_date
-            for period in takewhile(
-                lambda paycheck: paycheck.start_date <= last_day,
-                projected_paychecks(periods, calendar.eras, first_day),
-            )
-            if period.start_date >= first_day
-        )
-    return backdated + saved + projected
+        yield from _backdated_paydays(calendar, first_day)
+    yield from paydays_between(periods, first_day, periods[-1].start_date)
+    # The projection may open on the paycheck COVERING *first_day*, paid before
+    # it: this sequence is of paydays, not of coverage.
+    yield from (
+        period.start_date
+        for period in projected_paychecks(periods, calendar.eras, first_day)
+        if period.start_date >= first_day
+    )
 
 
-def _backdated_paydays(
-    calendar: PayCalendar, first_day: date, last_day: date,
-) -> "tuple[date, ...]":
-    """Return the rhythm's paydays in the span that fall BELOW the record.
+def _backdated_paydays(calendar: PayCalendar, first_day: date) -> "Iterator[date]":
+    """Yield the rhythm's paydays from *first_day* on that fall BELOW the record.
 
     Plan step **balance:X-bh-2**, ruling **balance:R-IA** as amended
     2026-08-31.  The mirror of :func:`~._views.projected_paychecks` for the
@@ -369,7 +448,7 @@ def _backdated_paydays(
     the record opens inside was measured from the record's boundary rather than
     from the owner's.
 
-    **An UNSTATED history answers ``()``, which is the amendment and the whole
+    **An UNSTATED history yields nothing, which is the amendment and the whole
     disposition of this function.**  ``history_opens_on`` is ``NULL`` for every
     owner nobody has asked, and NULL means exactly that -- not "this owner has
     always been paid this way".  Two facts with opposite epistemics cannot
@@ -420,16 +499,13 @@ def _backdated_paydays(
     where ``ck_pay_schedule_history_opens_range`` stops, so a stated floor
     cannot precede the application's own calendar; nothing reads it as "as far
     back as possible" any more.  An owner who has been paid this way for years
-    says so by entering an early date, and because the only two readers of this
-    rhythm ask over one calendar month or one calendar year, any day at or
-    before 1 January of their earliest priced year is equivalent.
+    says so by entering an early date.
 
     ARITHMETIC rather than a walk from the anchor, for
-    :func:`~._projection.project_period_after`'s reason: the highest rhythm day in
-    the span is one division away, so the loop below runs once per payday
-    RETURNED rather than once per payday between the span and the record.  At
-    the one-day cadence ``budget.pay_schedule`` admits, a January question
-    asked of a 2029 record is 31 steps here and would be ~1,100 from the anchor.
+    :func:`~._projection.project_period_after`'s reason: the lowest rhythm day
+    asked for is one division away, and the sequence is lazy, so a caller that
+    stops early pays for the paydays it took and not for the ones between them
+    and the record.
 
     **It DISPLACES since plan step ``C14-e-3``, and that half is what closes
     ledger row N-398.**  It open-coded the rhythm twice --
@@ -445,35 +521,28 @@ def _backdated_paydays(
     over between the nominal day and the real one, and only a backward walk
     that displaces puts the paycheck in the year it was paid in.
 
-    **The GRID is walked and the DISPLACED day is FILTERED, so the walk runs
-    one cadence past the top of the span and not past the bottom.**  The
-    asymmetry is a theorem rather than a margin, and it rests on a
-    displacement being strictly shorter than a cadence
+    **The GRID is walked from the last grid day at or before the floor and the
+    DISPLACED day is FILTERED against it**, because that grid day can be paid
+    on either side of it.  No step below it is needed: every such day is a full
+    cadence lower, and a displacement is strictly shorter than a cadence
     (:func:`~app.utils.business_days.shortest_collision_free_cadence` is the
     longest closed run PLUS ONE, and
     ``pay_schedule_service.reject_shift_on_short_cadence`` holds a displacing
-    convention above it).  Above the span: the first grid day past *upper*
-    can be paid at or below it -- ``prior`` does exactly that to the
-    2026-01-01 payroll paid 2025-12-31 -- while the NEXT one up is more than a
-    cadence past *upper* and cannot reach back that far, so ONE extra step is
-    both necessary and enough.  Below the span: :func:`~._grid.cadence_steps_to`
-    already answers the last grid day at or before *lower*, and every day below
-    THAT is a full cadence lower, so its payday is under *lower* however
-    ``next`` pushes it -- an extra step there is unreachable, and a first cut
-    of this function took one anyway.  Both halves are checked against a
-    brute-force reference over 4,000 randomised spans -- both conventions,
-    cadences from the collision floor to 40, spans to 800 days below the record
-    (``test_pay_calendar_rhythm.py``).  The result stays ASCENDING because
-    :func:`~app.utils.business_days.shift_to_business_day` is monotone and the
-    same floor forbids the collision that would flatten two grid days onto one.
+    convention above it), so its payday stays under the floor however ``next``
+    pushes it.  Checked against a brute-force reference over 4,000 randomised
+    spans -- both conventions, cadences from the collision floor to 40, spans
+    to 800 days below the record (``test_pay_calendar_rhythm.py``).  The result
+    is ASCENDING because :func:`~app.utils.business_days.shift_to_business_day`
+    is monotone and the same floor forbids the collision that would flatten two
+    grid days onto one, which is what lets a caller stop at the first payday
+    past its span.
 
     **The two halves are partitioned by GRID INDEX and not by DAY, and an
     adversarial review of ``C14-e-3`` is why.**  The saved half owns the step
     the recorded opening payday STANDS FOR (:func:`~._eras.matched_step` --
     step ``0`` wherever the opening is the era's own first payday, which is
-    every owner a door has written) so this one stops at the step below it,
-    and the ``min`` below is that bound rather than a guard.  A first
-    cut bounded only by the DAY ``opening - 1`` and argued that step ``0``
+    every owner a door has written) so this one stops at the step below it.
+    A first cut bounded only by the DAY ``opening - 1`` and argued that step ``0``
     could never reach it, because ``opening`` is a day money moved and so is
     its own displacement.  **That is false of every payday recorded BEFORE the
     convention was chosen**, which is two POSTs of ``/pay-periods/generate``
@@ -489,54 +558,34 @@ def _backdated_paydays(
 
     Below the opening's step nothing can reach the record either: a grid day
     a whole cadence under the opening cannot be pushed up to it, by the
-    sub-cadence bound above.  So the index bound and the day filter together
-    select exactly the days the saved half does not hold.
+    sub-cadence bound above.  So the index bound alone selects exactly the days
+    the saved half does not hold.
 
     Args:
-        calendar: The owner's schedule.  Non-empty, and *first_day* is already
-            known to fall below its opening payday -- both are the caller's,
-            which is the only caller.
-        first_day: Inclusive lower bound of the span being counted.
-        last_day: Inclusive upper bound of the span being counted.  Clamped
-            here to below the opening payday; the saved half answers above it.
+        calendar: The owner's schedule.  Non-empty, which is the only caller's
+            to know.
+        first_day: Inclusive lower bound.
 
-    Returns:
-        The paydays, ascending, as plain ``date`` values.  **Empty when the
+    Yields:
+        The paydays, ascending, as plain ``date`` values.  **None when the
         owner has stated no history**, which is the commonest answer and the
-        first thing this checks; empty too when the floor, the span and the
-        record leave no room between them.
+        first thing this checks; none too when the floor leaves no room below
+        the record.
     """
     floor_day = calendar.history_opens_on
     if floor_day is None:
-        return ()
-    opening = calendar.periods[0].start_date
+        return
+    era, top_step = grid_below_record(calendar.eras, calendar.periods[0].start_date)
     lower = max(first_day, floor_day)
-    upper = min(last_day, opening - timedelta(days=1))
-    if upper < lower:
-        return ()
-    era, top_step = grid_below_record(calendar.eras, opening)
-    anchor, rhythm = era.effective_from, era.rhythm
-    cadence = rhythm.cadence
-    # The GRID indices whose PAYDAY can fall in ``[lower, upper]``, counted
-    # from the era's phase.  ONE extra step above and none below: a
-    # displacement is shorter than a cadence, so only the first grid day past
-    # ``upper`` can be paid back inside the span, and no day below the last
-    # one at or before ``lower`` can be pushed up into it.  The docstring
-    # above carries the theorem.
-    first_step = cadence_steps_to(anchor, cadence, lower)
-    # Never the opening's own step: that index IS the recorded opening payday,
-    # which the SAVED half answers (``top_step`` is the one below it).  Under
-    # ``prior`` its displacement falls below ``upper`` and would stand beside
-    # it as a phantom paycheck.
-    last_step = min(cadence_steps_to(anchor, cadence, upper) + 1, top_step)
-    return tuple(
-        payday
-        for payday in (
-            projected_payday(anchor, rhythm, steps)
-            for steps in range(first_step, last_step + 1)
-        )
-        if lower <= payday <= upper
-    )
+    # Up to the step below the opening's own: that index IS the recorded
+    # opening payday, which the SAVED half answers.  Under ``prior`` its
+    # displacement can fall below the opening and would stand beside it as a
+    # phantom paycheck.
+    first_step = cadence_steps_to(era.effective_from, era.rhythm.cadence, lower)
+    for steps in range(first_step, top_step + 1):
+        payday = projected_payday(era.effective_from, era.rhythm, steps)
+        if payday >= lower:
+            yield payday
 
 
 def cadence_on(calendar: PayCalendar, payday: date) -> PayCadence:
@@ -631,6 +680,9 @@ def first_paycheck_at(calendar: PayCalendar, index: int) -> date:
 __all__ = [
     "cadence_on",
     "first_paycheck_at",
+    "payday_covering",
+    "payday_on_or_after",
+    "paydays_from",
     "paydays_in_month_through",
     "paydays_in_year_before",
     "projection_paydays_in_month_through",

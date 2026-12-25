@@ -16,11 +16,10 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
-from app.services.settle_day import SettleDay
 from app.services.statement_match import review_set
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
+from tests._test_helpers import an_entered_day
 
 from ._builders import a_bank_line, a_scope, a_transaction, an_import
 
@@ -44,10 +43,7 @@ def _a_payment_from_checking(db, seed_user, bill_name):
     )
     settle_transaction(
         bill, tender_account_id=seed_user["account"].id,
-        settle_day=SettleDay(
-            day=seed_user["bootstrap_period"].start_date + timedelta(days=2),
-            basis=SettledDayBasisEnum.ENTERED,
-        ),
+        settle_day=an_entered_day(seed_user["bootstrap_period"].start_date + timedelta(days=2)),
     )
     db.session.commit()
     (payment,) = bill.covering_movements

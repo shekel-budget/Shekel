@@ -24,16 +24,15 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.card_terms import set_terms
 from app.services.carry_forward_service import carry_forward_unpaid
-from app.services.settle_day import SettleDay
 from app.services.transfer_service import SideDay
-from tests._test_helpers import add_entry, add_txn, freeze_today
+from tests._test_helpers import add_entry, add_txn, an_entered_day, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
     _scheduled,
@@ -506,7 +505,7 @@ class TestATransferWithNoDate:
             transfer_service.settle_transfer(
                 transfer.id, transfer.user_id, submitted=None,
                 side_days=tuple(
-                    SideDay(account_id, SettleDay(moved_on, SettledDayBasisEnum.ENTERED))
+                    SideDay(account_id, an_entered_day(moved_on))
                     for account_id in (transfer.from_account_id, card.id)
                 ),
             )

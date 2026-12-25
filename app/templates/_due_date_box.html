@@ -2,20 +2,21 @@
     edit cards draw: ``grid/_transaction_full_edit.html`` and
     ``transfers/_transfer_full_edit.html``.
 
-    It holds the day somebody GAVE (``stated_due_date``), empty where nobody did, never the
-    day the item shows as due: drawn with that one, a payday the owner typed could not be
-    told from one the app worked out, and was lost (step#6536).  What it was drawn with is
+    It holds the item's own date (``stated_due_date``), empty where it has none, never the
+    day it shows as due all the same: drawn with that one, a payday the owner typed could
+    not be told from one the app worked out, and was lost (step#6536).  Its own date is the
+    day somebody gave, or the day a card's bill was bought where a move wrote that down
+    (``one_off.dates_after_move``).  What it was drawn with is
     posted back beside it (ruling R-JR), so the save knows a day typed, an emptied box and
     one left alone from each other.
 
-    Where nobody gave a day, small words beside the box's name say so, and the day the item
-    shows as due all the same (ruling#7006).  They describe the item as it is saved: picking
+    Where it is empty, small words beside the box's name say that no day was given, and the
+    day the item shows as due (ruling#7006).  They describe the item as it is saved: picking
     another paycheck on the card does not change them until it is.
 
     Emptied, it takes the day back and the item follows its paycheck.  ``must_stay`` is one
     that may be typed over but not emptied (``the_date_must_stay`` in the bill's
-    ``_field_updates.py``, which says why): the save would refuse it, and the browser says so
-    first.
+    ``_field_updates.py``, which says why): the browser stops it before anything is sent.
 -#}
 {% macro due_date_box(row, must_stay=false) %}
 {% set given = row.stated_due_date.isoformat() if row.stated_due_date is not none else '' %}

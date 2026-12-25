@@ -1,9 +1,10 @@
 """
-Shekel Budget App -- the Due Date box holds the day somebody gave, and emptying it takes it back
+Shekel Budget App -- the Due Date box holds an item's own date, and emptying it takes it back
 
 **step#6885** (ruling#6884).  The box on a one-time item's card held the day the item is due
 whether or not anybody gave it, so a payday typed read as untouched and was lost, and an
-empty box could not say *no date*.  It holds the day given now, empty where there is none.
+empty box could not say *no date*.  It holds the item's own date now, the day given or the
+day a card's bill was bought where a move wrote that down, and is empty where there is none.
 Each save posts what the box was drawn with beside what came back, so a day typed, a box
 emptied and a box left alone are three things (ruling **R-JR**).
 
@@ -25,8 +26,9 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
 from tests._seed_owner_fixtures import log_in_seed_user
@@ -302,6 +304,45 @@ class TestABillOnTheCard:
         _saved(client, row, due_date=_JAN_20.isoformat())
         assert _held(row) == (_JAN_20, _JAN_20, _JAN_20)
 
+    def test_a_refund_on_the_card_is_called_a_deposit(
+        self, client, seed_user, seed_periods,
+    ):
+        """$100.00 coming in on the card, dated Jan 18: refused by the card's own noun."""
+        response = client.post(_THE_ADD_FORM, data={
+            "name": "Refund",
+            "estimated_amount": "100.00",
+            "account_id": _card(seed_user).id,
+            "category_id": seed_user["categories"]["Salary"].id,
+            "pay_period_id": seed_periods[1].id,
+            "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            "scenario_id": seed_user["scenario"].id,
+            "due_date": _JAN_18.isoformat(),
+        })
+        assert response.status_code == 201, response.data[:400]
+        row = db.session.query(Transaction).filter_by(name="Refund").one()
+        assert _box(client, row) == ("2026-01-18", True)
+
+        _refused(
+            client, row, _IT_HAS_COME.replace(b"This bill", b"This deposit"), due_date="",
+        )
+
+    def test_a_move_writes_down_the_day_it_was_bought(
+        self, client, seed_user, seed_periods,
+    ):
+        """Given no date and due Jan 22, moved that day: Jan 22 is its own date from then on.
+
+        The box holds it with no words beside it, and it may not be emptied: the card
+        counts the bill from that day (**ruling#2976**).
+        """
+        row = _add_bill(client, seed_user, _card(seed_user), seed_periods[1])
+        assert _words(client, row) == "none given, shows as due Jan 22"
+
+        _saved(client, row, pay_period_id=str(seed_periods[2].id))
+
+        assert _held(row) == (_JAN_22, _JAN_22, _JAN_22)
+        assert _box(client, row) == ("2026-01-22", True)
+        assert _words(client, row) is None
+
     def test_due_tomorrow_it_may_be_emptied(self, client, seed_user, seed_periods):
         """THE CONTROL for the case above: Jan 23 has not come, so it is still a plan."""
         row = _add_bill(
@@ -329,7 +370,11 @@ class TestABillOnTheCard:
     def test_made_an_envelope_in_the_same_save_it_lets_go_of_its_day(
         self, client, seed_user, seed_periods,
     ):
-        """No card counts an envelope from a day, so there is none to keep: due Jan 16."""
+        """No card counts an envelope from a day, so there is none to keep: due Jan 16.
+
+        A save made by hand: the box was drawn for a bill, so a browser stops it first
+        (``the_date_must_stay``), and two saves do the same.
+        """
         row = _add_bill(
             client, seed_user, _card(seed_user), seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_18,

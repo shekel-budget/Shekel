@@ -292,10 +292,12 @@ def _dates_left(
 def the_date_must_stay(txn: Transaction) -> bool:
     """Whether the Due Date box of *txn*'s card may be typed over but not emptied.
 
-    What the save would refuse, for the card to have the browser say first
-    (step#6885).  A repeating row whose box a move opened: empty, it would show its
-    paycheck's day and not its repeat's.  And a bill its card counts from its date,
-    that day having come (**ruling#2976**).
+    For the browser to say before anything is sent (step#6885).  A repeating row whose
+    box a move opened: empty, it would show its paycheck's day and not its repeat's.  And
+    a bill its card counts from its date, that day having come (**ruling#2976**).
+
+    **Judged on the row as it is drawn**, so it stops one save the door would take: a bill
+    made an envelope and emptied at once, which two saves do.
 
     Args:
         txn: The row the card is drawn for.
@@ -329,9 +331,10 @@ def _refuse_the_dates_left(
     """
     taken_back = takes_the_day_back(txn, data)
     if taken_back and dates.stated is not None:
+        noun = "deposit" if txn.is_income else "bill"
         return _error_transaction_response(
             txn.id,
-            "This bill's due date has come, so your card already counts it from "
+            f"This {noun}'s due date has come, so your card already counts it from "
             "that day and the date cannot be taken away. You can type a different "
             "day.",
         )

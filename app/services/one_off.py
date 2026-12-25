@@ -194,14 +194,17 @@ class PlacedDates:
 
 @dataclass(frozen=True)
 class RowToMove:
-    """A row leaving its paycheck, as :func:`day_kept_by_a_move` reads it.
+    """A row to be dated again, as :func:`day_kept_by_a_move` reads it.
+
+    One leaving its paycheck, or one that stays in it and whose day is taken back
+    (:func:`takes_the_day_back`).
 
     **A parameter object because the producer is PUBLIC and reached from four
     modules**, as :class:`OneOffToPlace` is: a signature that cannot be read at a call
     site is read wrong at each of them.
 
     Attributes:
-        typed: The day typed in the save that moves it, or ``None``.  A form posts back
+        typed: The day typed in the same save, or ``None``.  A form posts back
             the date it was drawn with on every save, which is not one typed: the door
             drops it.
         given: The day somebody gave the row, or ``None``: what it held before this
@@ -215,9 +218,9 @@ class RowToMove:
             (``balance_at._cash_plan.own_day_on_a_card``).
         is_extra_payment: Whether the row is a transfer rather than a bill, one-time or
             standing (ruling#2991).  Read only beside *card_today*.
-        was_envelope: Whether the row is an envelope in the paycheck it leaves
-            (step#6530).  No card counted it from *shown*, so that day having passed
-            does not say it was bought.  Read only beside *card_today*.
+        was_envelope: Whether the row is an envelope before this save (step#6530).  No
+            card counted it from *shown*, so that day having passed does not say it was
+            bought.  Read only beside *card_today*.
     """
 
     typed: "date | None"

@@ -878,7 +878,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           transfer ``occurs_on`` follows it (ruling
                           **R-BAL94**), and a day another transfer of the same
                           definition already takes is refused, as a designed
-                          ``ValidationError``.
+                          ``ValidationError``.  ``None`` there takes the day
+                          back (step#6885): the transfer follows its paycheck
+                          again, and into a card it comes on today.
         on_card_from   -- The day the transfer came onto the card it
                           pays, or None off one (**ruling#4836**).  The
                           definition passes' alone: no form states it.
@@ -897,7 +899,8 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           (:class:`~._balance_question.BalanceAnswer`,
                           **ruling#5127**), or ``None`` for no answer, which is
                           refused where the question stands and the save types
-                          another amount or marks the payment Paid.  A Yes about an
+                          another amount, or marks it Paid on a day that balance
+                          could hold.  A Yes about an
                           unpaid payment marks it Paid on the day it gives
                           (**ruling#6698**).  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid

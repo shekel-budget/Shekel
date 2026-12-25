@@ -227,7 +227,7 @@ typed in.
 | Surface | What it shows | What it should say | Verdict |
 |---|---|---|---|
 | Card of a one-time bill or income (`_transaction_full_edit.html`), no date given | The box holds its paycheck's first day, as if it had been given | That no date was given, and the day it shows as due | Replace |
-| The same card, a date given | The date, in a box that may not be emptied | The date, in a box that may | Extend |
+| The same card, a date given | The date, in a box that may not be emptied | The date, in a box that may, but for a bill on a card whose day has come (ruling#2976) | Extend |
 | Card of a one-time transfer (`_transfer_full_edit.html`) | The same two, word for word | The same as the bill's | Replace, extend |
 | The line under the item's name ("Due 12/31") | The day it shows as due | The same: it answers "when", and the box answers "did I say so" | Leave |
 | Card of a repeating item | The date as text, and that the repeat sets it | The same | Leave |

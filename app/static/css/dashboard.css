@@ -426,8 +426,8 @@
 }
 
 /* =============================================
-   RESPONSIVE: the street cannot scale below tablet width -- the
-   due-soon list is its mobile representation (locked rule).
+   RESPONSIVE: a phone draws no street; the chip totals and the grid
+   links carry its bills (_pulse.html).
    ============================================= */
 @media (max-width: 767.98px) {
   .street {

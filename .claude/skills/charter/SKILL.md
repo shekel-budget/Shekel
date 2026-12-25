@@ -52,16 +52,16 @@ session has not. Then hold the work to this brief:
    ask it in the `/design-forks` shape before filing the build tasks it decides. Then file the
    build tasks.
 3. **Improve or surface.** Where the work exposes a chance to make the code more DRY, SOLID,
-   normalized, robust, maintainable, future-proof, or financially correct: take it if in scope,
-   and file it as a card if not. A fix that reaches the root cause of the card's own problem is
-   never one of these: before the build it is item 2's check, and found mid-build it is item 2's
-   check run then, its record on the card before the build goes on. Name the fences the right
-   design would delete. A finding fixed inside a step's pull request ships in it (ruling#1777): the
-   step owns it, its `owner:` link, and writes its done file `plan/ships/F` in the commit that
-   fixes it (`quill finding-file finding#F`), or hands it to the step that fixes it
-   (`quill hand finding#F --to step#S`); a revert of the step's merge reopens each finding it marked.
-   A finding's owner is always a step a branch builds, never one split into smaller steps
-   (ruling#1784).
+   normalized, robust, maintainable, future-proof, or financially correct: take it if in scope; if
+   not, CLAUDE.md rule 4 settles it, and a tidier way that nobody would meet is let go. A fix that
+   reaches the root cause of the card's own problem is never one of these: before the build it is
+   item 2's check, and found mid-build it is item 2's check run then, its record on the card before
+   the build goes on. Name the fences the right design would delete. A finding fixed inside a step's
+   pull request ships in it (ruling#1777): the step owns it, its `owner:` link, and writes its done
+   file `plan/ships/F` in the commit that fixes it (`quill finding-file finding#F`), or hands it to
+   the step that fixes it (`quill hand finding#F --to step#S`); a revert of the step's merge reopens
+   each finding it marked. A finding's owner is always a step a branch builds, never one split into
+   smaller steps (ruling#1784).
 4. **The card's tasks are the plan; decompose** (ruling#1868, ruling#1872). After the claim
    and before any code, file the build pieces as tasks in build order:
    `quill file task --parent step#N --title NAME --body-file PIECE` puts each
@@ -81,26 +81,25 @@ session has not. Then hold the work to this brief:
    its next commit; CI holds only its commits made after (step#1861, items 5 and 12). A commit CI
    refuses is put right by rewording it, which rewrites the branch from it on, so its push is
    forced with a lease (CI's refusal says how). A piece that lands by a pull request of its own is
-   a leaf step instead, with its own claim. A `credit_card` card that moves money owns its pull
-   request: nothing else rides in it. A `recurrence` or `pay_calendar` step is a leaf boundary: one
-   card and its one pull request, its own tests green, independently revertible by reverting its
-   merge; a `recurrence` step states its behaviour change by measurement, not a hedge. The
+   a leaf step instead, with its own claim. A card labelled `moves-money` owns its pull
+   request: nothing else rides in it but a small fix CLAUDE.md rule 4 has made now, and it states
+   what it changes by measurement, not a hedge. The
    session goes on from each piece to the next until the card has landed (CLAUDE.md, Multi-session
    operation, which says what stops it sooner). Suggest a decomposition whenever it would help.
 5. **Adversarial review before the pull request.** Once per card (ruling#3672), a neutral fresh
    subagent reviews the design and the whole diff; it grades the fix's own claims about itself
-   hardest. Findings are fixed or filed, never waved through. A card's spec is its body in the
-   tracker, and an edit to it counts the moment it is saved (R-BAL174), so the review also reads
-   every edit since the work started: `quill spec-history step#N --since-claim` is handed to the
-   reviewer, and a spec change the code does not answer is a finding. The reviewer is handed the
-   card's decisions too (`: a decision` after the comment's heading) and grades each (CLAUDE.md rule
-   8): a decision that was one of rule 8's four kinds is a finding, asked of Josh; one less correct
-   than another option is a finding, decided again; and one whose sentence is not plain or not what
-   was built, or that names no ruling it departs from while it departs from one, is a finding,
-   recorded again. The review is the card's task
-   "Adversarial review", and it grades a "Release kit" done before it as that task's text says
-   (ruling#3201): each finding to fix in this pull request is filed as a task, which `quill file
-   task` places above "Full suite and pull request".
+   hardest. Each finding is settled by CLAUDE.md rule 4, its answer on the card. A card's spec is
+   its body in the tracker, and an edit to it counts the moment it is saved (R-BAL174), so the
+   review also reads every edit since the work started: `quill spec-history step#N --since-claim` is
+   handed to the reviewer, and a spec change the code does not answer is a finding. The reviewer is
+   handed the card's decisions too (`: a decision` after the comment's heading) and grades each
+   (CLAUDE.md rule 8): a decision that was one of rule 8's four kinds is a finding, asked of Josh;
+   one less correct than another option is a finding, decided again; and one whose sentence is not
+   plain or not what was built, or that names no ruling it departs from while it departs from one,
+   is a finding, recorded again. The review is the card's task "Adversarial review", and it grades a
+   "Release kit" done before it as that task's text says (ruling#3201): each finding to fix in this
+   pull request is filed as a task, which `quill file task` places above "Full suite and pull
+   request".
 6. **Land your own work.** The card's pull request is yours to open into `dev` and queue once its
    review is done and the full suite is green: `quill pr step#N --title TITLE --body-file TEXT`
    opens it, adding to its text the line that links the card's page on the board, and `gh pr merge

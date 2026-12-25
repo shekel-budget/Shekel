@@ -38,7 +38,8 @@ once; the delete needs no coverage step, because it takes the whole window.
   day stands.  The releases this writes name no import, which is what a
   removed line is: nothing that changed the lines still exists to be named.
 * **The coverage.**  Each import that showed the line stops covering its day
-  (:func:`~._coverage.withdraw_coverage`, **ruling#5438**) until a file whose
+  (:func:`~app.services.bank_file_coverage.withdraw_coverage`,
+  **ruling#5438**) until a file whose
   window holds the day is imported, so no balance is walked across the day
   without the line.  A balance whose file states its own day is never
   withdrawn (**ruling#5117**), so withdrawing more balances could not have
@@ -85,11 +86,11 @@ from app.models.account import Account
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
+from app.services.bank_file_coverage import withdraw_coverage
 from app.services.statement_match import release_match, removals_by_match
 
 from ._anchor import LineChange, release_anchors_from, resting_on
 from ._balance import placements_of, standing_bank_levels
-from ._coverage import withdraw_coverage
 from ._merchants import forget_merchants
 from ._reads import orphan_merchants_by_line
 
@@ -111,7 +112,7 @@ class LineRemovalPreview:  # pylint: disable=too-many-instance-attributes
             balance is asked about (:class:`~._anchor.LineChange`).
         imports: How many imports show it.  Every one STANDS: each one's
             line count drops by one (``ImportRecord.line_count``), and each
-            stops covering :attr:`posted_on` (:mod:`._coverage`).
+            stops covering :attr:`posted_on` (:mod:`app.services.bank_file_coverage`).
         match_id: The accepted match naming it, or ``None``.  At most one
             (``uq_statement_match_members_line``).
         freed_lines: How many OTHER lines that match names.  A match is
@@ -186,7 +187,7 @@ class LineRemoval:  # pylint: disable=too-many-instance-attributes
         description: What the latest import to show it called it, so the
             receipt names the line the owner pressed Remove on.
         imports: How many imports showed it.  Each stands, one line fewer,
-            and no longer covers :attr:`posted_on` (:mod:`._coverage`).
+            and no longer covers :attr:`posted_on` (:mod:`app.services.bank_file_coverage`).
         match_released: Whether a match naming it was released.
         freed_lines: How many other lines that match named, now unexplained.
         rows_removed: Rows the review had CREATED from that match, removed

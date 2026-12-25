@@ -37,11 +37,11 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext, card_rewards
-from app.services.card_cash_back import held_cash_back_item
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.statement_match import RowKind, file_new_swipes, review_set
 from app.utils.dates import display_today
+from tests._card_items import held_cash_back_item
 from tests._events import bought
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._seed_owner_fixtures import build_periods_today

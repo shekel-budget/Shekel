@@ -8,7 +8,7 @@ removed on its own (``statement_import._line_removal.remove_line``).
 **Why removing a line has to break coverage.**  An import's window says every
 line the bank posted on each of its days is recorded, and the bank's balance is
 walked only across days some window covers
-(``statement_import._balance.covered_runs``).  Removing one line leaves every
+(``bank_file_coverage.covered_runs``).  Removing one line leaves every
 import that showed it standing, and each one's window went on saying the day
 was fully described without the line.  Measured on ``card/1241`` at
 ``91cbfa046`` (the adversarial review's H1): one file places 34.19 on 03-04, a
@@ -60,7 +60,7 @@ class CoverageWithdrawal(db.Model):
     second single-column key would be a second path to one fact.
 
     **No relationship to the import**, deliberately: the one reader joins it in
-    a query (``statement_import._coverage.coverage_by_import``) through
+    a query (``bank_file_coverage.coverage_by_import``) through
     :meth:`of_its_import`, and the one writer names the import by id.
     """
 

@@ -15,8 +15,8 @@ Reads the row, its definition and the row its budget was carried into, and
 writes nothing.  The refusals themselves are asked again by the seam's writer
 (:func:`._seam.apply_status_change`; a transfer's by
 ``transfer_service.apply_status_to_all_three``), which is what holds them.  Two
-of them are this module's to raise: a card's Cash back row
-(:func:`reject_reopening_cash_back`), and an undo pressed on an item that is
+of them are this module's to raise: a row of a card's own item
+(:func:`reject_reopening_a_card_item`), and an undo pressed on an item that is
 not paid (:func:`reject_an_undo_of_nothing`).
 """
 
@@ -28,7 +28,7 @@ from app.exceptions import ValidationError
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.card_cash_back_item import holds_cash_back
+from app.services.card_item import CARD_ITEM_WORDS, item_kind_of_row
 from app.services.planned_rows_books import revert_refusal
 from app.services.state_machine import PlanFact, edit_is_locked
 from app.services.status_seam._refusals import (
@@ -103,14 +103,15 @@ def reject_an_undo_of_nothing(row: StatusBearingRow) -> None:
         )
 
 
-def cash_back_refusal(row: Transaction) -> Optional[str]:
-    """Return why *row* stays paid as a card's Cash back row, or ``None`` for any other.
+def card_item_refusal(row: Transaction) -> Optional[str]:
+    """Return why *row* stays paid as a row of a card's own item, or ``None`` for any other.
 
     An unpaid envelope holds back what is left of its budget, and a redemption
     raises what is left: $25.00 of cash back under a $0.00 row reopened would
     hold $25.00 back again, and the card would owe no less for cash back it has
-    paid (step#1038).  Nothing about the row needs it open: its category is
-    filed while it is paid, and each redemption under it is corrected or
+    paid (step#1038).  A $29.00 fee the card gives back under its Fees item is
+    the same (step#1247).  Nothing about the row needs it open: its category is
+    filed while it is paid, and each entry under it is corrected or
     deleted there.
 
     Args:
@@ -119,19 +120,21 @@ def cash_back_refusal(row: Transaction) -> Optional[str]:
     Returns:
         The refusal, naming the row, or ``None``.
     """
-    if not holds_cash_back(row):
+    kind = item_kind_of_row(row)
+    if kind is None:
         return None
+    words = CARD_ITEM_WORDS[kind]
     return (
-        f"{row.name} is cash back your card has already redeemed, so it "
-        "stays paid. To correct or remove a redemption, edit or delete it in "
-        "the list under the row."
+        f"{row.name} {words.lists} {words.money} your card has already "
+        f"{words.done}, so it stays paid. To correct or remove a "
+        f"{words.entry}, edit or delete it in the list under the row."
     )
 
 
-def reject_reopening_cash_back(row: Transaction, new_status_id: int) -> None:
-    """Refuse to take a card's Cash back row out of paid (step#1038).
+def reject_reopening_a_card_item(row: Transaction, new_status_id: int) -> None:
+    """Refuse to take a row of a card's own item out of paid (step#1038).
 
-    :func:`cash_back_refusal` says why and in what words.  Asked by the seam's
+    :func:`card_item_refusal` says why and in what words.  Asked by the seam's
     writer ahead of any mutation, so every door that would undo a payment
     meets it; the popover's save alone asked it until task#6501.
 
@@ -140,15 +143,15 @@ def reject_reopening_cash_back(row: Transaction, new_status_id: int) -> None:
         new_status_id: The ``ref.statuses.id`` it is moving to.
 
     Raises:
-        ValidationError: When *row* is a settled Cash back row leaving the
-            settled band.  A 400.
+        ValidationError: When *row* is a settled row of a card's own item
+            leaving the settled band.  A 400.
     """
     if (
         row.status_id not in settled_status_ids()
         or new_status_id in settled_status_ids()
     ):
         return
-    refusal = cash_back_refusal(row)
+    refusal = card_item_refusal(row)
     if refusal is not None:
         raise ValidationError(refusal)
 
@@ -156,13 +159,13 @@ def reject_reopening_cash_back(row: Transaction, new_status_id: int) -> None:
 def undo_refusal(row: StatusBearingRow) -> Optional[str]:
     """Return why *row*'s payment may not be undone, or ``None`` when it may.
 
-    The three the doors hold, in the order they ask them: a card's Cash back
-    row stays paid (:func:`cash_back_refusal`), a repeating item due on or
+    The three the doors hold, in the order they ask them: a row of a card's
+    own item stays paid (:func:`card_item_refusal`), a repeating item due on or
     before its account's opening may not be planned as unpaid
     (``planned_rows_books.revert_refusal``, rulings **R-PC97** and
     **R-PC99**), and an envelope whose leftover was carried into one already
     paid waits for that one (:func:`~._refusals.spent_carry_refusal`,
-    **ruling#3977**).  A transfer carries nothing and holds no cash back.
+    **ruling#3977**).  A transfer carries nothing and is no card's item.
 
     Args:
         row: The settled row or transfer.
@@ -178,7 +181,7 @@ def undo_refusal(row: StatusBearingRow) -> Optional[str]:
     if isinstance(row, Transfer):
         return revert_refusal(row)
     return (
-        cash_back_refusal(row) or revert_refusal(row) or spent_carry_refusal(row)
+        card_item_refusal(row) or revert_refusal(row) or spent_carry_refusal(row)
     )
 
 

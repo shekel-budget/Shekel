@@ -45,8 +45,9 @@ own -- which is why the key carries the account.  What used to be a WITHDRAWAL
 fourth answer, *ask me every time*: the owner who wants no standing answer for
 a merchant has DECIDED that, and a decision is a row.  There is no delete door.
 
-**A cascade may still remove a rule, and that is not a contradiction.**  All
-three ANSWER keys below are ``ON DELETE CASCADE``, so hard-deleting the
+**A cascade may still remove a rule, and that is not a contradiction.**  The
+three ANSWER keys below onto a row of the owner's are ``ON DELETE CASCADE``, so
+hard-deleting the
 template, the envelope's category or the income category an answer names takes
 the answer with it -- because an answer
 naming a row that no longer exists is not an answer, which is the same reason
@@ -68,13 +69,13 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
                    db.Model):
     """Where this owner has said one merchant's money goes on one account.
 
-    **FIVE ANSWERS, and they are the complete set rather than a menu** (rulings
-    **R-GI** and **R-HT(a)**).  A budget line either has a period-independent
+    **SIX ANSWERS, and they are the complete set rather than a menu** (rulings
+    **R-GI** and **R-HT(a)**, ruling#6720).  A budget line either has a period-independent
     identity or it does not: a recurring one is generated from a
     ``budget.transaction_templates`` row and that template IS its identity
     across every period, while an ad-hoc one exists in a single period and
     nowhere else.  So *where does this merchant go* can be answered in exactly
-    five ways:
+    six ways:
 
     1. **a TEMPLATE** -- file into whatever row that template generated in the
        line's OWN pay period;
@@ -83,7 +84,10 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     3. **never a purchase** -- no container, :attr:`never_a_purchase` true;
     4. **ask me every time** -- no container, :attr:`never_a_purchase` false;
     5. **an INCOME CATEGORY** -- a DEPOSIT from this signature is income under
-       that category (plan step ``bank_import:X-gj-2a``).
+       that category (plan step ``bank_import:X-gj-2a``);
+    6. **a CARD'S OWN ITEM** -- its Interest or its Fees, on a credit card's
+       statement alone (step#1247, ruling#6720): the money is the card's own
+       charge and no merchant's.
 
     **The fifth answers a different DIRECTION, and that is why it fits on this
     row rather than on a table of its own.**  Every other answer here says
@@ -99,13 +103,13 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     stays TRUE rather than merely convenient, and the exclusion is the CHECK's
     rather than a reader's.
 
-    A FIFTH state is the absence of a row: the owner has not said.  It is
+    A further state is the absence of a row: the owner has not said.  It is
     distinct from (4) -- *I have not decided* against *I have decided not to
     have a standing answer* -- and the difference is what a rule-covered import
     reads: (4) stops the screen asking the owner to state a rule, and no row at
     all does not.
 
-    **The five are told apart by the COLUMNS plus one boolean** (ruling
+    **The six are told apart by the COLUMNS plus one boolean** (ruling
     **R-GS**).  A stored discriminator was refused on two grounds.  It would be
     a second statement of what the columns already say, which is
     ``statement_match._rules.RuleAnswer.of``'s own argument; and a CHECK cannot
@@ -173,10 +177,23 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             parent's transaction TYPE -- so nothing here can refuse a category the owner
             usually spends under, and nothing should: what makes the row income
             is that the bank line is money arriving.
+        card_item_kind_id -- answer (6), else NULL: which of the card's items,
+            by its KIND (``ref.card_item_kinds``) and not by the item's
+            definition.  An item goes with its last row and the next charge
+            makes it again (ruling **R-BAL27**), so a rule holding the
+            definition would go with it, and undoing one charge would take
+            the owner's answer (step#1247's decision).  **Interest or fee
+            alone, and only on a card, by the door**
+            (:func:`~app.services.statement_match._stating.state_rules`): a
+            card's cash back is recorded by the card's own words, whatever is
+            answered, and which accounts are cards no CHECK can read.  An
+            account that has stopped being one keeps the row, which then
+            files nothing and says why.
         never_a_purchase -- answer (3) when true.  It is the DISCRIMINATOR for
-            the two answers that name no container, so on answers (1) and (2)
-            it is pinned false by ``ck_merchant_rules_one_answer`` rather than
-            merely expected to be.  **A bar and not a suggestion**: a merchant
+            the two answers that name nothing, so on every answer that names
+            something it is pinned false, by ``ck_merchant_rules_one_answer``
+            and ``ck_merchant_rules_card_item_alone``, rather than merely
+            expected to be.  **A bar and not a suggestion**: a merchant
             answered this way has no create-a-purchase arm anywhere -- not on
             the screen, not in the sweep and not at the door
             (:class:`~app.services.statement_match._bars.CreationBar`, ruling
@@ -189,12 +206,15 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             history of what they said before is
             ``system.audit_log``'s, which this table has a trigger for.
 
-    **All three ANSWER keys CASCADE, and the consequence is deliberate.**
+    **The three ANSWER keys onto the owner's rows CASCADE, and the
+    consequence is deliberate.**
     Deleting a template or either category takes the rule with it, leaving the
     merchant unanswered -- which is the truth, because an answer naming a row that no
     longer exists is not an answer.  ``RESTRICT`` would refuse an ordinary
     delete because of a PREFERENCE the user cannot see from the thing they are
     deleting, which is the dead end finding **N-302** records one arc over.
+    (Answer (6) names a row of a seed catalogue no door deletes, so its key is
+    ``RESTRICT``, as every key onto one is.)
     **The MERCHANT key does NOT cascade** -- it declares no ``ON DELETE``, so
     deleting a merchant a rule answers for is REFUSED rather than silently
     taking the answer with it.  The difference is which of the three is the
@@ -219,8 +239,11 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             "account_id", "merchant_id",
             name="uq_merchant_rules_account_merchant",
         ),
-        # THE FIVE SHAPES, spelled as four shapes because the last two share
-        # their columns and differ only in the flag.  A count-the-NULLs form
+        # THE SHAPES OF FIVE ANSWERS, spelled as four because the last two share
+        # their columns and differ only in the flag.  (The sixth, a card's own
+        # item, sets none of these columns, so it stands under the last shape,
+        # and ``ck_merchant_rules_card_item_alone`` below is what keeps it
+        # alone.)  A count-the-NULLs form
         # (``ck_statement_match_members_one_subject``'s) cannot say this:
         # answer (2) sets TWO columns and answers (3) and (4) set none, so what
         # has to be constrained is which COMBINATIONS are legal rather than how
@@ -254,6 +277,15 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             "OR (template_id IS NULL AND envelope_name IS NULL "
             "AND category_id IS NULL AND income_category_id IS NULL)",
             name="ck_merchant_rules_one_answer",
+        ),
+        # A rule naming a card's own item names nothing else, and bars nothing
+        # (step#1247): with the shapes above, no row can hold two answers.
+        db.CheckConstraint(
+            "card_item_kind_id IS NULL "
+            "OR (template_id IS NULL AND envelope_name IS NULL "
+            "AND category_id IS NULL AND income_category_id IS NULL "
+            "AND NOT never_a_purchase)",
+            name="ck_merchant_rules_card_item_alone",
         ),
         # The merchant this answer is about is one of THIS ACCOUNT's,
         # structurally (plan step ``bank_import:X-gd-1``).  It is the same
@@ -354,9 +386,18 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     # one column down, and it fails into a money decision the owner never
     # made.
     income_category_id = db.Column(db.Integer)
+    # Answer (6): a kind of the seed catalogue, which has no owner to hold.
+    card_item_kind_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "ref.card_item_kinds.id",
+            name="fk_merchant_rules_card_item_kind_id",
+            ondelete="RESTRICT",
+        ),
+    )
     # **No default, server-side or Python-side, and that is deliberate.**  It
-    # is the one column here whose absence would be silently answerable: the
-    # three above are the answer's own subject and a row missing all of them is
+    # is the one column here whose absence would be silently answerable: those
+    # above are the answer's own subject and a row missing all of them is
     # a legal answer, so nothing raises on their behalf.  With no default a
     # writer that does not state this one gets a NOT NULL violation at flush,
     # which is loud, rather than *ask me every time* -- or, had the flag been
@@ -387,6 +428,10 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             if self.template_id is not None
             else f"new={self.envelope_name!r}"
             if self.envelope_name is not None
+            else f"income={self.income_category_id}"
+            if self.income_category_id is not None
+            else f"card_item_kind={self.card_item_kind_id}"
+            if self.card_item_kind_id is not None
             else "never" if self.never_a_purchase
             else "ask"
         )

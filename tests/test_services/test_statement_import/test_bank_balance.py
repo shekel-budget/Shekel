@@ -21,10 +21,10 @@ from app.models.statement_import import (
     StatementLineSighting,
 )
 from app.models.account import AccountAnchorHistory
+from app.services.bank_file_coverage import covered_runs
 from app.services.statement_import import (
     RecordedRun,
     bank_balance_on,
-    covered_runs,
     fold_bank_balances,
     release_anchors_from,
 )

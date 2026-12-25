@@ -29,13 +29,13 @@ from app.models.statement_match import StatementMatch
 from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.card_cash_back import held_cash_back_item
 from app.services.statement_match import (
     file_new_swipes,
     review_set,
     import_filed_acts,
 )
 from app.utils.dates import display_today
+from tests._card_items import held_cash_back_item
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,

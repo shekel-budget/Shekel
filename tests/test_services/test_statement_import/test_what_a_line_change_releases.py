@@ -20,9 +20,9 @@ from decimal import Decimal
 import pytest
 
 from app.models.account import AccountAnchorHistory
+from app.services.bank_file_coverage import covered_runs
 from app.services.statement_import import (
     bank_levels,
-    covered_runs,
     bank_record,
     delete_import,
     fold_bank_balances,

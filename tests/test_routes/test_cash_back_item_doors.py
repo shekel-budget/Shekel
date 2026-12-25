@@ -9,13 +9,16 @@ rule would refuse the flush, and each refusal has its control: the same act on
 an account, a definition or a row the item is not goes through.
 
 * the account edit door re-typing a card holding its item
-  (:data:`app.utils.account_validation.CASH_BACK_ITEM_KEEPS_ITS_CARD`);
+  (:data:`app.utils.account_validation.CARD_ITEM_KEEPS_ITS_CARD`);
 * the definition's own edit form, its save, its archive and its delete
-  (:data:`app.routes.templates._edit.CASH_BACK_ITEM_HAS_NO_FORM`);
+  (:data:`app.routes.templates._edit.CARD_ITEM_HAS_NO_FORM`);
 * the grid's full-edit card offers no *Make this repeat* for one of its rows;
 * the doors of a row holding a redemption: its Status stays Paid, it goes on
   tracking its entries, it takes no typed amount and no purchase added by hand,
   and its page offers none of the four.
+
+The card's Interest and Fees items meet the same doors in
+``test_a_cards_interest_and_fees_doors`` (step#1247).
 """
 
 import re
@@ -35,12 +38,11 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.routes.templates._edit import CASH_BACK_ITEM_HAS_NO_FORM
 from app.services import template_amount_service, transaction_service
-from app.services.card_cash_back import NO_PRICE, cash_back_item_for
+from app.services.card_item import NO_PRICE
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
-from app.utils.account_validation import CASH_BACK_ITEM_KEEPS_ITS_CARD
 from app.utils.dates import display_today
+from tests._card_items import cash_back_item_for
 from tests._events import bought
 from tests._test_helpers import (
     an_entered_day,
@@ -134,7 +136,9 @@ class TestTheAccountEditDoor:
             assert response.status_code == 302
             assert response.headers["Location"].endswith(f"/accounts/{card.id}/edit")
             assert _flashes(auth_client) == [
-                CASH_BACK_ITEM_KEEPS_ITS_CARD.format(card="Visa"),
+                "'Visa' holds the cash back it has redeemed, so it must stay a "
+                "credit card. To use another type, create a new account of that "
+                "type.",
             ]
             db.session.expire_all()
             assert db.session.get(Account, card.id).account_type_id == card_type
@@ -167,7 +171,10 @@ class TestTheDefinitionsDoors:
         assert response.status_code == 302
         assert response.headers["Location"].endswith("/grid")
         assert _flashes(auth_client) == [
-            CASH_BACK_ITEM_HAS_NO_FORM.format(name="Cash back"),
+            "'Cash back' is your card's Cash back item, which holds the cash "
+            "back the card has redeemed, so it stays on its card, never "
+            "repeats, and goes when its last row is deleted. Rename it or give "
+            "it a category from one of its rows on the grid.",
         ]
         db.session.expire_all()
         stored = db.session.get(TransactionTemplate, item.id)

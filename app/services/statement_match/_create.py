@@ -524,7 +524,7 @@ def create_purchase_from_line(
         creation, period,
         ActReads(
             scope=scope, minted=minted,
-            placeable=frozenset(answers.view.placeable_templates),
+            placeable=frozenset(answers.view.placeable),
             posted_on=line.posted_on,
         ),
     )
@@ -557,15 +557,26 @@ def create_purchase_from_line(
         entry_id=entry.id,
         transaction_id=envelope.id,
         match_id=accepted.match_id,
-        envelope_label=envelope.name,
+        # One of the card's items is called what the owner calls the ITEM: a
+        # row keeps the name it was placed under.
+        envelope_label=(
+            envelope.name if creation.card_item is None
+            else envelope.template.name
+        ),
         envelope_created=created,
         template_id=envelope.template_id,
         # The merchant's NEW-ENVELOPE answer coming to NAME the definition
         # filed into (leaf 7b-3 of balance:X-bi-7b): a rule write in this
         # act's own transaction, ordered after the match only because the
         # purchase and the match are what the rest of this constructor
-        # reads; nothing above reads the rule.
-        answer_named=name_the_filed_definition(line, envelope, answers),
+        # reads; nothing above reads the rule.  Never asked of one of the
+        # card's items: an answer asking for a new envelope called "Interest"
+        # must not come to name the item the owner filed this one line under.
+        answer_named=(
+            None if creation.card_item is not None
+            else name_the_filed_definition(line, envelope, answers)
+        ),
+        card_item=creation.card_item,
         # **From the ROW, not from a second copy of the arithmetic.**
         # :func:`_born_purchase` computed the figure from the line and
         # ``create_entry`` stored it, so reading it back is the one place it is
@@ -605,6 +616,9 @@ def create_purchase_from_line(
         transaction_id=recorded.transaction_id,
         match_id=recorded.match_id,
         envelope_created=created,
+        card_item=(
+            None if creation.card_item is None else creation.card_item.value
+        ),
         amount=str(recorded.amount),
         posts_on=recorded.posts_on.isoformat(),
         made_on=recorded.made_on.isoformat(),

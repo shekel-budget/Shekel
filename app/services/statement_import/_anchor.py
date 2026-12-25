@@ -761,7 +761,7 @@ def release_anchors_from(account_id: int, change: LineChange) -> int:
     recorded a line on, :func:`~._undo.delete_import` with every day it is
     about to remove one from, and :func:`~._line_removal.remove_line` with the
     one line's day, before the imports that showed the line stop covering it
-    (:mod:`._coverage`, **ruling#5438**).  A balance whose file states its own
+    (:mod:`app.services.bank_file_coverage`, **ruling#5438**).  A balance whose file states its own
     day was drawn from no line, so no write withdraws it
     (:func:`~._balance.placements_of`, **ruling#5117**): what keeps one from
     being walked across a removed line's day is that day's gap.  Which levels

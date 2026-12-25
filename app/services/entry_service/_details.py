@@ -5,8 +5,10 @@ past pylint's 1,000-line ceiling: the purchase's content
 (:class:`EntryDetails`) and the rule that turns what it says about its money
 into an account (:func:`purchase_account_id`) are one value and its one reading,
 and neither writes.  The edit door's twin is :func:`tick_edit`
-(task#3142): what the CC tick on a recorded purchase asks of it.  :mod:`._doors`
-reads all three, and nothing here reads back.
+(task#3142): what the CC tick on a recorded purchase asks of it.  What day a card's own
+charge was charged on (:func:`charged_on`, :func:`charge_day_after_edit`) is the two
+doors' too, and the edit door asks what its save leaves of the posting day in one
+place (:func:`posting_day_update`).  :mod:`._doors` reads them all, and nothing here reads back.
 
 Architecture:
   - No Flask imports.
@@ -16,9 +18,11 @@ Architecture:
 from dataclasses import dataclass
 from datetime import date
 
+from app.enums import CardItemKindEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.services.card_item import item_kind_of_row
 from app.services.entry_service._refusals import (
     _reject_tick_beside_another_account,
 )
@@ -27,8 +31,12 @@ from app.services.movement_account import (
     purchase_card,
     the_card,
 )
-from app.services.settle_day import SettleDay
+from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.stated_figure import StatedFigure
+
+#: The card's items whose entries are money its company moves on its own, on the day its
+#: statement prints: never a purchase the company may not have taken yet.
+_CHARGED_BY_THE_CARD = frozenset({CardItemKindEnum.INTEREST, CardItemKindEnum.FEE})
 
 
 @dataclass(frozen=True)
@@ -78,7 +86,9 @@ class EntryDetails:
         settle_day: The day the BANK took the money and HOW that day is
             known (:class:`app.services.settle_day.SettleDay`), when the caller
             already knows it, else ``None`` -- which is the state every
-            hand-typed purchase is born in.  The one caller that supplies one
+            hand-typed purchase is born in, but for a card's own interest or
+            fee, which the door dates by :attr:`purchased_on`
+            (:func:`charged_on`).  The one caller that supplies one
             is ``statement_match._create.create_purchase_from_line``, and its
             basis is always ``observed``: the bank line IS why the purchase
             exists.
@@ -288,6 +298,89 @@ def tick_edit(
     return None if target.id == entry.account_id else target.id
 
 
+def charged_on(txn: Transaction, details: EntryDetails) -> SettleDay | None:
+    """Return the posting day the new entry is born with, or ``None`` while it has none.
+
+    The caller's where it states one; and **for interest or a fee under a card's own
+    item, the day it was charged** (step#1247's Decision).  A purchase waits on top of
+    the balance typed for a card because its company may not have taken it yet
+    (ruling#5060).  The company makes these itself, on the day its statement prints, so
+    the day the owner gives is the one day there is, and a balance typed on or after it
+    holds the charge.  Worked: $819.94 typed on Feb 10, then $19.94 of interest recorded
+    for Feb 5: the card owes $819.94, where on top it owed $839.88.
+
+    Args:
+        txn: The row the entry is under.
+        details: What the entry says.
+
+    Returns:
+        The day and how it is known: ``entered``, on the owner's word, where it is the
+        charge's own date.
+    """
+    if details.settle_day is not None:
+        return details.settle_day
+    if item_kind_of_row(txn) not in _CHARGED_BY_THE_CARD:
+        return None
+    return SettleDay(day=details.purchased_on, basis=SettledDayBasisEnum.ENTERED)
+
+
+def charge_day_after_edit(
+    entry: TransactionEntry, valid_updates: dict,
+) -> SettleDay | None:
+    """Return the posting day an edit of a card's own charge moves with its date.
+
+    :func:`charged_on` for the edit door: the one day such a charge has is the date it
+    was given, so a corrected date corrects it too.  A charge recorded for Feb 27 and
+    put right to Feb 5 is held by a balance typed on Feb 10 again.
+
+    **Only where the two are still that one day**: a day a bank line showed, one the owner
+    typed apart from the date, and one cleared are each their own, and stay.
+
+    Args:
+        entry: The entry as stored.
+        valid_updates: The submission, already narrowed to updatable fields.
+
+    Returns:
+        The day the save moves it to; ``None`` where it moves none.
+    """
+    made_on = valid_updates.get("purchased_on", entry.purchased_on)
+    recorded = recorded_settle_day(entry)
+    if (
+        made_on == entry.purchased_on
+        or recorded != SettleDay(
+            day=entry.purchased_on, basis=SettledDayBasisEnum.ENTERED,
+        )
+        or valid_updates.get("settle_day", recorded) != recorded
+        or item_kind_of_row(entry.transaction) not in _CHARGED_BY_THE_CARD
+    ):
+        return None
+    return SettleDay(day=made_on, basis=SettledDayBasisEnum.ENTERED)
+
+
+def posting_day_update(
+    entry: TransactionEntry, valid_updates: dict, *, moves: bool,
+) -> "dict[str, SettleDay | None]":
+    """Return what a save's other changes make of *entry*'s posting day, as an update.
+
+    Two of them do: the CC tick's move to another account
+    (:func:`settle_day_after_move`), and a corrected date on a card's own interest or
+    fee (:func:`charge_day_after_edit`).
+
+    Args:
+        entry: The entry as stored.
+        valid_updates: The submission, already narrowed to updatable fields.
+        moves: Whether the save moves the entry to another account.
+
+    Returns:
+        ``{"settle_day": ...}``, the pair or ``None`` for no day; empty where they leave
+        the day to what the submission says of it.
+    """
+    if moves:
+        return {"settle_day": settle_day_after_move(entry, valid_updates)}
+    corrected = charge_day_after_edit(entry, valid_updates)
+    return {} if corrected is None else {"settle_day": corrected}
+
+
 def settle_day_after_move(
     entry: TransactionEntry, valid_updates: dict,
 ) -> SettleDay | None:
@@ -308,8 +401,8 @@ def settle_day_after_move(
     DID move is the owner's word for the new account, typed in the same Save,
     and is kept: the books boundary grades it there
     (``movement_account.re_point_movement``).  Read by the edit door
-    (``_doors.update_entry``) before its two day rules, so they are checked on
-    the day the save leaves.
+    (``_doors.update_entry``, through :func:`posting_day_update`) before its two day
+    rules, so they are checked on the day the save leaves.
 
     The edit form posts its Posted box on every Save, prefilled, so a day
     equal to the stored one is the box coming back untouched

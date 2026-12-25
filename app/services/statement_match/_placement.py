@@ -38,6 +38,7 @@ from ._creations import (
     envelope_answer_key,
     place_token,
 )
+from ._item_lines import ITEM_LABELS, ItemChoice
 from ._rules import StandingRule, RuleAnswer, RuleView
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -47,7 +48,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 class PlacementKind(enum.Enum):
     """What a rule comes to for ONE creatable line.
 
-    Four, because a rule that cannot be applied HERE is a different thing to
+    Five, because a rule that cannot be applied HERE is a different thing to
     say than one that names a row:
 
     * ``RECORD_IN`` -- an existing budget line in this line's own pay period;
@@ -73,6 +74,10 @@ class PlacementKind(enum.Enum):
       still a SUGGESTION and never a substitution**: the placement is
       PRINTED beside the line's own destination select, which still opens on
       *leave this line alone*, so the owner may pick another;
+    * ``CARD_ITEM`` -- the card's own Interest or Fees item (step#1247,
+      ruling#6720): the money is the card's charge, or that charge given back,
+      so it goes in no envelope of the owner's.  Which row holds it is the
+      door's to find or place, since the first charge makes the item;
     * ``UNRESOLVED`` -- a rule exists and does not reach this line, with the
       reason it does not.  **Reported rather than substituted for**: the
       obvious substitution, falling back to a new envelope when the named
@@ -92,6 +97,7 @@ class PlacementKind(enum.Enum):
     RECORD_IN = "record_in"
     PLACE = "place"
     CREATE_NEW = "create_new"
+    CARD_ITEM = "card_item"
     UNRESOLVED = "unresolved"
 
     # The screen asks :class:`Placement`'s own questions rather than comparing
@@ -109,7 +115,7 @@ class NamedDefinition:
         template_id: The definition (``transaction_templates.id``).
         name: What to call it on the card.
         category_id: What a row placed of it would file under
-            (:attr:`~._rules.RuleView.placeable_templates`).  ``None`` where
+            (:attr:`~._rules.RuleView.placeable`).  ``None`` where
             it states no category, and where no row of it may be placed: it
             has a rule of its own, or is not offered any more.
     """
@@ -139,7 +145,7 @@ class Placement:
 
     Attributes:
         merchant: The line's merchant, which is the rule's key.
-        kind: Which of the four (:class:`PlacementKind`).
+        kind: Which of the five (:class:`PlacementKind`).
         destination: The budget line to file into, for
             :attr:`PlacementKind.RECORD_IN`.  A
             :class:`~._creations.PurchaseDestination` drawn from the pass's own
@@ -157,7 +163,9 @@ class Placement:
             have logged this purchase in that envelope
             (:attr:`definition_id`).  One value rather than two fields because
             the two are one fact, and because the class sits at pylint's
-            attribute bound.
+            attribute bound.  For :attr:`PlacementKind.CARD_ITEM` it is the
+            card's item (:class:`~._item_lines.ItemChoice`), whose definition
+            is what the first charge makes.
         joins_new: Whether an EARLIER line in this same pass already creates
             that envelope -- or, for a ``PLACE``, already places that
             definition's row in this paycheck -- so this one would join it
@@ -176,7 +184,7 @@ class Placement:
     kind: PlacementKind
     destination: "PurchaseDestination | None" = None
     new_envelope: NewEnvelope | None = None
-    definition: "NamedDefinition | None" = None
+    definition: "NamedDefinition | ItemChoice | None" = None
     joins_new: bool = False
     unresolved_reason: "str | None" = None
 
@@ -196,15 +204,20 @@ class Placement:
         return self.kind is PlacementKind.PLACE
 
     @property
+    def is_card_item(self) -> bool:
+        """Return whether this places the line under one of the card's own items."""
+        return self.kind is PlacementKind.CARD_ITEM
+
+    @property
     def names_a_home(self) -> bool:
         """Return whether this names somewhere to file the line at all.
 
-        The three kinds that do, asked in ONE place: the card, the sweep and
-        the sentence each used to spell ``records_in or creates`` for
-        themselves, and a fourth kind is exactly the edit that spelling would
-        miss.
+        Every kind but the one that says a rule does not reach the line, asked
+        in ONE place: the card, the sweep and the sentence each used to spell
+        ``records_in or creates`` for themselves, and a kind added since is
+        exactly the edit that spelling would miss.
         """
-        return self.records_in or self.creates or self.places
+        return self.kind is not PlacementKind.UNRESOLVED
 
     @property
     def definition_id(self) -> "int | None":
@@ -221,7 +234,9 @@ class Placement:
         placement files into is one of its definition's, and a ``PLACE``
         placement names the definition outright.  So does an ``UNRESOLVED``
         TEMPLATE answer (ruling#5151): this paycheck's row of it may be closed
-        or doubled, and a purchase logged in it is still in it.  ``None`` for
+        or doubled, and a purchase logged in it is still in it.  A
+        ``CARD_ITEM`` placement names the item's, once a charge has made it: a
+        charge the owner wrote down by hand is under it.  ``None`` for
         ``CREATE_NEW`` and for an ``UNRESOLVED`` answer that makes one, because
         neither NAMES a definition: a ``CREATE_NEW`` answer's convergence on a
         same-named placed envelope in the line's own period yields
@@ -258,8 +273,10 @@ class Placement:
         ``"into_open"`` files into a budget line that has not closed, which a
         reservation absorbs; ``"into_closed"`` raises what a CLOSED row records
         as its cost; ``"creates"`` mints a budget line the account did not
-        have.  ``None`` for an UNRESOLVED placement, which names no row to act
-        on.
+        have; ``"card_item"`` records the card's own interest or a fee, which
+        touches no envelope at all (step#1247's decision: its caption has to be
+        true of every line it ticks).  ``None`` for an UNRESOLVED placement,
+        which names no row to act on.
 
         **A PARTITION, and it exists because ruling R-FZ(c) already demanded
         one.** That ruling swept proposals per CLASS rather than by one "tick
@@ -281,6 +298,8 @@ class Placement:
             # A placed row is a budget line the account did not have in that
             # paycheck, exactly as a minted envelope is.
             return "creates"
+        if self.kind is PlacementKind.CARD_ITEM:
+            return "card_item"
         if self.kind is not PlacementKind.RECORD_IN:
             return None
         return "into_closed" if self.destination.is_settled else "into_open"
@@ -301,6 +320,8 @@ class Placement:
             return NEW_ENVELOPE
         if self.kind is PlacementKind.PLACE:
             return place_token(self.definition.template_id)
+        if self.kind is PlacementKind.CARD_ITEM:
+            return self.definition.select_value
         return None
 
     def creation_for(self, line_id: int) -> "PurchaseCreation | None":
@@ -315,10 +336,10 @@ class Placement:
         be a second answer to *where does this merchant's money go*, on the
         door that moves it.
 
-        **The two arms are exactly** :class:`~._creations.PurchaseCreation`'s,
+        **The arms are exactly** :class:`~._creations.PurchaseCreation`'s,
         and stating them here rather than in the caller is what keeps the
         ambiguous shape unbuildable: ``_create._reject_ambiguous_destination``
-        refuses a submission naming both arms or neither, and a caller
+        refuses a submission naming two arms or none, and a caller
         assembling the value by hand is a caller that can assemble one of
         those.
 
@@ -349,6 +370,10 @@ class Placement:
             return PurchaseCreation(
                 line_id=line_id, template_id=self.definition.template_id,
             )
+        if self.kind is PlacementKind.CARD_ITEM:
+            return PurchaseCreation(
+                line_id=line_id, card_item=self.definition.kind,
+            )
         return None
 
 
@@ -374,7 +399,7 @@ def _template_placement(
       answer is to place one, which is what a bank-born envelope's identity
       across paychecks means.  **Only where it is an envelope** in that
       paycheck (step#6530), and **no row at all, not no offerable row**
-      (:meth:`~._rules.PlaceableItem.takes_a_new_row_in`; found by 7b-3's
+      (:meth:`~._offerable.Placeable.takes_a_new_row_in`; found by 7b-3's
       adversarial reviews): a cancelled, credited, match-claimed or fixed-figure-closed
       row is still the paycheck's one row of the definition, and placing a
       second beside it met the occurrence index as a bare ``IntegrityError``
@@ -397,8 +422,8 @@ def _template_placement(
         offered: The destinations open to THIS line -- already narrowed to its
             own pay period and to what no match has claimed.
         view: What the owner has said and what it can resolve against:
-            ``template_names`` for the sentence, ``placeable_templates`` for
-            whether a row may be placed here.
+            ``template_names`` for the sentence, ``placeable`` for whether a
+            row may be placed here.
         period: The line's own paycheck, or ``None`` where it has none
             (a day before the books opened), which places nothing.
 
@@ -410,7 +435,7 @@ def _template_placement(
         destination for destination in offered
         if destination.template_id == rule.template_id
     ]
-    placeable = view.placeable_templates.get(rule.template_id)
+    placeable = view.placeable.get(rule.template_id)
     named = NamedDefinition(
         template_id=rule.template_id,
         name=view.template_names.get(rule.template_id, "a recurring envelope"),
@@ -509,17 +534,17 @@ def _new_envelope_placement(
         The :class:`Placement`.
     """
     merchant = rule.merchant
-    if rule.category_id not in view.active_categories:
+    wanted = rule.new_envelope
+    if wanted.category_id not in view.active_categories:
         return Placement(
             merchant=merchant, kind=PlacementKind.UNRESOLVED,
             unresolved_reason=(
                 f"You give {merchant} a new envelope called "
-                f"{rule.envelope_name}, and the category you filed it "
+                f"{wanted.name}, and the category you filed it "
                 f"under has been archived -- so nothing can be created for "
                 f"it until you answer for {merchant} again."
             ),
         )
-    wanted = rule.new_envelope
     named = [
         destination for destination in offered
         if destination.is_the_envelope(wanted)
@@ -534,13 +559,49 @@ def _new_envelope_placement(
             merchant=merchant, kind=PlacementKind.UNRESOLVED,
             unresolved_reason=(
                 f"You give {merchant} an envelope called "
-                f"{rule.envelope_name}, and this pay period already holds "
+                f"{wanted.name}, and this pay period already holds "
                 f"{len(named)} of them -- pick the one you mean."
             ),
         )
     return Placement(
         merchant=merchant, kind=PlacementKind.CREATE_NEW,
         new_envelope=wanted,
+    )
+
+
+def _card_item_placement(rule: StandingRule, view: RuleView) -> Placement:
+    """Resolve the CARD'S-ITEM answer: the card's own charge, under its item.
+
+    step#1247, ruling#6720.  The item is the card's and not one paycheck's, so
+    nothing about the line's paycheck can keep the answer from it: the door
+    finds or places the row.  Money the company gave back is filed the same
+    way, below zero (step#1247's decision).
+
+    **One way to fail and it is REPORTED**, as every other is here: the
+    account has stopped being a credit card since the answer was given, and
+    only a card owns an item.
+
+    Args:
+        rule: The stated answer, whose ``answer`` is ``CARD_ITEM``.
+        view: What the owner has said and what it can resolve against.
+
+    Returns:
+        The :class:`Placement`.
+    """
+    choice = view.item_choices.get(rule.card_item)
+    if choice is None:
+        return Placement(
+            merchant=rule.merchant, kind=PlacementKind.UNRESOLVED,
+            unresolved_reason=(
+                f"You said {rule.merchant} is a card's "
+                f"{ITEM_LABELS[rule.card_item].lower()}, and this account is "
+                f"not a credit card any more -- so nothing can be recorded "
+                f"that way until you answer for {rule.merchant} again."
+            ),
+        )
+    return Placement(
+        merchant=rule.merchant, kind=PlacementKind.CARD_ITEM,
+        definition=choice,
     )
 
 
@@ -580,12 +641,13 @@ def placements_for(
         answer never reaches here at all.
 
     **The dispatch names the answers that PLACE and falls through to nothing**,
-    which is the direction that matters: the two container answers are asked
-    for by name and everything else returns ``None``.  It used to be written
-    the other way round -- name the answers that place nothing, fall through to
-    :func:`_template_placement` -- and that shape put a fifth answer one edit
-    away from being resolved as a template with a ``NULL`` template id.  Ruling
-    **R-GS** added the fourth answer, which is exactly that edit.
+    which is the direction that matters: the two container answers and the
+    card's own item are asked for by name and everything else returns ``None``.
+    It used to be written the other way round -- name the answers that place
+    nothing, fall through to :func:`_template_placement` -- and that shape put
+    a fifth answer one edit away from being resolved as a template with a
+    ``NULL`` template id.  Ruling **R-GS** added the fourth answer, which is
+    exactly that edit.
     """
     if merchant_id is None:
         return None
@@ -596,6 +658,8 @@ def placements_for(
         return _template_placement(rule, offered, view, period)
     if rule.answer is RuleAnswer.NEW_ENVELOPE:
         return _new_envelope_placement(rule, offered, view)
+    if rule.answer is RuleAnswer.CARD_ITEM:
+        return _card_item_placement(rule, view)
     return None
 
 
@@ -617,7 +681,7 @@ class InflowPlacement:
 
     **There is no CREATE_NEW arm and there cannot be one.**  An income row is
     filed against nothing, so there is no container for an answer to mint --
-    which is why this has two states where :class:`Placement` has three.
+    which is why this has two states where :class:`Placement` has five.
 
     Attributes:
         merchant: The line's merchant, which is the rule's key.
@@ -690,8 +754,8 @@ def inflow_placement_for(
 
     **The dispatch names the answers that RESOLVE and falls through to
     nothing**, which is the direction :func:`placements_for`'s own docstring
-    argues for: written the other way round, a sixth answer would be one edit
-    away from being read as an income category with a ``NULL`` id.
+    argues for: written the other way round, an answer added since would be
+    one edit away from being read as an income category with a ``NULL`` id.
 
     Args:
         merchant_id: The line's merchant row, or ``None`` where the source

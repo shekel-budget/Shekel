@@ -50,7 +50,7 @@ from app.routes.transactions._gates import (
     _reject_leftovers_on_income,
     _place_a_day_changed_beside_credit,
     _reject_generated_due_date_edit,
-    _reject_remaking_cash_back,
+    _reject_remaking_a_card_item,
     _resolve_status_change,
     _stale_form_conflict,
 )
@@ -180,7 +180,7 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
         or _finalised_edit_response(txn, data)
         or _reject_leftovers_on_income(txn, data)
         # Gate 5: a card's Cash back row is its redemptions (step#1038).
-        or _reject_remaking_cash_back(txn, data)
+        or _reject_remaking_a_card_item(txn, data)
         # Gate 6: a day changed beside Credit is the payment's (step#5160).
         or _place_a_day_changed_beside_credit(txn, data)
     )

@@ -20,6 +20,7 @@ raise or ``None`` out; no Flask import, no writes.
 from datetime import date
 from decimal import Decimal
 
+from app.enums import CardItemKindEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -144,7 +145,9 @@ def cancelled_purchase_refusal(txn: Transaction) -> "str | None":
     )
 
 
-def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | None":
+def hand_purchase_refusal(
+    txn: Transaction, *, item: "CardItemKindEnum | None",
+) -> "str | None":
     """Return why the owner may add no purchase to *txn* by hand, or ``None``.
 
     What the purchase list prints where its Add form would stand and the add
@@ -158,15 +161,18 @@ def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | Non
     redemption (``card_cash_back.place_redemption``) adds through the same
     door and is not refused.
 
+    **A card's Interest or Fees row takes one** (step#1247's decision): no
+    other door records by hand a charge no statement shows.
+
     Then a cancelled row (:func:`cancelled_purchase_refusal`, step#6583),
     last, because its sentence sends the owner to undo the cancel, and a
     Cash back row takes no purchase by hand once that is done.
 
     Args:
         txn: The row a purchase would be added to.
-        is_cash_back: Whether it is a row of its card's Cash back item
-            (``card_cash_back_item``), asked by the caller because a screen
-            asks it of every row it draws at once.
+        item: Which of its card's own items it is a row of, or ``None``
+            (``card_item.item_kinds_of_rows``), asked by the caller because a
+            screen asks it of every row it draws at once.
 
     Returns:
         The refusal, naming the row, or ``None``.
@@ -174,7 +180,7 @@ def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | Non
     closed = closed_purchases_refusal(txn)
     if closed is not None:
         return closed
-    if is_cash_back:
+    if item is CardItemKindEnum.CASH_BACK:
         return (
             f"{txn.name} lists the cash back your card has redeemed.  Record a "
             f"redemption with Redeem on the card's page."

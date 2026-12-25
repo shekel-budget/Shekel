@@ -5,9 +5,10 @@ Step#1035, task#5609: a card's own page lists the purchases of its open cycle
 debit twin of the money into the card its payment rule reads
 (:func:`~._card_credits._recorded_credits`,
 :func:`~._card_credits._planned_credits`): every movement out of the card,
-recorded, planned or estimated past the last saved paycheck, off the pass's one
-assembled fold, so the list and the card's balance read one set of movements on
-one set of days.
+recorded, planned or estimated past the last saved paycheck, off the walk, the plan
+and the estimate the card's balance is folded from, so the list
+(:func:`~._card_cycle_doors.card_charges_in`) and the balance read one set of
+movements on one set of days.
 
 **A charge is dated by the day the card's balance takes it in**, which is how
 a statement's balance dates it: decided under ruling R-BAL207, measured
@@ -32,6 +33,13 @@ that one (:attr:`CardCharge.bought_on`), because interest runs from it
   (:meth:`~._cash_estimate.EstimatedFlow.lands_on`): its paycheck's day for
   its date, and no earlier than tomorrow, so it is never on a statement
   already closed.
+
+**Interest the card's records hold is on the statement it was charged on**
+(step#1247's Decisions, :attr:`CardCharge.interest_for`): an entry under the card's
+Interest item takes the place of the interest worked out for the last close on or before
+its day (:meth:`~._card_payment_rule._CardTerms.close_charged`), and is on that statement
+though its bank dated it after.  $19.94 dated Feb 6 for the Feb 5 close is on the Feb 5
+statement, and no new purchase of the cycle from Feb 6.
 
 The two days part where a planned charge has no date of its own, which on a
 card is an envelope's unspent budget: dated its paycheck's day, landed no
@@ -58,20 +66,16 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
-from app.models.account import Account
-from app.services.card_statement import CycleWindow
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import owed
+from app.services.money_moved import Share
 from app.utils.money import ZERO
 
+from ._assertions import day_recorded_held
+from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
-from ._cash_fold import assembled_fold
 from ._cash_plan import _CashPlan
-
-if TYPE_CHECKING:
-    from ._context import BalanceContext
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,12 @@ class CardCharge:
             holds; ``False`` for a plan item, which a card counts all the same
             (a bill on the card unmarked, a purchase nobody has seen post, an
             envelope's unspent budget), and for an estimated occurrence.
+        interest_for: The close it is the interest of
+            (:meth:`~._card_payment_rule._CardTerms.close_charged`); ``None`` for
+            anything else charged.
+        held_on: For interest alone, the day of the first balance typed for the card
+            that holds it (:func:`~._assertions.day_recorded_held`); ``None`` with
+            none, as for one no statement has shown.
     """
 
     on: date
@@ -101,33 +111,58 @@ class CardCharge:
     name: str
     owed: Decimal
     recorded: bool
+    interest_for: "date | None" = None
+    held_on: "date | None" = None
+
+    @property
+    def counted_on(self) -> date:
+        """The day whose cycle's statement holds it: :attr:`on`, or the close before it."""
+        if self.interest_for is None:
+            return self.on
+        return min(self.on, self.interest_for)
+
+    def owed_before_it_is_held(self, day: date) -> bool:
+        """Return whether the card owes it at the end of *day*, its running total not yet.
+
+        Interest alone, from the close it is for to the day the balance takes it in.
+        """
+        return self.interest_for is not None and self.interest_for <= day < self.on
 
 
-def _recorded_charges(walk: CashLedgerWalk) -> "list[CardCharge]":
+def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharge]":
     """Return the movements out of the card the walk records, each on its posting day.
 
     Args:
         walk: The card's walk.
+        terms: Its terms and records, which say what is interest, and of which close.
 
     Returns:
         One :class:`CardCharge` per recorded movement moving the card below
         zero, in the walk's order.
     """
-    return [
-        CardCharge(
-            on=share.side.bank_day.civil, bought_on=share.happened.day,
-            name=share.name, owed=owed(share.amount), recorded=True,
-        )
-        for share in walk.moved
-        if share.amount < ZERO
-    ]
+    charges = []
+    for share in walk.moved:
+        if share.amount < ZERO:
+            posted_on = share.side.bank_day.civil
+            closes = terms.close_charged(share.plan, posted_on)
+            charges.append(CardCharge(
+                on=posted_on, bought_on=share.happened.day,
+                name=share.name, owed=owed(share.amount), recorded=True,
+                interest_for=closes,
+                held_on=None if closes is None else day_recorded_held(walk, share),
+            ))
+    return charges
 
 
-def _planned_charges(plan: _CashPlan) -> "list[CardCharge]":
+def planned_charges(plan: _CashPlan, terms: _CardTerms) -> "list[CardCharge]":
     """Return the card's plan's money out of it, each on the day the balance takes it in.
 
     Args:
         plan: The card's plan.
+        terms: Its terms and records, which say what is interest, and of which close:
+            an entry under its Interest item is in the plan where the owner cleared the
+            posting day it is recorded with (:func:`app.services.entry_service._details
+            .charged_on`).
 
     Returns:
         One :class:`CardCharge` per planned item moving the card below zero, in
@@ -137,13 +172,17 @@ def _planned_charges(plan: _CashPlan) -> "list[CardCharge]":
         CardCharge(
             on=held.held_from, bought_on=held.held_from,
             name=held.item.name, owed=owed(held.net), recorded=False,
+            interest_for=(
+                terms.close_charged(held.item.plan, held.held_from)
+                if isinstance(held.item, Share) else None
+            ),
         )
         for held in plan.held
         if held.net < ZERO
     ]
 
 
-def _estimated_charges(
+def estimated_charges(
     tier: EstimatedCashTier, last_day: date, as_of: date,
 ) -> "list[CardCharge]":
     """Return the estimate's money out of the card attributed by *last_day*.
@@ -170,43 +209,3 @@ def _estimated_charges(
         for flow in tier.flows_through(last_day)
         if flow.signed < ZERO
     ]
-
-
-def card_charges_in(
-    card: Account, ctx: "BalanceContext", window: CycleWindow,
-) -> "list[CardCharge]":
-    """Return the charges on *card* that its balance takes in during *window*.
-
-    Design 3.9's purchases of a cycle, recorded, planned and estimated, each
-    dated as the
-    statement ending *window* dates it (the module docstring): the money out
-    of the card that statement's balance takes in after the one before it,
-    whose other steps are money into the card and true-ups.  A refund or a
-    payment is no charge.
-
-    Args:
-        card: The card, owner-checked by the caller.
-        ctx: The read pass.
-        window: The cycle, its close date its last day.
-
-    Returns:
-        The :class:`CardCharge` list by day: on one day the recorded, then the
-        planned, then the estimated.  Empty for a cycle with none.
-
-    Raises:
-        ForeignAccountError: The card belongs to another owner.
-        BaselineMissingError: This pass has no baseline scenario.
-        AmountUnresolvable: Past the last saved paycheck, a definition on the
-            card states no price for an occurrence in *window*
-            (:meth:`~._cash_estimate.EstimatedCashTier.flows_through`).
-    """
-    fold = assembled_fold(card, ctx)
-    charges = [
-        *_recorded_charges(fold.walk),
-        *_planned_charges(fold.plan),
-        *_estimated_charges(fold.estimate, window.closes, ctx.as_of),
-    ]
-    return sorted(
-        (charge for charge in charges if window.contains(charge.on)),
-        key=lambda charge: charge.on,
-    )

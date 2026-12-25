@@ -129,8 +129,8 @@ class DerivedRowFields(NamedTuple):
             funded by the paycheck containing it, the funding paycheck's
             payday for a paycheck cadence or one funded from a later paycheck
             (plan step R5-a, rulings **R-R94** / **R-R95**; weeks since R8-b).
-            Never ``None`` (ruling **R-BAL17**; ``Transaction.due_date`` is
-            NOT NULL).  **On a card it is no earlier than *on_card_from***
+            ``None`` only for a one-time row nobody gave a day (step#6536).
+            **On a card it is no earlier than *on_card_from***
             (**ruling#4836**, :class:`~app.services.card_row_dates.RowDating`).
         on_card_from: The day the row came onto its card, or ``None`` off one.  It
             is derived although it is also what a kept row already holds: the pass
@@ -147,7 +147,7 @@ class DerivedRowFields(NamedTuple):
     category_id: int | None
     transaction_type_id: int
     amount_ownership: AmountOwnership
-    due_date: date
+    due_date: date | None
     on_card_from: date | None
     first_due_on: date | None
 
@@ -201,25 +201,23 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
     )
 
 
-def unruled_row_fields(template, due_date: date) -> DerivedRowFields:
-    """Resolve what a RULE-LESS *template*'s definition says about a NEW row due on *due_date*.
+def unruled_row_fields(template, dates: RowDates) -> DerivedRowFields:
+    """Resolve what a RULE-LESS *template*'s definition says about a NEW row holding *dates*.
 
     What ``one_off.place_row_of`` places (plan step ``balance:X-bi-7b``).  A definition
     with no recurrence places no occurrence, so it states no DUE DATE: the row's is the
-    owner's to state under ruling **R-BAL22** (its placed paycheck's start unless they
-    say otherwise, and on a card today), and no later pass works it out again, so the row
-    records no day it came onto a card, and no day a repeat gave it.
+    owner's to give, and empty where he gave none (step#6536).
 
     Args:
         template: The rule-less
             :class:`~app.models.transaction_template.TransactionTemplate`.
-        due_date: The day the row is due on, which is the day amount rule 3
-            prices it.
+        dates: The day somebody gave the row and the day it came onto its card, each
+            ``None`` where there is none.  No repeat gave it a first day.
 
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
-    return _derive_row_fields(template, RowDates(due_date, None, None))
+    return _derive_row_fields(template, dates)
 
 
 def _derive_unruled_fields(template, row) -> DerivedRowFields:
@@ -228,10 +226,13 @@ def _derive_unruled_fields(template, row) -> DerivedRowFields:
     :func:`unruled_row_fields` for a row that already exists: the maintain twin's
     spelling, which leaves the row's own dates where they are.
 
+    **The day the row STATES, never the one it shows**: written back, the shown day of a
+    row nobody gave one would become a day somebody gave (step#6536).
+
     **A row it moves onto a card keeps its date, and no screen makes such a move**
     (task#4810): a bill's form refuses a one-off's definition, and the popover renders no
     account box.  Re-dating one here would also have to carry the occurrence it answers,
-    which is ``one_off.state_due_date``'s to write.
+    which is ``one_off.state_dates``'s to write.
 
     Args:
         template: The rule-less

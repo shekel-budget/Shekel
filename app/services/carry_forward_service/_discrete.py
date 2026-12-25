@@ -13,6 +13,7 @@ from datetime import date
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services.one_off import PlacedDates
 from app.utils.balance_predicates import is_projected_clause
 
 from ._context import _CarryForwardContext, _discrete_dates
@@ -102,9 +103,9 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
             )
         )
 
-    # One UPDATE per day: a batch's rows off a card take the target's
-    # start, and its rows on a card may take today (ruling#2976).
-    for due, row_ids in moved.re_placed.items():
+    # One UPDATE per pair of dates: a batch's rows on a card may keep the day
+    # they were bought or take today (ruling#2976).
+    for dates, row_ids in moved.re_placed.items():
         count += (
             db.session.query(Transaction)
             .filter(
@@ -115,8 +116,9 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
             .update(
                 {
                     Transaction.pay_period_id: target_period_id,
-                    Transaction.stated_due_date: due,
-                    Transaction.occurs_on: due,
+                    Transaction.stated_due_date: dates.stated,
+                    Transaction.occurs_on: dates.stated,
+                    Transaction.on_card_from: dates.on_card_from,
                     Transaction.version_id: Transaction.version_id + 1,
                 },
                 synchronize_session="fetch",
@@ -144,38 +146,34 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
 
 @dataclass(frozen=True)
 class _DiscretePartition:
-    """The discrete branch's three passes, and the days the re-placed take.
+    """The discrete branch's three passes, and the dates the re-placed take.
 
     Attributes:
         recurring: Rows of a RECURRING definition -- moved with ``is_override``
             flipped -- by the date a move gives them on a card
             (**ruling#2991**), and under ``None`` where their date stays.
-        re_placed: PLACED rows whose due date the move changes, by the day they
-            take -- moved with ``due_date`` and ``occurs_on`` re-placed on it.
-        unruled_ids: Every other row -- moved, and nothing else written.
+        re_placed: PLACED rows whose dates the move writes, by what it writes
+            (``one_off.state_dates`` is the same act on one row).
+        unruled_ids: Every other row -- moved, and nothing else written.  One nobody
+            gave a day is due on its new paycheck's first day by that alone.
     """
 
     recurring: "dict[date | None, list[int]]"
-    re_placed: "dict[date, list[int]]"
+    re_placed: "dict[PlacedDates, list[int]]"
     unruled_ids: "list[int]"
 
 
 def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     """Sort the discrete rows into the three UPDATEs the move writes.
 
-    **A PLACED row -- a rule-less definition's -- is RE-PLACED by the
-    move** (rulings **R-BAL33**, **ruling#2976**; plan step
-    balance:X-bi-7b): :func:`._context._discrete_dates` is what it is
-    left with, and here the rows whose date moved are collected by the
-    day and written in one UPDATE each, ``occurs_on`` beside
-    ``due_date`` because a placed row answers its own due date
-    (R-BAL25).  Found by 7b-1's adversarial review: a one-off is dated
-    at birth since that leaf, and this arm moved the period alone, so a
-    one-off rolled to the next paycheck read OVERDUE on the dashboard
-    pulse and late in ``payment_timeliness`` where the undated row it
-    replaced sat on the "anytime this period" shelf.  Off a card the
-    balance is identical under either date (a one-off's series is flat,
-    R-BAL21).
+    **A PLACED row -- a rule-less definition's -- keeps the day somebody gave it,
+    and one nobody gave a day follows its paycheck** (step#6536):
+    :func:`._context._discrete_dates` is what it is left with.  Off a card that
+    writes the paycheck alone.  **On a card it may write the dates too**
+    (**ruling#2976**), and here the rows whose dates change are collected by what
+    they take and written in one UPDATE each.  A passed bill nobody dated is one: its
+    day is when it was bought, and moved with the paycheck alone it would be due on
+    the new one's first day and count twice.
 
     A NON-ENVELOPE placed row reaches this branch since ruling
     **R-BAL44** (an envelope of a definition takes the rollover), and
@@ -183,13 +181,7 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     one-off, ``mint_uncategorized``'s row -- but not every: an owner
     who sets a bank-born envelope to "Unpaid until paid"
     (the definition's setting, R-BAL36) leaves its rows plain, one per
-    paycheck (finding **BAL-496**'s last case), so a re-placing can be
-    REFUSED.  A row always carries a due date (``Transaction.due_date``
-    is NOT NULL), so the rule above always has one to read; the 6
-    pre-R17 rows the ``occurs_on``
-    backfill left NULL (production 2026-09-13) are undated in THAT
-    column alone, all immutable, so none reaches this branch, and
-    ``recurrence:R19-b`` (``occurs_on`` NOT NULL) deletes the shape.
+    paycheck (finding **BAL-496**'s last case), so a move can be REFUSED.
 
     Args:
         ctx: The batch's context (:func:`_build_carry_forward_context`).
@@ -203,7 +195,7 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     """
     carried = _discrete_dates(ctx)
     recurring: "dict[date | None, list[int]]" = {}
-    re_placed: "dict[date, list[int]]" = {}
+    re_placed: "dict[PlacedDates, list[int]]" = {}
     for t in ctx.discrete_txns:
         move = carried.get(t.id)
         if t.recurs:
@@ -217,8 +209,8 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
                 f"Carry forward refused for source transaction "
                 f"{t.id} ('{t.name}'): {move.refusal}"
             )
-        if move.due != t.due_date:
-            re_placed.setdefault(move.due, []).append(t.id)
+        if move.dates != PlacedDates(t.stated_due_date, t.on_card_from):
+            re_placed.setdefault(move.dates, []).append(t.id)
     re_dated = {row_id for ids in re_placed.values() for row_id in ids}
     return _DiscretePartition(
         recurring=recurring,

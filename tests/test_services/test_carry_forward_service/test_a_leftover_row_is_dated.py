@@ -15,7 +15,7 @@ from app.models.transaction import Transaction
 from app.services import carry_forward_service, recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.one_off import state_due_date
+from app.services.one_off import PlacedDates, state_dates
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
     derived_span,
@@ -216,13 +216,14 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert source.status.is_settled is True
             assert settled_figure(source) == Decimal("30.00")
             assert [entry.amount for entry in source.entries] == [Decimal("30.00")]
-            # The leftover's row: the definition's, placed on the target's
-            # start, answering it, $0.00 of its own and worth the leftover.
+            # The leftover's row: the definition's, given no day and so due on
+            # the target's start, $0.00 of its own and worth the leftover.
             target_start = derived_span(seed_periods[1]).start_date
             assert placed.pay_period_id == seed_periods[1].id
             assert placed.template_id == template.id
             assert placed.due_date == target_start
-            assert placed.occurs_on == target_start
+            assert placed.stated_due_date is None
+            assert placed.occurs_on is None
             assert placed.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             _assert_rolled_into(placed, "70.00", source, own="0.00")
             assert placed.amount_source_id is None
@@ -328,7 +329,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             template.recurrence_rule = None
             _add_entry(source, seed_user, "30.00")
             target_start = derived_span(seed_periods[1]).start_date
-            state_due_date(source, target_start)
+            state_dates(source, PlacedDates(target_start, None))
             db.session.commit()
             assert source.occurs_on == target_start
 

@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from app.utils.due_days import day_a_row_shows
 
 
 class DueDatedMixin:
@@ -51,9 +52,7 @@ class DueDatedMixin:
             return self.stated_due_date
         if getattr(self, self._definition_key) is None:
             return None
-        if self.on_card_from is None:
-            return self.payday
-        return max(self.payday, self.on_card_from)
+        return day_a_row_shows(None, self.payday, self.on_card_from)
 
     @due_date.inplace.expression
     @classmethod

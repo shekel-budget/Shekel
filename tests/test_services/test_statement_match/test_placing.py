@@ -183,7 +183,8 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert len(rows) == 2
             placed = rows[1]
             assert placed.is_placed is True
-            assert placed.due_date == placed.occurs_on
+            assert (placed.stated_due_date, placed.occurs_on) == (None, None)
+            assert placed.due_date == placed.pay_period.start_date
             assert [entry.amount for entry in placed.entries] == [Decimal("8.40")]
             assert placed.status.is_settled is True
 
@@ -327,7 +328,7 @@ class TestThePlaceArmAtTheCreateDoor:
     def test_a_place_creation_places_the_definitions_row_in_the_lines_paycheck(
         self, app, db, seed_user,
     ):
-        """Dated at the paycheck's start, answering it, priced by the definition."""
+        """Given no day, so due on the paycheck's start, and priced by the definition."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
             definition_id = existing.template_id
@@ -350,7 +351,7 @@ class TestThePlaceArmAtTheCreateDoor:
             assert placed.template_id == definition_id
             assert placed.pay_period_id == later.id
             assert placed.due_date == later.start_date
-            assert placed.occurs_on == later.start_date
+            assert (placed.stated_due_date, placed.occurs_on) == (None, None)
             assert placed.estimated_amount is None
             assert resolved_amount(placed) == Decimal("0.00")
 

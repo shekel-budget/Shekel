@@ -274,12 +274,11 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     that deletion unreachable by a second route while the one-time transfer
     was created UNDATED**: it answered no occurrence (``occurs_on`` was
     ``None``), and an undated row is retained rather than retired.  Plan step
-    ``balance:X-ci-1`` (ruling **R-BAL94**) creates it answering the occurrence
-    its ``due_date`` names (``one_off.due_date_for``'s), and a date MOVE since
-    then gives an older one its occurrence too
-    (``transfer_service.update_transfer``), so that second route now covers
-    only rows still undated (one-time transfers born before X-ci-1 and a
-    recurring definition's pre-R17 legacy rows among them, R-BAL94).  A dated
+    ``balance:X-ci-1`` (ruling **R-BAL94**) creates one given a day answering
+    the occurrence that day names, and a day given later does the same
+    (``transfer_service.update_transfer``), so that second route covers only
+    rows still undated: one nobody gave a day (step#6536), one-time transfers
+    born before X-ci-1, and a recurring definition's pre-R17 legacy rows.  A dated
     row is protected by every door that regenerates a definition declining
     one that has no rule: the edit route's gate, which regenerates only when
     the definition has a rule or had one before the edit

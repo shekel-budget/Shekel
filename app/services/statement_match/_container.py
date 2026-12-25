@@ -49,7 +49,6 @@ from app.services.cash_ledger import books_hold, required_books_start
 from app.services.one_off import (
     OneOffToPlace,
     another_row_answers,
-    due_date_for,
     holds_a_row_in,
     place_one_off,
     place_row_of,
@@ -573,9 +572,7 @@ def _placed_or_held(
     scenario_id = require_baseline_scenario(act.scope.owner_id).id
     if holds_a_row_in(
         definition.id, scenario_id, period.period_id,
-    ) or another_row_answers(
-        definition.id, scenario_id, due_date_for(None, period),
-    ):
+    ) or another_row_answers(definition.id, scenario_id, period.start_date):
         raise ValidationError(
             f"This pay period already holds a row of {definition.name} that "
             f"cannot take a purchase, and an item holds one row per "

@@ -23,8 +23,9 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key
-from app.services.one_off import due_date_for, place_row_of, state_due_date
-from app.services.recurrence import compute_due_date, day_on_a_card
+from app.services.one_off import place_row_of, state_dates
+from app.services.recurrence import compute_due_date
+from app.utils.due_days import day_on_a_card
 from app.utils.log_events import BUSINESS, EVT_CARRY_FORWARD, log_event
 
 from ._context import (
@@ -32,10 +33,10 @@ from ._context import (
     _card_today,
     _CarryForwardContext,
     _classify_leftover_target,
+    _dates_of_the_empty_row,
     _empty_rows,
     _is_finalised,
-    _placed_day,
-    _placed_day_of_the_empty_row,
+    _placed_dates,
     _states_and_records_nothing,
     _TargetKind,
     _TargetResolution,
@@ -352,10 +353,9 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
     already is: its id, so every envelope linked into it still is, and its
     `$0.00`.
 
-      * A RULE-LESS definition's row is re-placed, as every period move
-        re-places one (ruling **R-BAL33**): the target's start, in both date
-        columns, unless its owner stated a day
-        (``_context._placed_day_of_the_empty_row``).
+      * A RULE-LESS definition's row keeps the day its owner gave, or follows
+        the paycheck where none was given
+        (``_context._dates_of_the_empty_row``).
       * A recurring definition's row that answers NO occurrence, which is the
         one a carry created, is dated as a created one is
         (:func:`_undated_rows_day`).
@@ -378,9 +378,7 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
         ctx: The batch's context.
     """
     if not row.recurs:
-        due = _placed_day_of_the_empty_row(row, ctx)
-        if due != row.due_date:
-            state_due_date(row, due)
+        state_dates(row, _dates_of_the_empty_row(row, ctx))
     elif row.occurs_on is None:
         row.stated_due_date = _undated_rows_day(row, ctx)
     else:
@@ -421,7 +419,7 @@ def _undated_rows_day(row: Transaction, ctx: _CarryForwardContext) -> date:
     """Return the day a repeating item's row answering no occurrence is due there.
 
     :func:`_leftover_due_date`'s answer for the target paycheck, and **as a bill
-    on a card no earlier than today** (``recurrence.day_on_a_card``, step#6530's
+    on a card no earlier than today** (``due_days.day_on_a_card``, step#6530's
     Decision): a card counts a bill from its date, so a line dated before a
     balance entered since would be read as already in it.
 
@@ -584,9 +582,9 @@ def _resolve_or_create_target_row(
 
     # CREATE (or a GENERATE race that produced nothing).  A RULE-LESS
     # definition's row is PLACED, through the one producer of such a row
-    # (ruling **R-BAL44**): dated at the target paycheck's start, or today for a
-    # bill on a card once it has started (``_context._placed_day``), and
-    # answering that day.  **Its own amount is ``Decimal("0")``, exactly as
+    # (ruling **R-BAL44**): given no day, so due on the target paycheck's start,
+    # or today for a bill on a card once it has started
+    # (``_context._placed_dates``).  **Its own amount is ``Decimal("0")``, exactly as
     # the override row's is**, so it is worth the carried money alone
     # (**R-BAL43**: one occurrence among many): no rule budgets this
     # definition in the target, so the row exists only to hold what rolled
@@ -599,13 +597,13 @@ def _resolve_or_create_target_row(
     # door).  It flushes, and that is index-safe here because CLOSED above refused
     # both states a placed row could collide with: a live row of the
     # definition in the target, and a row of it -- the source dated there
-    # by its owner, or any sibling -- answering the target's start.  A
+    # by its owner, or any sibling -- due on the target's start.  A
     # RECURRING definition's row is the fresh override row it always was.
     if not source_txn.recurs:
         placed = place_row_of(
             source_txn.template, target_period,
             scenario_id=ctx.scenario_id,
-            due_date=_placed_day(source_txn, ctx),
+            on_card_from=_placed_dates(source_txn, ctx).on_card_from,
         )
         state_own_amount(placed, Decimal("0"))
         placed.is_override = True
@@ -630,10 +628,8 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     as the definition's own row there is, so a hand-back prices it on the
     same day that row prices.  The second is the date ruling **R-BAL22**
     gives any row answering no occurrence and ruling **R-R95** gives a
-    paycheck cadence or one funded from a later paycheck, stated through
-    R-BAL22's producer
-    (:func:`~app.services.one_off.due_date_for`).  A definition that no longer
-    recurs (archived: ``recurrence.definition_recurs``) names no
+    paycheck cadence or one funded from a later paycheck.  A definition that no
+    longer recurs (archived: ``recurrence.definition_recurs``) names no
     occurrence anywhere, so a row of one reaching here -- a settled row
     reverted after the archive -- takes the payday too.
 
@@ -729,7 +725,7 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
             other reader of that rule already makes.
     """
     if not occurrences:
-        return due_date_for(None, target_period)
+        return target_period.start_date
     return compute_due_date(
         template.recurrence_rule, occurrences[0], target_period,
     )

@@ -400,22 +400,20 @@ class Transaction(
     # named and the next whole-schedule pass wrote a second one -- measured on
     # a production clone 2026-08-27 at **8 rows / $1,482.93 from ONE pass**,
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
-    # owner may move it; this column is the cadence, and only re-placing a
-    # one-off's date rewrites it (``one_off.state_due_date``, and
-    # carry-forward's ``re_placed`` pass, which states the same rule in
-    # SQL).
+    # owner may move it; this column is the cadence, and only a new date on a
+    # one-off rewrites it (``one_off.state_dates``, and carry-forward's
+    # ``re_placed`` pass, which states the same rule in SQL).
     #
     # **NULL means the row answers no occurrence**, and that is a real state
     # rather than a gap -- so this is nullable where plan step R5's
-    # specification said ``NOT NULL``.  One live writer creates a
-    # template-linked row that answers no occurrence: ``carry_forward_service``
-    # rolls an unspent envelope into a fresh ``is_override`` row where the
-    # next paycheck holds none to take it.  The one-time transfer's producer
-    # (``one_time_transfer.place_one_time_transfer``), named here as a
-    # second, writes a TRANSFER and no row of this table, and that transfer
-    # records its due date as the occurrence it answers (ruling **R-BAL94**,
-    # :attr:`app.models.transfer.Transfer.occurs_on`); a one-off's row does
-    # the same (ruling **R-BAL25**).  **The envelope row is DATED
+    # specification said ``NOT NULL``.  Two live writers create a
+    # template-linked row that answers no occurrence.  ``one_off.place_row_of``
+    # does for a one-off nobody gave a day (step#6536): one given a day answers
+    # that day (ruling **R-BAL25**), as a one-time transfer does (ruling
+    # **R-BAL94**, :attr:`app.models.transfer.Transfer.occurs_on`).  And
+    # ``carry_forward_service`` rolls an unspent envelope into a fresh
+    # ``is_override`` row where the next paycheck holds none to take it.
+    # **That envelope row is DATED
     # since 2026-09-06** (``_execute._leftover_due_date``) and this column is
     # still NULL: a row priced by its definition resolves on its own due date,
     # but no occurrence names it.  On a production clone the backfill
@@ -430,14 +428,17 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
-    # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
-    # counts a row from its date, so such a row is due the later of this day and the one
-    # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that
-    # date out again from here.  The recurrence engine writes it
-    # (``card_row_dates.RowDating``, which says which day it is).
+    # The day the row came onto the card it is on (**ruling#4836**).  A card counts a
+    # row from its date, so a repeating row is due the later of this day and the one its
+    # rule gives it (``due_days.day_on_a_card``), and each regeneration works that date
+    # out again from here; the recurrence engine writes it (``card_row_dates.RowDating``,
+    # which says which day it is).  A one-off nobody gave a day is due the later of this
+    # day and its paycheck's first (``due_days.day_a_row_shows``, step#6536): the door
+    # that adds or moves it writes this.
     #
-    # NULL where no card counts the row from a date its rule gives it: off a card, on an
-    # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
+    # NULL where no card has counted the row from its date.  A repeating row off a card,
+    # or an envelope on one, holds none.  A one-off nobody gave a day keeps its own as it
+    # leaves the card or becomes an envelope, since that may be the day it is due.
     on_card_from = db.Column(db.Date, nullable=True)
     # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
     # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving

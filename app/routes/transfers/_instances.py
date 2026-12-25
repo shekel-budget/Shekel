@@ -52,7 +52,6 @@ from app.services import (
     transfer_service,
 )
 from app.services.card_today import today_on_a_card
-from app.services.one_off import due_date_for
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_projected_clause
 from app.routes._retained_notice import flash_retained_notice
@@ -123,10 +122,10 @@ def create_one_time_transfer(data, amount, start_period):
     own tier's question (``_ownership._get_owned_period``), which is the
     guarantee a caller that skips this route cannot escape.
 
-    **Any transfer but an extra payment to a card is due on the CHOSEN
-    period's start** (ruling **R-BAL22**, ``one_off.due_date_for``): the
-    period *start_period* names, which is not necessarily the one the
-    transfer sits in later.  Before plan step R2e-3
+    **This form offers no due date, so the transfer is given none**
+    (step#6536) and is due on the first day of the paycheck it is in.  Until
+    then it stored the CHOSEN period's start, as if the owner had given it.
+    Before plan step R2e-3
     this ran ``compute_due_date`` against the template's ``Once`` RULE,
     which returned exactly that: a form-authored ``Once`` rule carries no
     ``day_of_month`` (verified: all four live ``Once`` rules had it NULL),
@@ -143,8 +142,7 @@ def create_one_time_transfer(data, amount, start_period):
     read it from.
 
     **An extra payment to a card is due today once the CHOSEN period has
-    started** (**ruling#2965**, :func:`~app.services.one_off.due_date_for`),
-    because a true-up includes a transfer dated on or before it
+    started** (**ruling#2965**), because a true-up includes a transfer dated on or before it
     (**ruling#2963**): this form offers no date, and dated the period's start
     a true-up since then would hold money the owner has only now added.
     This door resolves that day and states it to the producer, as the
@@ -198,17 +196,12 @@ def create_one_time_transfer(data, amount, start_period):
     # Only the destination is asked: a card is refused as a source
     # (``transfer_service._validation._reject_unmodeled_source``), the
     # account ``_settle_create_references`` has proved the owner's.
-    due = due_date_for(
-        None, start_period,
-        card_today=today_on_a_card(
-            db.session.get(Account, data["to_account_id"]),
-        ),
-    )
+    came_on = today_on_a_card(db.session.get(Account, data["to_account_id"]))
 
     # The one producer every door making a one-time transfer calls
     # (task#5266): it writes the definition and its price and places the
-    # transfer, answering its due date's occurrence (``one_time_transfer``'s
-    # docstring states each rule).
+    # transfer (``one_time_transfer``'s docstring states each rule).  The form
+    # offers no due date, so it is given none.
     try:
         one_time_transfer.place_one_time_transfer(
             one_time_transfer.OneTimeTransferToPlace(
@@ -221,7 +214,7 @@ def create_one_time_transfer(data, amount, start_period):
             ),
             start_period,
             scenario_id=scenario.id,
-            due_date=due,
+            on_card_from=came_on,
         )
     except ConflictError:
         db.session.rollback()

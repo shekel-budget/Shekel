@@ -130,7 +130,7 @@ def test_the_cards_list_names_the_account_and_the_payment(
         "2026-01-10 holding $1,000.00, and that figure is the closing balance for its "
         "own day -- so anything that moved by then is already inside it.  Date it after "
         "2026-01-10, or restate that opening to an earlier day if the records really do "
-        "start before it.  Nothing was saved.  The payment is Extra to the Visa."
+        "start before it.  The payment is Extra to the Visa.  Nothing was saved."
     ) in html.unescape(response.data.decode())
     assert not _is_paid(Transaction, bill.id)
     assert not _is_paid(Transfer, payment.id)

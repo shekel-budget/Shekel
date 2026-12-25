@@ -417,8 +417,8 @@ class TestEachStartsRefusalNamesItsOwnDoor:
                 "open with is the closing balance for that day -- so anything "
                 "that moved by then is already inside it.  Set up the loan on "
                 "its own page, entering the day it started as its origination "
-                "date: its books then start on that day.  Nothing was saved.  "
-                "The payment is Checking to Not Set Up."
+                "date: its books then start on that day.  The payment is "
+                "Checking to Not Set Up."
             )
             assert not all_events()
 

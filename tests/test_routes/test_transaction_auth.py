@@ -19,6 +19,7 @@ from app.services.auth_service import hash_password
 from app.services import pay_period_write
 from app.services import account_service, transaction_service
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
+from tests._events import events_of, payment_of
 from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
@@ -186,7 +187,7 @@ class TestTransactionOwnership:
             assert txn_after.status.name == "Projected", (
                 "IDOR attack changed transaction status!"
             )
-            assert not txn_after.entries, (
+            assert not events_of(txn_after), (
                 "IDOR attack recorded a payment under the row!"
             )
 
@@ -239,7 +240,7 @@ class TestTransactionOwnership:
             assert txn_after.status.name == "Paid", (
                 "IDOR attack changed transaction status!"
             )
-            assert len(txn_after.covering_movements) == 1
+            assert payment_of(txn_after) is not None
 
 
 class TestCreateOwnership:

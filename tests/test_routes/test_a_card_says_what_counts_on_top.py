@@ -21,9 +21,8 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
-from tests._events import bought
+from tests._events import bought, event
 from tests._test_helpers import add_txn, create_account_via_service
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -247,7 +246,7 @@ class TestTheCardsList:
             "card's statement. No purchase made by then is waiting to be ticked."
         ) in words
         assert "held back" not in words
-        assert db.session.get(TransactionEntry, purchase.ref).settled_on == _JAN_18
+        assert event(purchase.ref).side.bank_day.day == _JAN_18
 
     def test_checking_keeps_its_words(
         self, auth_client, seed_user, seed_periods,

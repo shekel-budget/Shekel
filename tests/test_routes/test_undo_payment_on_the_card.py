@@ -29,12 +29,12 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service, transfer_service
-from app.models.statement_match import StatementMatch
 from app.services.balance_at import BalanceContext, cash_balance_at
-from app.services.statement_match import accept_match, release_match
+from app.services.statement_match import release_match
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
+from tests._events import events_of, matched as matched_to, payment_of
 from tests._explained import lines_explained_on
 from tests._test_helpers import add_txn, an_entered_day, derived_span, on_both_sides
 from tests.test_services.test_service_log_events import _LogCapture
@@ -51,8 +51,7 @@ from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_scope,
-    a_submission,
+    accepted_acts,
     an_import,
 )
 
@@ -140,8 +139,7 @@ def _matched_on_the_card(seed_user, card, row):
         seed_user, statement, amount="-800.00", posted_on=today, description="GROCERIES",
     )
     db.session.commit()
-    scope = a_scope(seed_user, card)
-    accept_match(a_submission(scope, lines=[line], transactions=[row]), scope)
+    matched_to(line, row)
     db.session.commit()
     assert lines_explained_on(card.id) == {line.id}, "precondition: matched on the Visa"
     return line
@@ -230,7 +228,7 @@ class TestTheButtonSaysWhatItDoes:
         )
         assert button.press(auth_client).status_code == 200
         after = _fresh(row.id)
-        assert after.entries == []
+        assert not events_of(after)
         assert after.account_id == card.id
         assert lines_explained_on(card.id) == set()
 
@@ -246,8 +244,8 @@ class TestARowOnTheCardCannotRecordNothing:
         return auth_client.patch(f"/transactions/{row_id}", data=save)
 
     def _payments(self, row_id):
-        """The row's movements, as ``(account id, amount)``."""
-        return [(m.account_id, m.amount) for m in _fresh(row_id).entries]
+        """What happened on the row, as ``(account id, amount)``."""
+        return [(one.side.account_id, one.amount) for one in events_of(_fresh(row_id))]
 
     def test_zero_is_refused_and_the_payment_stays_on_the_card(
         self, auth_client, seed_user, seed_periods_today,
@@ -306,7 +304,7 @@ class TestThePageSaysWhatTheCardKeeps:
         html = _popover(auth_client, row.id)
 
         assert undo_button(html).question == (
-            _question(row.settled_on) + " Visa will be $800.00 in credit."
+            _question(payment_of(row).happened_on) + " Visa will be $800.00 in credit."
         )
         assert _under(html, f"left-in-credit-{row.id}") == (
             "Without this payment Visa is $800.00 in credit."
@@ -350,7 +348,7 @@ class TestThePageSaysWhatTheCardKeeps:
         assert _under(html, f"left-in-credit-{row.id}") == (
             "Without this payment Visa is $800.00 in credit."
         )
-        assert button.question == _question(row.settled_on)
+        assert button.question == _question(payment_of(row).happened_on)
         assert button.press(auth_client).status_code == 200
         assert _card_today(seed_user, card) == Decimal("0.00")
 
@@ -369,7 +367,8 @@ class TestTheUndoPress:
         assert response.status_code == 200
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert (after.settled_on, after.entries) == (None, [])
+        assert after.settled_on is None
+        assert not events_of(after)
         body = response.get_data(as_text=True)
         assert "st-credit" not in body
         assert "paybtn" in body
@@ -385,7 +384,7 @@ class TestTheUndoPress:
         assert lines_explained_on(card.id) == set()
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert after.entries == []
+        assert not events_of(after)
 
     def test_a_page_drawn_before_the_match_is_refused_and_moves_nothing(
         self, auth_client, seed_user, seed_periods_today,
@@ -400,7 +399,7 @@ class TestTheUndoPress:
         assert response.status_code == 409
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
-        assert [m.account_id for m in after.entries] == [card.id]
+        assert [one.side.account_id for one in events_of(after)] == [card.id]
         assert lines_explained_on(card.id) == {line.id}
 
     def test_a_press_naming_no_line_is_redrawn_and_the_second_goes_ahead(
@@ -420,13 +419,13 @@ class TestTheUndoPress:
         assert "this page did not mention" in redrawn
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
-        assert [m.account_id for m in after.entries] == [card.id]
+        assert [one.side.account_id for one in events_of(after)] == [card.id]
         assert lines_explained_on(card.id) == {line.id}
 
         fresh = undo_button(redrawn)
         assert fresh.values["shown_lines"] == str(line.id)
         assert fresh.press(auth_client).status_code == 200
-        assert _fresh(row.id).entries == []
+        assert not events_of(_fresh(row.id))
 
     def test_a_page_naming_a_line_released_since_is_refused_and_logs_nothing(
         self, auth_client, seed_user, seed_periods_today,
@@ -441,8 +440,8 @@ class TestTheUndoPress:
         card, row = _on_the_card(seed_user, seed_periods_today)
         _matched_on_the_card(seed_user, card, row)
         stale = undo_button(_popover(auth_client, row.id))
-        (match,) = db.session.query(StatementMatch).all()
-        release_match(match.id, seed_user["user"].id, card.id)
+        (act,) = accepted_acts(seed_user, card)
+        release_match(act.match_id, seed_user["user"].id, card.id)
         db.session.commit()
 
         with _LogCapture("app.services.status_seam._covering") as cap:
@@ -452,7 +451,7 @@ class TestTheUndoPress:
         assert cap.find(EVT_CREDIT_UNMARKED) is None
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
-        assert [m.account_id for m in after.entries] == [card.id]
+        assert [one.side.account_id for one in events_of(after)] == [card.id]
 
 
 class TestAPageDrawnBeforeTheButton:
@@ -473,5 +472,6 @@ class TestAPageDrawnBeforeTheButton:
         assert response.status_code == 200
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert (after.settled_on, after.entries) == (None, [])
+        assert after.settled_on is None
+        assert not events_of(after)
         assert lines_explained_on(card.id) == set()

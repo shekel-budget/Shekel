@@ -27,10 +27,10 @@ from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.utils.dates import display_today
 from app.models.amount_ownership import AmountOwnership
+from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
-    purchase_row,
     repriced_by_the_owner,
     start_test_pay_list,
     state_template_price,
@@ -139,12 +139,12 @@ def _make_envelope_template_and_txn(seed_user, period):
 
 
 def _make_entry(txn_id):
-    """Record a purchase on the given transaction, commit it and return its stored row."""
+    """Record a purchase on the given transaction, commit it and return it."""
     # The APP's today: the PATCH route re-posts this value and
     # ``_reject_future_purchase_date`` judges it on ``display_today()``
     # (ruling R-M), so a process date one day ahead is refused as a
     # future entry.  Same defect as the c19 concurrent-entry test.
-    entry = purchase_row(
+    entry = bought(
         db.session.get(Transaction, txn_id), Decimal("25.00"), display_today(),
         description="Kroger",
     )

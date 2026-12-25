@@ -38,6 +38,7 @@ from app.services import entry_service, status_seam
 from app.services.transaction_service import mark_as_credit, settle_transaction
 from app.utils.dates import display_today
 from tests._cards import add_savings
+from tests._events import events_of, payment_of
 from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
@@ -120,13 +121,11 @@ def _form_fields(html):
     return payload
 
 
-def _movement(txn_id):
-    """The row's one payment, read fresh."""
-    txn = db.session.get(Transaction, txn_id)
-    db.session.expire(txn)
-    movements = txn.covering_movements
-    assert len(movements) == 1
-    return movements[0]
+def _payment(txn_id):
+    """The row's one payment, as it is stored now."""
+    payment = payment_of(db.session.get(Transaction, txn_id))
+    assert payment is not None
+    return payment
 
 
 class TestThePickerRendersOnlyWhereThereIsAChoice:
@@ -298,7 +297,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             assert auth_client.patch(f"/transactions/{txn.id}", data=payload).status_code == 200
             db.session.expire_all()
             assert db.session.get(Transaction, txn.id).version_id == version_before
-            assert _movement(txn.id).account_id == savings.id
+            assert _payment(txn.id).side.account_id == savings.id
 
             payload = _form_fields(_popover(auth_client, txn.id))
             payload["status_id"] = str(ref_cache.status_id(StatusEnum.PROJECTED))
@@ -311,7 +310,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             assert _picker(_popover(auth_client, txn.id)) is None
             response = auth_client.post(f"/transactions/{txn.id}/mark-done")
             assert response.status_code == 200
-            assert _movement(txn.id).account_id == checking.id
+            assert _payment(txn.id).side.account_id == checking.id
 
     def test_an_envelope_holding_purchases_renders_no_picker(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -359,9 +358,9 @@ class TestThePopoversPaidTakesTheTender:
                 _popover(auth_client, txn.id), "Paid", tender_account_id=str(savings.id),
             ).send(auth_client)
             assert response.status_code == 200
-            movement = _movement(txn.id)
-            assert movement.account_id == savings.id
-            assert movement.amount == Decimal("120.00")
+            payment = _payment(txn.id)
+            assert payment.side.account_id == savings.id
+            assert payment.amount == Decimal("120.00")
 
     def test_a_card_posted_to_paid_is_a_400_fragment_and_settles_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -382,7 +381,7 @@ class TestThePopoversPaidTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert fresh.covering_movements == []
+            assert payment_of(fresh) is None
 
     def test_a_refund_posted_into_the_card_is_received_on_the_card(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -398,9 +397,9 @@ class TestThePopoversPaidTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-            movement = _movement(txn.id)
-            assert movement.account_id == card.id
-            assert movement.amount == Decimal("25.00")
+            payment = _payment(txn.id)
+            assert payment.side.account_id == card.id
+            assert payment.amount == Decimal("25.00")
 
     def test_a_foreign_account_is_a_404_fragment(
         self, app, auth_client, seed_user, seed_periods_today, second_user,
@@ -421,7 +420,7 @@ class TestThePopoversPaidTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert fresh.covering_movements == []
+            assert payment_of(fresh) is None
 
     def test_an_account_that_holds_no_cash_is_a_400_fragment(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -440,7 +439,7 @@ class TestThePopoversPaidTakesTheTender:
             assert response.status_code == 400
             assert b"not an account a payment can be paid from" in response.data
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).covering_movements == []
+            assert payment_of(db.session.get(Transaction, txn.id)) is None
 
 
 class TestTheOneClickNamesNoAccount:
@@ -455,7 +454,7 @@ class TestTheOneClickNamesNoAccount:
             txn = _bill(seed_user, seed_periods_today[4])
             response = auth_client.post(f"/transactions/{txn.id}/mark-done")
             assert response.status_code == 200
-            assert _movement(txn.id).account_id == txn.account_id
+            assert _payment(txn.id).side.account_id == txn.account_id
 
     def test_a_companion_naming_the_owners_savings_is_not_read(
         self, app, seed_user, seed_periods_today, companion_client,
@@ -479,9 +478,9 @@ class TestTheOneClickNamesNoAccount:
                 },
             )
             assert response.status_code == 200
-            movement = _movement(txn.id)
-            assert movement.account_id == txn.account_id
-            assert movement.owner_id == seed_user["user"].id
+            payment = _payment(txn.id)
+            assert payment.side.account_id == txn.account_id
+            assert payment.record.owner_id == seed_user["user"].id
 
 
 class TestThePatchDoorTakesTheTender:
@@ -500,7 +499,7 @@ class TestThePatchDoorTakesTheTender:
             payload["tender_account_id"] = str(savings.id)
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
             assert response.status_code == 200
-            assert _movement(txn.id).account_id == savings.id
+            assert _payment(txn.id).side.account_id == savings.id
 
     def test_an_untouched_save_on_a_bill_paid_from_savings_writes_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -519,7 +518,7 @@ class TestThePatchDoorTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.version_id == version_before
-            assert _movement(txn.id).account_id == savings.id
+            assert _payment(txn.id).side.account_id == savings.id
 
     def test_changing_the_picker_on_a_settled_bill_re_points_the_payment(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -531,7 +530,7 @@ class TestThePatchDoorTakesTheTender:
             txn = _bill(seed_user, seed_periods_today[4])
             settle_transaction(txn)
             db.session.commit()
-            assert _movement(txn.id).account_id == checking.id
+            assert _payment(txn.id).side.account_id == checking.id
             payload = _form_fields(_popover(auth_client, txn.id))
             payload["tender_account_id"] = str(savings.id)
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
@@ -539,7 +538,7 @@ class TestThePatchDoorTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert _movement(txn.id).account_id == savings.id
+            assert _payment(txn.id).side.account_id == savings.id
             assert status_seam.tender_account_id_of(fresh) == savings.id
 
     def test_changing_received_into_on_a_received_refund_moves_it_onto_the_card(
@@ -552,7 +551,7 @@ class TestThePatchDoorTakesTheTender:
             txn = _refund(seed_user, seed_periods_today[4])
             settle_transaction(txn)
             db.session.commit()
-            assert _movement(txn.id).account_id == checking.id
+            assert _payment(txn.id).side.account_id == checking.id
             payload = _form_fields(_popover(auth_client, txn.id))
             assert payload["tender_account_id"] == str(checking.id)
             payload["tender_account_id"] = str(card.id)
@@ -561,7 +560,7 @@ class TestThePatchDoorTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-            assert _movement(txn.id).account_id == card.id
+            assert _payment(txn.id).side.account_id == card.id
 
     def test_changing_paid_from_onto_the_card_moves_a_paid_bill(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -578,14 +577,14 @@ class TestThePatchDoorTakesTheTender:
             txn = _bill(seed_user, seed_periods_today[4])
             settle_transaction(txn)
             db.session.commit()
-            assert _movement(txn.id).account_id == checking.id
+            assert _payment(txn.id).side.account_id == checking.id
             payload = _form_fields(_popover(auth_client, txn.id))
             payload["tender_account_id"] = str(card.id)
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
             assert response.status_code == 200
             db.session.expire_all()
-            assert _movement(txn.id).account_id == card.id
-            assert _movement(txn.id).amount == Decimal("120.00")
+            assert _payment(txn.id).side.account_id == card.id
+            assert _payment(txn.id).amount == Decimal("120.00")
 
     def test_a_revert_with_the_picker_untouched_proceeds(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -610,7 +609,7 @@ class TestThePatchDoorTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert fresh.entries == []
+            assert not events_of(fresh)
 
     def test_a_changed_picker_beside_a_revert_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -633,7 +632,7 @@ class TestThePatchDoorTakesTheTender:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert _movement(txn.id).account_id == savings.id
+            assert _payment(txn.id).side.account_id == savings.id
 
     def test_a_foreign_account_through_the_patch_door_is_a_404(
         self, app, auth_client, seed_user, seed_periods_today, second_user,
@@ -656,7 +655,7 @@ class TestThePatchDoorTakesTheTender:
             assert response.status_code == 404
             assert b"Account not found." in response.data
             db.session.expire_all()
-            assert _movement(txn.id).account_id == txn.account_id
+            assert _payment(txn.id).side.account_id == txn.account_id
 
     def test_a_tender_on_an_envelope_with_purchases_is_refused_by_the_route(
         self, app, auth_client, seed_user, seed_periods_today,

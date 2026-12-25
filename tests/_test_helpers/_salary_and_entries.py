@@ -137,34 +137,8 @@ def make_recurring_raise(
     return row
 
 
-def purchase_row(plan, amount, happened_on, **said):
-    """Record a purchase through the app's door and hand back its stored row.
-
-    :func:`tests._events.bought`, for a test whose checks still read the row's columns, or
-    hand the row to the code they grade.  **step#6467 to step#6469 turn those checks into the
-    package's words, and this goes with the last of them**; until then
-    ``tests/test_events/still_name_the_tables.txt`` holds the files that call it.
-
-    Args:
-        plan: The envelope it is for.
-        amount: What it cost, a ``Decimal``.
-        happened_on: The day it was made.
-        **said: As :func:`~tests._events.bought`'s.
-
-    Returns:
-        The stored :class:`~app.models.transaction_entry.TransactionEntry`.
-    """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    from app.extensions import db
-    from app.models.transaction_entry import TransactionEntry
-    from tests._events import bought
-
-    return db.session.get(TransactionEntry, bought(plan, amount, happened_on, **said).ref)
-
-
-def mark_purchase_settled(db_session, account, entry, settled_on=None):
-    """Record the day the bank took *entry*, and CHECK the anchor covers it.
+def mark_purchase_settled(db_session, account, purchase, settled_on=None):
+    """Record the day the bank took *purchase*, and CHECK the anchor covers it.
 
     The successor to an ``is_cleared=True`` purchase (plan step S1-c,
     ruling R-DH (d)).  The retired boolean asserted "this purchase is already
@@ -201,14 +175,13 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
         account: The :class:`~app.models.account.Account` the purchase's parent
             transaction belongs to -- the account whose assertions decide
             whether the purchase is inside a declared balance.
-        entry: The purchase to settle: what :func:`tests._events.bought` handed
-            back, or its stored :class:`~app.models.transaction_entry.TransactionEntry`.
-        settled_on: The day the bank took it.  Defaults to the entry's own
-            ``purchased_on`` -- "it posted the day I bought it", the shape a
-            same-day debit has.
+        purchase: The purchase to settle, as :func:`tests._events.bought` handed it
+            back.
+        settled_on: The day the bank took it.  Defaults to the day it happened
+            -- "it posted the day I bought it", the shape a same-day debit has.
 
     Returns:
-        The updated entry (flushed).
+        The purchase, read again (flushed).
 
     Raises:
         AssertionError: When the account has never asserted a balance, when its
@@ -221,14 +194,12 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
     """
     # pylint: disable=import-outside-toplevel  -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
-    from app.models.transaction_entry import TransactionEntry
     from app.services.cash_ledger import reconciled_through
+    from app.services.entry_service import update_entry
     from app.utils.dates import display_today
-    from tests._events import Event
+    from tests._events import event
 
-    if isinstance(entry, Event):
-        entry = db_session.get(TransactionEntry, entry.ref)
-    settled_on = settled_on or entry.purchased_on
+    settled_on = settled_on or purchase.happened_on
     # The guard asks the PRODUCTION rule, not a lookalike: if this helper
     # spelled the comparison itself it could come to disagree with the
     # reservation it exists to set up, which is the whole shape plan step X-f
@@ -238,10 +209,10 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
     assert observed_on is not None, (
         f"account id={account.id} has asserted no balance, so no purchase can "
         f"be inside one; give it an assertion before settling entry "
-        f"id={entry.id}"
+        f"id={purchase.ref}"
     )
     assert boundary.covers(settled_on), (
-        f"entry id={entry.id} settled {settled_on} is AFTER account "
+        f"entry id={purchase.ref} settled {settled_on} is AFTER account "
         f"id={account.id}'s latest asserted day {observed_on}, so the "
         f"projection reads it as outstanding.  Move the account's assertion to "
         f"{settled_on} or later, or the fixture is asserting a state "
@@ -253,7 +224,7 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
         f"which is AFTER the user's today ({today}); "
         f"anchor_service.resolve_observation_day refuses that at the "
         f"write door, so no production account can be in this state.  Move the "
-        f"assertion (and entry id={entry.id}'s dates) back inside the clock "
+        f"assertion (and entry id={purchase.ref}'s dates) back inside the clock "
         f"this suite runs on rather than forward past it."
     )
     # Said as the owner's own day (``entered``) through the door the purchase's edit form
@@ -261,9 +232,8 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
     # only a tick on the reconcile panel writes that, with the balance's own day and a link
     # to it, and this day is the caller's.  A case that wants the panel's state ticks it
     # (:func:`tests._events.in_balance`).
-    # pylint: disable-next=import-outside-toplevel
-    from app.services.entry_service import update_entry
-
-    update_entry(entry.id, entry.user_id, settle_day=an_entered_day(settled_on))
+    update_entry(
+        purchase.ref, purchase.record.recorded_by_id, settle_day=an_entered_day(settled_on),
+    )
     db_session.flush()
-    return entry
+    return event(purchase.ref)

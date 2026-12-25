@@ -8,7 +8,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.extensions import db
-from tests._events import bought
+from tests._events import Plan, bought, events_of
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -190,16 +190,9 @@ class _TestTheReconcileRouteMembers:
 
     @staticmethod
     def _entries_of(txn_id):
-        """Return a transaction's entries, freshest read, ordered by id."""
-        from app.models.transaction_entry import TransactionEntry
-
+        """Return what moved under a transaction, freshest read, in the order recorded."""
         db.session.expire_all()
-        return (
-            db.session.query(TransactionEntry)
-            .filter_by(transaction_id=txn_id)
-            .order_by(TransactionEntry.id)
-            .all()
-        )
+        return events_of(Plan(txn_id))
 
 
 # ── Commit 7: canonical entries-aware producer routing ─────────────

@@ -12,6 +12,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db as _db
+from app.models.transaction_entry import TransactionEntry
 # The account walk's framing is package-private in the worked-out ledger, the
 # read's own composition over each account's walk (task#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
@@ -26,7 +27,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     make_its_typed_balance_set_it,
-    purchase_row,
     settle_instant_on,
     transfer_side_record,
 )
@@ -378,7 +378,7 @@ class TestTheAccountWalk:
             txn = create_envelope_txn(
                 seed_user, _db.session, period, "Groceries", Decimal("500.00"),
             )
-            entry = purchase_row(
+            made = bought(
                 txn, Decimal("40.00"), posted_on,
                 bank_day=posted_on, description="ticked on the second reading",
             )
@@ -398,7 +398,7 @@ class TestTheAccountWalk:
             )
 
             # Written here: off a card, the list a balance opens offers no purchase already dated.
-            entry.reconciled_by_id = governing.id
+            _db.session.get(TransactionEntry, made.ref).reconciled_by_id = governing.id
             _db.session.commit()
 
             corrections = records_corrections(checking.id, scenario_id)

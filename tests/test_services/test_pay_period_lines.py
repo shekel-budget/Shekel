@@ -16,10 +16,11 @@ import pytest
 from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum
 from app.services import pay_period_admin
 from app.services.pay_calendar import PayCalendar
-from app.services.pay_period_lines import PaydayMove, restated
+from app.services.pay_period_lines import EnvelopesMoved, restated
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
+from app.services.payday_move import PaydayMove
 from app.services.recurrence import NEVER_ENDS, DueOn, EndsOnDate, recurrence_spec
-from app.utils.leftover import EnvelopePaychecks
+from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
 from tests._test_helpers import (
     freeze_today,
     make_cadence_rule,
@@ -245,8 +246,11 @@ class TestADayItsOwnerTyped:
             return _starting(every_paycheck, typed, 3, end=end)
         return made
 
-    def _moved(self, spec, rebuilt, *, kept=2, is_envelope=False):
-        """``(start, place, end)`` with the paydays after the first *kept* now *rebuilt*."""
+    def _moved(self, spec, rebuilt, *, kept=2, is_envelope=False, turns=None):
+        """``(start, place, end)`` with the paydays after the first *kept* now *rebuilt*.
+
+        *turns* is the payday it stops being an envelope from, before and after the change.
+        """
         paydays = [date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 30), date(2026, 2, 13)]
         first = (paydays[0], FixedDays(14), _NONE)
         new = restated(spec, PaydayMove(
@@ -255,7 +259,11 @@ class TestADayItsOwnerTyped:
                 spec, [*paydays[:kept], *rebuilt], first, (rebuilt[0], FixedDays(14), _NONE),
             ),
             kept=frozenset(paydays[:kept]),
-        ), EnvelopePaychecks(first=is_envelope))
+        ), EnvelopesMoved(*(
+            EnvelopePaychecks(first=is_envelope) if day is None else EnvelopePaychecks(
+                first=True, turns=(EnvelopeTurn(effective_date=day, is_envelope=False),),
+            ) for day in turns or (None, None)
+        )))
         return new.stated_day, new.starts_at_place, new.end_bound.end_date
 
     @pytest.mark.parametrize("is_envelope, end", [
@@ -267,6 +275,21 @@ class TestADayItsOwnerTyped:
             due(end=date(2026, 2, 3)), [date(2026, 2, 5), date(2026, 2, 19)],
             is_envelope=is_envelope,
         ) == (date(2026, 2, 5), 3, end)
+
+    @pytest.mark.parametrize("rebuilt, end, now_ends", [
+        # Stopped by Feb 3: Jan 30's is a bill due Feb 4.  Read as the envelope the moved
+        # change would make it, it would be due Jan 30 and go on to Feb 5.
+        ([date(2026, 2, 5), date(2026, 2, 19)], date(2026, 2, 3), date(2026, 2, 3)),
+        # Stopped by Feb 3 still, a bill due Feb 4 in Jan 27's paycheck too.  Read as an
+        # envelope there, the change left on Jan 30, it would be due Jan 27 and end Jan 26.
+        ([date(2026, 1, 27), date(2026, 2, 10)], date(2026, 2, 3), date(2026, 2, 3)),
+    ])
+    def test_each_calendar_is_read_with_its_own_answers(self, due, rebuilt, end, now_ends):
+        """step#6852: an envelope until Jan 30's paycheck, and the change goes with it."""
+        _start, place, ends = self._moved(
+            due(end=end), rebuilt, turns=(date(2026, 1, 30), rebuilt[0]),
+        )
+        assert (place, ends) == (3, now_ends)
 
     def test_an_envelopes_is_still_the_rules(self, due):
         """Due Jan 30, then Feb 2, and Feb 4 again should it be made a bill."""

@@ -45,6 +45,7 @@ from app.services.transfer_service import (
 from app.utils.balance_predicates import is_projected
 from tests._events import BankDay, HowKnown, Side, event_of, side_on
 from tests._test_helpers import create_account_via_service, restate_opening_equity
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _not_yet_in
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -310,7 +311,7 @@ class TestWhatIsRecorded:
             Side(card.id, balance, BankDay(_JAN_6, HowKnown.BALANCE)),
         )
         paid = db.session.get(Transfer, extra.id)
-        assert (paid.status_id, paid.after_balance_id) == (
+        assert (paid.status_id, _not_yet_in(paid, card)) == (
             ref_cache.status_id(StatusEnum.DONE), None,
         )
         assert reconcile_service.marked_payments(
@@ -345,7 +346,7 @@ class TestTheNextBalance:
 
         _asked_then(card, "600.00", _JAN_15, {extra: _yes(_JAN_10)})
 
-        assert extra.after_balance_id == first
+        assert _not_yet_in(extra, card) == first
         assert _ends_at(seed_user, card, _JAN_17, _JAN_14)[1] == Decimal("600.00")
         assert _ends_at(seed_user, card, _JAN_17, _JAN_15)[1] == Decimal("600.00")
 
@@ -355,7 +356,7 @@ class TestTheNextBalance:
 
         _asked_then(card, "600.00", _JAN_15, {extra: _yes(_JAN_6)})
 
-        assert extra.after_balance_id is None
+        assert _not_yet_in(extra, card) is None
         assert _ends_at(seed_user, card, _JAN_17, _JAN_14)[1] == Decimal("800.00")
         assert _ends_at(seed_user, card, _JAN_17, _JAN_15)[1] == Decimal("600.00")
 

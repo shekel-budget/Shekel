@@ -20,7 +20,8 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import generate_row_of, make_expense_template, purchase_row
+from tests._events import bought
+from tests._test_helpers import generate_row_of, make_expense_template
 from tests._two_factor_sign_in import sign_in_seed_companion
 
 _PURCHASED_ON = date(2026, 1, 5)
@@ -29,9 +30,9 @@ _OOB_CELL = re.compile(r'<div id="txn-cell-(\d+)" hx-swap-oob="true">')
 
 
 def _spend(row, *amounts):
-    """Record a purchase of each of *amounts* on *row* and return their stored rows."""
+    """Record a purchase of each of *amounts* on *row* and return them."""
     entries = [
-        purchase_row(
+        bought(
             row, Decimal(amount), _PURCHASED_ON, description=f"Purchase of {amount}",
         )
         for amount in amounts
@@ -114,7 +115,7 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             )
 
             cells = _oob_cells(auth_client.delete(
-                f"/transactions/{source.id}/entries/{errant.id}",
+                f"/transactions/{source.id}/entries/{errant.ref}",
             ))
 
             assert set(cells) == {source.id, target.id}
@@ -132,7 +133,7 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             )
 
             cells = _oob_cells(auth_client.patch(
-                f"/transactions/{source.id}/entries/{purchase.id}",
+                f"/transactions/{source.id}/entries/{purchase.ref}",
                 data={"amount": "75.00", "direction": "charge"},
             ))
 

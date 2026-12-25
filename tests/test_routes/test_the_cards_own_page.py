@@ -165,8 +165,9 @@ class TestThePage:
         """Warnings, band, purchases, payment and terms, then the three anchored-cash cards.
 
         The picked direction's order (ruling#5671): this cycle's purchases
-        beside the Payment and Card terms summaries (ruling#5674), then
-        Outstanding purchases, Outstanding difference and Balance history.
+        beside the Payment, Cash back, Interest and Card terms summaries
+        (ruling#5674, ruling#6786), then Outstanding purchases, Outstanding
+        difference and Balance history.
         Each region whose figures move with the card's balance names its own
         fragment and redraws on ``balanceChanged`` (the reconcile panel's sits
         on its card body); the summaries are never swapped.
@@ -181,6 +182,7 @@ class TestThePage:
             ('id="card-band-region"', f"/accounts/{card.id}/card/band"),
             ('id="card-purchases-region"', f"/accounts/{card.id}/card/purchases"),
             ('id="card-rewards-region"', f"/accounts/{card.id}/card/cash-back"),
+            ('id="card-interest-region"', f"/accounts/{card.id}/card/interest"),
             ("Outstanding purchases", f"/accounts/{card.id}/reconcile"),
             (f'id="outstanding-difference-{card.id}"',
              f"/accounts/{card.id}/outstanding-difference"),
@@ -195,7 +197,7 @@ class TestThePage:
             'id="card-statements-due"', 'id="card-band-region"',
             'id="card-purchases-region"',
             '<div class="card" id="card-payment">', '<div class="card" id="card-rewards">',
-            '<div class="card" id="card-terms">',
+            '<div class="card" id="card-interest">', '<div class="card" id="card-terms">',
             "Outstanding purchases", f'id="outstanding-difference-{card.id}"',
             f'id="balance-history-{card.id}"',
         ]
@@ -814,7 +816,10 @@ class TestTheGates:
     @pytest.mark.usefixtures("seed_periods")
     @pytest.mark.parametrize(
         "path",
-        ["card", "card/band", "card/purchases", "card/cash-back", "card/balance-hero"],
+        [
+            "card", "card/band", "card/purchases", "card/cash-back", "card/interest",
+            "card/balance-hero",
+        ],
     )
     def test_another_owners_card(self, auth_client, seed_user, second_user, path):
         """The victim's card is 404 to the attacker, whose own card is 200."""
@@ -831,7 +836,10 @@ class TestTheGates:
     @pytest.mark.usefixtures("seed_periods")
     @pytest.mark.parametrize(
         "path",
-        ["card", "card/band", "card/purchases", "card/cash-back", "card/balance-hero"],
+        [
+            "card", "card/band", "card/purchases", "card/cash-back", "card/interest",
+            "card/balance-hero",
+        ],
     )
     def test_a_checking_account(self, auth_client, seed_user, path):
         """Checking has no card page: 404, where a card's is 200."""

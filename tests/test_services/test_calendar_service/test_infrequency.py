@@ -7,8 +7,12 @@ from datetime import date
 from unittest.mock import patch
 
 from app.services import calendar_infrequency, calendar_service
-from tests._test_helpers import generate_row_of, restate_fixture_era
-from tests._test_helpers import clear_the_schedule
+from tests._test_helpers import (
+    add_txn,
+    clear_the_schedule,
+    generate_row_of,
+    restate_fixture_era,
+)
 from tests.oracles.recurrence_baseline import (
     EVERY_PERIOD,
     EVERY_N_PERIODS,
@@ -21,7 +25,7 @@ from app.services.calendar_infrequency import is_infrequent as _is_infrequent
 from app.services.pay_rhythm import FixedDays
 from app.services.pay_calendar import PayCadence
 
-from ._helpers import _BIWEEKLY, _MONTHLY_PAID, _add_transaction, _make_template_with_cadence
+from ._helpers import _BIWEEKLY, _MONTHLY_PAID, _make_template_with_cadence
 
 
 # ── Infrequency Tests ────────────────────────────────────────────────
@@ -114,9 +118,9 @@ class TestIsInfrequent:
     def test_no_template_not_infrequent(self, app, seed_user, seed_periods, db):
         """Manual transaction (template=None) is NOT infrequent."""
         with app.app_context():
-            txn = _add_transaction(
-                db.session, seed_user, seed_periods[0], "Manual",
-                "100.00", due_date=date(2026, 1, 5),
+            txn = add_txn(
+                db.session, seed_user, seed_periods[0], "Manual", "100.00",
+                due_date=date(2026, 1, 5),
             )
             db.session.commit()
             assert _is_infrequent(txn, _BIWEEKLY) is False
@@ -271,9 +275,9 @@ class TestTheBadgeReadsTheOWNERSStoredCadence:
         rather than a claim.
         """
         with app.app_context():
-            _add_transaction(
-                db.session, seed_user, seed_periods[0], "Manual",
-                "100.00", due_date=seed_periods[0].start_date,
+            add_txn(
+                db.session, seed_user, seed_periods[0], "Manual", "100.00",
+                due_date=seed_periods[0].start_date,
             )
             db.session.commit()
             month = seed_periods[0].start_date

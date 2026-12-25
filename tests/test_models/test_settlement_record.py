@@ -18,11 +18,9 @@ movement of nothing is not one, so a close of nothing has no entry.  Its SQL
 twin, ``posting_reads.settled_figure_clause``, had no reader in ``app/`` from
 leaf ``balance:X-bi-6-4a`` until task#3133 deleted it, and its parity
 class here (``TestTheSQLTierReadsTheSameHomeAsPython``) went at
-step#2914 with the stored ledger's readers.  The cases that read a figure lay
-the movement
-(:func:`~tests._test_helpers.cover_bare_settled_row`), and the case that once
-graded the reader's REFUSAL of a settled row recording nothing grades its
-answer.
+step#2914 with the stored ledger's readers.  The cases that read a figure pay
+the row (:func:`tests._events.paid`), and the case that once graded the
+reader's REFUSAL of a settled row recording nothing grades its answer.
 
 **The record's invariants are the CONSTRUCTOR's**
 (:class:`app.services.status_seam.Settlement`), and this module is where that
@@ -76,9 +74,9 @@ from app.services.status_seam import (
     apply_status_change,
     recorded_settlement,
 )
+from tests._events import paid
 from tests._test_helpers import (
     bare_expense_template,
-    cover_bare_settled_row,
     settle_day_columns,
 )
 
@@ -223,16 +221,10 @@ class TestTheRecordIsTheCoveringMovement:
         person typed, read off the movement and not the ``$300.00`` plan.
         """
         with app.app_context():
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                settled_on=seed_periods[0].start_date,
-            )
+            txn = _make_transaction(seed_user, seed_periods)
             db.session.add(txn)
             db.session.flush()
-            cover_bare_settled_row(
-                db.session, txn, "300.00", submitted="287.31",
-            )
+            paid(txn, on=seed_periods[0].start_date, amount=Decimal("287.31"))
 
             assert txn.id is not None
             assert settled_figure(txn) == Decimal("287.31")
@@ -406,14 +398,10 @@ class TestTheSeamRefusesAnUnrecordedSettle:
         with app.app_context():
             from app.exceptions import ValidationError  # noqa: PLC0415
 
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                settled_on=seed_periods[0].start_date,
-            )
+            txn = _make_transaction(seed_user, seed_periods)
             db.session.add(txn)
             db.session.flush()
-            cover_bare_settled_row(db.session, txn, "300.00")
+            paid(txn, on=seed_periods[0].start_date)
 
             with pytest.raises(ValidationError, match="not a settled status"):
                 apply_status_change(

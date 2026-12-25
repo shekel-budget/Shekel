@@ -11,13 +11,13 @@ import sqlalchemy
 
 from app import ref_cache
 from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
-from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_item import CardItem
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
-from app.services.card_cash_back import held_cash_back_item
-from tests._test_helpers import resolved_amount, is_an_envelope
+from tests._card_items import held_cash_back_item
+from tests._test_helpers import is_an_envelope, resolved_amount
 from tests.test_services.test_statement_match._builders import (
     a_sighting,
     an_import,
@@ -121,7 +121,7 @@ class TestTheDowngrade:
             _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
-            assert db.session.query(CardCashBackItem).count() == 0
+            assert db.session.query(CardItem).count() == 0
             assert db.session.get(TransactionTemplate, item_id) is None
             assert db.session.get(Transaction, row_id) is None
             assert _versions(item_id) == []
@@ -285,7 +285,7 @@ class TestTheDowngradeRefuses:
             db.session.rollback()
 
             assert _whole(entry.transaction_id) == before
-            assert db.session.query(CardCashBackItem).count() == 1
+            assert db.session.query(CardItem).count() == 1
 
     @pytest.mark.parametrize(
         ("column", "value", "why"),

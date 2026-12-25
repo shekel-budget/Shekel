@@ -3,6 +3,7 @@ that name, and always-ask placing nothing.
 """
 
 from app.services.statement_match import (
+    NewEnvelope,
     PlacementKind,
     review_set,
     RuleAnswer,
@@ -10,7 +11,7 @@ from app.services.statement_match import (
     StandingRule,
 )
 from app.services.statement_match._placement import placements_for
-from app.services.statement_match._rules import active_category_names
+from app.services.statement_match._offerable import active_category_names
 
 from tests._test_helpers import generate_row_of, moved_by_the_owner
 from tests.test_services.test_statement_match._builders import (
@@ -142,7 +143,9 @@ class TestWhatARuleResolvesTo:
         category = seed_user["categories"]["Groceries"]
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Lowe's", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Lowe's", category_id=category.id,
+            ),
         )
 
         placement = placements_for(
@@ -170,7 +173,9 @@ class TestWhatARuleResolvesTo:
         category = seed_user["categories"]["Groceries"]
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Lowe's", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Lowe's", category_id=category.id,
+            ),
         )
 
         placement = placements_for(
@@ -311,7 +316,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         )
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Home Improvement", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=category.id,
+            ),
         )
 
         placement = placements_for(
@@ -342,7 +349,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         )
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Home Improvement", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=category.id,
+            ),
         )
         offered = [
             one for one in a_scope(seed_user).destinations
@@ -372,7 +381,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         )
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Home Improvement", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=category.id,
+            ),
         )
 
         placement = placements_for(
@@ -401,7 +412,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         )
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Home Improvement", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=category.id,
+            ),
         )
 
         placement = placements_for(
@@ -435,7 +448,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         )
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Home Improvement", category_id=answered.id,
+            new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=answered.id,
+            ),
         )
 
         placement = placements_for(
@@ -466,7 +481,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         assert generated.template_id is not None
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Home Improvement", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=category.id,
+            ),
         )
 
         placement = placements_for(
@@ -498,8 +515,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
             _view(
                 StandingRule(
                     merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-                    envelope_name="Home Improvement",
-                    category_id=category.id,
+                    new_envelope=NewEnvelope(
+                        name="Home Improvement", category_id=category.id,
+                    ),
                 ),
                 categories={category.id},
             ),
@@ -523,7 +541,9 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         )
         rule = StandingRule(
             merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-            envelope_name="Home Improvement", category_id=category.id,
+            new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=category.id,
+            ),
         )
 
         placement = placements_for(

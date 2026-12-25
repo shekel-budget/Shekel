@@ -68,13 +68,13 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.settle_day import SettleDay, recorded_settle_day, submitted_settle_day
 from app.services.settle_day_writer import record_settle_day
+from tests._events import paid
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
     an_observed_day,
     append_balance_assertion,
     bare_expense_template,
-    cover_bare_settled_row,
     figure_source_columns,
     last_covered_day,
     load_migration_module,
@@ -722,15 +722,10 @@ class TestTheDayBasisMovesNoMoney:
 
         with app.app_context():
             day = seed_periods[0].start_date
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                **settle_day_columns(day),
-            )
+            txn = _make_transaction(seed_user, seed_periods)
             db.session.add(txn)
             db.session.flush()
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "300.00")
+            paid(txn, on=day)
 
             figures = set()
             for basis in SettledDayBasisEnum:

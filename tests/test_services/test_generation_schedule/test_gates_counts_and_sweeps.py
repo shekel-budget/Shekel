@@ -7,12 +7,11 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from app.enums import StatusEnum
-from app import ref_cache
 from app.extensions import db
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._events import paid
 from tests._test_helpers import make_cadence_rule, populate_in_a_fresh_pass
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
@@ -80,9 +79,8 @@ class TestGenerationIsStillGated:
             )
             db.session.flush()
             settled = created[0]
-            settled.status_id = ref_cache.status_id(StatusEnum.DONE)
             state_own_amount(settled, Decimal("77.77"))
-            db.session.flush()
+            paid(settled)
 
             recurrence_engine.generate_for_template(
                 template,

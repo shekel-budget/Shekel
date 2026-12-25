@@ -6,12 +6,11 @@ from decimal import Decimal
 from app.services import status_seam
 from app.services.cash_ledger import walk_cash_ledger
 from app.services.money_moved import moved_on
+from tests._events import paid
 from tests._test_helpers import (
     create_settled_cash_transaction,
-    figure_source_columns,
     one_off_row_of,
-    settle_cash_row,
-    settle_day_columns,
+    purchase_row,
 )
 
 from ._helpers import _instant, _opened_at, _assert_balance, _money_facts, _corrections, _fold_at
@@ -227,7 +226,6 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         against 900.00 / 2000.00 unlinked -- the same split its transaction twin
         makes, from the purchase's own column.
         """
-        from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
         from tests._test_helpers import create_envelope_txn  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -236,17 +234,10 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             seed_user, db.session, seed_periods[0], "Groceries",
             Decimal("500.00"),
         )
-        entry = TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=seed_user["user"].id,
-            amount=Decimal("100.00"),
-            description="ticked on the second reading",
-            purchased_on=date(2026, 2, 10),
-            **settle_day_columns(date(2026, 2, 10)),
+        entry = purchase_row(
+            txn, Decimal("100.00"), date(2026, 2, 10),
+            bank_day=date(2026, 2, 10), description="ticked on the second reading",
         )
-        db.session.add(entry)
-        db.session.flush()
         first_at = _instant(2026, 2, 15, 9, 0, 0)
         second_at = _instant(2026, 2, 15, 17, 0, 0)
         _assert_balance(
@@ -278,6 +269,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         assert control[second_at][0] == Decimal("2000.00")
         control_balance = _fold_at(account, scenario, date(2026, 2, 15))
 
+        # Written here: off a card, the list a balance opens offers no purchase already dated.
         entry.reconciled_by_id = governing.id
         db.session.commit()
 
@@ -413,7 +405,7 @@ class TestTheSameDayTieBreakIsTheMovementId:
             seed_user, seed_periods[0], Decimal("40.00"),
             settled_on=date(2026, 2, 10), name="Water",
         )
-        settle_cash_row(first_created, settled_on=date(2026, 2, 10))
+        paid(first_created, on=date(2026, 2, 10))
         db.session.commit()
         assert first_created.id < settled_first.id
 

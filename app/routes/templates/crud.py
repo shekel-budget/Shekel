@@ -41,7 +41,7 @@ from app.utils.balance_predicates import is_projected_clause
 from app.routes.templates._edit import (
     TXN_TEMPLATE_KIND,
     SavedEdit,
-    cash_back_item_refusal,
+    card_item_refusal,
     save_the_edit,
     stale_edit,
 )
@@ -228,7 +228,7 @@ def edit_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = cash_back_item_refusal(template)
+    refused = card_item_refusal(template)
     if refused is not None:
         return refused
 
@@ -315,7 +315,7 @@ def update_template(template_id):
         abort(404)
     # A card's Cash back item is refused before its form is read, in the
     # chained-refusal shape this route's recurrence step uses below.
-    payload = cash_back_item_refusal(template) or load_form_or_redirect(
+    payload = card_item_refusal(template) or load_form_or_redirect(
         _update_schema,
         RedirectTarget("templates.edit_template", {"template_id": template_id}),
     )
@@ -372,7 +372,7 @@ def archive_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = cash_back_item_refusal(template)
+    refused = card_item_refusal(template)
     if refused is not None:
         return refused
 
@@ -559,7 +559,7 @@ def hard_delete_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = cash_back_item_refusal(template)
+    refused = card_item_refusal(template)
     if refused is not None:
         return refused
 

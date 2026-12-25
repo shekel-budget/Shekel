@@ -30,7 +30,7 @@ from app.routes._form_errors import load_form_or_redirect
 from app.routes._leftover_answer import current_payday
 from app.routes._redirect_target import RedirectTarget
 from app.routes.templates._bp import templates_bp
-from app.routes.templates._edit import SavedEdit, cash_back_item_refusal, save_the_edit
+from app.routes.templates._edit import SavedEdit, card_item_refusal, save_the_edit
 from app.schemas.validation import TemplateLeftoverSchema
 from app.services import recurring_view
 from app.services.balance_at import BalanceContext
@@ -310,7 +310,7 @@ def set_leftover_answer(template_id: int) -> ResponseReturnValue:
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    stated = cash_back_item_refusal(template) or load_form_or_redirect(
+    stated = card_item_refusal(template) or load_form_or_redirect(
         _leftover_schema, RedirectTarget("templates.list_templates"),
     )
     saved = stated if isinstance(stated, Response) else save_the_edit(

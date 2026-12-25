@@ -22,14 +22,14 @@ class TestListEntries:
     """Tests for GET /transactions/<txn_id>/entries."""
 
     def test_returns_partial_with_entries(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """GET with entries returns 200 and HTML containing descriptions and amounts."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _add_entry(txn, seed_user, "50.00", "Kroger")
-            _add_entry(txn, seed_user, "30.00", "Target")
+            _add_entry(txn, "50.00", "Kroger")
+            _add_entry(txn, "30.00", "Target")
 
             resp = auth_client.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 200
@@ -50,14 +50,14 @@ class TestListEntries:
             assert b"No purchases recorded yet" in resp.data
 
     def test_shows_remaining_balance(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """GET shows correct remaining balance (estimated - sum of entries)."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             # Estimated = $500, entry = $200 -> remaining = $300.
-            _add_entry(txn, seed_user, "200.00", "Costco")
+            _add_entry(txn, "200.00", "Costco")
 
             resp = auth_client.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 200
@@ -65,15 +65,15 @@ class TestListEntries:
             assert b"Remaining" in resp.data
 
     def test_remaining_negative_overspent(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """Overspent remaining is displayed with text-danger class."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             # Estimated = $500, entries total = $530 -> remaining = -$30.
-            _add_entry(txn, seed_user, "300.00", "Costco")
-            _add_entry(txn, seed_user, "230.00", "Target")
+            _add_entry(txn, "300.00", "Costco")
+            _add_entry(txn, "230.00", "Target")
 
             resp = auth_client.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 200
@@ -111,13 +111,13 @@ class TestListEntries:
             assert f'id="entry-list-{txn.id}"'.encode() in resp.data
 
     def test_editing_param_shows_edit_form(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """GET with ?editing=<entry_id> renders an inline edit form."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.get(
                 f"/transactions/{txn.id}/entries?editing={entry.id}",
@@ -127,7 +127,7 @@ class TestListEntries:
             assert b"hx-patch" in resp.data
 
     def test_out_of_period_entry_shows_warning(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """Entries with dates outside the pay period show a warning icon."""
@@ -135,10 +135,7 @@ class TestListEntries:
             txn = seed_entry_template["transaction"]
             # Period 0 is 2026-01-02 to 2026-01-15.
             # Use a date well outside.
-            _add_entry(
-                txn, seed_user, "50.00", "Late Purchase",
-                purchased_on=date(2026, 2, 15),
-            )
+            _add_entry(txn, "50.00", "Late Purchase", purchased_on=date(2026, 2, 15))
 
             resp = auth_client.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 200
@@ -436,15 +433,14 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             assert entry.purchased_on == today
 
     def test_patch_moving_a_date_forward_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """PATCH an existing entry's date into the future -> 400, unchanged."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=display_today() - timedelta(days=2),
+                txn, "50.00", "Kroger", purchased_on=display_today() - timedelta(days=2),
             )
             original = entry.purchased_on
             tomorrow = display_today() + timedelta(days=1)
@@ -461,7 +457,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             ).purchased_on == original
 
     def test_the_edit_picker_is_bounded_at_the_users_today(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """The rendered date input carries max=<display today>.
@@ -471,7 +467,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.get(
                 f"/transactions/{txn.id}/entries?editing={entry.id}",
@@ -510,7 +506,7 @@ class TestASignIsPICKEDAndNeverTyped:
     """
 
     def test_a_typed_MINUS_is_refused_on_the_EDIT_form(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """The keystroke that silently booked a refund.
@@ -521,7 +517,7 @@ class TestASignIsPICKEDAndNeverTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -580,7 +576,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert entry.amount == Decimal("-45.00")
 
     def test_FLIPPING_the_control_flips_a_stored_purchase(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """*This was actually a refund* is a real edit, and it is the control.
@@ -590,7 +586,7 @@ class TestASignIsPICKEDAndNeverTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -602,7 +598,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert entry.amount == Decimal("-50.00")
 
     def test_an_AMOUNT_without_its_DIRECTION_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """The pair travels together, and a half-submission is not guessed.
@@ -615,7 +611,7 @@ class TestASignIsPICKEDAndNeverTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -627,7 +623,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert entry.amount == Decimal("50.00")
 
     def test_an_edit_touching_NEITHER_still_works(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """The other half of "both or neither", and the case that keeps the
@@ -638,7 +634,7 @@ class TestASignIsPICKEDAndNeverTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -651,7 +647,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert entry.amount == Decimal("50.00")
 
     def test_BOTH_forms_render_the_direction_control(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """The control has to EXIST, or every case above grades a payload
@@ -664,7 +660,7 @@ class TestASignIsPICKEDAndNeverTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             listing = auth_client.get(
                 f"/transactions/{txn.id}/entries",

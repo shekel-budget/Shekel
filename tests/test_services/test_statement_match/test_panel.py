@@ -33,13 +33,13 @@ from app.services.statement_match._panel import (
 )
 from app.services.statement_match._placement import placements_for
 from app.services.statement_match._reads import review_set
-from app.services.statement_match._rules import RuleAnswer, RuleView
-from app.services.statement_match._stating import (
+from app.services.statement_match._rule_submission import (
     rule_creating,
     rule_naming,
-    state_rules,
 )
+from app.services.statement_match._rules import RuleAnswer, RuleView
 from app.services.statement_match._skipping import skip_line
+from app.services.statement_match._stating import state_rules
 from app.services.statement_match._verbs import Verb
 
 from ._builders import (

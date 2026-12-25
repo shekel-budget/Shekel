@@ -18,18 +18,15 @@ from app.enums import (
     TxnTypeEnum,
 )
 from app.exceptions import ValidationError
-from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_item import CardItem
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
-from app.services.card_cash_back import (
-    CASH_BACK_ITEM_NAME,
-    NO_PRICE,
-    held_cash_back_item,
-)
+from app.services.card_item import NO_PRICE
 from app.services.one_off import place_row_of
 from app.services.statement_match._rules import is_inflow
+from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._test_helpers import (
     create_account_of_type,
     leave_a_kept_payment,
@@ -238,7 +235,7 @@ class TestTheUpgrade:
             assert item.is_active is True
             assert item.recurs is False
             assert _versions(item.id) == [(None, NO_PRICE)]
-            assert db.session.query(CardCashBackItem).count() == 1
+            assert db.session.query(CardItem).count() == 1
 
     def test_the_emptied_one_offs_are_gone(
         self, app, db, seed_user, card, books,
@@ -329,7 +326,7 @@ class TestTheUndoAfterTheUpgrade:
 
             db.session.expire_all()
             assert held_cash_back_item(card.id) is None
-            assert db.session.query(CardCashBackItem).count() == 0
+            assert db.session.query(CardItem).count() == 0
             # -800.00 + 40.00.
             assert _balance(seed_user, card) == Decimal("-760.00")
 
@@ -385,7 +382,7 @@ class TestACardThatHoldsAnItemAlready:
             assert joined.transaction_id == row_id
             assert joined.amount == Decimal("-15.00")
             assert _whole(row_id) == before
-            assert db.session.query(CardCashBackItem).count() == 1
+            assert db.session.query(CardItem).count() == 1
             assert _made_by(_match_of(payment)) == {
                 (None, payment, joined.version_id),
             }

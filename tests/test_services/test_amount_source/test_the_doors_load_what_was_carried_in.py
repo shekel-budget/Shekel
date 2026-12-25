@@ -26,8 +26,8 @@ from app.services.cash_ledger import (
     own_amounts_by_key,
 )
 from app.services.cash_ledger._input_graph import DEFINITION, _load_options
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     capture_sql_statements,
     generate_row_of,
     make_expense_template,
@@ -46,13 +46,13 @@ def _envelope(db_session, seed_user, name="Spending Money"):
     )
 
 
-def _source(db_session, seed_user, row, spent, day):
+def _source(db_session, row, spent, day):
     """Settle *row* through the envelope's own close, holding one *spent* purchase.
 
     *spent* ``None`` records no purchase, so the whole budget is unspent.
     """
     if spent is not None:
-        add_entry(db_session, seed_user, row, Decimal(spent), day)
+        bought(row, Decimal(spent), day)
     db_session.flush()
     db_session.expire(row, ["entries"])
     transaction_service.settle_from_entries(row)
@@ -110,7 +110,7 @@ class TestTheWholeChainIsLoaded:
             rows, ("30.00", "50.00", "20.00"),
             (date(2026, 1, 5), date(2026, 1, 20), date(2026, 2, 2)),
         ):
-            _source(db.session, seed_user, row, spent, day)
+            _source(db.session, row, spent, day)
         for source, target in zip(rows, rows[1:]):
             source.rolled_into = target
         target_id = rows[-1].id
@@ -144,9 +144,7 @@ class TestTheCarriesDoorLoadsWhatTheAmountDoes:
         for name, spent in (("Groceries", "40.00"), ("Fuel", "25.00")):
             template = _envelope(db.session, seed_user, name)
             source = _source(
-                db.session, seed_user,
-                generate_row_of(template, seed_periods[0]), spent,
-                date(2026, 1, 5),
+                db.session, generate_row_of(template, seed_periods[0]), spent, date(2026, 1, 5),
             )
             source.rolled_into = generate_row_of(template, seed_periods[1])
             db.session.flush()
@@ -196,8 +194,7 @@ class TestASourcesDefinitionIsItsOwnInput:
         """
         template = _envelope(db.session, seed_user)
         source = _source(
-            db.session, seed_user, generate_row_of(template, seed_periods[0]),
-            "40.00", date(2026, 1, 5),
+            db.session, generate_row_of(template, seed_periods[0]), "40.00", date(2026, 1, 5),
         )
         target = repriced_by_the_owner(
             generate_row_of(template, seed_periods[1]), "80.00",
@@ -240,8 +237,7 @@ class TestASourceInTheSetIsJudgedAsASourceToo:
         """
         template = _envelope(db.session, seed_user)
         source = _source(
-            db.session, seed_user, generate_row_of(template, seed_periods[0]),
-            "40.00", date(2026, 1, 5),
+            db.session, generate_row_of(template, seed_periods[0]), "40.00", date(2026, 1, 5),
         )
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
@@ -277,10 +273,7 @@ class TestNothingIsLoadedThatNoPriceReads:
         and each reader asked whether it still carried.
         """
         template = _envelope(db.session, seed_user)
-        source = _source(
-            db.session, seed_user, generate_row_of(template, seed_periods[0]),
-            None, None,
-        )
+        source = _source(db.session, generate_row_of(template, seed_periods[0]), None, None)
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
         target_id = target.id
@@ -308,8 +301,7 @@ class TestNothingIsLoadedThatNoPriceReads:
         """
         template = _envelope(db.session, seed_user)
         source = _source(
-            db.session, seed_user, generate_row_of(template, seed_periods[0]),
-            "40.00", date(2026, 1, 5),
+            db.session, generate_row_of(template, seed_periods[0]), "40.00", date(2026, 1, 5),
         )
         target = repriced_by_the_owner(
             generate_row_of(template, seed_periods[1]), "80.00",

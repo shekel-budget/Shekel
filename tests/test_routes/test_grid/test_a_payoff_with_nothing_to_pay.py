@@ -201,7 +201,7 @@ def test_a_blank_cell_draws_no_due_caption(
                     budgets={key: shown},
                     settled={key: None},
                     due_captions={key: due},
-                    redemption_notes={key: None},
+                    payment_notes={key: ()},
                     credit_opens_popover={key: None},
                 )
             return f"Due: {due.month}/{due.day}" in html

@@ -20,9 +20,9 @@ from app.services.statement_match import (
     LinePipeline,
 )
 from app.services.statement_match._vocabulary import FiledMerchants
+from tests._card_items import run_below_the_card_items
 from tests._test_helpers import (
     load_migration_module,
-    run_migration_callable,
     with_the_envelope_flag_back,
 )
 from tests.test_services.test_statement_match._builders import (
@@ -46,7 +46,7 @@ _OWED = Decimal("-800.00")
 
 def _run(step):
     """Run this migration's *step*, which writes the definitions' dropped yes or no."""
-    run_migration_callable(with_the_envelope_flag_back(step), db.session)
+    run_below_the_card_items(with_the_envelope_flag_back(step), db.session)
 
 
 def _day(seed_user, offset):

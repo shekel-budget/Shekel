@@ -20,6 +20,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.statement_match import accept_match
+from tests import _events
 from tests._events import (
     BankDay,
     Event,
@@ -46,10 +47,8 @@ from tests._events import (
     side_on,
 )
 from tests._test_helpers import (
-    add_entry,
     create_settled_transfer,
     create_transfer,
-    settle_cash_row,
     typed,
 )
 
@@ -70,9 +69,9 @@ from ._plans import a_plan, day_of, savings_of
 def _purchase(seed_user):
     """An envelope holding one $40.25 purchase, made on day 2, that the bank took on day 3."""
     envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
-    add_entry(
-        db.session, seed_user, envelope, Decimal("40.25"), day_of(seed_user, 2),
-        settled_on=day_of(seed_user, 3), description="Kroger",
+    bought(
+        envelope, Decimal("40.25"), day_of(seed_user, 2),
+        bank_day=day_of(seed_user, 3), description="Kroger",
     )
     db.session.commit()
     return envelope
@@ -80,9 +79,8 @@ def _purchase(seed_user):
 
 def _bill(seed_user):
     """A $120.00 bill the owner paid on day 1."""
-    bill = settle_cash_row(
-        a_plan(seed_user, "Electric", "120.00"), settled_on=day_of(seed_user, 1),
-    )
+    bill = a_plan(seed_user, "Electric", "120.00")
+    _events.paid(bill, on=day_of(seed_user, 1))
     db.session.commit()
     return bill
 
@@ -503,7 +501,13 @@ class TestThePlansLoadedList:
         assert len(events_of(envelope)) == 1, "a list that agrees passes"
 
         if act == "written":
-            add_entry(db.session, seed_user, envelope, Decimal("3.00"), day_of(seed_user, 2))
+            db.session.add(TransactionEntry(
+                transaction_id=envelope.id, account_id=envelope.account_id,
+                owner_id=envelope.user_id, user_id=envelope.user_id,
+                amount=Decimal("3.00"), description="Aldi", purchased_on=day_of(seed_user, 2),
+                figure_source_id=envelope.entries[0].figure_source_id,
+            ))
+            db.session.flush()
         elif act == "deleted":
             _delete(ref)
         else:

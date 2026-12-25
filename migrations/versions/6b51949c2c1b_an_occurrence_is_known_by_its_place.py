@@ -1,7 +1,7 @@
 """an occurrence is known by its place in its schedule's line
 
 Revision ID: 6b51949c2c1b
-Revises: e1f7a3c95b28
+Revises: f2a7c5e1d843
 Create Date: 2026-12-22
 
 Step#5216, task#5687 (ruling#5682, ruling#5685).  A recurring definition's
@@ -142,7 +142,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "6b51949c2c1b"
-down_revision = "e1f7a3c95b28"
+down_revision = "f2a7c5e1d843"
 branch_labels = None
 depends_on = None
 

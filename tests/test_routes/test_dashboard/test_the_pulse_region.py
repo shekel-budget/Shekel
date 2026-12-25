@@ -8,9 +8,9 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
+from tests._events import bought
 from tests._test_helpers import (
     one_off_row_of,
-    figure_source_columns,
     last_covered_day,
     add_anchor_history as _add_anchor_history,
     add_txn as _add_txn,
@@ -121,7 +121,6 @@ class TestDashboardPulseRendering:
         """
         # pylint: disable=import-outside-toplevel
         from app.models.ref import AccountType
-        from app.models.transaction_entry import TransactionEntry
         from app.services import account_service, transfer_service
 
         with app.app_context():
@@ -140,14 +139,7 @@ class TestDashboardPulseRendering:
                 category_key="Groceries", is_envelope=True,
             )
             envelope = generate_row_of(template, cur)
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=envelope.id, account_id=envelope.account_id, owner_id=envelope.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("130.00"),
-                description="overspend",
-                purchased_on=cur.start_date + timedelta(days=1),
-            ))
+            bought(envelope, Decimal("130.00"), cur.start_date, description="overspend")
 
             # Projected transfer-out from checking -> savings, $200.00.
             savings_type = (
@@ -229,7 +221,6 @@ class TestDashboardPulseRendering:
         dated, so both render as street events.
         """
         # pylint: disable=import-outside-toplevel
-        from app.models.transaction_entry import TransactionEntry
 
         with app.app_context():
             cur = current_pay_period(seed_user["user"].id)
@@ -245,14 +236,7 @@ class TestDashboardPulseRendering:
                 category_key="Groceries", is_envelope=True,
             )
             tracked = generate_row_of(template, cur)
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=tracked.id, account_id=tracked.account_id, owner_id=tracked.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("200.00"),
-                description="groceries",
-                purchased_on=cur.start_date + timedelta(days=1),
-            ))
+            bought(tracked, Decimal("200.00"), cur.start_date, description="groceries")
             db.session.commit()
 
             resp = auth_client.get("/dashboard")

@@ -68,7 +68,7 @@ def _carried(seed_user, seed_periods, *purchases, budget="157.60"):
     target = generate_row_of(template, seed_periods[1])
     repriced_by_the_owner(source, budget)
     for amount in purchases:
-        _add_entry(source, seed_user, amount)
+        _add_entry(source, amount)
     db.session.commit()
     _carry(seed_user, seed_periods[0], seed_periods[1])
     return source, target

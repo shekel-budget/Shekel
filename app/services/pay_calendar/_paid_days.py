@@ -30,7 +30,7 @@ the day before the payday), so no day is paid twice and none is left unpaid
 between two paychecks the calendar holds.  The opening paycheck has no previous
 one in the calendar; its previous is the payday the plan puts just below the
 record (:func:`~._eras.grid_below_record`), the same day the backward rhythm
-and "Add earlier paychecks" stand on.
+counts and "Add earlier paychecks" records.
 
 **One kind of pay period it cannot state**, said so a caller does not assume
 it: a period anchored to the MONTH and paid before it ends (monthly pay on the
@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from ._calendar import PayCalendar
-from ._eras import grid_below_record, matched_planned
+from ._eras import grid_below_record, matched_planned, projected_payday
 from ._grid import nominal_payday
 
 _ONE_DAY = timedelta(days=1)
@@ -89,16 +89,22 @@ def scheduled_payday(calendar: PayCalendar, payday: date) -> date:
 def previous_payday(calendar: PayCalendar, payday: date) -> date:
     """Return the payday of the paycheck just before the one paid on *payday*.
 
-    **The one statement of "the paycheck before"** for the pay period's
-    readers (task#3122): :func:`days_paid_for` starts a paycheck's days
-    the day after this one's end, and the engine's banner reads which days
-    this one priced (:meth:`~app.services.payroll_basis.PayrollBasis
-    .banner_on`), so the two cannot disagree about which paycheck came
-    first.  It is the calendar's own paycheck covering the day before
-    *payday*; below the record, where the calendar holds none, it is the grid
-    payday the plan puts just below *payday* (:func:`~._eras.grid_below_record`),
-    the day the backward rhythm and "Add earlier paychecks" stand on, which
-    is nominal: no convention moves a payday the calendar does not hold.
+    **The one statement of "the paycheck before"** (task#3122).  Three read
+    it: :func:`days_paid_for` starts a paycheck's days the day after this
+    one's end; the engine's banner reads which days this one priced
+    (:meth:`~app.services.payroll_basis.PayrollBasis.banner_on`); and a bill's
+    row is filed in the first recorded paycheck only for a date after this
+    one was paid (:mod:`app.services.recurrence`'s placement, step#1084).  So
+    no two of them can disagree about which paycheck came first.
+
+    It is the calendar's own paycheck covering the day before *payday*; below
+    the record, where the calendar holds none, it is the payday the plan puts
+    just below *payday* (:func:`~._eras.grid_below_record`), on the day it was
+    PAID: the day the backward rhythm counts and "Add earlier paychecks"
+    records.  With paydays moved ahead of holidays and a record opening
+    2026-01-15, that is 2025-12-31.  It answered the scheduled 2026-01-01
+    until step#1084, and no reader could tell: both matched it back to the
+    paycheck it stands for.
 
     Args:
         calendar: The owner's calendar.
@@ -106,13 +112,13 @@ def previous_payday(calendar: PayCalendar, payday: date) -> date:
             stepped back below it.
 
     Returns:
-        The previous paycheck's payday.
+        The day the previous paycheck was paid.
     """
     previous = calendar.span_containing(payday - _ONE_DAY)
     if previous is not None:
         return previous.start_date
     era, top = grid_below_record(calendar.eras, payday)
-    return nominal_payday(era.effective_from, era.rhythm.cadence, top)
+    return projected_payday(era.effective_from, era.rhythm, top)
 
 
 def days_paid_for(

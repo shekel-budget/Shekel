@@ -13,6 +13,8 @@ producer, :mod:`app.services.pay_calendar._paid_days`, with no database:
   it was scheduled for, under ``prior`` (paid early) and ``next`` (paid late);
 * :class:`TestTheOpeningPaycheck` -- the record's first paycheck reads its
   previous one off the plan below the record;
+* :class:`TestThePaydayBeforeTheRecord` -- the day that one was paid, which a
+  holiday moves, and the period it ended, which none does;
 * :class:`TestThePeriodsTile` -- over two eras and a seam, each paycheck's
   first day is the day after the previous one's last, and each last day is
   the scheduled payday less the gap.
@@ -24,12 +26,16 @@ one by explicit arithmetic.
 from datetime import date, timedelta
 from itertools import islice, pairwise
 
+import pytest
+
 from app.enums import BusinessDayShiftEnum
 from app.services.pay_calendar import (
     PaidDays,
     PayCalendar,
     days_paid_for,
-    paychecks_from,
+    earlier_paydays,
+    paydays_from,
+    previous_payday,
     scheduled_payday,
 )
 from tests._test_helpers import era_of
@@ -157,6 +163,39 @@ class TestTheOpeningPaycheck:
         ) == PaidDays(first=date(2026, 3, 7), last=date(2026, 3, 20))
 
 
+class TestThePaydayBeforeTheRecord:
+    """:func:`previous_payday` of the record's first paycheck: the day that payday was PAID.
+
+    The record opens 2026-01-15 and two weeks before is New Year's Day, a holiday.
+    """
+
+    @pytest.mark.parametrize("shift, paid", [
+        (BusinessDayShiftEnum.NONE, date(2026, 1, 1)),
+        (PRIOR, date(2025, 12, 31)),
+        (NEXT, date(2026, 1, 2)),
+    ])
+    def test_it_is_the_day_add_earlier_paychecks_records(self, shift, paid):
+        """One paycheck, one day, whoever asks; it was the scheduled 01-01 for all three."""
+        eras = (era_of(date(2026, 1, 15), 14, shift),)
+        calendar = _calendar(_fortnights(date(2026, 1, 15), 3), eras)
+        assert previous_payday(calendar, date(2026, 1, 15)) == paid
+        assert earlier_paydays(eras, date(2026, 1, 15), 1)[1] == (paid,)
+
+    @pytest.mark.parametrize("shift", list(BusinessDayShiftEnum))
+    def test_the_first_paychecks_days_hang_off_the_scheduled_day(self, shift):
+        """The payday before was scheduled for 01-01 however it was paid, so its period ended 12-26.
+
+        With periods ending six days before payday: 01-01 less 6 is 12-26, so
+        the first recorded paycheck pays 12-27 to 01-09, 01-15 less 6.
+        """
+        calendar = _calendar(
+            _fortnights(date(2026, 1, 15), 3), (era_of(date(2026, 1, 15), 14, shift),),
+        )
+        assert days_paid_for(calendar, date(2026, 1, 15), GAP) == PaidDays(
+            first=date(2025, 12, 27), last=date(2026, 1, 9),
+        )
+
+
 class TestThePeriodsTile:
     """No day is paid twice, and none is left unpaid between two paychecks."""
 
@@ -169,8 +208,8 @@ class TestThePeriodsTile:
     def _walk(self, count):
         """The first *count* paychecks with the days each pays for."""
         return [
-            (paycheck.start_date, days_paid_for(self.CALENDAR, paycheck.start_date, GAP))
-            for paycheck in islice(paychecks_from(self.CALENDAR, date(2026, 1, 2)), count)
+            (payday, days_paid_for(self.CALENDAR, payday, GAP))
+            for payday in islice(paydays_from(self.CALENDAR, date(2026, 1, 2)), count)
         ]
 
     def test_each_first_day_follows_the_previous_last_day(self):
